@@ -65,7 +65,40 @@ needs glyphs.
   (`displayName()`), because KMB publishes `TAI PO CENTRAL` and shouting terminus
   names is the single biggest source of visual noise in the previous build.
 
-## 4. Copy rules
+## 4. Scheduled data is always shown — and always marked
+
+Hiding timetable rows (`state: "scheduled"`) behind a toggle made a stop look emptier
+than it really is: at 23:45 half of a night stop is scheduled-only. They are now
+always listed, and the distinction is carried by **four** cues, because colour alone
+fails for roughly 1 in 12 men:
+
+| | Live prediction | Scheduled (timetable) |
+|---|---|---|
+| Colour | neutral ink, monospaced | amber (`--warn`) |
+| Value | `6 min`, `Due` | `23:50` — a clock time, **never** a countdown |
+| Label | — | `Scheduled` under the value, `· scheduled` in the expanded row |
+| Legend | green dot, "Live prediction" | amber dot, "Scheduled (timetable)" |
+
+Operator remarks ride along: KMB's `Final Bus` (最後班次) and "This route only operates
+on Monday…" are shown in amber next to the departure, because "last bus of the night"
+changes what you do next. `Scheduled Bus` is dropped — the state already says it.
+
+## 5. Search
+
+A search box sits above the board on every screen. It runs over the stop directory
+already in IndexedDB — 14,147 stops, ~2 ms per keystroke — so there is no Places API,
+no key, no debounce round-trip, and it still works with the network down.
+
+- Matches English, traditional and simplified names (the feeds disagree about which is
+  populated: KMB is often English-only, GMB is Chinese-first).
+- Ranking: exact → prefix → any-word prefix → substring, tie-broken by walking
+  distance; so "ferry piers" finds *Central Ferry Piers*.
+- Same-kerb operators merge into one row, exactly like the nearby list — the search hit
+  is a `StopCluster`, so opening one still shows every operator's lines.
+- Distances format as m under 1 km and km above it.
+- Escape clears, and the box stays visible inside a stop, so you can jump between stops.
+
+## 6. Copy rules
 
 - UI is **English only**; no Chinese labels anywhere in `apps/web`.
 - A timetable time is never a countdown. `state: "scheduled"` renders as
