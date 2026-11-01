@@ -1,0 +1,32 @@
+{
+  // Single deployment for the whole app: the Worker serves the built SPA as static
+  // assets AND the Citybus relay on the same origin.
+  //
+  // Same-origin matters: because the relay is on the same domain as the page, there
+  // is no cross-origin request at all, so VITE_RELAY_URL is not needed and the
+  // browser's CORS rules never enter the picture.
+  //
+  // `npx wrangler deploy` from the repo root is exactly what Cloudflare's Workers
+  // Builds runs, so the dashboard needs only:
+  //   Build command:  npm run build
+  //   Deploy command: npx wrangler deploy
+
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hketa",
+  "main": "workers/api/src/index.ts",
+  "compatibility_date": "2025-11-01",
+
+  "assets": {
+    "directory": "./apps/web/dist",
+    "binding": "ASSETS",
+    // Unknown paths fall through to index.html (client-side routing).
+    "not_found_handling": "single-page-application",
+    // Only the relay goes to the Worker first; everything else is served as a
+    // static asset straight off the edge, which keeps page loads fast.
+    "run_worker_first": ["/__relay"]
+  },
+
+  "observability": {
+    "enabled": true
+  }
+}

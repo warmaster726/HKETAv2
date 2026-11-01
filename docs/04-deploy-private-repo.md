@@ -1,139 +1,118 @@
-# Deploying a private repo to Cloudflare Pages
+# Deploying from a private repo (Cloudflare)
 
-## Why the clone fails
+## What went wrong the first time
 
-Cloudflare Pages' Git integration does **not** use your git credentials or our deploy
-key. It installs its own **Cloudflare Pages GitHub App** and clones through that. The
-app defaults to **"Only select repositories"**, so a repo created after the app was
-installed — or simply not ticked — is invisible to it, and the connection fails with a
-generic "could not clone" style error.
-
-Three fixes are possible. **Fix B is recommended and already implemented in this repo.**
-
-| | Approach | Private repo works | Notes |
-|---|---|---|---|
-| **A** | Grant the Cloudflare Pages GitHub App access to the repo | ✅ | Fast if it works; still requires Cloudflare to clone on every build |
-| **B** | **GitHub Actions builds, then uploads the artifact with wrangler** | ✅ | **No clone at all.** Build runs in your own repo's CI |
-| **C** | Manual drag-and-drop of `apps/web/dist` | ✅ | Emergency/one-off only, no CI |
-
-### Fix A (if you prefer the built-in Git integration)
-
-GitHub → **Settings → Applications → Cloudflare Pages → Configure** → under
-*Repository access* choose **Only select repositories** and add `HKETA` → **Save**.
-If the repo lives in an organisation with SAML/SSO, an org owner must also authorise
-the app for that org. Then re-try the Pages connection.
-
-### Fix B — what this repo now does
-
-`.github/workflows/deploy.yml` runs on every push to `main`:
+Cloudflare did clone the repo successfully in the end — the failure was later:
 
 ```
-verify  → npm ci, npm test, npm run typecheck
-worker  → wrangler deploy            (workers/api  → your relay)
-pages   → npm run build + wrangler pages deploy (apps/web/dist)
+Executing user deploy command: npx wrangler deploy
+✘ [ERROR] Missing entry-point to Worker script or to assets directory
 ```
 
-GitHub Actions has native access to a private repo, so **Cloudflare never needs to
-clone anything** — it only receives an upload.
+The project is a **Worker** project (Workers Builds), so Cloudflare ran the deploy
+command **from the repo root**. At that moment there was no `wrangler` config at the
+root — ours lived in `workers/api/` — so wrangler had no idea what to deploy.
+
+**Fixed properly, not by patching paths:** the repo now has a root `wrangler.jsonc`
+that deploys **one Worker serving both** the site and the Citybus relay. Which also
+means the relay is **same-origin**, so:
+
+- there is no cross-origin request for Citybus data at all, and
+- **`VITE_RELAY_URL` is no longer needed** — you can delete that variable.
+
+If you previously hit the "Cloudflare can't clone my private repo" problem: that was
+the Cloudflare Pages **GitHub App** not having access. It is clearly resolved now since
+the clone succeeded; if it recurs, GitHub → Settings → Applications → Cloudflare Pages
+→ Configure → Repository access → add `HKETA`.
 
 ---
 
-## One-time setup
+## Current deployment shape
 
-### 1. Cloudflare API token
+```
+https://<worker>.<subdomain>.workers.dev
+├── /__relay?url=…     Worker → allowlisted, edge-cached proxy (Citybus)
+└── everything else    static assets from apps/web/dist (SPA fallback)
+```
 
-Dashboard → **My Profile → API Tokens → Create Token → Custom token**:
+`wrangler.jsonc`:
 
-| Permission | Scope |
-|---|---|
-| Account → **Cloudflare Pages** → **Edit** | your account |
-| Account → **Workers Scripts** → **Edit** | your account |
-| Account → **Account Settings** → **Read** | your account |
-
-Copy the token (shown once).
-
-### 2. Cloudflare account ID
-
-Dashboard → **Workers & Pages** → the account ID is in the right-hand sidebar
-(or in the URL: `dash.cloudflare.com/<ACCOUNT_ID>/...`).
-
-### 3. Add them to the repo
-
-GitHub → repo → **Settings → Secrets and variables → Actions**:
-
-*Secrets:*
-
-| Name | Value |
-|---|---|
-| `CLOUDFLARE_API_TOKEN` | the token from step 1 |
-| `CLOUDFLARE_ACCOUNT_ID` | from step 2 |
-
-*Variables (tab next to Secrets):*
-
-| Name | Value | Required |
+| Key | Value | Why |
 |---|---|---|
-| `VITE_RELAY_URL` | `https://hkbus-eta-api.<your-subdomain>.workers.dev` | **Yes for Citybus** |
-| `PAGES_PROJECT_NAME` | `hketa` (default if omitted) | optional |
-
-To find your worker URL, deploy once and read the output, or look at
-**Workers & Pages → hkbus-eta-api**. It is deterministic:
-`https://hkbus-eta-api.<account-subdomain>.workers.dev`.
-
-> Without `VITE_RELAY_URL` the site still deploys and KMB/minibus work — Citybus shows
-> "feed unavailable", because its API has no CORS and must be relayed.
-
-### 4. Create the Pages project once
-
-Either run locally (after `npx wrangler login`):
-
-```bash
-npx wrangler pages project create hketa --production-branch main
-```
-
-or Dashboard → **Workers & Pages → Create → Pages → Upload assets** → name it `hketa`.
-(`wrangler pages deploy` will also offer to create it on first use.)
-
-### 5. Push
-
-```bash
-git push origin main
-```
-
-Then watch **Actions** in GitHub. The run prints the deployed URL
-(`https://hketa.pages.dev`).
+| `name` | `hketa` | **Change this if your existing Worker has a different name** |
+| `main` | `workers/api/src/index.ts` | the combined Worker |
+| `assets.directory` | `./apps/web/dist` | the built SPA |
+| `assets.not_found_handling` | `single-page-application` | client-side routing |
+| `assets.run_worker_first` | `["/__relay"]` | only the relay hits the Worker; pages stay pure static |
 
 ---
 
-## Fix C — manual upload, no CI
+## Settings in the Cloudflare dashboard
 
-```bash
-npm run build                       # emits apps/web/dist
-```
-Dashboard → **Workers & Pages → hketa → Create deployment → Upload assets** → drag the
-**contents** of `apps/web/dist`. Works with a private repo and no token, but nothing
-deploys automatically afterwards.
+Workers & Pages → your project → **Settings → Build**:
 
-Note: a manual upload built this way will not have `VITE_RELAY_URL` baked in unless you
-set it in your shell first:
+| Field | Value |
+|---|---|
+| Root directory | `/` (leave empty) |
+| **Build command** | `npm run build` |
+| **Deploy command** | `npx wrangler deploy` |
+| Node version | 20 (`.nvmrc` is committed) |
+| Build output directory | *(not used in Workers Builds)* |
 
-```bash
-VITE_RELAY_URL=https://hkbus-eta-api.<sub>.workers.dev npm run build
-```
+Then **Retry deployment**. Wrangler 4 is now pinned in `package-lock.json`, which the
+old warning about "wrangler 3.x is out of date" also disappears with.
+
+### Using Pages instead of Workers
+
+If you would rather use a Pages project (not Workers Builds):
+
+1. **Remove** the deploy command and set the build output directory to `apps/web/dist`.
+2. Deploy the relay separately — the Worker in `workers/api` still works standalone:
+   `npx wrangler deploy --assets ./apps/web/dist` from the root, or keep it as a plain
+   Worker and set `VITE_RELAY_URL` on the Pages project to its URL.
+
+Because the app asks for `/__relay` on its own origin, the Pages-only shape needs that
+`VITE_RELAY_URL`, otherwise Citybus shows "feed unavailable".
 
 ---
 
-## Verification checklist
+## Verify locally before deploying
+
+```bash
+npm run build         # emit apps/web/dist
+npm run worker:dev    # wrangler dev -> http://localhost:8787
+```
+
+Checks that must pass (all verified in this repo before pushing):
+
+| Request | Expected |
+|---|---|
+| `GET /` | 200 `text/html`, title `HK Bus ETA` |
+| `GET /data/stops.index.json` | 200, ~2.98 MB |
+| `GET /route/anything` | 200 `index.html` (SPA fallback) |
+| `GET /__relay?url=<citybus eta>` | 200 JSON with `"co":"CTB"` |
+| `GET /__relay?url=https://evil.example.com/x` | 403 `host_not_allowed` |
+| `GET /__relay` | 400 `missing_url` |
+
+## After it deploys
 
 | Check | Expected |
 |---|---|
-| Actions run is green | 3 jobs: verify → worker → pages |
-| `https://<project>.pages.dev` loads | Title "附近巴士到站", dark/light follows the OS |
-| KMB + minibus rows appear | countdowns in minutes (`4 min`), not `原定` |
-| **Citybus** rows appear | blue `城巴` badges — proves the relay works |
-| Toggle top right of the list | shows `實時 · 隱藏 N 班原定` |
-| Browser console | no CORS errors for `rt.data.gov.hk` |
-| Geolocation | works only on `https://` or `localhost` |
+| Site loads | "附近巴士到站", theme follows the OS |
+| KMB + minibus rows | countdowns like `4 min` |
+| **Citybus rows** | blue `城巴` badges — proves same-origin relay works |
+| Console | no CORS errors |
+| Toggle | `實時 · 隱藏 N 班原定` |
 
-If Citybus is missing but KMB works, it is **always** `VITE_RELAY_URL` — rebuild after
-setting it (the value is baked in at build time, so changing the variable alone does
-nothing until a new deployment runs).
+If Citybus is missing while KMB works, the relay path is the cause: open
+`https://<your-site>/__relay?url=https%3A%2F%2Frt.data.gov.hk%2Fv2%2Ftransport%2Fcitybus%2Feta%2FCTB%2F001145%2F11`
+— it should return JSON, not a 404.
+
+## Manual fallback (no CI at all)
+
+```bash
+npm run build && npx wrangler deploy
+```
+
+with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. This is
+exactly what the manual **Deploy (manual)** GitHub Actions workflow does.
