@@ -71,15 +71,20 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 
 ## Deployment
 
-See **[docs/02-git-and-deploy.md](docs/02-git-and-deploy.md)** for the GitHub deploy
-key and Cloudflare Pages setup. Short version:
+**Private repo → use GitHub Actions** (`.github/workflows/deploy.yml`), which builds and
+uploads the artifact so Cloudflare never has to clone. Setup:
+**[docs/04-deploy-private-repo.md](docs/04-deploy-private-repo.md)**.
 
-| Setting | Value |
+| Path | Where |
 |---|---|
-| Build command | `npm run build` |
-| Build output directory | `apps/web/dist` |
-| Root directory | *(empty — npm workspaces need the repo root)* |
-| `NODE_VERSION` | `20` |
+| CI | Actions: `verify` → `worker` → `pages` on every push to `main` |
+| Secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
+| Variable | `VITE_RELAY_URL` — **required for Citybus** (baked in at build time) |
+| Build command | `npm run build` · output `apps/web/dist` |
+
+If you prefer Cloudflare's own Git integration, see
+[docs/02-git-and-deploy.md](docs/02-git-and-deploy.md) and grant the Cloudflare Pages
+GitHub App access to the repo.
 
 ## Roadmap
 
