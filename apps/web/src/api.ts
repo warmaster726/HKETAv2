@@ -28,6 +28,23 @@ const RELAY_URL = (import.meta.env.VITE_RELAY_URL as string | undefined)?.replac
  */
 const SAME_ORIGIN_RELAY_URL = "/__relay";
 
+/**
+ * A failure we can explain to a human. The stop directory is the one thing the app
+ * cannot work without, so when it fails the message must say *why* — "offline",
+ * "the file is missing", "the host does not allow this origin" — instead of leaving
+ * the user staring at "cannot be loaded".
+ */
+export class DataLoadError extends Error {
+  constructor(
+    message: string,
+    readonly detail: string,
+    readonly url?: string,
+  ) {
+    super(message);
+    this.name = "DataLoadError";
+  }
+}
+
 export class UpstreamError extends Error {
   constructor(
     readonly status: number,
@@ -125,3 +142,64 @@ export async function cachedJson<T>(
 /* -------------------------------------------------------------- endpoints ---- */
 
 export { request as getJson };
+
+/**
+ * Fetch a static JSON file with an error message worth reading.
+ *
+ * The classic failure here is a SPA fallback: the server answers `200 text/html`
+ * with the app shell, `res.json()` throws "Unexpected token '<'", and the UI can only
+ * say "cannot be loaded". This distinguishes the cases instead.
+ */
+export async function getStaticJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { signal, headers: { accept: "application/json" } });
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new DataLoadError(
+      "Could not reach the stop directory.",
+      `The request for ${path} failed: ${reason}. This usually means the browser is offline, or the page is being viewed from a sandboxed frame that blocks network access.`,
+      path,
+    );
+  }
+
+  if (!res.ok) {
+    throw new DataLoadError(
+      `The stop directory returned HTTP ${res.status}.`,
+      `${path} answered ${res.status} ${res.statusText}. If this is a 404, data/stops.index.json is missing from the deployment (run \`npm run build\` before \`wrangler deploy\`).`,
+      path,
+    );
+  }
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (contentType.includes("text/html")) {
+    throw new DataLoadError(
+      "The server sent an HTML page instead of the stop directory.",
+      `${path} answered with text/html, which means the request fell through to the app's single-page fallback and the JSON file is not deployed.`,
+      path,
+    );
+  }
+
+  try {
+    return (await res.json()) as T;
+  } catch (err) {
+    throw new DataLoadError(
+      "The stop directory is not valid JSON.",
+      `Parsing ${path} failed: ${err instanceof Error ? err.message : String(err)}`,
+      path,
+    );
+  }
+}
+
+/** Human-readable reason for anything thrown while loading the directory. */
+export function describeLoadError(err: unknown): { message: string; detail: string } {
+  if (err instanceof DataLoadError) return { message: err.message, detail: err.detail };
+  if (err instanceof UpstreamError) {
+    return {
+      message: `The data source returned HTTP ${err.status}.`,
+      detail: err.message,
+    };
+  }
+  if (err instanceof Error) return { message: err.message, detail: err.stack ?? err.name };
+  return { message: String(err), detail: "No further detail available." };
+}

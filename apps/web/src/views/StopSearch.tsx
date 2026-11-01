@@ -1,5 +1,5 @@
 import type { StopCluster, StopSearchHit } from "@hkbus/core";
-import { Card, Chevron, SectionHeader } from "../components.js";
+import { Card, Chevron, LoadErrorCard, SectionHeader } from "../components.js";
 import { displayName, distanceLabel, OperatorBadge } from "../ui.js";
 
 
@@ -70,13 +70,17 @@ export function SearchResults({
   query,
   hits,
   ready,
-  error = false,
+  error = null,
+  onRetry,
+  onClearCache,
   onSelect,
 }: {
   query: string;
   hits: StopSearchHit[];
   ready: boolean;
-  error?: boolean;
+  error?: unknown | null;
+  onRetry: () => void;
+  onClearCache: () => void;
   onSelect: (cluster: StopCluster) => void;
 }) {
   return (
@@ -86,11 +90,9 @@ export function SearchResults({
         hint={ready ? `${hits.length} ${hits.length === 1 ? "stop" : "stops"}` : "loading…"}
       />
 
-      {error && (
-        <p className="px-4 py-4 text-sm text-danger">
-          The stop directory could not be loaded, so search is unavailable.
-        </p>
-      )}
+      {error ? (
+        <LoadErrorCard error={error} onRetry={onRetry} onClearCache={onClearCache} />
+      ) : null}
       {!ready && !error && <p className="px-4 py-4 text-sm text-muted">Loading the stop directory…</p>}
 
       {ready && !error && hits.length === 0 && (

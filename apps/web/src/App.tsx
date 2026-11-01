@@ -11,7 +11,7 @@ import {
 } from "@hkbus/core";
 import { useTheme } from "./theme.js";
 import { ThemeSwitch } from "./components.js";
-import { loadStopIndex } from "./data/stopIndex.js";
+import { clearStopIndexCache, loadStopIndex } from "./data/stopIndex.js";
 import { fetchClusterLines, fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -45,6 +45,10 @@ export default function App() {
     queryKey: ["stop-index"],
     queryFn: ({ signal }) => loadStopIndex(signal),
     staleTime: 12 * 60 * 60 * 1000,
+    // 3.2 MB over a flaky mobile connection deserves more than one attempt.
+    retry: 3,
+    retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
+    refetchOnWindowFocus: false,
   });
   const index = indexQuery.data;
 
@@ -88,6 +92,17 @@ export default function App() {
     () => (searching && index ? searchStops(index.stops, trimmedQuery, position) : []),
     [searching, index, trimmedQuery, position],
   );
+
+  const retryIndex = useCallback(() => {
+    void indexQuery.refetch();
+  }, [indexQuery]);
+
+  const clearAndRetry = useCallback(() => {
+    void (async () => {
+      await clearStopIndexCache();
+      await indexQuery.refetch();
+    })();
+  }, [indexQuery]);
 
   const openSearchHit = useCallback((cluster: StopCluster) => {
     setSelected(cluster);
@@ -190,6 +205,8 @@ export default function App() {
           ready={Boolean(index)}
           error={indexQuery.isError}
           onSelect={openSearchHit}
+          onRetry={retryIndex}
+          onClearCache={clearAndRetry}
         />
       ) : selected && index ? (
         <StopDetailView
@@ -205,7 +222,7 @@ export default function App() {
         <StopsView
           clusters={clusters}
           loading={indexQuery.isLoading}
-          error={indexQuery.isError}
+          error={indexQuery.error}
           position={position}
           onLocate={locate}
           locating={locating}
@@ -214,7 +231,8 @@ export default function App() {
           savedCount={pins.length}
           onRemovePin={(id) => void removePin(id)}
           onSelect={setSelected}
-          onRetry={() => void indexQuery.refetch()}
+          onRetry={retryIndex}
+          onClearCache={clearAndRetry}
           now={now}
         />
       )}

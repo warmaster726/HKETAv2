@@ -1,3 +1,4 @@
+import { describeLoadError } from "./api.js";
 import type { ThemePreference } from "./theme.js";
 
 export function ThemeSwitch({
@@ -122,4 +123,43 @@ export function StateNote({ state, realtimeOnlyHidden }: { state: string; realti
   if (state === "no-signal") return <span className="text-faint">No prediction</span>;
   if (state === "suspended") return <span className="text-danger">Suspended</span>;
   return null;
+}
+
+/**
+ * Failure surface for the one thing the app cannot work without: the stop directory.
+ * It names the cause, offers a retry, and — because a corrupt IndexedDB copy is a real
+ * failure mode — a "clear cache" path that does not require devtools.
+ */
+export function LoadErrorCard({
+  error,
+  onRetry,
+  onClearCache,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onClearCache: () => void;
+}) {
+  const { message, detail } = describeLoadError(error);
+  return (
+    <div className="px-4 py-4">
+      <p className="text-[14px] font-semibold text-danger">{message}</p>
+      <p className="mt-1 text-[12px] leading-relaxed text-muted">{detail}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-accent-contrast hover:opacity-90"
+        >
+          Try again
+        </button>
+        <button
+          type="button"
+          onClick={onClearCache}
+          className="rounded-lg border border-border bg-raised px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-text"
+        >
+          Clear cached data
+        </button>
+      </div>
+    </div>
+  );
 }
