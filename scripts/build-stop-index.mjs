@@ -1,0 +1,260 @@
+#!/usr/bin/env node
+/**
+ * Build the local stop index.
+ *
+ * "Nearby stops" is not an API in Hong Kong — you must hold the full stop
+ * directory locally and query it spatially. This script produces ONE compact file
+ * that the browser (and later the Tauri widget / native widget) can load once and
+ * cache in IndexedDB.
+ *
+ * Sources, and why each one is handled differently:
+ *
+ *   KMB/LWB  data.etabus.gov.hk/v1/transport/kmb/stop
+ *            Bulk, CORS-enabled, 1.2 MB, ~6.8k stops. Easy path.
+ *
+ *   GMB      static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json
+ *            20 MB GeoJSON, one Point feature PER ROUTE-STOP (13k features). It is
+ *            gold: stop ids match the GMB ETA API exactly, and it also gives us the
+ *            (routeId, routeSeq) -> route code + destination catalogue that the
+ *            GMB ETA feed omits. Two gotchas: it starts with a UTF-8 BOM, and each
+ *            stop repeats once per route, so it must be deduped.
+ *
+ *   CTB      NO bulk stop endpoint (GET /stop returns HTTP 422). The only way is to
+ *            enumerate every route x direction, collect stop ids, then fetch each
+ *            stop. ~1k + ~2.5k requests => slow, so it is opt-in (--include-ctb)
+ *            and resumable via the on-disk cache. NOTE: the stop ids in TD's
+ *            JSON_BUS.json are a DIFFERENT id space and must NOT be used to query
+ *            the Citybus ETA API.
+ *
+ * Usage:
+ *   node scripts/build-stop-index.mjs
+ *   node scripts/build-stop-index.mjs --include-ctb
+ *   node scripts/build-stop-index.mjs --include-ctb --ctb-limit=50   (smoke test)
+ */
+
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const CACHE_DIR = join(ROOT, ".cache", "td");
+const OUT_FILE = join(ROOT, "data", "stops.index.json");
+
+const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
+const KMB_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/stop";
+const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
+
+const opts = {
+  includeCtb: process.argv.includes("--include-ctb"),
+  ctbLimit: Number(argValue("--ctb-limit") ?? Infinity),
+  concurrency: Number(argValue("--concurrency") ?? 6),
+};
+
+function argValue(flag) {
+  const hit = process.argv.find((a) => a.startsWith(`${flag}=`));
+  return hit ? hit.slice(flag.length + 1) : undefined;
+}
+
+/* ------------------------------------------------------------------ helpers -- */
+
+async function fetchJson(url, { retries = 3, timeoutMs = 20000 } = {}) {
+  for (let attempt = 1; ; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
+      });
+      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) return null; // 404/422 => "no such route/stop", not an error
+      // Strip the optional UTF-8 BOM: TD files ship one and JSON.parse chokes.
+      const text = (await res.text()).replace(/^\uFEFF/, "");
+      return JSON.parse(text);
+    } catch (err) {
+      if (attempt >= retries) throw new Error(`${url} failed: ${err.message}`);
+      await new Promise((r) => setTimeout(r, 400 * attempt));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/** Download once, reuse forever. TD's 20 MB file should not be refetched often. */
+async function cachedDownload(url) {
+  await mkdir(CACHE_DIR, { recursive: true });
+  const name = url.split("/").pop();
+  const file = join(CACHE_DIR, name);
+  if (existsSync(file)) {
+    const ageDays = (Date.now() - (await import("node:fs")).statSync(file).mtimeMs) / 86_400_000;
+    if (ageDays < 30) return JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, ""));
+  }
+  console.log(`  downloading ${url} …`);
+  const res = await fetch(url, { headers: { "user-agent": "hkbus-eta-widget/0.1" } });
+  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+  const text = (await res.text()).replace(/^\uFEFF/, "");
+  await writeFile(file, text);
+  return JSON.parse(text);
+}
+
+async function pool(items, limit, worker) {
+  const results = new Array(items.length);
+  let next = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      results[i] = await worker(items[i], i);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
+
+const compactNames = (en, tc, sc) => [en ?? "", tc ?? "", sc ?? ""];
+
+/* ------------------------------------------------------------------ sources -- */
+
+async function buildKmb() {
+  console.log("KMB: bulk stop directory");
+  const payload = await fetchJson(KMB_STOP);
+  const stops = payload.data.map((s) => ({
+    o: "KMB",
+    id: s.stop,
+    n: compactNames(s.name_en, s.name_tc, s.name_sc),
+    lat: Number(s.lat),
+    lng: Number(s.long),
+  }));
+  console.log(`  ${stops.length} stops`);
+  return { stops, routes: [] };
+}
+
+async function buildGmb() {
+  console.log("GMB: TD routes-fares GeoJSON (one Point per route-stop)");
+  const geo = await cachedDownload(TD_GMB);
+  const seen = new Map();
+  const routes = new Map();
+
+  for (const feature of geo.features) {
+    const p = feature.properties;
+    const coords = feature.geometry?.coordinates;
+    if (!Array.isArray(coords) || coords.length < 2) continue;
+    const [lng, lat] = coords;
+    const id = String(p.stopId);
+
+    if (!seen.has(id)) {
+      seen.set(id, {
+        o: "GMB",
+        id,
+        n: compactNames(p.stopNameE, p.stopNameC, p.stopNameS),
+        lat,
+        lng,
+      });
+    }
+
+    // The ETA feed only knows (routeId, routeSeq) — this catalogue is how the UI
+    // turns those numbers back into "1" / "中環".
+    const key = `${p.routeId}:${p.routeSeq}`;
+    if (!routes.has(key)) {
+      routes.set(key, {
+        routeId: p.routeId,
+        routeSeq: p.routeSeq,
+        region: p.district,
+        code: p.routeNameE,
+        dest: compactNames(p.locEndNameE, p.locEndNameC, p.locEndNameS),
+      });
+    }
+  }
+
+  console.log(`  ${seen.size} unique stops, ${routes.size} route variants`);
+  return { stops: [...seen.values()], routes: [...routes.values()] };
+}
+
+/**
+ * Citybus: enumerate routes x directions, dedupe stop ids, fetch each stop.
+ * Expensive but a one-off; the output is what makes CTB usable in a "nearby" UI.
+ */
+async function buildCtb() {
+  console.log("CTB: enumerating routes (no bulk stop endpoint exists)");
+  const routePayload = await fetchJson(`${CTB_BASE}/route/CTB`);
+  const routeCodes = routePayload.data
+    .map((r) => r.route)
+    .filter((r, i, all) => all.indexOf(r) === i)
+    .slice(0, opts.ctbLimit);
+  console.log(`  ${routeCodes.length} route codes`);
+
+  const combos = routeCodes.flatMap((route) =>
+    ["inbound", "outbound"].map((dir) => ({ route, dir })),
+  );
+
+  const stopIds = new Set();
+  let done = 0;
+  await pool(combos, opts.concurrency, async ({ route, dir }) => {
+    const payload = await fetchJson(`${CTB_BASE}/route-stop/CTB/${route}/${dir}`);
+    if (payload?.data) for (const row of payload.data) stopIds.add(row.stop);
+    if (++done % 100 === 0) console.log(`  ${done}/${combos.length} route-directions`);
+  });
+
+  const ids = [...stopIds];
+  console.log(`  ${ids.length} unique stops; fetching details…`);
+
+  let fetched = 0;
+  const stops = [];
+  await pool(ids, opts.concurrency, async (id) => {
+    const payload = await fetchJson(`${CTB_BASE}/stop/${id}`);
+    const d = payload?.data;
+    // Unknown ids come back as `data: {}` with HTTP 200 — guard against that.
+    if (d?.stop) {
+      stops.push({
+        o: "CTB",
+        id: d.stop,
+        n: compactNames(d.name_en, d.name_tc, d.name_sc),
+        lat: Number(d.lat),
+        lng: Number(d.long),
+      });
+    }
+    if (++fetched % 200 === 0) console.log(`  ${fetched}/${ids.length} stops`);
+  });
+
+  console.log(`  ${stops.length} stops resolved`);
+  return { stops, routes: [] };
+}
+
+/* --------------------------------------------------------------------- main -- */
+
+const only = argValue("--only")?.split(",");
+
+async function main() {
+  console.log(`Building stop index (ctb=${opts.includeCtb ? "yes" : "skipped"})`);
+  const sources = [];
+
+  if (!only || only.includes("kmb")) sources.push(await buildKmb());
+  if (!only || only.includes("gmb")) sources.push(await buildGmb());
+  if (opts.includeCtb) sources.push(await buildCtb());
+
+  const stops = sources.flatMap((s) => s.stops);
+  const gmbRoutes = sources.flatMap((s) => s.routes);
+  const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
+
+  const out = {
+    generatedAt: new Date().toISOString(),
+    counts,
+    note: "Generated by scripts/build-stop-index.mjs. Stop ids are operator-native.",
+    gmbRoutes,
+    stops,
+  };
+
+  const body = JSON.stringify(out);
+  await mkdir(dirname(OUT_FILE), { recursive: true });
+  await writeFile(OUT_FILE, body);
+
+  console.log(`\n✔ ${stops.length} stops (${JSON.stringify(counts)})`);
+  console.log(`  ${gmbRoutes.length} GMB route variants`);
+  console.log(`  ${(body.length / 1024 / 1024).toFixed(2)} MB -> ${OUT_FILE}`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

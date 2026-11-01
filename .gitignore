@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+.wrangler/
+.dev.vars
+
+# sandbox-local git credentials — NEVER commit these
+.ssh-local/
+.push-remote
+
+# tooling / caches
+.cache/
+.playwright-cli/
+.DS_Store
+*.local
+
+# NOTE: data/stops.index.json IS committed on purpose.
+# It is a ~2-3 MB generated artifact that changes monthly, and committing it means
+# CI never has to enumerate 3,500 Citybus endpoints just to build a deploy.
