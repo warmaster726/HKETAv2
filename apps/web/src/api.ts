@@ -8,6 +8,7 @@
  * proxy instead — no other code changes.
  */
 import { Dexie, type Table } from "dexie";
+import type { Pin } from "@hkbus/core";
 
 const RELAY_URL = (import.meta.env.VITE_RELAY_URL as string | undefined)?.replace(/\/+$/, "");
 
@@ -38,9 +39,12 @@ interface KvRow {
 
 class HkBusDb extends Dexie {
   kv!: Table<KvRow, string>;
+  /** Saved (service x stop x direction) pins. */
+  pins!: Table<Pin, string>;
   constructor() {
     super("hkbus-eta");
     this.version(1).stores({ kv: "key" });
+    this.version(2).stores({ kv: "key", pins: "id, createdAt" });
   }
 }
 

@@ -55,3 +55,41 @@ export function dedupeStopsByProximity(stops: readonly NearbyStop[], withinM = 2
   }
   return kept;
 }
+
+export interface SelectedStop extends StopInfo {
+  distanceM: number;
+}
+
+/**
+ * Choose the stops worth querying around a point.
+ *
+ * Two operators commonly share one kerb, and querying both is CORRECT (their ETAs
+ * come from different APIs) — but we don't want three near-identical stops from the
+ * SAME operator, so only the closest one per operator within `sameOperatorM` is
+ * kept. Do not use `dedupeStopsByProximity` for this: it hides one operator's stop
+ * behind the other's.
+ */
+export function selectNearbyStops(
+  stops: readonly StopInfo[],
+  point: { lat: number; lng: number },
+  opts: { maxMeters?: number; maxStops?: number; sameOperatorM?: number } = {},
+): SelectedStop[] {
+  const { maxMeters = 500, maxStops = 6, sameOperatorM = 30 } = opts;
+
+  const candidates: SelectedStop[] = [];
+  for (const stop of stops) {
+    const distanceM = haversineMeters(point, stop);
+    if (distanceM <= maxMeters) candidates.push({ ...stop, distanceM });
+  }
+  candidates.sort((a, b) => a.distanceM - b.distanceM);
+
+  const accepted: SelectedStop[] = [];
+  for (const candidate of candidates) {
+    if (accepted.length >= maxStops) break;
+    const duplicate = accepted.some(
+      (a) => a.operator === candidate.operator && haversineMeters(a, candidate) <= sameOperatorM,
+    );
+    if (!duplicate) accepted.push(candidate);
+  }
+  return accepted;
+}
