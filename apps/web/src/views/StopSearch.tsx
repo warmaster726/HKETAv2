@@ -1,24 +1,118 @@
-import type { StopCluster, StopSearchHit } from "@hkbus/core";
-import { Card, Chevron, LoadErrorCard, SectionHeader } from "../components.js";
-import { displayName, distanceLabel, OperatorBadge } from "../ui.js";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { RouteEntry, RouteSearchHit, StopCluster, StopSearchHit } from "@hkbus/core";
+import { LoadErrorCard, SkeletonRows } from "../components.js";
+import {
+  directionLabel,
+  displayName,
+  distanceLabel,
+  OPERATOR_NAME,
+  OperatorBadge,
+  RouteBadge,
+  stopLabel,
+} from "../ui.js";
 
+/** A catalogue row's badge text — route codes are always printed in capitals. */
+function entryCode(entry: RouteEntry): string {
+  return (entry.code || "").toUpperCase();
+}
 
-/** Search box pinned above the board — the fastest way to a stop you already know. */
-export function StopSearchBar({
-  value,
-  onChange,
-  resultCount,
+/**
+ * One search field for two kinds of answer.
+ *
+ * Results drop down over the page instead of replacing it, so you never lose the stop
+ * you were looking at. Routes are listed first because a rider who types "5C" wants that
+ * bus, while a rider who types "central" wants a place — the ranking decides, and both
+ * kinds stay visible.
+ */
+export function SearchBox({
+  query,
+  onQueryChange,
+  routeHits,
+  stopHits,
   ready,
+  error,
+  onSelectRoute,
+  onSelectStop,
+  onRetry,
+  onClearCache,
 }: {
-  value: string;
-  onChange: (next: string) => void;
-  resultCount: number;
+  query: string;
+  onQueryChange: (next: string) => void;
+  routeHits: RouteSearchHit[];
+  stopHits: StopSearchHit[];
   ready: boolean;
+  error: unknown | null;
+  onSelectRoute: (entry: RouteEntry) => void;
+  onSelectStop: (cluster: StopCluster) => void;
+  onRetry: () => void;
+  onClearCache: () => void;
 }) {
+  const open = query.trim().length > 0;
+
+  /**
+   * A code match and a "goes there" match are different answers: typing "5C" asks for
+   * that bus, typing "tsim sha tsui" asks for a place. Code matches sit above the stops,
+   * terminus matches below them, so neither buries the other.
+   */
+  const codeMatches = useMemo(() => routeHits.filter((h) => h.match === "code").slice(0, 6), [routeHits]);
+  const nameMatches = useMemo(() => routeHits.filter((h) => h.match === "name").slice(0, 4), [routeHits]);
+  const [active, setActive] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  // One flat list so arrow keys walk routes and stops together.
+  const items = useMemo(
+    () => [
+      ...codeMatches.map((hit) => ({ kind: "route" as const, hit })),
+      ...stopHits.map((hit) => ({ kind: "stop" as const, hit })),
+      ...nameMatches.map((hit) => ({ kind: "route" as const, hit })),
+    ],
+    [codeMatches, stopHits, nameMatches],
+  );
+
+  useEffect(() => setActive(0), [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!boxRef.current?.contains(event.target as Node)) onQueryChange("");
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open, onQueryChange]);
+
+  const choose = (index: number) => {
+    const item = items[index];
+    if (!item) return;
+    if (item.kind === "route") onSelectRoute(item.hit.entry);
+    else onSelectStop(item.hit.cluster);
+    onQueryChange("");
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      onQueryChange("");
+      return;
+    }
+    if (!open || items.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActive((i) => (i + 1) % items.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActive((i) => (i - 1 + items.length) % items.length);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      choose(active);
+    }
+  };
+
+  const stopOffset = codeMatches.length;
+  const nameOffset = codeMatches.length + stopHits.length;
+
   return (
-    <div className="relative" role="search">
+    <div className="relative" ref={boxRef} role="search">
       <label htmlFor="stop-search" className="sr-only">
-        Search for a bus stop
+        Search stops or route numbers
       </label>
       <span
         aria-hidden="true"
@@ -35,18 +129,21 @@ export function StopSearchBar({
         inputMode="search"
         autoComplete="off"
         spellCheck={false}
-        value={value}
-        placeholder="Search stops — e.g. Central Ferry, 尖沙咀"
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onChange("");
-        }}
+        value={query}
+        placeholder="Search a stop or route — Central Ferry, HKUST, 5C"
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="search-results"
+        aria-autocomplete="list"
+        aria-activedescendant={open && items.length > 0 ? `search-item-${active}` : undefined}
+        onChange={(e) => onQueryChange(e.target.value)}
+        onKeyDown={onKeyDown}
         className="h-11 w-full rounded-xl border border-border bg-raised pl-9 pr-10 text-[15px] text-text placeholder:text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
       />
-      {value ? (
+      {query ? (
         <button
           type="button"
-          onClick={() => onChange("")}
+          onClick={() => onQueryChange("")}
           aria-label="Clear search"
           className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-faint hover:bg-sunken hover:text-text"
         >
@@ -54,107 +151,193 @@ export function StopSearchBar({
             <path d="M6 6l8 8M14 6l-8 8" />
           </svg>
         </button>
-      ) : (
-        <span className="absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[11px] text-faint">
-          {ready ? "" : "…"}
-        </span>
+      ) : null}
+
+      {/* A faint scrim is what makes the panel read as a layer instead of a wider card. */}
+      {open && (
+        <div
+          aria-hidden="true"
+          onClick={() => onQueryChange("")}
+          className="scrim fixed inset-0 z-20"
+        />
       )}
-      <span aria-live="polite" className="sr-only">
-        {value ? `${resultCount} stops found` : ""}
-      </span>
+
+      {open && (
+        <div
+          id="search-results"
+          role="listbox"
+          aria-label="Search results"
+          className="dropdown-shadow absolute inset-x-0 top-full z-30 mt-2 max-h-[26rem] overflow-y-auto overscroll-contain rounded-xl border border-border bg-raised"
+        >
+          {error ? (
+            <LoadErrorCard error={error} onRetry={onRetry} onClearCache={onClearCache} />
+          ) : !ready ? (
+            <SkeletonRows rows={3} />
+          ) : items.length === 0 ? (
+            <p className="px-4 py-4 text-sm text-muted">
+              Nothing matches “{query.trim()}”. Try fewer letters — punctuation and spacing are
+              ignored, and “hkust” finds “H.K.U.S.T.”
+            </p>
+          ) : (
+            <>
+              {codeMatches.length > 0 && <GroupLabel>Routes</GroupLabel>}
+              {codeMatches.map((hit, i) => (
+                <RouteRow
+                  key={`${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeSeq ?? ""}`}
+                  entry={hit.entry}
+                  active={active === i}
+                  index={i}
+                  onHover={() => setActive(i)}
+                  onSelect={() => choose(i)}
+                />
+              ))}
+
+              {stopHits.length > 0 && (
+                <GroupLabel>{codeMatches.length > 0 ? "Stops" : "Bus and minibus stops"}</GroupLabel>
+              )}
+              {stopHits.map((hit, i) => {
+                const index = stopOffset + i;
+                return (
+                  <StopRow
+                    key={hit.cluster.id}
+                    cluster={hit.cluster}
+                    active={active === index}
+                    index={index}
+                    onHover={() => setActive(index)}
+                    onSelect={() => choose(index)}
+                  />
+                );
+              })}
+
+              {nameMatches.length > 0 && <GroupLabel>Routes going there</GroupLabel>}
+              {nameMatches.map((hit, i) => {
+                const index = nameOffset + i;
+                return (
+                  <RouteRow
+                    key={`name:${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}`}
+                    entry={hit.entry}
+                    active={active === index}
+                    index={index}
+                    onHover={() => setActive(index)}
+                    onSelect={() => choose(index)}
+                  />
+                );
+              })}
+
+              <p className="border-t border-border px-4 py-2 text-[11px] text-faint">
+                ↑ ↓ to choose · Enter to open · Esc to close
+              </p>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
-export function SearchResults({
-  query,
-  hits,
-  ready,
-  error = null,
-  onRetry,
-  onClearCache,
-  onSelect,
-}: {
-  query: string;
-  hits: StopSearchHit[];
-  ready: boolean;
-  error?: unknown | null;
-  onRetry: () => void;
-  onClearCache: () => void;
-  onSelect: (cluster: StopCluster) => void;
-}) {
-  const busHits = hits.filter((hit) => hit.cluster.operators.some((op) => op !== "GMB"));
-  const minibusHits = hits.filter((hit) => hit.cluster.operators.every((op) => op === "GMB"));
-
+function GroupLabel({ children }: { children: React.ReactNode }) {
   return (
-    <Card>
-      <SectionHeader
-        title="Search results"
-        hint={ready ? `${hits.length} ${hits.length === 1 ? "stop" : "stops"}` : "loading…"}
-      />
-
-      {error ? (
-        <LoadErrorCard error={error} onRetry={onRetry} onClearCache={onClearCache} />
-      ) : null}
-      {!ready && !error && <p className="px-4 py-4 text-sm text-muted">Loading the stop directory…</p>}
-
-      {ready && !error && hits.length === 0 && (
-        <p className="px-4 py-4 text-sm text-muted">
-          No stop matches “{query}”. Try fewer letters — punctuation and spacing are
-          ignored, and “hkust” finds “H.K.U.S.T.”
-        </p>
-      )}
-
-      {busHits.length > 0 && minibusHits.length > 0 && (
-        <p className="border-b border-border bg-sunken px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-          Bus stops
-        </p>
-      )}
-      <HitList hits={busHits} onSelect={onSelect} />
-
-      {busHits.length > 0 && minibusHits.length > 0 && (
-        <p className="border-y border-border bg-sunken px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-          Minibus stops
-        </p>
-      )}
-      <HitList hits={minibusHits} onSelect={onSelect} />
-    </Card>
+    <p className="border-b border-border bg-sunken px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+      {children}
+    </p>
   );
 }
 
-function HitList({
-  hits,
+function RouteRow({
+  entry,
+  active,
+  index,
+  onHover,
   onSelect,
 }: {
-  hits: StopSearchHit[];
-  onSelect: (cluster: StopCluster) => void;
+  entry: RouteEntry;
+  active: boolean;
+  index: number;
+  onHover: () => void;
+  onSelect: () => void;
 }) {
   return (
-    <ul className="divide-y divide-border">
-      {hits.map(({ cluster, matchedText }) => (
-          <li key={cluster.id}>
-            <button
-              type="button"
-              onClick={() => onSelect(cluster)}
-              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-sunken"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-semibold leading-tight">
-                  {displayName(cluster.name.en || cluster.name.tc) || displayName(matchedText)}
-                </p>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  {cluster.operators.map((op) => (
-                    <OperatorBadge key={op} operator={op} compact />
-                  ))}
-                  <span className="num text-[11px] text-faint">
-                    {distanceLabel(cluster.distanceM)}
-                  </span>
-                </div>
-              </div>
-              <Chevron />
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div
+      id={`search-item-${index}`}
+      role="option"
+      aria-selected={active}
+      tabIndex={-1}
+      onMouseEnter={onHover}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onSelect}
+      className={`flex cursor-pointer items-center gap-3 border-b border-border px-4 py-2.5 ${
+        active ? "bg-accent-soft" : ""
+      }`}
+    >
+      <RouteBadge label={entryCode(entry)} operator={entry.operator} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-semibold leading-tight">
+          {displayName(entry.destination.en || entry.destination.tc) || "—"}
+        </p>
+        <p className="mt-0.5 truncate text-[11px] text-faint">
+          {[OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}
+        </p>
+      </div>
+      <Arrow />
+    </div>
+  );
+}
+
+function StopRow({
+  cluster,
+  active,
+  index,
+  onHover,
+  onSelect,
+}: {
+  cluster: StopCluster;
+  active: boolean;
+  index: number;
+  onHover: () => void;
+  onSelect: () => void;
+}) {
+  return (
+    <div
+      id={`search-item-${index}`}
+      role="option"
+      aria-selected={active}
+      tabIndex={-1}
+      onMouseEnter={onHover}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onSelect}
+      className={`flex cursor-pointer items-center gap-3 border-b border-border px-4 py-2.5 ${
+        active ? "bg-accent-soft" : ""
+      }`}
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[14px] font-semibold leading-tight">
+          {stopLabel(cluster.name, cluster.poles.length)}
+        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          {cluster.operators.map((op) => (
+            <OperatorBadge key={op} operator={op} compact />
+          ))}
+          <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
+        </div>
+      </div>
+      <Arrow />
+    </div>
+  );
+}
+
+function Arrow() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      aria-hidden="true"
+      className="h-4 w-4 shrink-0 text-faint"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M7.5 4.5 13 10l-5.5 5.5" />
+    </svg>
   );
 }

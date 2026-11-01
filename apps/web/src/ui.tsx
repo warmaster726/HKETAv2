@@ -49,6 +49,17 @@ export function routeLabel(service: { kind: string; route?: string; routeCode?: 
 }
 
 /**
+ * Which way a route runs — but only where the operator actually publishes it.
+ *
+ * KMB and Citybus state a bound; the minibus feed does not (its routeSeq is a variant
+ * number, not a direction), so claiming "Outbound" there would be invented detail.
+ */
+export function directionLabel(entry: { operator: string; direction: string }): string {
+  if (entry.operator === "GMB") return "";
+  return entry.direction === "O" ? "Outbound" : "Inbound";
+}
+
+/**
  * One casing rule for operator remarks, which arrive as "Final Bus", "FINAL BUS" and
  * "This route only operates on Monday…" from the same API on different days.
  *
@@ -130,6 +141,28 @@ export function displayName(name: string | null | undefined): string {
 }
 
 const MINOR_WORDS = new Set(["and", "or", "of", "the", "to", "in", "on", "at", "for", "by"]);
+
+/**
+ * A stop name without its pole code, for display.
+ *
+ * "SOY STREET MONG KOK (MK164)" and "SOY STREET MONG KOK (MK523)" are two poles of one
+ * stop; once they are combined into a single row the code is noise, so the row reads
+ * "Soy Street Mong Kok". The code is only dropped when the cluster holds more than one
+ * pole — a lone stop keeps its full, official name.
+ */
+export function stopLabel(name: { en: string; tc: string; sc?: string | null } | null | undefined, poleCount = 1): string {
+  if (!name) return "—";
+  if (poleCount <= 1) return displayName(name.en || name.tc || "");
+  return bareStopLabel(name);
+}
+
+/** The same name with any pole code removed, whatever the number of poles. */
+export function bareStopLabel(name: { en: string; tc: string; sc?: string | null } | null | undefined): string {
+  if (!name) return "—";
+  const raw = name.en || name.tc || "";
+  const stripped = raw.replace(/\s*[\(（]\s*[A-Za-z]{1,4}\d{2,4}\s*[\)）]\s*$/i, "").trim();
+  return displayName(stripped || raw);
+}
 
 /* ----------------------------------------------------------------- distance --- */
 

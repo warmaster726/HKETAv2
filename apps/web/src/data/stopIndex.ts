@@ -3,6 +3,7 @@ import {
   selectNearbyStops,
   type GmbRegion,
   type Operator,
+  type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
 import { DataLoadError, cachedJson, db, getStaticJson } from "../api.js";
@@ -29,6 +30,20 @@ export interface GmbRouteVariant {
   region: GmbRegion;
   code: string;
   dest: [string, string, string];
+}
+
+/** One catalogue row: (operator, code, direction), as stored in routes.index.json. */
+interface RawRoute {
+  o: Operator;
+  code: string;
+  dir: "O" | "I";
+  orig: [string, string, string];
+  dest: [string, string, string];
+  /** KMB service_type. */
+  st?: number;
+  /** GMB numeric ids. */
+  rid?: number;
+  rseq?: number;
 }
 
 export interface CtbRoute {
@@ -58,12 +73,15 @@ export interface StopIndex {
   gmbByKey: Map<string, GmbRouteVariant>;
   /** Citybus route code -> terminus names, so lines show even with no prediction. */
   ctbByRoute: Map<string, CtbRoute>;
+
+  /** `OPERATOR:stopId` -> stop, for resolving a route's stop sequence. */
+  byKey: Map<string, StopInfo>;
 }
 
 const TTL = 12 * 60 * 60 * 1000;
-const CACHE_KEY = "stops:index:v3";
+const CACHE_KEY = "stops:index:v4";
 const INDEX_PATH = "/data/stops.index.json";
-const INDEX_VERSION = 3;
+const INDEX_VERSION = 4;
 
 /**
  * The index keeps a stable filename, so its URL carries a hash of its contents.
@@ -90,7 +108,7 @@ function expand(raw: RawStop): StopInfo {
 /** Drop the cached directory (any generation) so the next load refetches it. */
 export async function clearStopIndexCache(): Promise<void> {
   await Promise.all(
-    ["stops:index:v1", "stops:index:v2", "stops:index:v3"].map((key) =>
+    ["stops:index:v1", "stops:index:v2", "stops:index:v3", "stops:index:v4"].map((key) =>
       db.kv.delete(key).catch(() => undefined),
     ),
   );
@@ -154,10 +172,13 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
     );
   }
 
+  const stops = raw.stops.map(expand);
+
   return {
     generatedAt: raw.generatedAt,
     counts: raw.counts,
-    stops: raw.stops.map(expand),
+    stops,
+    byKey: new Map(stops.map((stop) => [`${stop.operator}:${stop.stopId}`, stop])),
     gmbRoutes: raw.gmbRoutes ?? [],
     ctbStopRoutes: raw.ctbStopRoutes ?? {},
     gmbByKey: new Map((raw.gmbRoutes ?? []).map((r) => [`${r.routeId}:${r.routeSeq}`, r])),
@@ -185,4 +206,62 @@ export function selectQueryStops(
   opts: { maxMeters?: number; maxStops?: number } = {},
 ) {
   return selectNearbyStops(index.stops, point, opts);
+}
+
+
+/* ------------------------------------------------------------ route catalogue -- */
+
+/** Keyed by build tag: a rebuilt catalogue invalidates the copy on the device. */
+const ROUTES_CACHE_KEY = `routes:index:v1:${__INDEX_TAG__}`;
+const ROUTES_VERSION = 1;
+const ROUTES_PATH = "/data/routes.index.json";
+
+interface RawRoutes {
+  version: number;
+  routes: RawRoute[];
+}
+
+/**
+ * The route catalogue, loaded separately from the stop directory.
+ *
+ * It is only needed once someone searches by bus number, so the app fetches it in the
+ * background after the stops render — first paint pays for the 3 MB directory only, and
+ * a rider who never searches by route never waits for it.
+ */
+export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]> {
+  const url = () => `${ROUTES_PATH}?v=${__INDEX_TAG__}`;
+
+  const expand = (raw: RawRoutes): RouteEntry[] =>
+    raw.routes.map((r) => ({
+      operator: r.o,
+      code: r.code,
+      direction: r.dir,
+      origin: names(r.orig[0], r.orig[1], r.orig[2] || null),
+      destination: names(r.dest[0], r.dest[1], r.dest[2] || null),
+      serviceType: r.st,
+      routeId: r.rid,
+      routeSeq: r.rseq,
+    }));
+
+  const usable = (raw: RawRoutes | undefined | null): boolean =>
+    Boolean(raw && raw.version === ROUTES_VERSION && Array.isArray(raw.routes) && raw.routes.length > 0);
+
+  const read = (fresh: boolean) =>
+    fresh
+      ? getStaticJson<RawRoutes>(`${ROUTES_PATH}?v=${Date.now()}`, signal)
+      : cachedJson<RawRoutes>(ROUTES_CACHE_KEY, TTL, () => getStaticJson<RawRoutes>(url(), signal), signal);
+
+  let raw: RawRoutes | undefined | null = await read(false);
+  if (!usable(raw)) {
+    await db.kv.delete(ROUTES_CACHE_KEY).catch(() => undefined);
+    raw = await read(true);
+  }
+  if (!usable(raw)) {
+    throw new DataLoadError(
+      "The route catalogue could not be loaded.",
+      "Searching by bus number is unavailable; searching by stop still works.",
+      ROUTES_PATH,
+    );
+  }
+  return expand(raw);
 }
