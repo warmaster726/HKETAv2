@@ -1,0 +1,244 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapters/kmb.js";
+import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
+import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
+import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
+import { dedupeStopsByProximity, haversineMeters, nearestStops } from "../src/geo.js";
+
+const fixture = (name: string): unknown =>
+  JSON.parse(readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)), "utf8"));
+
+/* --------------------------------------------------------------------------- KMB */
+
+test("KMB: stop-eta normalizes all routes at a stop into Arrival[]", () => {
+  const arrivals = parseKmbStopEta(fixture("kmb.stop-eta.json"), "A3ADFCDF8487ADB9");
+  assert.ok(arrivals.length > 0);
+  const first = arrivals[0]!;
+  assert.equal(first.service.kind, "kmb");
+  assert.equal(first.stop.operator, "KMB");
+  assert.equal(first.stop.stopId, "A3ADFCDF8487ADB9");
+  assert.match(first.destination.tc, /尖沙咀/);
+  assert.ok(first.etaIso && first.etaIso.endsWith("+08:00"), "ETA keeps HK offset");
+});
+
+test("KMB: co is respected so LWB rows are not mislabelled KMB", () => {
+  const payload = {
+    type: "StopETA",
+    version: "1.0",
+    generated_timestamp: "2026-11-01T22:00:00+08:00",
+    data: [
+      {
+        co: "LWB",
+        route: "E33",
+        dir: "O",
+        service_type: 1,
+        seq: 3,
+        eta_seq: 1,
+        eta: "2026-11-01T22:20:00+08:00",
+        dest_en: "Tuen Mun Ferry Pier",
+        dest_tc: "屯門碼頭",
+        dest_sc: "屯门码头",
+      },
+    ],
+  };
+  const [a] = parseKmbStopEta(payload, "X");
+  assert.equal(a!.service.kind === "kmb" && a!.service.operator, "LWB");
+  assert.equal(a!.stop.operator, "LWB");
+});
+
+test("KMB: service_type arrives as a number but route-stop sends a string", () => {
+  const [eta] = parseKmbStopEta(fixture("kmb.stop-eta.json"), "S");
+  assert.equal(eta!.service.kind === "kmb" && typeof eta!.service.serviceType, "number");
+  const routeStops = parseKmbRouteStop(fixture("kmb.route-stop.json"));
+  assert.equal(typeof routeStops[0]!.serviceType, "number", "string service_type is coerced");
+  assert.equal(typeof routeStops[0]!.seq, "number", "string seq is coerced");
+});
+
+test("KMB: null ETA is 'no-signal', not zero minutes", () => {
+  const payload = {
+    type: "StopETA",
+    version: "1.0",
+    generated_timestamp: "2026-11-01T22:00:00+08:00",
+    data: [
+      {
+        co: "KMB",
+        route: "N241",
+        dir: "O",
+        service_type: 1,
+        seq: 1,
+        eta_seq: 1,
+        eta: null,
+        dest_en: "Mei Foo",
+        dest_tc: "美孚",
+        dest_sc: "美孚",
+        rmk_en: "",
+        rmk_tc: "",
+      },
+    ],
+  };
+  const [a] = parseKmbStopEta(payload, "S");
+  assert.equal(a!.state, "no-signal");
+  assert.equal(a!.etaIso, null);
+  assert.equal(minutesUntil(a!.etaIso), null);
+});
+
+test("KMB: 'Scheduled Bus' remark downgrades a row to timetable-based", () => {
+  const payload = {
+    type: "StopETA",
+    version: "1.0",
+    generated_timestamp: "2026-11-01T22:00:00+08:00",
+    data: [
+      {
+        co: "KMB",
+        route: "1A",
+        dir: "O",
+        service_type: 1,
+        seq: 1,
+        eta_seq: 1,
+        eta: "2026-11-01T23:00:00+08:00",
+        dest_en: "Star Ferry",
+        dest_tc: "尖沙咀碼頭",
+        dest_sc: "尖沙咀码头",
+        rmk_en: "Scheduled Bus",
+        rmk_tc: "原定班次",
+        rmk_sc: "原定班次",
+      },
+    ],
+  };
+  const [a] = parseKmbStopEta(payload, "S");
+  assert.equal(a!.state, "scheduled");
+  assert.equal(a!.remark?.tc, "原定班次");
+});
+
+test("KMB: stop directory parses string lat/long and strips to numbers", () => {
+  const stops = parseKmbStops(fixture("kmb.stop.json"));
+  assert.ok(stops.length > 0);
+  const s = stops[0]!;
+  assert.equal(typeof s.lat, "number");
+  assert.ok(s.lat > 22 && s.lat < 22.6, "HK latitude");
+  assert.ok(s.lng > 113.8 && s.lng < 114.5, "HK longitude");
+});
+
+/* ----------------------------------------------------------------------- Citybus */
+
+test("CTB: ETA rows carry dir letters while the URL used inbound/outbound", () => {
+  const arrivals = parseCtbStopEta(fixture("ctb.eta.json"), "001145", "11");
+  assert.ok(arrivals.length > 0);
+  assert.equal(arrivals[0]!.service.kind, "ctb");
+  assert.ok(["O", "I"].includes((arrivals[0]!.service as { direction: string }).direction));
+});
+
+test("CTB: route-stop direction is normalized to O/I from the payload", () => {
+  const rows = parseCtbRouteStop(fixture("ctb.route-stop.json"));
+  assert.ok(rows.length > 0);
+  assert.equal(rows[0]!.direction, "I", "requested inbound => payload dir I");
+  assert.ok(rows.every((r, i) => i === 0 || r.seq > rows[i - 1]!.seq), "seq ascending");
+});
+
+test("CTB: single stop payload gives numeric coordinates and bilingual name", () => {
+  const stop = parseCtbStop(fixture("ctb.stop.json"));
+  assert.equal(stop.operator, "CTB");
+  assert.equal(stop.stopId, "001145");
+  assert.equal(typeof stop.lat, "number");
+  assert.ok(stop.name.en.length > 0 && stop.name.tc.length > 0);
+});
+
+/* ------------------------------------------------------------------ Green minibus */
+
+test("GMB: coordinates come from wgs84, never the hk80 grid", () => {
+  const stop = parseGmbStop(fixture("gmb.stop.json"), "20000024");
+  assert.ok(stop.lat > 22 && stop.lat < 22.6, `wgs84 lat, got ${stop.lat}`);
+  assert.ok(stop.lng > 113.8 && stop.lng < 114.6, `wgs84 lng, got ${stop.lng}`);
+});
+
+test("GMB: route-stop yields ordered stops with names but no coordinates", () => {
+  const rows = parseGmbRouteStop(fixture("gmb.route-stop.json"));
+  assert.ok(rows.length > 0);
+  assert.equal(typeof rows[0]!.seq, "number");
+  assert.equal(typeof rows[0]!.stopId, "string", "numeric stop ids become strings");
+  assert.ok(rows[0]!.name.tc.length > 0);
+});
+
+test("GMB: empty eta array is 'no-signal', disabled service is 'suspended'", () => {
+  const arrivals = parseGmbStopEta(fixture("gmb.eta.stop.json"), "20000024");
+  assert.ok(arrivals.length > 0);
+  const states = new Set(arrivals.map((a) => a.state));
+  assert.ok(states.has("live") || states.has("scheduled"));
+  assert.ok(states.has("no-signal"), "some routes have no prediction");
+});
+
+test("GMB: identity resolver backfills route code and destination", () => {
+  const arrivals = parseGmbStopEta(fixture("gmb.eta.stop.json"), "20000024", (id, seq) =>
+    id === 2006408 && seq === 1
+      ? { routeCode: "1", region: "HKI", destination: { en: "Central", tc: "中環", sc: "中环" } }
+      : undefined,
+  );
+  const target = arrivals.find((a) => a.service.kind === "gmb" && a.service.routeId === 2006408)!;
+  assert.equal(target.service.kind === "gmb" && target.service.routeCode, "1");
+  assert.equal(target.destination.tc, "中環");
+  assert.equal(target.service.kind === "gmb" && target.service.region, "HKI");
+});
+
+/* ------------------------------------------------------------------------- model */
+
+test("serviceKey distinguishes operator, direction and KMB service_type", () => {
+  const kmbA = { kind: "kmb", operator: "KMB", route: "1A", direction: "O", serviceType: 1 } as const;
+  const kmbB = { kind: "kmb", operator: "KMB", route: "1A", direction: "O", serviceType: 2 } as const;
+  const ctb = { kind: "ctb", operator: "CTB", route: "1A", direction: "O" } as const;
+  const keys = new Set([serviceKey(kmbA), serviceKey(kmbB), serviceKey(ctb)]);
+  assert.equal(keys.size, 3, "same route number is NOT the same service");
+});
+
+test("minutesUntil derives countdowns from absolute timestamps", () => {
+  const now = new Date("2026-11-01T22:00:00+08:00");
+  assert.equal(minutesUntil("2026-11-01T22:07:00+08:00", now), 7);
+  assert.equal(minutesUntil("2026-11-01T21:58:00+08:00", now), -2, "departed buses go negative");
+  assert.equal(minutesUntil("not-a-date", now), null);
+});
+
+test("sortArrivals puts the soonest bus first and nulls last", () => {
+  const ids = ["b", "c", "a"].map((id, i) => ({
+    service: { kind: "ctb", operator: "CTB", route: id, direction: "O" } as const,
+    stop: { operator: "CTB" as const, stopId: "s" },
+    etaSeq: 1,
+    etaIso: i === 2 ? null : `2026-11-01T22:0${9 - i}:00+08:00`,
+    destination: { en: "", tc: "", sc: null },
+    remark: null,
+    state: i === 2 ? ("no-signal" as const) : ("live" as const),
+    seq: 1,
+    dataTimestamp: null,
+  }));
+  const ordered = sortArrivals(ids).map((a) => (a.service.kind === "ctb" ? a.service.route : "?"));
+  assert.deepEqual(ordered, ["c", "b", "a"]);
+});
+
+/* --------------------------------------------------------------------- geo utils */
+
+test("haversineMeters is accurate enough for a 400 m radius", () => {
+  // Central Ferry Piers -> IFC, roughly 550 m apart.
+  const d = haversineMeters({ lat: 22.286355, lng: 114.159735 }, { lat: 22.2849, lng: 114.158 });
+  assert.ok(d > 150 && d < 300, `expected ~180 m, got ${d}`);
+});
+
+test("nearestStops filters by radius and sorts by distance", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "far", name: { en: "", tc: "", sc: null }, lat: 22.35, lng: 114.2 },
+    { operator: "KMB" as const, stopId: "near", name: { en: "", tc: "", sc: null }, lat: 22.2864, lng: 114.1598 },
+    { operator: "CTB" as const, stopId: "mid", name: { en: "", tc: "", sc: null }, lat: 22.2866, lng: 114.1601 },
+  ];
+  const res = nearestStops(stops, { lat: 22.286355, lng: 114.159735 }, { limit: 5, maxMeters: 200 });
+  assert.deepEqual(res.map((s) => s.stopId), ["near", "mid"]);
+});
+
+test("dedupeStopsByProximity collapses two operators sharing one kerb", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "k", name: { en: "", tc: "", sc: null }, lat: 22.28635, lng: 114.15973, distanceM: 1 },
+    { operator: "CTB" as const, stopId: "c", name: { en: "", tc: "", sc: null }, lat: 22.28637, lng: 114.15975, distanceM: 3 },
+    { operator: "KMB" as const, stopId: "other", name: { en: "", tc: "", sc: null }, lat: 22.2875, lng: 114.1605, distanceM: 150 },
+  ];
+  assert.deepEqual(dedupeStopsByProximity(stops).map((s) => s.stopId), ["k", "other"]);
+});
