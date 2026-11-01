@@ -1,0 +1,59 @@
+export type {
+  Arrival,
+  ArrivalState,
+  GmbRegion,
+  Heading,
+  LocalizedNames,
+  Operator,
+  Pin,
+  ServiceRef,
+  StopInfo,
+  StopRef,
+} from "./types.js";
+
+export {
+  minutesUntil,
+  names,
+  headingOf,
+  isEmptyNames,
+  pinKey,
+  serviceKey,
+  sortArrivals,
+  stopKey,
+} from "./normalize.js";
+
+export {
+  dedupeStopsByProximity,
+  haversineMeters,
+  nearestStops,
+  type NearbyStop,
+} from "./geo.js";
+
+export {
+  ctbUrls,
+  parseCtbRouteStop,
+  parseCtbStop,
+  parseCtbStopEta,
+} from "./adapters/ctb.js";
+export {
+  KMB_BASE,
+  kmbUrls,
+  parseKmbRouteStop,
+  parseKmbStops,
+  parseKmbStopEta,
+} from "./adapters/kmb.js";
+export {
+  GMB_BASE,
+  gmbUrls,
+  parseGmbRouteStop,
+  parseGmbStop,
+  parseGmbStopEta,
+  type GmbRouteIdentity,
+} from "./adapters/gmb.js";
+
+/** Base URLs, in one place, so the Worker relay can allowlist exactly these. */
+export const UPSTREAM_HOSTS = [
+  "data.etabus.gov.hk",
+  "rt.data.gov.hk",
+  "data.etagmb.gov.hk",
+] as const;

@@ -1,0 +1,30 @@
+{
+  "name": "hkbus-eta-widget",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "workers/*"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "npm run dev -w @hkbus/web",
+    "build": "npm run build -w @hkbus/web",
+    "test": "npm test -w @hkbus/core",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "index:stops": "node scripts/build-stop-index.mjs",
+    "refresh:data": "node scripts/build-stop-index.mjs --include-ctb",
+    "worker:dev": "npm run dev -w @hkbus/api",
+    "worker:deploy": "npm run deploy -w @hkbus/api",
+    "deploy:pages": "npm run build && npx wrangler pages deploy apps/web/dist --project-name hkbus-eta",
+    "push": "bash scripts/push.sh"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
