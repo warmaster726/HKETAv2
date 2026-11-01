@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { RouteEntry, StopInfo } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import { bareStopLabel, directionLabel, displayName, distanceLabel, OPERATOR_NAME, RouteBadge } from "../ui.js";
+import { directionLabel, displayName, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
 import { fetchRouteStops } from "../data/routes.js";
 import type { StopIndex } from "../data/stopIndex.js";
 
@@ -132,7 +132,7 @@ export function RouteView({
                 <span className="num w-6 shrink-0 text-right text-[11px] text-faint">{row.seq}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] font-semibold leading-tight">
-                    {bareStopLabel(row.stop.name)}
+                    {stopLabel(row.stop.name)}
                   </p>
                   <p className="num mt-0.5 text-[11px] text-faint">{distanceLabel(row.distanceM)} away</p>
                 </div>

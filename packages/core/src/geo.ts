@@ -136,12 +136,47 @@ export interface StopCluster {
 }
 
 /**
+ * Bus or minibus.
+ *
+ * Franchised buses (KMB, LWB, Citybus) and green minibuses are different worlds: they stop
+ * at different kerbs, are published under different names, and a rider choosing between
+ * them is making a different decision. They are never combined into one row.
+ */
+export type StopKind = "bus" | "minibus";
+
+export function stopKind(
+  value: { operator?: StopInfo["operator"]; operators?: StopInfo["operator"][] },
+): StopKind {
+  const operators = value.operators ?? (value.operator ? [value.operator] : []);
+  return operators.length > 0 && operators.every((op) => op === "GMB") ? "minibus" : "bus";
+}
+
+/** Defaults, exported so callers and tests agree on one set of numbers. */
+export const CLUSTER_DEFAULTS = {
+  /** Poles this close are one physical kerb, whatever they are called. */
+  withinM: 20,
+  /** Poles with the identical name up to this far apart are one stop. */
+  sameNameM: 50,
+};
+
+/**
  * Group nearby stops that are the same physical kerb.
  *
- * This is the "select a bus stop" unit in the UI: a passenger standing at Central
- * Ferry sees one stop with three operator badges, not three separate rows with the
- * same name — but each operator still has to be queried with its own stop id,
- * because KMB, Citybus and GMB publish different ids for the same pole.
+ * This is the "select a bus stop" unit in the UI: a passenger standing at a kerb sees one
+ * stop with the operator badges that serve it — but each operator is still queried with its
+ * own stop id, because KMB, Citybus and GMB publish different ids for the same pole.
+ *
+ * Two rules, deliberately tight:
+ *
+ *  1. Same name — operators name one kerb differently ("STAR FERRY, HARBOUR CITY (YT905)"
+ *     is Tsim Sha Tsui's Citybus stop), so identical names within `sameNameM` combine.
+ *  2. Same spot — anything within `withinM` combines even under a different name, because
+ *     at that distance it is one place and not two.
+ *
+ * Anything further apart stays its own row even when the name matches: KMB reuses one name
+ * for poles on opposite sides of a road (YT905–YT915 at 8 m, YT900–YT904 at 79 m), and
+ * folding those together put one direction's routes on the other direction's stop.
+ * Buses and minibuses are never combined at all.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -153,20 +188,14 @@ export function clusterNearbyStops(
     maxPoles?: number;
     /** Same-name poles further apart than `withinM` still combine out to this radius. */
     sameNameM?: number;
-    /**
-     * Ceiling on how wide one cluster may grow. Without it, linking pole-to-pole would
-     * walk a whole avenue of stops 40 m at a time into a single row.
-     */
-    maxClusterM?: number;
   } = {},
 ): StopCluster[] {
   const {
     maxMeters = 500,
-    withinM = 40,
+    withinM = CLUSTER_DEFAULTS.withinM,
     maxClusters = 8,
     maxPoles = 12,
-    sameNameM = 150,
-    maxClusterM = 120,
+    sameNameM = CLUSTER_DEFAULTS.sameNameM,
   } = opts;
 
   const candidates: SelectedStop[] = [];
@@ -178,27 +207,20 @@ export function clusterNearbyStops(
 
   const clusters: StopCluster[] = [];
   for (const stop of candidates) {
-    // Two ways to belong to a cluster: you are physically at the same kerb, or you carry
-    // the same stop name within a short walk — operators publish separate ids (and
-    // separate poles) for one place, and a rider should see one row, not three.
-    //
-    // Distance is measured to the nearest *existing pole*, not to the anchor, otherwise a
-    // row of poles 40–70 m apart (Soy Street, Mong Kok) splits into several look-alike
-    // rows. `maxClusterM` keeps that from chaining along a whole street.
+    const kind = stopKind(stop);
     const key = stopNameBase(stop.name);
-    const home =
-      clusters.find((c) => haversineMeters(c, stop) <= withinM) ??
-      (key
-        ? clusters.find((c) => {
-            if (stopNameBase(c.name) !== key) return false;
-            // Measured to the nearest pole of that name, so a cluster anchored on one pole
-            // still accepts the pole 50 m along rather than splitting the stop in two.
-            return (
-              c.poles.some((pole) => stopNameBase(pole.name) === key && haversineMeters(pole, stop) <= sameNameM) &&
-              haversineMeters(c, stop) <= maxClusterM
-            );
-          })
-        : undefined);
+    const home = clusters.find((c) => {
+      // Bus and minibus stops are never one row, even at the same coordinates.
+      if (stopKind(c) !== kind) return false;
+      if (haversineMeters(c, stop) <= withinM) return true;
+      if (!key || stopNameBase(c.name) !== key) return false;
+      // Same name: measured to the nearest pole carrying it, so a cluster anchored on one
+      // pole still accepts the next one along instead of splitting the stop in two.
+      return c.poles.some(
+        (pole) => stopNameBase(pole.name) === key && haversineMeters(pole, stop) <= sameNameM,
+      );
+    });
+
     if (home) {
       // Every pole is kept (candidates are distance-sorted, so this stays ordered),
       // because each pole serves a different set of routes.

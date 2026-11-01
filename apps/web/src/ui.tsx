@@ -1,4 +1,4 @@
-import { minutesUntil, type Arrival, type LocalizedNames, type Operator } from "@hkbus/core";
+import { minutesUntil, stopNameBase, type Arrival, type LocalizedNames, type Operator } from "@hkbus/core";
 
 /* ------------------------------------------------------------------- labels --- */
 
@@ -143,25 +143,36 @@ export function displayName(name: string | null | undefined): string {
 const MINOR_WORDS = new Set(["and", "or", "of", "the", "to", "in", "on", "at", "for", "by"]);
 
 /**
- * A stop name without its pole code, for display.
+ * A stop name for display, without its pole code.
  *
- * "SOY STREET MONG KOK (MK164)" and "SOY STREET MONG KOK (MK523)" are two poles of one
- * stop; once they are combined into a single row the code is noise, so the row reads
- * "Soy Street Mong Kok". The code is only dropped when the cluster holds more than one
- * pole — a lone stop keeps its full, official name.
+ * "SOY STREET MONG KOK (MK164)" and "(MK523)" are two poles — or two stops — of one name;
+ * the code is noise on a row that already says which stop it is. It is kept only when two
+ * rows in the same list share a name (KMB reuses "STAR FERRY, HARBOUR CITY" for the poles
+ * either side of the terminus), because then the code is the only thing that tells a rider
+ * which one to walk to.
  */
-export function stopLabel(name: { en: string; tc: string; sc?: string | null } | null | undefined, poleCount = 1): string {
-  if (!name) return "—";
-  if (poleCount <= 1) return displayName(name.en || name.tc || "");
-  return bareStopLabel(name);
-}
-
-/** The same name with any pole code removed, whatever the number of poles. */
-export function bareStopLabel(name: { en: string; tc: string; sc?: string | null } | null | undefined): string {
+export function stopLabel(
+  name: { en: string; tc: string; sc?: string | null } | null | undefined,
+  opts: { keepCode?: boolean } = {},
+): string {
   if (!name) return "—";
   const raw = name.en || name.tc || "";
+  if (opts.keepCode) return displayName(raw);
   const stripped = raw.replace(/\s*[\(（]\s*[A-Za-z]{1,4}\d{2,4}\s*[\)）]\s*$/i, "").trim();
   return displayName(stripped || raw);
+}
+
+/** Names that appear more than once in a list, as bases, so callers can disambiguate. */
+export function duplicatedNames(
+  items: Array<{ name: { en: string; tc: string; sc?: string | null } }>,
+): Set<string> {
+  const seen = new Map<string, number>();
+  for (const item of items) {
+    const key = stopNameBase(item.name);
+    if (!key) continue;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+  }
+  return new Set([...seen].filter(([, count]) => count > 1).map(([key]) => key));
 }
 
 /* ----------------------------------------------------------------- distance --- */

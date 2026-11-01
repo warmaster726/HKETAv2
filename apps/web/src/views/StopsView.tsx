@@ -1,4 +1,4 @@
-import type { StopCluster } from "@hkbus/core";
+import { stopKind, stopNameBase, type StopCluster } from "@hkbus/core";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
 import {
   displayName,
@@ -7,6 +7,7 @@ import {
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  duplicatedNames,
   stopLabel,
   toneClasses,
 } from "../ui.js";
@@ -19,8 +20,12 @@ export interface PinRow {
   loading: boolean;
 }
 
-/** Franchised buses and green minibuses are different worlds — keep them apart. */
-const isMinibusOnly = (cluster: StopCluster) => cluster.operators.every((op) => op === "GMB");
+/**
+ * Franchised buses and green minibuses are different worlds — different kerbs, different
+ * names, different decisions — so the board lists them in separate sections. Clusters are
+ * homogeneous by construction (see clusterNearbyStops), so the badge set decides it.
+ */
+const isMinibusStop = (cluster: StopCluster) => stopKind(cluster) === "minibus";
 
 export function StopsView({
   clusters,
@@ -53,8 +58,9 @@ export function StopsView({
   onClearCache: () => void;
   now: number;
 }) {
-  const busStops = clusters.filter((cluster) => !isMinibusOnly(cluster));
-  const minibusStops = clusters.filter(isMinibusOnly);
+  const busStops = clusters.filter((cluster) => !isMinibusStop(cluster));
+  const minibusStops = clusters.filter(isMinibusStop);
+
 
   return (
     <div className="space-y-4">
@@ -179,6 +185,10 @@ function StopGroup({
 }) {
   if (!loading && clusters.length === 0) return null;
 
+  // Two rows can share a name (poles either side of a terminus); keep the pole code then,
+  // because it is the only thing distinguishing them.
+  const ambiguous = duplicatedNames(clusters);
+
   return (
     <Card>
       <SectionHeader
@@ -196,7 +206,9 @@ function StopGroup({
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold leading-tight">
-                  {stopLabel(cluster.name, cluster.poles.length) || "Unnamed stop"}
+                  {stopLabel(cluster.name, {
+                    keepCode: ambiguous.has(stopNameBase(cluster.name)),
+                  }) || "Unnamed stop"}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {cluster.operators.map((op) => (

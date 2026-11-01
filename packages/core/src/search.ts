@@ -153,9 +153,9 @@ export function searchStops(
   scored.sort((a, b) => (a.score !== b.score ? a.score - b.score : a.distanceM - b.distanceM));
 
   // Fold same-kerb stops together: two operators publish one pole and the user wants one
-  // row with two badges, exactly like the nearby list. The scan radius has to be the
-  // same-name radius (150 m, see clusterNearbyStops) rather than a kerb; otherwise a
-  // KMB stop split across six poles a block apart comes back as several look-alike rows.
+  // row with two badges, exactly like the nearby list. The scan radius is wider than a kerb
+  // so the poles of one stop are all in play, but the clustering rules themselves
+  // (CLUSTER_DEFAULTS) are what decide — bus and minibus never combine.
   const built: Array<{ cluster: StopCluster; matchedText: string; order: number }> = [];
   scored.slice(0, MAX_SCAN_HITS).forEach((candidate, order) => {
     const [cluster] = clusterNearbyStops(stops, candidate.stop, { maxMeters: 200, maxClusters: 1 });
@@ -174,11 +174,6 @@ export function searchStops(
     built.push({ cluster: merged, matchedText: candidate.matchedText, order });
   });
 
-  // Two candidates can grow clusters that overlap: the same block of poles reached from
-  // two different anchors. A cluster that shares its name with one already on screen and
-  // overlaps it is that place again — dropped. A different stop that merely happens to
-  // touch some of the same poles (Middle Road beside Haiphong Road) is kept, because a
-  // rider who searched for it must still find it.
   // One row per stop: a cluster whose anchor pole has already been shown is the same
   // place seen from a neighbouring candidate. Everyone's poles are still queried there,
   // because each pole serves different routes — only the row is suppressed.
