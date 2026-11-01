@@ -9,14 +9,6 @@ designed to become a floating desktop mini-widget.
 departures, saved lines, live-tested adapters.
 
 ```
-docs/
-  00-stack-decision.md         ← why TypeScript / React / Vite, and what was rejected
-  01-verified-api-notes.md     ← live-probed API facts, traps and exact payload shapes
-  02-git-and-deploy.md         ← GitHub deploy key + Cloudflare Pages/Worker setup
-  03-data-source-strategy.md   ← is there an integrated ETA feed? (no — but there is a
-                                 better directory source)
-  04-deploy-private-repo.md    ← single-Worker deploy (SPA + relay, one origin)
-  05-stop-first-ui.md          ← the screen model, type scale, and why nothing is capped
 packages/core/             ← DOM-free model + adapters + geo (shared by every surface)
 apps/web/                  ← React 19 + Vite + Tailwind v4 PWA
 workers/api/               ← optional Cloudflare Worker relay (allowlisted, cached)
@@ -28,7 +20,7 @@ scripts/build-stop-index.mjs ← build-time stop directory generator
 ```bash
 npm install
 npm run dev             # http://localhost:5173 — the committed index is ready to use
-npm test                # 24 adapter/geo tests against real captured payloads
+npm test                # 32 adapter/geo/search tests against real captured payloads
 npm run typecheck
 ```
 
@@ -44,7 +36,10 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 - **Stop first, then lines.** The app lists the stops near you (GPS, or a default
   location) out of a locally cached directory of **14,147 stops**, each row showing
   *which operators* serve it as an optional hint. Tapping a stop opens its lines.
-- **Every line at a stop is listed** — no silent cap. Citybus alone has 15–17 routes
+- **Every line at every pole is listed** — no silent cap. One operator can run several
+  poles a few metres apart and each carries different routes: Tsim Sha Tsui (Star Ferry)
+  has eight KMB poles inside 40 m holding 11 routes between them, and querying only the
+  nearest pole hid 9 of them. All poles at a kerb are queried and merged. Citybus alone has 15–17 routes
   at the Central ferry terminus; the old 8-route cap hid 7–9 of them. Lines with no
   prediction still appear, flagged, instead of vanishing.
 - **Each line expands** to reveal its further departures (the feeds publish up to
@@ -55,9 +50,14 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
   the two sides of Castle Peak Road are different stops with different ETAs.
   Pinned lines are queried exactly, are never capped, and work with GPS denied.
 - **English throughout**, system-light/dark, numeric columns that never jitter.
-- **Stop search** across all 14,147 stops by English or Chinese name — local, instant,
-  no key and no network, because the directory is already on the device. Same-kerb
-  operators merge into one row.
+- **Bus stops and minibus stops are listed separately** — franchised buses (KMB, LWB,
+  Citybus) in one section, green minibus in another, in both the nearby list and search
+  results. A stop served by both keeps both badges.
+- **Stop search** across all 14,147 stops — local, instant, no key and no network,
+  because the directory is already on the device. It ignores punctuation and spacing and
+  understands acronyms: `hkust` finds `H.K.U.S.T.` *and* "Hong Kong University of Science
+  and Technology"; `tsimshatsui` finds "Tsim Sha Tsui". Same-kerb operators merge into
+  one row.
 - **Live and scheduled, always both shown:** timetable-derived times (KMB 原定班次,
   GMB 未開出) are never hidden, but they are amber, labelled `Scheduled`, and never
   counted down — so they can't be mistaken for a prediction.
@@ -77,6 +77,7 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | Scheduled times shown, never disguised | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Hiding them made a stop look emptier than it is, so they are always listed — as `state: "scheduled"`, in amber, labelled `Scheduled`, with a clock time and no countdown. A legend above the list names both kinds. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
+| A stop is a *set of poles*, not one id | Each pole is a separate stop id with its own route list. "Nearby stops" groups poles within 40 m into one row for display, but queries every pole — otherwise whole routes silently disappear at busy interchanges. |
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
 | The stop index is committed to git | It is a 3 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
@@ -85,8 +86,7 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 ## Deployment
 
 One Worker serves **both** the SPA and the Citybus relay, on the same origin — so
-there is no cross-origin request and no relay URL to configure. Details:
-**[docs/04-deploy-private-repo.md](docs/04-deploy-private-repo.md)**.
+there is no cross-origin request and no relay URL to configure.
 
 | Cloudflare setting | Value |
 |---|---|
@@ -97,7 +97,7 @@ there is no cross-origin request and no relay URL to configure. Details:
 
 | Route | Serves |
 |---|---|
-| `/__relay?url=…` | allowlisted, edge-cached proxy (Citybus needs it — see `docs/01`) |
+| `/__relay?url=…` | allowlisted, edge-cached proxy (Citybus sends no CORS header) |
 | `/api/stop-eta?stop=&routes=` | one Citybus stop, every route, batched server-side |
 | everything else | static assets with SPA fallback |
 

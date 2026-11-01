@@ -2,7 +2,7 @@
  * The normalized model. Every operator feed is squashed into these types so the
  * UI never branches on "which API did this come from".
  *
- * Design rules (see docs/00-stack-decision.md):
+ * Design rules:
  *  - A "pin" is (service x stop x direction) — never a bare stop.
  *  - `null` ETA is NOT zero minutes. Missing predictions are modelled explicitly.
  *  - ETA timestamps stay absolute ISO-8601 with +08:00; countdowns are derived at

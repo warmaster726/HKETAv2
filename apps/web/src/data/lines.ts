@@ -24,6 +24,12 @@ export interface LineGroup {
   key: string;
   service: ServiceRef;
   operator: Operator;
+  /**
+   * The exact pole this line was published at. At a busy kerb one operator runs several
+   * poles a few metres apart, so a pin must remember the right one — pinning the nearest
+   * pole would show "no prediction" for a bus that is arriving at the one next door.
+   */
+  stop: StopRef;
   destination: LocalizedNames | null;
   /** Sorted, soonest first. Empty means "listed, but no prediction right now". */
   arrivals: Arrival[];
@@ -63,6 +69,7 @@ function groupArrivals(arrivals: Arrival[]): LineGroup[] {
       key,
       service: first.service,
       operator: first.service.operator,
+      stop: first.stop,
       destination: first.destination.en || first.destination.tc ? first.destination : null,
       arrivals: sorted,
       state: bestState(sorted),
@@ -194,6 +201,7 @@ async function fetchStopLines(
             key,
             service,
             operator: "CTB" as const,
+            stop: { operator: "CTB", stopId: stop.stopId },
             destination: end ? names(end[0], end[1], end[2] || null) : null,
             arrivals: [],
             state: "no-signal" as const,
@@ -213,10 +221,11 @@ export async function fetchClusterLines(
   index: StopIndex,
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
+  // Every pole at this kerb: one operator can run several a few metres apart and each
+  // serves different routes (see StopCluster.poles).
+  const poles = cluster.poles?.length ? cluster.poles : cluster.members;
   const perMember = await Promise.all(
-    cluster.members.map((member) =>
-      fetchStopLines(member, index, signal).catch(() => [] as LineGroup[]),
-    ),
+    poles.map((pole) => fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[])),
   );
 
   // The same route can serve two members of one cluster; keep the soonest copy.
