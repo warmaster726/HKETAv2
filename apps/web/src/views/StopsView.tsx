@@ -1,4 +1,5 @@
 import { stopKind, stopNameBase, type StopCluster } from "@hkbus/core";
+import type { LocationSource, LocationStatus } from "../data/location.js";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
 import {
   displayName,
@@ -7,8 +8,8 @@ import {
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  clusterTitle,
   duplicatedNames,
-  stopLabel,
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
@@ -32,9 +33,11 @@ export function StopsView({
   loading,
   error,
   position,
+  locationStatus,
   onLocate,
-  locating,
+  onUseDefault,
   locateError,
+  waitingForFix,
   pinRows,
   savedCount,
   onRemovePin,
@@ -46,10 +49,12 @@ export function StopsView({
   clusters: StopCluster[];
   loading: boolean;
   error: unknown | null;
-  position: { label: string; source: "default" | "gps" };
+  position: { label: string; source: LocationSource; accuracyM?: number };
+  locationStatus: LocationStatus;
   onLocate: () => void;
-  locating: boolean;
+  onUseDefault: () => void;
   locateError: string | null;
+  waitingForFix: boolean;
   pinRows: PinRow[];
   savedCount: number;
   onRemovePin: (pinId: string) => void;
@@ -60,30 +65,56 @@ export function StopsView({
 }) {
   const busStops = clusters.filter((cluster) => !isMinibusStop(cluster));
   const minibusStops = clusters.filter(isMinibusStop);
-
+  const locating = locationStatus === "locating";
+  const usingFallback = position.source === "default";
+  const heading = usingFallback
+    ? "Default location"
+    : position.source === "cached"
+      ? "Last known location"
+      : "My location";
 
   return (
     <div className="space-y-4">
       <Card className="p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-faint">
-              {position.source === "gps" ? "My location" : "Default location"}
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+              {locating && (
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
+                />
+              )}
+              {locating ? "Finding your location" : heading}
             </p>
-            <p className="mt-0.5 truncate text-[15px] font-semibold">{position.label}</p>
+            <p className="mt-0.5 truncate text-[15px] font-semibold">
+              {locating && usingFallback ? "Asking your device…" : position.label}
+            </p>
           </div>
           <button
             type="button"
             onClick={onLocate}
             disabled={locating}
-            className="shrink-0 rounded-lg bg-accent px-3 py-2 text-[13px] font-semibold text-accent-contrast transition-opacity hover:opacity-90 disabled:opacity-50"
+            aria-label={locating ? "Finding your location" : "Update my location"}
+            className="shrink-0 rounded-lg border border-border bg-raised px-3 py-2 text-[13px] font-semibold text-accent transition-opacity hover:bg-sunken disabled:opacity-50"
           >
-            {locating ? "Locating…" : "Use my location"}
+            {locating ? "Locating…" : "Update"}
           </button>
         </div>
 
         {locateError && (
-          <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs font-medium text-warn">{locateError}</p>
+          <div className="mt-3 rounded-lg bg-warn-soft px-3 py-2">
+            <p className="text-xs font-medium text-warn">{locateError}</p>
+            {usingFallback ? (
+              <button
+                type="button"
+                onClick={onUseDefault}
+                className="mt-1.5 text-xs font-semibold text-warn underline underline-offset-2"
+              >
+                Keep the default stop and browse from there
+              </button>
+            ) : null}
+          </div>
         )}
 
         <dl className="mt-4 grid grid-cols-3 gap-2">
@@ -206,9 +237,8 @@ function StopGroup({
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold leading-tight">
-                  {stopLabel(cluster.name, {
-                    keepCode: ambiguous.has(stopNameBase(cluster.name)),
-                  }) || "Unnamed stop"}
+                  {clusterTitle(cluster, ambiguous.has(stopNameBase(cluster.name))) ||
+                    "Unnamed stop"}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {cluster.operators.map((op) => (

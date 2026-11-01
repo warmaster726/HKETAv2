@@ -30,6 +30,7 @@ export {
   haversineMeters,
   nearestStops,
   selectNearbyStops,
+  poleCodeOf,
   stopKind,
   stopNameBase,
   type NearbyStop,

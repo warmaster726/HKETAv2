@@ -7,7 +7,7 @@ import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapte
 import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
-import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops, stopNameBase, stopKind } from "../src/geo.js";
+import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops, poleCodeOf, stopNameBase, stopKind } from "../src/geo.js";
 import { searchRoutes, searchStops } from "../src/search.js";
 
 const fixture = (name: string): unknown =>
@@ -540,4 +540,25 @@ test("searchStops returns one row per stop, not one per pole", () => {
     hits.some((h) => stopKind(h.cluster) === "minibus"),
     "the minibus stop is listed separately",
   );
+});
+
+test("poleCodeOf splits the operator's code from the name, and leaves real brackets alone", () => {
+  assert.deepEqual(poleCodeOf({ en: "SOY STREET MONG KOK (MK515)", tc: "" }), {
+    name: "SOY STREET MONG KOK",
+    code: "MK515",
+  });
+  assert.deepEqual(poleCodeOf({ en: "HIU YAN ESTATE (KT512a)", tc: "" }), {
+    name: "HIU YAN ESTATE",
+    code: "KT512a",
+  });
+  assert.deepEqual(poleCodeOf({ en: "STAR FERRY, HARBOUR CITY - YT914", tc: "" }), {
+    name: "STAR FERRY, HARBOUR CITY",
+    code: "YT914",
+  });
+  // Bracketed words are part of the name, not a pole code.
+  assert.deepEqual(poleCodeOf({ en: "TSZ WAN SHAN (CENTRAL)", tc: "" }), {
+    name: "TSZ WAN SHAN (CENTRAL)",
+    code: null,
+  });
+  assert.equal(stopNameBase({ en: "HIU YAN ESTATE (KT512a)", tc: "" }), "HIU YAN ESTATE");
 });
