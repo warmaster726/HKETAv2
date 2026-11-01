@@ -65,6 +65,11 @@ time from the same Deploy keys page. `.ssh-local/` and `.push-remote` are both i
 
 ---
 
+> **Private repo?** Cloudflare's Git integration clones via its own GitHub App and
+> frequently fails on private repos. Use **[04-deploy-private-repo.md](04-deploy-private-repo.md)**
+> instead — GitHub Actions builds and uploads, so Cloudflare never clones. The Git
+> integration below still works if you grant the app access to the repo.
+
 ## Part 2 — Deploy the web app to Cloudflare
 
 Cloudflare Pages is the right target: it's a static build, so it's free, global, and
