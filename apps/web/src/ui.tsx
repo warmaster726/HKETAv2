@@ -53,7 +53,16 @@ export function englishName(n: LocalizedNames | null | undefined): string {
  * clean UI. Title-case a string only when it has no lowercase letters at all, so
  * properly-cased names from Citybus and the minibus feed are left untouched.
  */
-const TITLE_CASE_EXCEPTIONS = new Set(["MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "NWFB", "CTB", "GMB"]);
+const TITLE_CASE_EXCEPTIONS = new Set(["MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "NWFB", "CTB", "GMB", "BBI"]);
+
+/**
+ * Codes and acronyms inside an otherwise shouted name: "YT100", "HZMB", "BBI".
+ * Four letters or more, so ordinary words like "TSZ" (Tsz Wan Shan) still get
+ * title-cased — the short all-caps acronyms are listed explicitly above.
+ */
+function looksLikeCode(word: string): boolean {
+  return /\d/.test(word) || (word.length >= 4 && !/[aeiou]/.test(word.toLowerCase()));
+}
 
 export function displayName(name: string | null | undefined): string {
   if (!name) return "—";
@@ -62,9 +71,22 @@ export function displayName(name: string | null | undefined): string {
     .toLowerCase()
     .replace(/\b[\p{L}][\p{L}'’.]*/gu, (word) => {
       const upper = word.toUpperCase();
-      if (TITLE_CASE_EXCEPTIONS.has(upper)) return upper;
+      if (TITLE_CASE_EXCEPTIONS.has(upper) || looksLikeCode(word)) return upper;
       return word.charAt(0).toUpperCase() + word.slice(1);
     });
+}
+
+/* ----------------------------------------------------------------- distance --- */
+
+/**
+ * Metres up close, kilometres once it stops being a walk. Search results can be on
+ * the other side of the harbour, so "18420 m away" would be useless.
+ */
+export function distanceLabel(metres: number): string {
+  if (!Number.isFinite(metres)) return "—";
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  if (metres < 10_000) return `${(metres / 1000).toFixed(1)} km`;
+  return `${Math.round(metres / 1000)} km`;
 }
 
 /* --------------------------------------------------------------------- time --- */
@@ -91,16 +113,22 @@ export interface EtaDisplay {
 /**
  * Turn an arrival into display text.
  *
- * Timetable-derived rows (state "scheduled") are shown as "Expected 23:05" and never
- * as a countdown — a schedule must not look like a live prediction.
+ * Scheduled data is ALWAYS shown — hiding it made the stop look emptier than it is —
+ * but a timetable time must never wear a prediction's clothes. So:
+ *   live      -> "6 min"  + clock time          (green/neutral, monospaced countdown)
+ *   scheduled -> "23:45"  + "Scheduled" label   (amber; no countdown is ever computed)
+ *   unknown   -> "No prediction"                (muted)
  */
 export function etaDisplay(arrival: Arrival | null, now: number): EtaDisplay {
   if (!arrival || !arrival.etaIso) {
+    if (arrival?.state === "suspended") {
+      return { primary: "Suspended", secondary: null, tone: "muted" };
+    }
     return { primary: "No prediction", secondary: null, tone: "muted" };
   }
 
   if (arrival.state === "scheduled") {
-    return { primary: `Expected ${clockOf(arrival.etaIso)}`, secondary: "scheduled", tone: "scheduled" };
+    return { primary: clockOf(arrival.etaIso), secondary: "Scheduled", tone: "scheduled" };
   }
 
   const minutes = minutesUntil(arrival.etaIso, new Date(now));
@@ -111,4 +139,41 @@ export function etaDisplay(arrival: Arrival | null, now: number): EtaDisplay {
     secondary: clockOf(arrival.etaIso),
     tone: "live",
   };
+}
+
+/* --------------------------------------------------------------------- tones --- */
+
+export interface ToneClasses {
+  /** Countdown / primary number. */
+  text: string;
+  /** Supporting line under it. */
+  sub: string;
+}
+
+/**
+ * One place decides how "live" and "scheduled" look, so the distinction is identical
+ * on the stop list, the saved lines and inside an expanded line.
+ * Colour alone is not the only cue: scheduled rows also say "Scheduled"/"Timetable",
+ * because ~1 in 12 men cannot rely on hue.
+ */
+export const TONE_CLASSES: Record<EtaDisplay["tone"], ToneClasses> = {
+  live: { text: "text-text", sub: "text-faint" },
+  scheduled: { text: "text-warn", sub: "text-warn" },
+  muted: { text: "text-faint", sub: "text-faint" },
+};
+
+export function toneClasses(tone: EtaDisplay["tone"]): ToneClasses {
+  return TONE_CLASSES[tone];
+}
+
+/**
+ * Operator remarks worth showing: "Final Bus" / "最後班次" tells you this is the last
+ * departure of the night, which changes whether you run for it. "Scheduled Bus" is
+ * dropped because the amber state already says that.
+ */
+export function remarkTag(arrival: Arrival | null | undefined): string | null {
+  const en = arrival?.remark?.en?.trim();
+  if (!en) return null;
+  if (/schedul/i.test(en)) return null;
+  return en;
 }

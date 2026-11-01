@@ -7,11 +7,14 @@ import { Card, Chevron } from "../components.js";
 import {
   clockOf,
   displayName,
+  distanceLabel,
   etaDisplay,
   OPERATOR_NAME,
+  remarkTag,
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  toneClasses,
 } from "../ui.js";
 
 const POLL_MS = 30_000;
@@ -21,8 +24,6 @@ export function StopDetailView({
   cluster,
   index,
   now,
-  realtimeOnly,
-  onToggleRealtime,
   onBack,
   hasPin,
   pinIdFor,
@@ -31,8 +32,6 @@ export function StopDetailView({
   cluster: StopCluster;
   index: StopIndex;
   now: number;
-  realtimeOnly: boolean;
-  onToggleRealtime: () => void;
   onBack: () => void;
   hasPin: (pinId: string) => boolean;
   pinIdFor: (line: LineGroup) => string;
@@ -56,10 +55,6 @@ export function StopDetailView({
     });
   }, []);
 
-  const hiddenScheduled = lines.reduce(
-    (n, line) => n + line.arrivals.filter((a) => a.state === "scheduled").length,
-    0,
-  );
   const updated = dataUpdatedAt
     ? new Date(dataUpdatedAt).toLocaleTimeString("en-GB", {
         hour: "2-digit",
@@ -71,12 +66,12 @@ export function StopDetailView({
   return (
     <div className="space-y-4">
       <Card>
-        <div className="flex items-start gap-2 p-4">
+        <div className="flex items-start gap-2 p-4 pb-0">
           <button
             type="button"
             onClick={onBack}
             aria-label="Back to nearby stops"
-            className="-ml-1 mt-0.5 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
+            className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
           >
             <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12.5 4.5 7 10l5.5 5.5" />
@@ -85,52 +80,19 @@ export function StopDetailView({
           </button>
         </div>
 
-        <div className="-mt-1 px-4 pb-4">
+        <div className="px-4 pb-4 pt-1">
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
-            {cluster.name.en || cluster.name.tc || "Unnamed stop"}
+            {displayName(cluster.name.en || cluster.name.tc) || "Unnamed stop"}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {cluster.operators.map((op) => (
               <OperatorBadge key={op} operator={op} />
             ))}
             <span className="font-mono text-[11px] tabular-nums text-faint">
-              {Math.round(cluster.distanceM)} m away
+              {distanceLabel(cluster.distanceM)} away
             </span>
             {updated && <span className="text-[11px] text-faint">· updated {updated}</span>}
           </div>
-
-          <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Prediction filter">
-            <button
-              type="button"
-              onClick={realtimeOnly ? undefined : onToggleRealtime}
-              aria-pressed={realtimeOnly}
-              className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                realtimeOnly
-                  ? "border-live/40 bg-live-soft text-live"
-                  : "border-border bg-raised text-muted hover:text-text"
-              }`}
-            >
-              Live predictions only
-            </button>
-            <button
-              type="button"
-              onClick={realtimeOnly ? onToggleRealtime : undefined}
-              aria-pressed={!realtimeOnly}
-              className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
-                !realtimeOnly
-                  ? "border-warn/40 bg-warn-soft text-warn"
-                  : "border-border bg-raised text-muted hover:text-text"
-              }`}
-            >
-              Include scheduled
-            </button>
-          </div>
-          {realtimeOnly && hiddenScheduled > 0 && (
-            <p className="mt-2 text-[11px] text-faint">
-              {hiddenScheduled} scheduled {hiddenScheduled === 1 ? "time" : "times"} hidden — these come from the
-              timetable, not from vehicle tracking.
-            </p>
-          )}
         </div>
       </Card>
 
@@ -140,6 +102,19 @@ export function StopDetailView({
           <span className="shrink-0 text-xs text-faint">
             {isLoading ? "Loading…" : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
           </span>
+        </div>
+
+        {/* Both kinds of time are always shown; this legend is what separates them. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-sunken px-4 py-2 text-[11px] text-muted">
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-live" />
+            Live prediction
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warn" />
+            Scheduled (timetable)
+          </span>
+          <span className="text-faint">Tap a line for later departures</span>
         </div>
 
         {isError && <p className="px-4 py-4 text-sm text-danger">Could not load arrivals for this stop.</p>}
@@ -158,13 +133,11 @@ export function StopDetailView({
                 onToggle={() => toggle(line.key)}
                 pinned={hasPin(pinIdFor(line))}
                 onPin={() => onTogglePin(line)}
-                realtimeOnly={realtimeOnly}
               />
             </li>
           ))}
         </ul>
       </Card>
-
     </div>
   );
 }
@@ -178,7 +151,6 @@ function LineRow({
   onToggle,
   pinned,
   onPin,
-  realtimeOnly,
 }: {
   line: LineGroup;
   now: number;
@@ -186,13 +158,13 @@ function LineRow({
   onToggle: () => void;
   pinned: boolean;
   onPin: () => void;
-  realtimeOnly: boolean;
 }) {
-  const visible = realtimeOnly ? line.arrivals.filter((a) => a.state !== "scheduled") : line.arrivals;
-  const hiddenScheduled = line.arrivals.length - visible.length;
-  const first = visible[0] ?? null;
+  const arrivals = line.arrivals;
+  const first = arrivals[0] ?? null;
   const display = etaDisplay(first, now);
-  const later = visible.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
+  const tone = toneClasses(display.tone);
+  const later = arrivals.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
+  const firstRemark = remarkTag(first);
 
   return (
     <div>
@@ -211,22 +183,29 @@ function LineRow({
               {displayName(line.destination?.en || line.destination?.tc)}
             </p>
             <p className="mt-0.5 truncate text-[11px] text-faint">
+              {firstRemark && <span className="font-medium text-warn">{firstRemark} · </span>}
               {OPERATOR_NAME[line.operator]}
-              {later.length > 0 && ` · then ${later.map((a) => clockOf(a.etaIso!)).join(", ")}`}
-              {visible.length === 0 && hiddenScheduled > 0 && " · scheduled only"}
+              {later.length > 0 && (
+                <>
+                  {" · then "}
+                  {later.map((a, i) => (
+                    <span
+                      key={`${a.etaIso}-${i}`}
+                      className={a.state === "scheduled" ? "font-medium text-warn" : undefined}
+                    >
+                      {i > 0 ? ", " : ""}
+                      {clockOf(a.etaIso!)}
+                    </span>
+                  ))}
+                </>
+              )}
             </p>
           </div>
 
           <div className="shrink-0 text-right">
-            <p
-              className={`font-mono text-[15px] font-semibold leading-none tabular-nums ${
-                display.tone === "live" ? "text-text" : display.tone === "scheduled" ? "text-warn" : "text-faint"
-              }`}
-            >
-              {display.primary}
-            </p>
+            <p className={`num text-[15px] font-semibold leading-none ${tone.text}`}>{display.primary}</p>
             {display.secondary && (
-              <p className="mt-1 font-mono text-[11px] tabular-nums text-faint">{display.secondary}</p>
+              <p className={`num mt-1 text-[11px] ${tone.sub}`}>{display.secondary}</p>
             )}
           </div>
 
@@ -249,21 +228,18 @@ function LineRow({
 
       {expanded && (
         <div className="border-t border-border bg-sunken px-4 py-3">
-          {visible.length === 0 ? (
-            <p className="text-[13px] text-muted">
-              No live prediction for this line right now
-              {hiddenScheduled > 0 ? ` — ${hiddenScheduled} scheduled ${hiddenScheduled === 1 ? "time" : "times"} hidden.` : "."}
-            </p>
+          {arrivals.length === 0 ? (
+            <p className="text-[13px] text-muted">No prediction for this line right now.</p>
           ) : (
             <ul className="space-y-1.5">
-              {visible.slice(0, MAX_LISTED_DEPARTURES).map((arrival, i) => (
+              {arrivals.slice(0, MAX_LISTED_DEPARTURES).map((arrival, i) => (
                 <DepartureRow key={`${arrival.etaIso}-${i}`} arrival={arrival} index={i} now={now} />
               ))}
             </ul>
           )}
-          {visible.length > MAX_LISTED_DEPARTURES && (
+          {arrivals.length > MAX_LISTED_DEPARTURES && (
             <p className="mt-2 text-[11px] text-faint">
-              +{visible.length - MAX_LISTED_DEPARTURES} more later
+              +{arrivals.length - MAX_LISTED_DEPARTURES} more later
             </p>
           )}
         </div>
@@ -274,22 +250,24 @@ function LineRow({
 
 function DepartureRow({ arrival, index, now }: { arrival: Arrival; index: number; now: number }) {
   const display = etaDisplay(arrival, now);
+  const tone = toneClasses(display.tone);
   const ordinal = ["Next", "Then", "3rd", "4th", "5th"][index] ?? `${index + 1}th`;
+  const scheduled = arrival.state === "scheduled";
+
   return (
     <li className="flex items-center gap-3 text-[13px]">
       <span className="w-10 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-faint">
         {ordinal}
       </span>
-      <span
-        className={`min-w-0 flex-1 font-mono tabular-nums ${
-          display.tone === "scheduled" ? "text-warn" : display.tone === "live" ? "text-text" : "text-faint"
-        }`}
-      >
+      <span className={`num min-w-0 flex-1 ${tone.text}`}>
         {display.primary}
-        {display.tone === "scheduled" && <span className="ml-1 text-[11px] text-faint">(timetable)</span>}
+        {scheduled && <span className="ml-1.5 text-[11px] font-medium">· scheduled</span>}
       </span>
-      <span className="shrink-0 font-mono text-[12px] tabular-nums text-faint">
-        {arrival.etaIso ? clockOf(arrival.etaIso) : "—"}
+      <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
+        {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}
+        {remarkTag(arrival) && (
+          <span className="ml-1.5 font-medium text-warn">{remarkTag(arrival)!.toLowerCase()}</span>
+        )}
       </span>
     </li>
   );

@@ -8,6 +8,7 @@ import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapter
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
 import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops } from "../src/geo.js";
+import { searchStops } from "../src/search.js";
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)), "utf8"));
@@ -322,4 +323,36 @@ test("clusterNearbyStops honours maxClusters", () => {
   }));
   const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 5000, maxClusters: 4 });
   assert.equal(clusters.length, 4);
+});
+
+/* ---------------------------------------------------------------- searchStops */
+
+test("searchStops ranks a prefix match above a substring match", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "a", name: { en: "Man Yiu Street", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
+    { operator: "KMB" as const, stopId: "b", name: { en: "Central Ferry Piers", tc: "", sc: null }, lat: 22.2852, lng: 114.1596 },
+  ];
+  const hits = searchStops(stops, "central", { lat: 22.2863, lng: 114.1597 });
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]!.cluster.name.en, "Central Ferry Piers");
+});
+
+test("searchStops matches the Chinese name and merges same-kerb operators", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "a", name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null }, lat: 22.2975, lng: 114.1722 },
+    { operator: "CTB" as const, stopId: "b", name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null }, lat: 22.29752, lng: 114.17221 },
+  ];
+  const hits = searchStops(stops, "尖沙咀", { lat: 22.2863, lng: 114.1597 });
+  assert.equal(hits.length, 1, "one row for the shared pole, not two");
+  assert.deepEqual([...hits[0]!.cluster.operators].sort(), ["CTB", "KMB"]);
+  assert.ok(hits[0]!.cluster.distanceM > 1000, "distance is measured from the user, not the stop");
+});
+
+test("searchStops returns nothing for an empty or unmatched query", () => {
+  const stops = [
+    { operator: "GMB" as const, stopId: "a", name: { en: "Hollywood Road", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
+  ];
+  assert.equal(searchStops(stops, "   ", { lat: 22.2863, lng: 114.1597 }).length, 0);
+  assert.equal(searchStops(stops, "zzz", { lat: 22.2863, lng: 114.1597 }).length, 0);
+  assert.equal(searchStops(stops, "road", { lat: 22.2863, lng: 114.1597 }).length, 1, "mid-word match works");
 });

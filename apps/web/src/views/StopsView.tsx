@@ -1,6 +1,14 @@
 import type { StopCluster } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, Stat } from "../components.js";
-import { displayName, OperatorBadge, RouteBadge, routeLabel } from "../ui.js";
+import {
+  displayName,
+  distanceLabel,
+  etaDisplay,
+  OperatorBadge,
+  RouteBadge,
+  routeLabel,
+  toneClasses,
+} from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
 
 export interface PinRow {
@@ -75,8 +83,8 @@ export function StopsView({
           <SectionHeader title="Saved lines" hint={`${pinRows.length}`} />
           <ul className="divide-y divide-border">
             {pinRows.map(({ pinId, line, stopName, loading: pinLoading }) => {
-              const first = line?.arrivals[0] ?? null;
-              const minutes = first?.etaIso ? etaMinutes(first.etaIso, now) : null;
+              const display = etaDisplay(line?.arrivals[0] ?? null, now);
+              const tone = toneClasses(display.tone);
               return (
                 <li key={pinId} className="flex items-center gap-3 px-4 py-2.5">
                   {line ? (
@@ -90,8 +98,13 @@ export function StopsView({
                     </p>
                     <p className="truncate text-xs text-faint">{displayName(stopName)}</p>
                   </div>
-                  <span className="shrink-0 font-mono text-[15px] font-semibold tabular-nums">
-                    {pinLoading ? "…" : minutes === null ? "—" : minutes <= 0 ? "Due" : `${minutes} min`}
+                  <span className="shrink-0 text-right">
+                    <span className={`num block text-[15px] font-semibold leading-none ${tone.text}`}>
+                      {pinLoading ? "…" : display.primary}
+                    </span>
+                    {!pinLoading && display.secondary && (
+                      <span className={`num mt-1 block text-[11px] ${tone.sub}`}>{display.secondary}</span>
+                    )}
                   </span>
                   <button
                     type="button"
@@ -141,8 +154,8 @@ export function StopsView({
                     {cluster.operators.map((op) => (
                       <OperatorBadge key={op} operator={op} compact />
                     ))}
-                    <span className="font-mono text-[11px] tabular-nums text-faint">
-                      {Math.round(cluster.distanceM)} m
+                    <span className="num text-[11px] text-faint">
+                      {distanceLabel(cluster.distanceM)}
                     </span>
                   </div>
                 </div>
@@ -154,12 +167,6 @@ export function StopsView({
       </Card>
     </div>
   );
-}
-
-function etaMinutes(iso: string, now: number): number | null {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return null;
-  return Math.round((t - now) / 60000);
 }
 
 function englishOf(line: LineGroup): string {
