@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -152,8 +153,29 @@ function devRelayPlugin(): Plugin {
   };
 }
 
+/**
+ * Cache key for the stop directory: a hash of its CONTENT.
+ *
+ * `data/stops.index.json` keeps a stable filename but its bytes change whenever the
+ * index is rebuilt, and Cloudflare serves assets with `max-age=86400`. A browser — or an
+ * edge node — that fetched the file before a rebuild therefore keeps handing back the
+ * old copy for a day, which is exactly how a v2 payload outlived the v3 build and left
+ * the UI showing "version 2, but this build needs version 3".
+ *
+ * Hashing the bytes means the URL changes if and only if the data changes, so the
+ * Worker can mark the response `immutable` and stale copies can never be picked up.
+ */
+const INDEX_TAG = (() => {
+  try {
+    return createHash("sha256").update(readFileSync(DATA_FILE)).digest("hex").slice(0, 12);
+  } catch {
+    return "missing";
+  }
+})();
+
 export default defineConfig({
   plugins: [react(), tailwindcss(), stopIndexPlugin(), devRelayPlugin()],
+  define: { __INDEX_TAG__: JSON.stringify(INDEX_TAG) },
   server: {
     // Bind all interfaces so the sandbox preview proxy can reach the dev server.
     host: "0.0.0.0",

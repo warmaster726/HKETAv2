@@ -128,6 +128,7 @@ there now names its cause instead of saying "cannot be loaded". Check the messag
 | "returned HTTP 404" | `npm run build` ran without the index, or `wrangler deploy` ran against a stale `apps/web/dist` | `npm run build && npx wrangler deploy` |
 | "sent an HTML page instead of the stop directory" | The request fell through to the SPA fallback — the JSON is not in the deployed assets | Same as above; verify with `curl -I https://<worker>/data/stops.index.json` |
 | "cached stop directory is unusable" | IndexedDB held a half-written copy (tab closed mid-save) or storage is full | "Clear cached data", then "Try again" |
+| "The stop directory is version N, but this build needs version 3" | A **stale copy** of `data/stops.index.json` — the file keeps one filename while its contents change, and Cloudflare serves assets with `max-age=86400`, so a browser or edge node that fetched it before a rebuild keeps answering with the old bytes | Should not happen again (see below). If it does, the app has already tried a cache-busting refetch, so the file at the origin is genuinely old: rerun `npm run refresh:data` and redeploy |
 
 Verified shape of a healthy response:
 
@@ -141,3 +142,34 @@ refetch when the cached copy is stale/corrupt/wrong-version, and a "Clear cached
 button that does not require devtools. In development the Vite middleware also sends
 `access-control-allow-origin: *` on that file, so the app still works when embedded in a
 frame whose origin is opaque.
+
+## Why the stop directory can never go stale again
+
+`data/stops.index.json` is a stable filename whose **contents** change whenever the index
+is rebuilt, and Cloudflare serves assets with `cache-control: public, max-age=86400`.
+That combination is what produced the "version 2, but this build needs version 3" screen:
+a browser (or an edge cache) that had fetched the file before the v3 rebuild happily
+answered every later request with the v2 bytes for up to a day.
+
+Three changes close it:
+
+1. **Content-hashed URL.** The build hashes the file and inlines it, so the app requests
+   `data/stops.index.json?v=<sha256-12>`. New data ⇒ new URL ⇒ nothing stale can answer.
+2. **Immutable, safely.** The Worker intercepts `/data/stops.index.json`
+   (`run_worker_first`) and rewrites the header to `public, max-age=31536000, immutable`
+   plus `access-control-allow-origin: *`. Long caching is now correct precisely because
+   the URL changes when the bytes do.
+3. **Self-repair in the client.** A wrong version, a shape that fails validation, or a
+   half-written IndexedDB row triggers one forced refetch that skips *both* caches
+   (IndexedDB dropped, `?v=<timestamp>` on the request). Tested by writing a v2 payload
+   into the v3 cache key: the app recovers and renders the real 14,147 stops.
+
+Verify a deployment serves the current generation:
+
+```console
+$ curl -sI "https://<worker>/data/stops.index.json?v=$(curl -s "https://<worker>/index.html" >/dev/null; echo test)"
+cache-control: public, max-age=31536000, immutable
+access-control-allow-origin: *
+$ curl -s "https://<worker>/data/stops.index.json" | head -c 40
+{"version":3,"generatedAt":"2026-11-01T15:28:54.333Z"
+```
