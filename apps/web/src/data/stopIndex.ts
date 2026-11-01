@@ -62,6 +62,20 @@ export interface StopIndex {
 
 const TTL = 12 * 60 * 60 * 1000;
 const CACHE_KEY = "stops:index:v3";
+const INDEX_PATH = "/data/stops.index.json";
+const INDEX_VERSION = 3;
+
+/**
+ * The index keeps a stable filename, so its URL carries a hash of its contents.
+ *
+ * Without this, a browser (or a Cloudflare edge node) that fetched the file before an
+ * index rebuild keeps serving the old bytes for up to 24 h — the app then rejects a v2
+ * payload inside a v3 build and the screen dies. Because the tag changes with the data,
+ * the Worker can mark the response `immutable` safely.
+ */
+function indexUrl(bust?: string): string {
+  return `${INDEX_PATH}?v=${bust ?? __INDEX_TAG__}`;
+}
 
 function expand(raw: RawStop): StopInfo {
   return {
@@ -91,43 +105,53 @@ function isUsable(raw: RawIndex | undefined | null): raw is RawIndex {
   );
 }
 
+/**
+ * Read the directory, either from the cache or from the network.
+ *
+ * `fresh` skips BOTH caches: it drops the IndexedDB copy and appends a timestamp so an
+ * HTTP cache entry keyed on an older `?v=` cannot answer.
+ */
+async function readIndex(signal: AbortSignal | undefined, fresh: boolean): Promise<RawIndex> {
+  if (fresh) {
+    await clearStopIndexCache();
+    return getStaticJson<RawIndex>(indexUrl(String(Date.now())), signal);
+  }
+  return cachedJson<RawIndex>(
+    CACHE_KEY,
+    TTL,
+    () => getStaticJson<RawIndex>(indexUrl(), signal),
+    signal,
+  );
+}
+
 export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
-  const load = () =>
-    cachedJson<RawIndex>(
-      CACHE_KEY,
-      TTL,
-      () => getStaticJson<RawIndex>("/data/stops.index.json", signal),
-      signal,
-    );
+  const problem = (raw: RawIndex | null | undefined): string | null => {
+    if (!isUsable(raw)) return "unusable";
+    if (raw.version !== INDEX_VERSION) return `version ${raw.version}`;
+    return null;
+  };
 
-  let raw = await load();
+  let raw = await readIndex(signal, false);
 
-  // An index written by an older build — or a half-written one from a tab that was
-  // closed mid-save — can survive in IndexedDB. Clear it and try once more rather
-  // than failing the whole screen.
-  if (!isUsable(raw)) {
-    await clearStopIndexCache();
-    raw = await load();
-  }
+  // A stale or half-written copy can survive in IndexedDB, and an HTTP cache can hold
+  // an older payload. One forced, cache-busting refetch fixes both without the user
+  // having to do anything.
+  if (problem(raw)) raw = await readIndex(signal, true);
 
-  if (!isUsable(raw)) {
+  const remaining = problem(raw);
+  if (remaining === "unusable") {
     throw new DataLoadError(
-      "The cached stop directory is unusable and could not be replaced.",
+      "The stop directory is damaged and could not be replaced.",
       "Storage may be full or blocked. Try 'Clear cached data'; if that fails, close other tabs of this app and reload.",
-      "/data/stops.index.json",
+      INDEX_PATH,
     );
   }
-
-  if (raw.version !== 3) {
-    await clearStopIndexCache();
-    raw = await load();
-    if (raw.version !== 3) {
-      throw new DataLoadError(
-        `The stop directory is version ${raw.version}, but this build needs version 3.`,
-        "The deployed data/stops.index.json is older than the app. Rebuild the index (npm run refresh:data) and redeploy.",
-        "/data/stops.index.json",
-      );
-    }
+  if (remaining) {
+    throw new DataLoadError(
+      `The stop directory is ${remaining}, but this build needs version ${INDEX_VERSION}.`,
+      `A fresh copy was fetched from ${INDEX_PATH} and is still ${remaining}, so the file deployed at that URL is older than the app. Rebuild it (npm run refresh:data) and redeploy.`,
+      INDEX_PATH,
+    );
   }
 
   return {

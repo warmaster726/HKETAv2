@@ -79,7 +79,8 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
-| The stop index is committed to git | It is a 2 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
+| The stop index is committed to git | It is a 3 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
+| The index URL carries a content hash | One stable filename plus `max-age=86400` let an old v2 file outlive a v3 build. The build inlines a sha256 of the file into `?v=`, so new data is a new URL, the Worker can mark it `immutable`, and a stale copy can never be served again. |
 
 ## Deployment
 
