@@ -2,7 +2,7 @@ name: CI
 
 # Tests and typecheck on every push.
 #
-# Deployment is handled by Cloudflare's Workers Builds (see docs/04), which runs
+# Deployment is handled by Cloudflare's Workers Builds, which runs
 #   Build command:  npm run build
 #   Deploy command: npx wrangler deploy
 # If you would rather deploy from GitHub Actions instead, use the manual

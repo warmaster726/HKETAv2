@@ -102,8 +102,18 @@ export interface StopCluster {
   lat: number;
   lng: number;
   distanceM: number;
-  /** One entry per operator serving this kerb. */
+  /** One entry per operator serving this kerb — used for display and pinning. */
   members: SelectedStop[];
+  /**
+   * EVERY stop within the kerb radius, not just one per operator.
+   *
+   * Operators publish one id per physical pole, and busy places have many poles a few
+   * metres apart: Tsim Sha Tsui (Star Ferry) has eight KMB poles within 40 m carrying
+   * 11 different routes between them (YT905 = HK1, YT907 = 5C/5P, YT910 = 7, …).
+   * Querying only the nearest pole per operator silently deleted 9 of those 11 routes.
+   * This is the list to fetch from; `members` is the list to display.
+   */
+  poles: SelectedStop[];
   operators: StopInfo["operator"][];
 }
 
@@ -118,9 +128,9 @@ export interface StopCluster {
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
   point: { lat: number; lng: number },
-  opts: { maxMeters?: number; withinM?: number; maxClusters?: number } = {},
+  opts: { maxMeters?: number; withinM?: number; maxClusters?: number; maxPoles?: number } = {},
 ): StopCluster[] {
-  const { maxMeters = 500, withinM = 40, maxClusters = 8 } = opts;
+  const { maxMeters = 500, withinM = 40, maxClusters = 8, maxPoles = 12 } = opts;
 
   const candidates: SelectedStop[] = [];
   for (const stop of stops) {
@@ -133,7 +143,12 @@ export function clusterNearbyStops(
   for (const stop of candidates) {
     const home = clusters.find((c) => haversineMeters(c, stop) <= withinM);
     if (home) {
-      // One member per operator — the closest, since candidates are sorted.
+      // Every pole is kept (candidates are distance-sorted, so this stays ordered),
+      // because each pole serves a different set of routes.
+      if (!home.poles.some((p) => p.operator === stop.operator && p.stopId === stop.stopId)) {
+        if (home.poles.length < maxPoles) home.poles.push(stop);
+      }
+      // One member per operator — the closest.
       if (!home.members.some((m) => m.operator === stop.operator)) {
         home.members.push(stop);
         home.operators.push(stop.operator);
@@ -148,6 +163,7 @@ export function clusterNearbyStops(
       lng: stop.lng,
       distanceM: stop.distanceM,
       members: [stop],
+      poles: [stop],
       operators: [stop.operator],
     });
   }

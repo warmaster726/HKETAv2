@@ -38,9 +38,37 @@ export function RouteBadge({ label, operator }: { label: string; operator: Opera
   );
 }
 
+/**
+ * Route codes are printed in capitals on every pole in Hong Kong ("5C", "N21A"), but
+ * the minibus feed sometimes emits them in lower case — normalise so the badge column
+ * reads as data, not as prose.
+ */
 export function routeLabel(service: { kind: string; route?: string; routeCode?: string | null }): string {
-  if (service.kind === "gmb") return service.routeCode ?? "—";
-  return service.route ?? "—";
+  const raw = service.kind === "gmb" ? service.routeCode : service.route;
+  return raw ? raw.toUpperCase() : "—";
+}
+
+/**
+ * One casing rule for operator remarks, which arrive as "Final Bus", "FINAL BUS" and
+ * "This route only operates on Monday…" from the same API on different days.
+ *
+ * A remark that is entirely capitalised (or Title Cased word by word) becomes a
+ * sentence; anything already written as a sentence is left untouched, so proper nouns
+ * inside it survive.
+ */
+export function sentenceCase(text: string | null | undefined): string {
+  const value = (text ?? "").trim();
+  if (!value) return "";
+
+  const words = value.split(/\s+/).filter((word) => /[A-Za-z]/.test(word));
+  if (words.length === 0) return value;
+
+  const shouted = words.every((word) => !/[a-z]/.test(word));
+  const titleCased = words.every((word) => /^[A-Z]/.test(word));
+  if (!shouted && !titleCased) return value;
+
+  const lowered = value.toLowerCase();
+  return lowered.charAt(0).toUpperCase() + lowered.slice(1);
 }
 
 export function englishName(n: LocalizedNames | null | undefined): string {
@@ -53,28 +81,55 @@ export function englishName(n: LocalizedNames | null | undefined): string {
  * clean UI. Title-case a string only when it has no lowercase letters at all, so
  * properly-cased names from Citybus and the minibus feed are left untouched.
  */
-const TITLE_CASE_EXCEPTIONS = new Set(["MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "NWFB", "CTB", "GMB", "BBI"]);
+const TITLE_CASE_EXCEPTIONS = new Set([
+  "MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "NWFB", "CTB", "GMB", "BBI",
+  "HK", "KLN", "NT", "TST", "HKCEC",
+]);
 
 /**
- * Codes and acronyms inside an otherwise shouted name: "YT100", "HZMB", "BBI".
- * Four letters or more, so ordinary words like "TSZ" (Tsz Wan Shan) still get
- * title-cased — the short all-caps acronyms are listed explicitly above.
+ * Tokens that must stay capitalised inside an otherwise shouted name:
+ *   "YT100", "SK950"  — contain digits
+ *   "H.K.U.S.T."      — dotted abbreviation
+ *   "HZMB", "BBI"     — no vowels, four letters or more
+ * Four letters or more, so ordinary words like "TSZ" (Tsz Wan Shan) are still
+ * title-cased; the short all-caps acronyms are listed explicitly above.
  */
 function looksLikeCode(word: string): boolean {
-  return /\d/.test(word) || (word.length >= 4 && !/[aeiou]/.test(word.toLowerCase()));
+  if (/\d/.test(word)) return true;
+  if (word.includes(".")) return true;
+  return word.length >= 4 && !/[aeiou]/.test(word.toLowerCase());
 }
 
 export function displayName(name: string | null | undefined): string {
   if (!name) return "—";
-  if (/[a-z]/.test(name)) return name;
-  return name
+
+  // Only rewrite names that are *shouting*. A few lower-case letters ("… and WONG TAI")
+  // must not exempt a name from the rule, so judge by the share of capital letters —
+  // which also leaves mixed-case names like "Clear Water Bay Road, near HKUST" alone.
+  const letters = name.replace(/[^A-Za-z]/g, "");
+  if (letters.length === 0) return name;
+  const capitals = (name.match(/[A-Z]/g) ?? []).length;
+  if (capitals / letters.length < 0.7) return name;
+
+  const titled = name
     .toLowerCase()
-    .replace(/\b[\p{L}][\p{L}'’.]*/gu, (word) => {
+    .replace(/\b[\p{L}\p{N}][\p{L}\p{N}'’.]*/gu, (word) => {
       const upper = word.toUpperCase();
       if (TITLE_CASE_EXCEPTIONS.has(upper) || looksLikeCode(word)) return upper;
       return word.charAt(0).toUpperCase() + word.slice(1);
     });
+
+  // Title case keeps conjunctions and prepositions small: "Mong Kok and Wong Tai",
+  // not "Mong Kok And Wong Tai" — but never the first word.
+  return titled
+    .split(" ")
+    .map((word, i) =>
+      i > 0 && MINOR_WORDS.has(word.toLowerCase()) ? word.toLowerCase() : word,
+    )
+    .join(" ");
 }
+
+const MINOR_WORDS = new Set(["and", "or", "of", "the", "to", "in", "on", "at", "for", "by"]);
 
 /* ----------------------------------------------------------------- distance --- */
 
@@ -103,7 +158,7 @@ export function clockOf(iso: string): string {
 }
 
 export interface EtaDisplay {
-  /** "4 min", "Due", "No prediction", "Expected 23:05" */
+  /** "4 min", "Due", "No prediction", "23:45" (scheduled), "Suspended" */
   primary: string;
   /** Optional supporting line, e.g. the clock time. */
   secondary: string | null;
@@ -176,4 +231,12 @@ export function remarkTag(arrival: Arrival | null | undefined): string | null {
   if (!en) return null;
   if (/schedul/i.test(en)) return null;
   return en;
+}
+
+/** "This route only operates on Mondays to Fridays (Except Public Holidays)" -> "This route only operates on Mon…" */
+export function ellipsize(text: string, max = 38): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }

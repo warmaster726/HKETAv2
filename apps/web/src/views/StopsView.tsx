@@ -18,6 +18,9 @@ export interface PinRow {
   loading: boolean;
 }
 
+/** Franchised buses and green minibuses are different worlds — keep them apart. */
+const isMinibusOnly = (cluster: StopCluster) => cluster.operators.every((op) => op === "GMB");
+
 export function StopsView({
   clusters,
   loading,
@@ -49,6 +52,9 @@ export function StopsView({
   onClearCache: () => void;
   now: number;
 }) {
+  const busStops = clusters.filter((cluster) => !isMinibusOnly(cluster));
+  const minibusStops = clusters.filter(isMinibusOnly);
+
   return (
     <div className="space-y-4">
       <Card className="p-4">
@@ -74,9 +80,9 @@ export function StopsView({
         )}
 
         <dl className="mt-4 grid grid-cols-3 gap-2">
-          <Stat label="Stops nearby" value={loading ? "—" : String(clusters.length)} />
+          <Stat label="Bus stops" value={loading ? "—" : String(busStops.length)} />
+          <Stat label="Minibus stops" value={loading ? "—" : String(minibusStops.length)} />
           <Stat label="Saved lines" value={String(savedCount)} />
-          <Stat label="Refresh" value="30s" />
         </dl>
       </Card>
 
@@ -96,7 +102,7 @@ export function StopsView({
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14px] font-semibold">
-                      {line ? displayName(englishOf(line)) : "—"}
+                      {line ? displayName(line.destination?.en || line.destination?.tc) : "—"}
                     </p>
                     <p className="truncate text-xs text-faint">{displayName(stopName)}</p>
                   </div>
@@ -124,48 +130,84 @@ export function StopsView({
         </Card>
       )}
 
-      <Card>
-        <SectionHeader title="Nearby stops" hint={clusters.length ? "Tap to see lines" : undefined} />
-
-        {error ? (
+      {error ? (
+        <Card>
+          <SectionHeader title="Nearby stops" />
           <LoadErrorCard error={error} onRetry={onRetry} onClearCache={onClearCache} />
-        ) : null}
-        {loading && !error && <p className="px-4 py-4 text-sm text-muted">Loading stops…</p>}
-        {!loading && !error && clusters.length === 0 && (
-          <p className="px-4 py-4 text-sm text-muted">No stops within 500 m.</p>
-        )}
-
-        <ul className="divide-y divide-border">
-          {clusters.map((cluster) => (
-            <li key={cluster.id}>
-              <button
-                type="button"
-                onClick={() => onSelect(cluster)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-sunken"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[15px] font-semibold leading-tight">
-                    {displayName(cluster.name.en || cluster.name.tc) || "Unnamed stop"}
-                  </p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    {cluster.operators.map((op) => (
-                      <OperatorBadge key={op} operator={op} compact />
-                    ))}
-                    <span className="num text-[11px] text-faint">
-                      {distanceLabel(cluster.distanceM)}
-                    </span>
-                  </div>
-                </div>
-                <Chevron />
-              </button>
-            </li>
-          ))}
-        </ul>
-      </Card>
+        </Card>
+      ) : (
+        <>
+          <StopGroup
+            title="Bus stops"
+            subtitle="KMB · LWB · Citybus"
+            clusters={busStops}
+            loading={loading}
+            onSelect={onSelect}
+          />
+          <StopGroup
+            title="Minibus stops"
+            subtitle="Green minibus"
+            clusters={minibusStops}
+            loading={loading}
+            onSelect={onSelect}
+          />
+          {!loading && clusters.length === 0 && (
+            <Card>
+              <SectionHeader title="Nearby stops" />
+              <p className="px-4 py-4 text-sm text-muted">No stops within 500 m.</p>
+            </Card>
+          )}
+        </>
+      )}
     </div>
   );
 }
 
-function englishOf(line: LineGroup): string {
-  return line.destination?.en || line.destination?.tc || "—";
+function StopGroup({
+  title,
+  subtitle,
+  clusters,
+  loading,
+  onSelect,
+}: {
+  title: string;
+  subtitle: string;
+  clusters: StopCluster[];
+  loading: boolean;
+  onSelect: (cluster: StopCluster) => void;
+}) {
+  if (!loading && clusters.length === 0) return null;
+
+  return (
+    <Card>
+      <SectionHeader
+        title={title}
+        hint={loading ? "Loading…" : `${clusters.length} · ${subtitle}`}
+      />
+      <ul className="divide-y divide-border">
+        {clusters.map((cluster) => (
+          <li key={cluster.id}>
+            <button
+              type="button"
+              onClick={() => onSelect(cluster)}
+              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-sunken"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[15px] font-semibold leading-tight">
+                  {displayName(cluster.name.en || cluster.name.tc) || "Unnamed stop"}
+                </p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {cluster.operators.map((op) => (
+                    <OperatorBadge key={op} operator={op} compact />
+                  ))}
+                  <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
+                </div>
+              </div>
+              <Chevron />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
 }
