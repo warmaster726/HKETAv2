@@ -46,6 +46,9 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
   the two sides of Castle Peak Road are different stops with different ETAs.
   Pinned routes are queried exactly, are never capped, and work with GPS denied.
 - **Operator filter** (all / 九巴·龍運 / 城巴 / 小巴).
+- **Real-time only:** operator predictions by default; timetable-derived rows
+  (原定班次 / 未開出) are hidden behind an explicit toggle and never shown as a
+  countdown.
 - **Honest states:** `live` / `scheduled` / `no-signal` / `suspended` are four
   distinct things and are never rendered as "0 min".
 - **System / Light / Dark** theme via CSS tokens — follows the OS live, with a
@@ -59,6 +62,7 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | Stop directory built at build time | There is no "nearby stops" API. TD's files are 20–78 MB and the BUS file's ids **don't match** the operator ETA ids, so a generated index is the only workable path. |
 | Normalized `ServiceRef` discriminated union | "1A" is not one service — KMB/LWB/CTB/GMB all reuse route numbers, and KMB has `service_type`, GMB has `(routeId, routeSeq)`. The type system enforces this. |
 | Theme = CSS variables only | Zero `dark:` variants in components; new components are theme-correct by default, and the same tokens can be handed to a native widget later. |
+| Real-time predictions only | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Timetable rows are `state: "scheduled"`, hidden by default, and never rendered as a countdown — otherwise the board would be indistinguishable from a map app's schedule. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
