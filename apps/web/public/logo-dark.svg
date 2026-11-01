@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="HK Bus ETA">
+  <title>HK Bus ETA</title>
+  <!-- Tile -->
+  <rect width="512" height="512" rx="116" fill="#5b9dff"/>
+  <!-- A bus front: body, windscreen, two wheels. Nothing else. -->
+  <rect x="120" y="112" width="272" height="288" rx="62" fill="#08121f"/>
+  <rect x="156" y="150" width="200" height="80" rx="26" fill="#5b9dff"/>
+  <circle cx="194" cy="344" r="30" fill="#5b9dff"/>
+  <circle cx="318" cy="344" r="30" fill="#5b9dff"/>
+</svg>

@@ -103,13 +103,33 @@ export function selectNearbyStops(
  * dash-code leaves the name a passenger would actually say.
  */
 export function stopNameBase(name: { en: string; tc: string; sc?: string | null }): string {
-  const raw = name.en || name.tc || "";
-  return raw
-    .replace(/\s*[\(（]\s*[A-Za-z]{1,4}\d{2,4}\s*[\)）]\s*$/i, "")
-    .replace(/\s*[-–—]\s*[A-Za-z]{1,4}\d{2,4}\s*$/i, "")
+  return poleCodeOf(name).name
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     .toUpperCase();
+}
+
+/**
+ * Split a stop name from the operator's pole code.
+ *
+ * KMB ends its names with a code — "(MK515)", "(KT512a)", "- YT914" — and the same stop
+ * appears under several codes, so the code has to come off before two names can be
+ * compared. Codes are a short letter prefix and two to four digits, optionally followed by
+ * a lowercase variant letter; anything else in brackets is part of the name ("CENTRAL
+ * (CENTRAL FERRY PIERS)", "TAI LAM TUNNEL BBI") and is left alone.
+ */
+export function poleCodeOf(name: { en: string; tc: string; sc?: string | null }): {
+  name: string;
+  code: string | null;
+} {
+  const raw = (name.en || name.tc || "").trim();
+  const bracketed = raw.match(/^(.*?)\s*[\(（]\s*([A-Z]{1,3}\d{2,4}[a-z]?)\s*[\)）]\s*$/);
+  if (bracketed) return { name: bracketed[1]!.trim(), code: bracketed[2]! };
+
+  const dashed = raw.match(/^(.*?)\s*[-–—]\s*([A-Z]{1,3}\d{2,4}[a-z]?)\s*$/);
+  if (dashed) return { name: dashed[1]!.trim(), code: dashed[2]! };
+
+  return { name: raw, code: null };
 }
 
 /** A physical stop, which two or three operators may publish separately. */

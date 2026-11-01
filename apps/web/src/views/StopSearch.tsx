@@ -10,6 +10,7 @@ import {
 import { LoadErrorCard, SkeletonRows } from "../components.js";
 import {
   directionLabel,
+  clusterTitle,
   displayName,
   distanceLabel,
   duplicatedNames,
@@ -356,7 +357,7 @@ function StopRow({
     >
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-semibold leading-tight">
-          {stopLabel(cluster.name, { keepCode: ambiguous })}
+          {clusterTitle(cluster, ambiguous)}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {cluster.operators.map((op) => (

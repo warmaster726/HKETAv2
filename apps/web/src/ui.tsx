@@ -1,4 +1,4 @@
-import { minutesUntil, stopNameBase, type Arrival, type LocalizedNames, type Operator } from "@hkbus/core";
+import { minutesUntil, poleCodeOf, stopNameBase, type Arrival, type LocalizedNames, type Operator } from "@hkbus/core";
 
 /* ------------------------------------------------------------------- labels --- */
 
@@ -160,6 +160,29 @@ export function stopLabel(
   if (opts.keepCode) return displayName(raw);
   const stripped = raw.replace(/\s*[\(（]\s*[A-Za-z]{1,4}\d{2,4}\s*[\)）]\s*$/i, "").trim();
   return displayName(stripped || raw);
+}
+
+/**
+ * The title for a stop row.
+ *
+ * Normally the name with the pole code removed. When another row in the same list carries
+ * the same name, the code goes back on — and if the operator publishes no code at all
+ * (Citybus and minibus names often have none) the operator's own stop id is used instead,
+ * because that is the number printed on the pole.
+ */
+export function clusterTitle(
+  cluster: {
+    name: { en: string; tc: string; sc?: string | null };
+    operators: Operator[];
+    members: Array<{ operator: Operator; stopId: string }>;
+  },
+  ambiguous: boolean,
+): string {
+  const { name, code } = poleCodeOf(cluster.name);
+  if (!ambiguous) return displayName(name);
+  if (code) return displayName(name ? `${name} (${code})` : code);
+  const anchor = cluster.members[0];
+  return anchor ? `${displayName(name)} (${OPERATOR_NAME[anchor.operator]} ${anchor.stopId})` : displayName(name);
 }
 
 /** Names that appear more than once in a list, as bases, so callers can disambiguate. */

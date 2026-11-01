@@ -10,8 +10,9 @@ import {
   type StopCluster,
   type StopInfo,
 } from "@hkbus/core";
+import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
-import { ThemeSwitch, TopProgress } from "./components.js";
+import { LogoMark, ThemeSwitch, TopProgress } from "./components.js";
 import { clearStopIndexCache, loadRouteIndex, loadStopIndex } from "./data/stopIndex.js";
 import { fetchClusterLines, fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { makePin, usePins } from "./data/pins.js";
@@ -37,9 +38,16 @@ type View =
 export default function App() {
   const { pref, setPref } = useTheme();
 
-  const [position, setPosition] = useState({ ...DEFAULT_LOCATION, source: "default" as "default" | "gps" });
-  const [locating, setLocating] = useState(false);
-  const [locateError, setLocateError] = useState<string | null>(null);
+  // The board opens where you are: the browser is asked for a fix on first paint, with the
+  // last known one (or a default) as the instant centre while it answers.
+  const {
+    position,
+    status: locationStatus,
+    error: locationError,
+    waitingForFix,
+    locate,
+    pinToFallback,
+  } = useAutoLocation(DEFAULT_LOCATION);
   const [view, setView] = useState<View>({ kind: "stops" });
   const [query, setQuery] = useState("");
 
@@ -152,38 +160,6 @@ export default function App() {
     [addPin, removePin, hasPin, pinIdFor],
   );
 
-  /* ------------------------------------------------------------------ location -- */
-
-  const locate = useCallback(() => {
-    if (!("geolocation" in navigator)) {
-      setLocateError("Location is not available on this device.");
-      return;
-    }
-    setLocating(true);
-    setLocateError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPosition({
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          label: `My location (±${Math.round(pos.coords.accuracy)} m)`,
-          source: "gps",
-        });
-        setView({ kind: "stops" });
-        setLocating(false);
-      },
-      (err) => {
-        setLocateError(
-          err.code === err.PERMISSION_DENIED
-            ? "Location permission denied — showing the default location."
-            : "Could not get your location.",
-        );
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 },
-    );
-  }, []);
-
   /* --------------------------------------------------------------- navigation -- */
 
   /** A stop anywhere becomes the same detail screen the nearby list opens. */
@@ -242,9 +218,12 @@ export default function App() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6">
       <header className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-semibold leading-tight tracking-tight">HK Bus ETA</h1>
-          <p className="mt-0.5 text-[13px] text-muted">Real-time arrivals at nearby stops</p>
+        <div className="flex items-center gap-2.5">
+          <LogoMark size={30} />
+          <div>
+            <h1 className="text-[22px] font-semibold leading-tight tracking-tight">HK Bus ETA</h1>
+            <p className="mt-0.5 text-[13px] text-muted">Real-time arrivals at nearby stops</p>
+          </div>
         </div>
         <ThemeSwitch value={pref} onChange={setPref} />
       </header>
@@ -289,12 +268,14 @@ export default function App() {
       ) : (
         <StopsView
           clusters={nearby}
-          loading={indexQuery.isLoading}
+          loading={indexQuery.isLoading || waitingForFix}
           error={indexQuery.error}
           position={position}
+          locationStatus={locationStatus}
           onLocate={locate}
-          locating={locating}
-          locateError={locateError}
+          onUseDefault={pinToFallback}
+          locateError={locationError}
+          waitingForFix={waitingForFix}
           pinRows={pinRows}
           savedCount={pins.length}
           onRemovePin={(id) => void removePin(id)}

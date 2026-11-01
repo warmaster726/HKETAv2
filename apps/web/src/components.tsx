@@ -164,6 +164,32 @@ export function LoadErrorCard({
   );
 }
 
+/* -------------------------------------------------------------------- brand --- */
+
+/**
+ * The mark, drawn from the app's own tokens so it is correct in both themes: a white bus
+ * front on an accent tile, with a windscreen and two wheels — five shapes, no lettering,
+ * legible down to a 16 px favicon.
+ */
+export function LogoMark({ size = 26 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 512 512"
+      role="img"
+      aria-label="HK Bus ETA"
+      className="shrink-0"
+    >
+      <rect width="512" height="512" rx="116" fill="var(--accent)" />
+      <rect x="120" y="112" width="272" height="288" rx="62" fill="var(--accent-contrast)" />
+      <rect x="156" y="150" width="200" height="80" rx="26" fill="var(--accent)" />
+      <circle cx="194" cy="344" r="30" fill="var(--accent)" />
+      <circle cx="318" cy="344" r="30" fill="var(--accent)" />
+    </svg>
+  );
+}
+
 /* ----------------------------------------------------------------- loading --- */
 
 /**
