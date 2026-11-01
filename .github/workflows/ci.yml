@@ -1,0 +1,32 @@
+name: CI
+
+# Tests and typecheck on every push.
+#
+# Deployment is handled by Cloudflare's Workers Builds (see docs/04), which runs
+#   Build command:  npm run build
+#   Deploy command: npx wrangler deploy
+# If you would rather deploy from GitHub Actions instead, use the manual
+# "Deploy (manual)" workflow in deploy.yml.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
