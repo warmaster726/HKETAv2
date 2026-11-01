@@ -18,14 +18,14 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "index:stops": "node scripts/build-stop-index.mjs",
     "refresh:data": "node scripts/build-stop-index.mjs --include-ctb",
-    "worker:dev": "npm run dev -w @hkbus/api",
-    "worker:deploy": "npm run deploy -w @hkbus/api",
-    "deploy:pages": "npm run build && npx wrangler pages deploy apps/web/dist --project-name hkbus-eta",
-    "push": "bash scripts/push.sh"
+    "worker:dev": "wrangler dev",
+    "worker:deploy": "wrangler deploy",
+    "push": "bash scripts/push.sh",
+    "deploy": "npm run build && wrangler deploy"
   },
   "devDependencies": {
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "wrangler": "^3.99.0"
+    "wrangler": "^4.20.0"
   }
 }

@@ -71,20 +71,24 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 
 ## Deployment
 
-**Private repo → use GitHub Actions** (`.github/workflows/deploy.yml`), which builds and
-uploads the artifact so Cloudflare never has to clone. Setup:
+One Worker serves **both** the SPA and the Citybus relay, on the same origin — so
+there is no cross-origin request and no relay URL to configure. Details:
 **[docs/04-deploy-private-repo.md](docs/04-deploy-private-repo.md)**.
 
-| Path | Where |
+| Cloudflare setting | Value |
 |---|---|
-| CI | Actions: `verify` → `worker` → `pages` on every push to `main` |
-| Secrets | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
-| Variable | `VITE_RELAY_URL` — **required for Citybus** (baked in at build time) |
-| Build command | `npm run build` · output `apps/web/dist` |
+| Build command | `npm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Root directory | `/` (empty) |
+| Config | `wrangler.jsonc` (name `hketa`, assets from `apps/web/dist`, relay first on `/__relay`) |
 
-If you prefer Cloudflare's own Git integration, see
-[docs/02-git-and-deploy.md](docs/02-git-and-deploy.md) and grant the Cloudflare Pages
-GitHub App access to the repo.
+| Route | Serves |
+|---|---|
+| `/__relay?url=…` | allowlisted, edge-cached proxy (Citybus needs it — see `docs/01`) |
+| everything else | static assets with SPA fallback |
+
+CI runs tests/typecheck on every push; `.github/workflows/deploy.yml` is a manual
+alternative for deploying from GitHub Actions instead.
 
 ## Roadmap
 
