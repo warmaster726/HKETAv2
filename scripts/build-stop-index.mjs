@@ -48,7 +48,7 @@ const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
 const opts = {
   includeCtb: process.argv.includes("--include-ctb"),
   ctbLimit: Number(argValue("--ctb-limit") ?? Infinity),
-  concurrency: Number(argValue("--concurrency") ?? 8),
+  concurrency: Number(argValue("--concurrency") ?? 3),
 };
 
 function argValue(flag) {
@@ -68,6 +68,15 @@ async function fetchJson(url, { retries = 3, timeoutMs = 20000 } = {}) {
         headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
       });
       if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
+      // 403 is NOT "no such stop" — it means we got blocked (CloudFront WAF) for
+      // hammering the endpoint. Failing loudly beats silently dropping stops.
+      if (res.status === 403) {
+        throw new Error(
+          "HTTP 403 from upstream — you have been rate limited / blocked. " +
+            "Stop, wait (hours), and re-run with lower --concurrency. " +
+            "Cached responses under .cache/ctb-http are reused, so progress is kept.",
+        );
+      }
       if (!res.ok) return null; // 404/422 => "no such route/stop", not an error
       // Strip the optional UTF-8 BOM: TD files ship one and JSON.parse chokes.
       const text = (await res.text()).replace(/^\uFEFF/, "");
@@ -96,6 +105,37 @@ async function cachedDownload(url) {
   const text = (await res.text()).replace(/^\uFEFF/, "");
   await writeFile(file, text);
   return JSON.parse(text);
+}
+
+/**
+ * Per-request disk cache, so an interrupted Citybus sweep resumes where it stopped
+ * instead of re-hitting ~3,400 endpoints. Keyed by sanitized URL.
+ */
+const CTB_HTTP_DIR = join(ROOT, ".cache", "ctb-http");
+const ctbMemo = new Map();
+
+/**
+ * Politeness delay. The Citybus endpoints sit behind CloudFront and will start
+ * returning 403 to a whole IP if you sweep thousands of requests too fast — which
+ * is exactly what happened once during development. Default to a gentle pace.
+ */
+const PACING_MS = Number(argValue("--pacing-ms") ?? 120);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchCached(url) {
+  if (ctbMemo.has(url)) return ctbMemo.get(url);
+  await mkdir(CTB_HTTP_DIR, { recursive: true });
+  const file = join(CTB_HTTP_DIR, url.replace(/[^a-zA-Z0-9._-]/g, "_") + ".json");
+  if (existsSync(file)) {
+    const cached = JSON.parse(await readFile(file, "utf8"));
+    ctbMemo.set(url, cached);
+    return cached;
+  }
+  await sleep(PACING_MS + Math.random() * PACING_MS);
+  const payload = await fetchJson(url, { retries: 4 });
+  if (payload !== null) await writeFile(file, JSON.stringify(payload));
+  ctbMemo.set(url, payload);
+  return payload;
 }
 
 async function pool(items, limit, worker) {
@@ -177,7 +217,7 @@ async function buildGmb() {
  */
 async function buildCtb() {
   console.log("CTB: enumerating routes (no bulk stop endpoint exists)");
-  const routePayload = await fetchJson(`${CTB_BASE}/route/CTB`);
+  const routePayload = await fetchCached(`${CTB_BASE}/route/CTB`);
   const routeCodes = routePayload.data
     .map((r) => r.route)
     .filter((r, i, all) => all.indexOf(r) === i)
@@ -194,7 +234,7 @@ async function buildCtb() {
   const stopRoutes = new Map();
   let done = 0;
   await pool(combos, opts.concurrency, async ({ route, dir }) => {
-    const payload = await fetchJson(`${CTB_BASE}/route-stop/CTB/${route}/${dir}`);
+    const payload = await fetchCached(`${CTB_BASE}/route-stop/CTB/${route}/${dir}`);
     for (const row of payload?.data ?? []) {
       stopIds.add(row.stop);
       const list = stopRoutes.get(row.stop) ?? [];
@@ -213,7 +253,7 @@ async function buildCtb() {
   let fetched = 0;
   const stops = [];
   await pool(ids, opts.concurrency, async (id) => {
-    const payload = await fetchJson(`${CTB_BASE}/stop/${id}`);
+    const payload = await fetchCached(`${CTB_BASE}/stop/${id}`);
     const d = payload?.data;
     // Unknown ids come back as `data: {}` with HTTP 200 — guard against that.
     if (d?.stop) {

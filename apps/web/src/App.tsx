@@ -3,7 +3,6 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   minutesUntil,
   pinKey,
-  serviceKey,
   type Arrival,
   type Operator,
 } from "@hkbus/core";
@@ -78,12 +77,34 @@ export default function App() {
     [pins],
   );
 
+  /** Operators whose feed failed for a nearby stop — never hide this silently. */
+  const failedStops = useMemo(
+    () =>
+      nearby
+        .map((stop, i) => ({ stop, failed: stopQueries[i]?.isError ?? false }))
+        .filter((x) => x.failed)
+        .map((x) => x.stop.operator),
+    [nearby, stopQueries],
+  );
+
+  /**
+   * One row per (service x stop): feeds return up to 3 ETAs for the same bus
+   * service, which would otherwise render as duplicate rows (and duplicate keys).
+   * The second bus is shown as a "then HH:MM" trailing time instead.
+   */
   const nearbyDepartures = useMemo(() => {
-    const all = stopQueries.flatMap((q) => q.data ?? []);
-    return all
-      .filter((d) => !pinnedKeys.has(pinKey(d.arrival.service, d.arrival.stop)))
-      .filter((d) => filter === "all" || operatorMatches(d.arrival.service.operator, filter))
-      .sort(byEta)
+    const groups = new Map<string, Departure[]>();
+    for (const d of stopQueries.flatMap((q) => q.data ?? [])) {
+      const key = pinKey(d.arrival.service, d.arrival.stop);
+      if (pinnedKeys.has(key)) continue;
+      if (filter !== "all" && !operatorMatches(d.arrival.service.operator, filter)) continue;
+      const group = groups.get(key);
+      if (group) group.push(d);
+      else groups.set(key, [d]);
+    }
+    return [...groups.entries()]
+      .map(([key, list]) => ({ key, first: list[0]!, following: list[1] ?? null }))
+      .sort((a, b) => byEta(a.first, b.first))
       .slice(0, 30);
   }, [stopQueries, pinnedKeys, filter]);
 
@@ -213,24 +234,31 @@ export default function App() {
           </p>
         )}
         {indexQuery.isLoading && <p className="px-4 py-3 text-sm text-muted">Loading…</p>}
+        {failedStops.length > 0 && (
+          <p className="border-b border-border bg-warn-soft px-4 py-2 text-xs text-warn">
+            {[...new Set(failedStops)].join("、")} 到站資料暫時無法取得 — feed unavailable
+            {failedStops.includes("CTB") && " （城巴須經 relay，見 docs/02）"}
+          </p>
+        )}
         {index && nearby.length === 0 && (
           <p className="px-4 py-3 text-sm text-muted">此範圍內未找到站點 No stops nearby</p>
         )}
 
         <ul className="divide-y divide-border">
-          {nearbyDepartures.map((d) => (
-            <li key={`${serviceKey(d.arrival.service)}@${d.arrival.stop.operator}:${d.arrival.stop.stopId}`}>
+          {nearbyDepartures.map(({ key, first, following }) => (
+            <li key={key}>
               <DepartureRow
-                service={d.arrival.service}
-                destination={d.arrival.destination}
-                stopName={d.stopName}
-                distanceM={d.distanceM}
-                arrival={d.arrival}
+                service={first.arrival.service}
+                destination={first.arrival.destination}
+                stopName={first.stopName}
+                distanceM={first.distanceM}
+                arrival={first.arrival}
+                following={following?.arrival ?? null}
                 loading={false}
                 error={false}
                 now={now}
-                pinned={hasPin(pinKey(d.arrival.service, d.arrival.stop))}
-                onTogglePin={() => void togglePin(d)}
+                pinned={hasPin(key)}
+                onTogglePin={() => void togglePin(first)}
               />
             </li>
           ))}
@@ -360,6 +388,7 @@ function DepartureRow({
   stopName,
   distanceM,
   arrival,
+  following = null,
   loading,
   error,
   now,
@@ -371,6 +400,7 @@ function DepartureRow({
   stopName: { en: string; tc: string };
   distanceM: number | null;
   arrival: Arrival | null;
+  following?: Arrival | null;
   loading: boolean;
   error: boolean;
   now: number;
@@ -428,7 +458,19 @@ function DepartureRow({
             <span className="ml-0.5 text-xs font-normal text-muted">min</span>
           </span>
         )}
-        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">{clock ?? "—"}</p>
+        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
+          {clock ?? "—"}
+          {following?.etaIso && (
+            <span className="ml-1">
+              ·{" "}
+              {new Date(following.etaIso).toLocaleTimeString("en-GB", {
+                hour: "2-digit",
+                minute: "2-digit",
+                timeZone: "Asia/Hong_Kong",
+              })}
+            </span>
+          )}
+        </p>
       </div>
 
       <button

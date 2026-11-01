@@ -52,12 +52,13 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 
 | Decision | Why |
 |---|---|
-| No backend for the happy path | All feeds send `access-control-allow-origin: *`. The Worker exists only as a CORS/caching/batching layer, never a requirement. |
+| The Worker is required — for Citybus | KMB/GMB/NLB send `access-control-allow-origin: *` and are called directly. **Citybus sends no CORS header on success**, so the browser cannot read it without a relay. A Vite middleware provides the same relay in dev. |
 | Stop directory built at build time | There is no "nearby stops" API. TD's files are 20–78 MB and the BUS file's ids **don't match** the operator ETA ids, so a generated index is the only workable path. |
 | Normalized `ServiceRef` discriminated union | "1A" is not one service — KMB/LWB/CTB/GMB all reuse route numbers, and KMB has `service_type`, GMB has `(routeId, routeSeq)`. The type system enforces this. |
 | Theme = CSS variables only | Zero `dark:` variants in components; new components are theme-correct by default, and the same tokens can be handed to a native widget later. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
+| Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Citybus nearby is capped at 8 routes/stop | Its ETA API is per (stop, route) — there is no bulk call. Pins are never capped, so your own lines are always exact; the Worker exists to batch this properly. |
 | The stop index is committed to git | It is a 2 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
 

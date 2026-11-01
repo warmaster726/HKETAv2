@@ -12,7 +12,7 @@ import {
   type Pin,
   type StopInfo,
 } from "@hkbus/core";
-import { getJson } from "../api.js";
+import { getJson, getRelayedJson } from "../api.js";
 import { gmbResolver, type StopIndex } from "./stopIndex.js";
 
 export interface Departure {
@@ -34,6 +34,9 @@ export interface Departure {
  */
 const CTB_MAX_PAIRS_PER_STOP = 8;
 const CTB_CONCURRENCY = 4;
+
+/** Last Citybus error, so a total failure can be re-thrown with its cause. */
+let lastCtbError: unknown = null;
 
 async function mapLimit<T, R>(
   items: readonly T[],
@@ -82,19 +85,27 @@ export async function fetchStopDepartures(
 
     case "CTB": {
       const pairs = (index.ctbStopRoutes[stop.stopId] ?? []).slice(0, CTB_MAX_PAIRS_PER_STOP);
+      let failures = 0;
       const batches = await mapLimit(pairs, CTB_CONCURRENCY, async (pair) => {
         try {
-          const payload = await getJson(ctbUrls.eta(stop.stopId, pair.route), signal);
+          // Must be relayed — see getRelayedJson for why.
+          const payload = await getRelayedJson(ctbUrls.eta(stop.stopId, pair.route), signal);
           // The payload returns both direction letters; keep only the one that
           // actually serves this stop in that direction.
           return parseCtbStopEta(payload, stop.stopId, pair.route).filter(
             (a) => a.service.kind !== "ctb" || a.service.direction === pair.dir,
           );
-        } catch {
-          // One bad route must not blank the whole stop.
+        } catch (err) {
+          failures += 1;
+          lastCtbError = err;
           return [];
         }
       });
+      // One dead route must not blank the stop, but a total failure must surface —
+      // otherwise a CORS/relay misconfiguration looks identical to "no buses".
+      if (pairs.length > 0 && failures === pairs.length) {
+        throw lastCtbError ?? new Error(`Citybus ETA unavailable for stop ${stop.stopId}`);
+      }
       return wrap(batches.flat());
     }
   }
@@ -121,7 +132,7 @@ export async function fetchPinDepartures(
     }
 
     case "ctb": {
-      const payload = await getJson(ctbUrls.eta(stopId, service.route), signal);
+      const payload = await getRelayedJson(ctbUrls.eta(stopId, service.route), signal);
       const key = serviceKey(service);
       return wrap(parseCtbStopEta(payload, stopId, service.route).filter((a) => serviceKey(a.service) === key));
     }

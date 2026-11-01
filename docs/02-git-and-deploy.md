@@ -104,18 +104,35 @@ Needs a one-time `npx wrangler login` (opens a browser) or a
 `CLOUDFLARE_API_TOKEN` in the environment. Tell me if you want this path and I'll
 prepare the command; **I can't complete the browser login from the sandbox**.
 
-### Optional — the relay Worker
+### Required — the relay Worker (for Citybus)
 
-The app works without it (all feeds are CORS-enabled). Deploy it when you want
-Citybus batching + edge caching, or as a CORS fallback:
+**Deploy this before the Pages site, or Citybus will show nothing.** Its API sends no
+CORS header on successful responses, so the browser cannot read it directly
+(KMB/GMB/NLB are fine). Verified in a real browser — see
+[01-verified-api-notes.md](01-verified-api-notes.md).
 
 ```bash
 npm run worker:deploy          # workers/api -> hkbus-eta-api.<you>.workers.dev
 ```
 
-Then set a Pages env var `VITE_RELAY_URL=https://hkbus-eta-api.<you>.workers.dev`
-and rebuild — every request silently routes through the allowlisted relay. No code
-changes.
+Then, in the Pages project, add a **build-time environment variable**:
+
+```
+VITE_RELAY_URL = https://hkbus-eta-api.<you>.workers.dev
+```
+
+and redeploy. Citybus ETA requests now go through the allowlisted, edge-cached relay.
+Locally this is already handled by a Vite middleware with identical logic (`/__relay`),
+so `npm run dev` needs no configuration.
+
+| Env var | Where | Purpose |
+|---|---|---|
+| `VITE_RELAY_URL` | Pages build env | Route Citybus through the Worker |
+| `NODE_VERSION` | Pages build env | `20` |
+
+If you see the banner **"CTB 到站資料暫時無法取得 — feed unavailable"**, it means the
+relay is unreachable or `VITE_RELAY_URL` is unset — not that no Citybus buses are
+running. That distinction is deliberate.
 
 ### Custom domain
 
