@@ -1,0 +1,93 @@
+name: Deploy
+
+# Deploys without Cloudflare ever cloning the repo.
+#
+# Why: Cloudflare Pages' Git integration clones through the *Cloudflare Pages
+# GitHub App*, which is separate from any deploy key and defaults to "only select
+# repositories". For a private repo that handshake often fails. Instead, GitHub
+# Actions (which already has native access to the private repo) builds the site and
+# uploads the finished artifact with wrangler. No clone, no Git integration, and the
+# private repo stays private.
+#
+# Required repo secrets  (Settings -> Secrets and variables -> Actions -> Secrets)
+#   CLOUDFLARE_API_TOKEN    scoped token: Account > Cloudflare Pages:Edit + Workers Scripts:Edit
+#   CLOUDFLARE_ACCOUNT_ID  from the Cloudflare dashboard URL / Workers overview
+#
+# Optional repo variable (Settings -> ... -> Variables)
+#   VITE_RELAY_URL  e.g. https://hkbus-eta-api.YOURSUBDOMAIN.workers.dev
+#                   Required for Citybus; without it that operator shows "unavailable".
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Test & typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+
+  worker:
+    name: Deploy relay worker
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: wrangler deploy
+        working-directory: workers/api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy
+
+  pages:
+    name: Build & upload site
+    needs: [verify, worker]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+
+      - name: Warn if the Citybus relay is not configured
+        if: vars.VITE_RELAY_URL == ''
+        run: |
+          echo "::warning title=Citybus relay not configured::Set the repository variable VITE_RELAY_URL to your worker URL, otherwise Citybus arrivals will show as unavailable."
+
+      - name: Build
+        env:
+          VITE_RELAY_URL: ${{ vars.VITE_RELAY_URL }}
+        run: npm run build
+
+      - name: Upload to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy apps/web/dist \
+            --project-name "${{ vars.PAGES_PROJECT_NAME || 'hketa' }}" \
+            --branch main \
+            --commit-hash "${{ github.sha }}" \
+            --commit-message "${{ github.event.head_commit.message || 'manual deploy' }}" \
+            --commit-dirty=true
