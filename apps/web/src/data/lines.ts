@@ -1,0 +1,220 @@
+import {
+  ctbUrls,
+  gmbUrls,
+  kmbUrls,
+  names,
+  parseCtbStopEta,
+  parseGmbStopEta,
+  parseKmbStopEta,
+  serviceKey,
+  sortArrivals,
+  type Arrival,
+  type ArrivalState,
+  type LocalizedNames,
+  type Operator,
+  type ServiceRef,
+  type StopCluster,
+  type StopRef,
+} from "@hkbus/core";
+import { getJson, relayBase } from "../api.js";
+import { gmbResolver, type StopIndex } from "./stopIndex.js";
+
+/** One route at one stop, with every upcoming departure the operator publishes. */
+export interface LineGroup {
+  key: string;
+  service: ServiceRef;
+  operator: Operator;
+  destination: LocalizedNames | null;
+  /** Sorted, soonest first. Empty means "listed, but no prediction right now". */
+  arrivals: Arrival[];
+  /** Best available state across the arrivals. */
+  state: ArrivalState;
+}
+
+const STATE_RANK: Record<ArrivalState, number> = {
+  live: 0,
+  scheduled: 1,
+  "no-signal": 2,
+  suspended: 3,
+};
+
+function bestState(arrivals: Arrival[]): ArrivalState {
+  let best: ArrivalState = "no-signal";
+  for (const a of arrivals) {
+    if (STATE_RANK[a.state] < STATE_RANK[best]) best = a.state;
+  }
+  return best;
+}
+
+/** Group raw arrivals into one entry per service. */
+function groupArrivals(arrivals: Arrival[]): LineGroup[] {
+  const map = new Map<string, Arrival[]>();
+  for (const a of arrivals) {
+    const key = serviceKey(a.service);
+    const list = map.get(key);
+    if (list) list.push(a);
+    else map.set(key, [a]);
+  }
+
+  return [...map.entries()].map(([key, list]) => {
+    const sorted = sortArrivals(list);
+    const first = sorted[0]!;
+    return {
+      key,
+      service: first.service,
+      operator: first.service.operator,
+      destination: first.destination.en || first.destination.tc ? first.destination : null,
+      arrivals: sorted,
+      state: bestState(sorted),
+    };
+  });
+}
+
+/** Sort lines so the ones you can actually catch come first. */
+function sortLines(lines: LineGroup[]): LineGroup[] {
+  return [...lines].sort((a, b) => {
+    const ta = a.arrivals[0]?.etaIso ? Date.parse(a.arrivals[0].etaIso) : Number.POSITIVE_INFINITY;
+    const tb = b.arrivals[0]?.etaIso ? Date.parse(b.arrivals[0].etaIso) : Number.POSITIVE_INFINITY;
+    if (ta !== tb) return ta - tb;
+    const ra = a.service.kind === "gmb" ? (a.service.routeCode ?? "") : a.service.route;
+    const rb = b.service.kind === "gmb" ? (b.service.routeCode ?? "") : b.service.route;
+    return ra.localeCompare(rb);
+  });
+}
+
+/* ------------------------------------------------------------------ per stop -- */
+
+/**
+ * Every line serving one operator's stop.
+ *
+ * KMB and GMB publish "all routes at this stop" in a single call. Citybus does not,
+ * and previously we capped it at 8 routes — which silently hid 7-9 real lines per
+ * stop in Central. Now every route in the reverse index is requested (batched
+ * server-side by the Worker), so the list is complete.
+ */
+async function fetchStopLines(
+  stop: StopRef,
+  index: StopIndex,
+  signal?: AbortSignal,
+): Promise<LineGroup[]> {
+  switch (stop.operator) {
+    case "KMB":
+    case "LWB": {
+      const payload = await getJson(kmbUrls.stopEta(stop.stopId), signal);
+      return groupArrivals(parseKmbStopEta(payload, stop.stopId));
+    }
+
+    case "GMB": {
+      const payload = await getJson(gmbUrls.stopEta(stop.stopId), signal);
+      return groupArrivals(parseGmbStopEta(payload, stop.stopId, gmbResolver(index)));
+    }
+
+    case "CTB": {
+      const pairs = index.ctbStopRoutes[stop.stopId] ?? [];
+      if (pairs.length === 0) return [];
+
+      // One request for every route at this stop, served by the Worker so we never
+      // open a connection per route from the browser.
+      const routes = [...new Set(pairs.map((p) => p.route))];
+      const payload = await getJson<{ data?: unknown[] }>(
+        `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(routes.join(","))}`,
+        signal,
+      );
+
+      // The batch response flattens every route's rows into one array.
+      const rows = parseCtbStopEta(
+        {
+          type: "ETA",
+          version: "2.0",
+          generated_timestamp: new Date().toISOString(),
+          data: payload.data ?? [],
+        },
+        stop.stopId,
+        "",
+      );
+
+      const allowed = new Set(pairs.map((p) => `${p.route}:${p.dir}`));
+      const arrivals = rows.filter((a) => {
+        if (a.service.kind !== "ctb") return false;
+        return allowed.has(`${a.service.route}:${a.service.direction}`);
+      });
+
+      const grouped = new Map(groupArrivals(arrivals).map((g) => [g.key, g]));
+
+      // Lines that are listed but have no prediction still get a row, with the
+      // destination taken from the route catalogue — otherwise the stop looks like
+      // it is missing lines.
+      return sortLines(
+        pairs.map((pair) => {
+          const key = `CTB:${pair.route}:${pair.dir}`;
+          const existing = grouped.get(key);
+          if (existing) return existing;
+
+          const catalogue = index.ctbByRoute.get(pair.route);
+          // "I" runs towards the route's origin, "O" towards its destination.
+          const end = pair.dir === "I" ? catalogue?.orig : catalogue?.dest;
+          const service: ServiceRef = {
+            kind: "ctb",
+            operator: "CTB",
+            route: pair.route,
+            direction: pair.dir,
+          };
+          return {
+            key,
+            service,
+            operator: "CTB" as const,
+            destination: end ? names(end[0], end[1], end[2] || null) : null,
+            arrivals: [],
+            state: "no-signal" as const,
+          };
+        }),
+      );
+    }
+  }
+}
+
+/**
+ * Every line at a physical stop, across all operators serving that kerb.
+ * One query unit for the stop-detail screen.
+ */
+export async function fetchClusterLines(
+  cluster: StopCluster,
+  index: StopIndex,
+  signal?: AbortSignal,
+): Promise<LineGroup[]> {
+  const perMember = await Promise.all(
+    cluster.members.map((member) =>
+      fetchStopLines(member, index, signal).catch(() => [] as LineGroup[]),
+    ),
+  );
+
+  // The same route can serve two members of one cluster; keep the soonest copy.
+  const merged = new Map<string, LineGroup>();
+  for (const line of perMember.flat()) {
+    const existing = merged.get(line.key);
+    if (!existing) {
+      merged.set(line.key, line);
+      continue;
+    }
+    const combined = [...existing.arrivals, ...line.arrivals];
+    const deduped = [...new Map(combined.map((a) => [a.etaIso ?? Math.random(), a])).values()];
+    const sorted = sortArrivals(deduped);
+    merged.set(line.key, {
+      ...existing,
+      arrivals: sorted,
+      destination: existing.destination ?? line.destination,
+      state: bestState(sorted),
+    });
+  }
+
+  return sortLines([...merged.values()]);
+}
+
+/** A single pinned line at its own stop (used by the Saved section). */
+export async function fetchLineAtStop(
+  stop: StopRef,
+  index: StopIndex,
+  signal?: AbortSignal,
+): Promise<LineGroup[]> {
+  return fetchStopLines(stop, index, signal);
+}

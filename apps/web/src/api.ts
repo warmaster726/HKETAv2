@@ -57,6 +57,14 @@ export async function getRelayedJson<T>(url: string, signal?: AbortSignal): Prom
   return (await res.json()) as T;
 }
 
+/**
+ * Base for same-origin API paths such as `/api/stop-eta`.
+ * Empty string = same origin (the Worker serves it); otherwise the worker URL.
+ */
+export function relayBase(): string {
+  return RELAY_URL ?? "";
+}
+
 /* ------------------------------------------------------------------- cache ---- */
 
 interface KvRow {

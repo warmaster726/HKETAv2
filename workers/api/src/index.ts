@@ -119,6 +119,92 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
   }
 }
 
+const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
+/** Citybus ETA is one request per (stop, route); never cap how many we serve. */
+const CTB_BATCH_CONCURRENCY = 6;
+const CTB_MAX_ROUTES = 60;
+
+/**
+ * `/api/stop-eta?stop=001145&routes=1,11,511,…`
+ *
+ * Citybus publishes no "all routes at this stop" endpoint, so listing every line at
+ * a stop means N requests. Doing that here (rather than in the browser) gives one
+ * response, one edge cache entry and no N-connection storm per client — and it means
+ * the UI never has to cap the number of lines it shows.
+ */
+async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const stop = url.searchParams.get("stop");
+  const routes = (url.searchParams.get("routes") ?? "")
+    .split(",")
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .slice(0, CTB_MAX_ROUTES);
+
+  if (!stop || !/^\d{6}$/.test(stop)) return json({ error: "bad_stop" }, 400);
+  if (routes.length === 0) return json({ error: "no_routes" }, 400);
+
+  const cache = caches.default;
+  const cacheKey = new Request(url.toString(), { method: "GET" });
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const hit = new Response(cached.body, cached);
+    hit.headers.set("x-relay-cache", "hit");
+    return hit;
+  }
+
+  const rows: unknown[] = [];
+  const failures: string[] = [];
+  let count = 0;
+
+  const runner = async () => {
+    for (;;) {
+      const route = routes[count++];
+      if (!route) return;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+      try {
+        const res = await fetch(`${CTB_BASE}/eta/CTB/${stop}/${encodeURIComponent(route)}`, {
+          signal: controller.signal,
+          headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
+          cf: { cacheTtl: EDGE_TTL_SECONDS, cacheEverything: true },
+        });
+        if (res.ok) {
+          const payload = (await res.json()) as { data?: unknown[] };
+          // One dead route must not blank the stop, but we report how many failed.
+          if (Array.isArray(payload.data)) rows.push(...payload.data);
+        } else if (res.status !== 404) {
+          failures.push(`${route}:${res.status}`);
+        }
+      } catch {
+        failures.push(`${route}:timeout`);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(CTB_BATCH_CONCURRENCY, routes.length) }, runner));
+
+  const body = JSON.stringify({
+    stop,
+    requested: routes.length,
+    failures,
+    data: rows,
+  });
+
+  const out = new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": `public, max-age=${EDGE_TTL_SECONDS}`,
+    },
+  });
+  ctx.waitUntil(cache.put(cacheKey, out.clone()));
+  out.headers.set("x-relay-cache", "miss");
+  return out;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -126,6 +212,11 @@ export default {
     // Same-origin relay path, plus the legacy `/?url=` form.
     if (url.pathname === "/__relay" || (url.pathname === "/" && url.searchParams.has("url"))) {
       return handleRelay(request, env, ctx);
+    }
+
+    // Batched Citybus stop lookup (one response for every line at a stop).
+    if (url.pathname === "/api/stop-eta") {
+      return handleCtbStopEta(request, ctx);
     }
 
     // Static SPA. `run_worker_first` sends only /__relay here, so in practice this
