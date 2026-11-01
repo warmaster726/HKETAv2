@@ -14,6 +14,9 @@
  * no header forwarding, hard timeout, and an edge cache.
  */
 
+/** The generated stop directory. Its bytes change only when the index is rebuilt. */
+const STOP_INDEX_PATH = "/data/stops.index.json";
+
 const ALLOWED_HOSTS = new Set([
   "data.etabus.gov.hk",
   "rt.data.gov.hk",
@@ -205,9 +208,32 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
   return out;
 }
 
+/**
+ * Serve the stop directory with an immutable cache policy.
+ *
+ * The browser appends `?v=<build id>`, so every deploy gets a fresh URL and a long
+ * max-age cannot pin a stale copy (which is what let a v2 file outlive a v3 build).
+ * Assets are still served by Cloudflare's asset layer; only the header is rewritten.
+ */
+async function handleStopIndex(request: Request, env: Env): Promise<Response> {
+  if (!env.ASSETS) return json({ error: "not_found", hint: "assets binding missing" }, 404);
+  const assetUrl = new URL(STOP_INDEX_PATH, request.url).toString();
+  const asset = await env.ASSETS.fetch(new Request(assetUrl, request));
+  const headers = new Headers(asset.headers);
+  headers.set("cache-control", "public, max-age=31536000, immutable");
+  // Public, read-only data: safe to fetch from any origin (including sandboxed frames).
+  headers.set("access-control-allow-origin", "*");
+  return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+
+    // Stop directory, with a cache policy the UI's ?v= parameter makes safe.
+    if (url.pathname === STOP_INDEX_PATH) {
+      return handleStopIndex(request, env);
+    }
 
     // Same-origin relay path, plus the legacy `/?url=` form.
     if (url.pathname === "/__relay" || (url.pathname === "/" && url.searchParams.has("url"))) {
