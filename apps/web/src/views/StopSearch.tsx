@@ -1,10 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { RouteEntry, RouteSearchHit, StopCluster, StopSearchHit } from "@hkbus/core";
+import {
+  stopKind,
+  stopNameBase,
+  type RouteEntry,
+  type RouteSearchHit,
+  type StopCluster,
+  type StopSearchHit,
+} from "@hkbus/core";
 import { LoadErrorCard, SkeletonRows } from "../components.js";
 import {
   directionLabel,
   displayName,
   distanceLabel,
+  duplicatedNames,
   OPERATOR_NAME,
   OperatorBadge,
   RouteBadge,
@@ -56,6 +64,17 @@ export function SearchBox({
    */
   const codeMatches = useMemo(() => routeHits.filter((h) => h.match === "code").slice(0, 6), [routeHits]);
   const nameMatches = useMemo(() => routeHits.filter((h) => h.match === "name").slice(0, 4), [routeHits]);
+
+  // Buses and minibuses are never the same stop here either: two groups, each keeping its
+  // own relevance order, so a minibus stop is never hidden behind a bus stop's name.
+  const busHits = useMemo(
+    () => stopHits.filter((h) => stopKind(h.cluster) === "bus"),
+    [stopHits],
+  );
+  const minibusHits = useMemo(
+    () => stopHits.filter((h) => stopKind(h.cluster) === "minibus"),
+    [stopHits],
+  );
   const [active, setActive] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
 
@@ -63,10 +82,11 @@ export function SearchBox({
   const items = useMemo(
     () => [
       ...codeMatches.map((hit) => ({ kind: "route" as const, hit })),
-      ...stopHits.map((hit) => ({ kind: "stop" as const, hit })),
+      ...busHits.map((hit) => ({ kind: "stop" as const, hit })),
+      ...minibusHits.map((hit) => ({ kind: "stop" as const, hit })),
       ...nameMatches.map((hit) => ({ kind: "route" as const, hit })),
     ],
-    [codeMatches, stopHits, nameMatches],
+    [codeMatches, busHits, minibusHits, nameMatches],
   );
 
   useEffect(() => setActive(0), [query]);
@@ -106,8 +126,16 @@ export function SearchBox({
     }
   };
 
-  const stopOffset = codeMatches.length;
-  const nameOffset = codeMatches.length + stopHits.length;
+  // Two rows may legitimately carry the same name (poles either side of a terminus); the
+  // pole code is then the only way to tell them apart, so it is kept.
+  const ambiguous = useMemo(
+    () => duplicatedNames(stopHits.map((hit) => hit.cluster)),
+    [stopHits],
+  );
+
+  const busOffset = codeMatches.length;
+  const minibusOffset = busOffset + busHits.length;
+  const nameOffset = minibusOffset + minibusHits.length;
 
   return (
     <div className="relative" ref={boxRef} role="search">
@@ -192,15 +220,30 @@ export function SearchBox({
                 />
               ))}
 
-              {stopHits.length > 0 && (
-                <GroupLabel>{codeMatches.length > 0 ? "Stops" : "Bus and minibus stops"}</GroupLabel>
-              )}
-              {stopHits.map((hit, i) => {
-                const index = stopOffset + i;
+              {busHits.length > 0 && <GroupLabel>Bus stops</GroupLabel>}
+              {busHits.map((hit, i) => {
+                const index = busOffset + i;
                 return (
                   <StopRow
                     key={hit.cluster.id}
                     cluster={hit.cluster}
+                    ambiguous={ambiguous.has(stopNameBase(hit.cluster.name))}
+                    active={active === index}
+                    index={index}
+                    onHover={() => setActive(index)}
+                    onSelect={() => choose(index)}
+                  />
+                );
+              })}
+
+              {minibusHits.length > 0 && <GroupLabel>Minibus stops</GroupLabel>}
+              {minibusHits.map((hit, i) => {
+                const index = minibusOffset + i;
+                return (
+                  <StopRow
+                    key={hit.cluster.id}
+                    cluster={hit.cluster}
+                    ambiguous={ambiguous.has(stopNameBase(hit.cluster.name))}
                     active={active === index}
                     index={index}
                     onHover={() => setActive(index)}
@@ -285,12 +328,14 @@ function RouteRow({
 
 function StopRow({
   cluster,
+  ambiguous,
   active,
   index,
   onHover,
   onSelect,
 }: {
   cluster: StopCluster;
+  ambiguous: boolean;
   active: boolean;
   index: number;
   onHover: () => void;
@@ -311,7 +356,7 @@ function StopRow({
     >
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-semibold leading-tight">
-          {stopLabel(cluster.name, cluster.poles.length)}
+          {stopLabel(cluster.name, { keepCode: ambiguous })}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {cluster.operators.map((op) => (
