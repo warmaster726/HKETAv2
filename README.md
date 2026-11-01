@@ -9,8 +9,11 @@ Citybus, green minibus), saved route pins, operator filter, live-tested adapters
 
 ```
 docs/
-  00-stack-decision.md     ← why TypeScript / React / Vite, and what was rejected
-  01-verified-api-notes.md ← live-probed API facts, traps and exact payload shapes
+  00-stack-decision.md         ← why TypeScript / React / Vite, and what was rejected
+  01-verified-api-notes.md     ← live-probed API facts, traps and exact payload shapes
+  02-git-and-deploy.md         ← GitHub deploy key + Cloudflare Pages/Worker setup
+  03-data-source-strategy.md   ← is there an integrated ETA feed? (no — but there is a
+                                 better directory source)
 packages/core/             ← DOM-free model + adapters + geo (shared by every surface)
 apps/web/                  ← React 19 + Vite + Tailwind v4 PWA
 workers/api/               ← optional Cloudflare Worker relay (allowlisted, cached)
