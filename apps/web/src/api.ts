@@ -12,6 +12,18 @@ import type { Pin } from "@hkbus/core";
 
 const RELAY_URL = (import.meta.env.VITE_RELAY_URL as string | undefined)?.replace(/\/+$/, "");
 
+/**
+ * Dev-only relay, implemented by the Vite plugin in vite.config.ts with the same
+ * allowlist logic as the Cloudflare Worker.
+ *
+ * This exists because Citybus MUST be relayed: rt.data.gov.hk sends no
+ * access-control-allow-origin header on successful responses, so the browser
+ * refuses to read them. (Its *error* responses do send `*`, which is why naive
+ * curl-based checks — and most blog posts — wrongly report the API as
+ * CORS-enabled.) KMB, GMB and NLB are genuinely callable directly.
+ */
+const DEV_RELAY_URL = "/__relay";
+
 export class UpstreamError extends Error {
   constructor(
     readonly status: number,
@@ -24,6 +36,18 @@ export class UpstreamError extends Error {
 
 async function request<T>(url: string, signal?: AbortSignal): Promise<T> {
   const target = RELAY_URL ? `${RELAY_URL}/?url=${encodeURIComponent(url)}` : url;
+  const res = await fetch(target, { signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new UpstreamError(res.status, url);
+  return (await res.json()) as T;
+}
+
+/**
+ * Fetch through the relay. Required for Citybus; usable for anything.
+ * In production set VITE_RELAY_URL to the deployed Worker.
+ */
+export async function getRelayedJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const base = RELAY_URL ?? DEV_RELAY_URL;
+  const target = `${base}?url=${encodeURIComponent(url)}`;
   const res = await fetch(target, { signal, headers: { accept: "application/json" } });
   if (!res.ok) throw new UpstreamError(res.status, url);
   return (await res.json()) as T;
