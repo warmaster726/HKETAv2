@@ -83,6 +83,9 @@ export function SearchResults({
   onClearCache: () => void;
   onSelect: (cluster: StopCluster) => void;
 }) {
+  const busHits = hits.filter((hit) => hit.cluster.operators.some((op) => op !== "GMB"));
+  const minibusHits = hits.filter((hit) => hit.cluster.operators.every((op) => op === "GMB"));
+
   return (
     <Card>
       <SectionHeader
@@ -97,12 +100,38 @@ export function SearchResults({
 
       {ready && !error && hits.length === 0 && (
         <p className="px-4 py-4 text-sm text-muted">
-          No stop matches “{query}”. Try part of the name, or the Chinese name.
+          No stop matches “{query}”. Try fewer letters — punctuation and spacing are
+          ignored, and “hkust” finds “H.K.U.S.T.”
         </p>
       )}
 
-      <ul className="divide-y divide-border">
-        {hits.map(({ cluster, matchedText }) => (
+      {busHits.length > 0 && minibusHits.length > 0 && (
+        <p className="border-b border-border bg-sunken px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Bus stops
+        </p>
+      )}
+      <HitList hits={busHits} onSelect={onSelect} />
+
+      {busHits.length > 0 && minibusHits.length > 0 && (
+        <p className="border-y border-border bg-sunken px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+          Minibus stops
+        </p>
+      )}
+      <HitList hits={minibusHits} onSelect={onSelect} />
+    </Card>
+  );
+}
+
+function HitList({
+  hits,
+  onSelect,
+}: {
+  hits: StopSearchHit[];
+  onSelect: (cluster: StopCluster) => void;
+}) {
+  return (
+    <ul className="divide-y divide-border">
+      {hits.map(({ cluster, matchedText }) => (
           <li key={cluster.id}>
             <button
               type="button"
@@ -117,7 +146,7 @@ export function SearchResults({
                   {cluster.operators.map((op) => (
                     <OperatorBadge key={op} operator={op} compact />
                   ))}
-                  <span className="font-mono text-[11px] tabular-nums text-faint">
+                  <span className="num text-[11px] text-faint">
                     {distanceLabel(cluster.distanceM)}
                   </span>
                 </div>
@@ -127,6 +156,5 @@ export function SearchResults({
           </li>
         ))}
       </ul>
-    </Card>
   );
 }

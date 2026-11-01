@@ -303,14 +303,34 @@ test("clusterNearbyStops merges one kerb served by three operators into one stop
   assert.equal(clusters[1]!.operators.length, 1);
 });
 
-test("clusterNearbyStops keeps only one stop per operator per kerb", () => {
+test("clusterNearbyStops keeps one display member per operator but every pole", () => {
   const stops = [
     { operator: "KMB" as const, stopId: "a", name: { en: "", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
     { operator: "KMB" as const, stopId: "b", name: { en: "", tc: "", sc: null }, lat: 22.28632, lng: 114.15972 },
   ];
   const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 400 });
   assert.equal(clusters.length, 1);
-  assert.equal(clusters[0]!.members.length, 1, "duplicate KMB stops collapse to the closest");
+  assert.equal(clusters[0]!.members.length, 1, "one member per operator, so the row is not duplicated");
+  assert.equal(clusters[0]!.poles.length, 2, "but both poles are queryable — each serves different routes");
+});
+
+test("clusterNearbyStops queries every KMB pole at a busy kerb (TST Star Ferry)", () => {
+  // Eight KMB poles within 20 m carrying 11 routes between them; only querying the
+  // nearest one hid 9 of them.
+  const stops = Array.from({ length: 8 }, (_, i) => ({
+    operator: "KMB" as const,
+    stopId: `YT${905 + i}`,
+    name: { en: `STAR FERRY, HARBOUR CITY (YT${905 + i})`, tc: "", sc: null },
+    lat: 22.294426 + i * 0.00002,
+    lng: 114.169193 + i * 0.00002,
+  }));
+  const [cluster] = clusterNearbyStops(stops, { lat: 22.294426, lng: 114.169193 }, { maxMeters: 40 });
+  assert.equal(cluster!.members.length, 1);
+  assert.equal(cluster!.poles.length, 8, "all eight poles are queried");
+  assert.ok(
+    cluster!.poles.every((p, i) => i === 0 || p.distanceM >= cluster!.poles[i - 1]!.distanceM),
+    "poles stay ordered by distance",
+  );
 });
 
 test("clusterNearbyStops honours maxClusters", () => {
@@ -348,6 +368,38 @@ test("searchStops matches the Chinese name and merges same-kerb operators", () =
   assert.ok(hits[0]!.cluster.distanceM > 1000, "distance is measured from the user, not the stop");
 });
 
+test("searchStops ignores punctuation: hkust finds H.K.U.S.T.", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "a", name: { en: "H.K.U.S.T. (North Gate)", tc: "", sc: null }, lat: 22.3375, lng: 114.2633 },
+    { operator: "KMB" as const, stopId: "b", name: { en: "Clear Water Bay Road", tc: "", sc: null }, lat: 22.335, lng: 114.26 },
+  ];
+  const hits = searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 });
+  assert.equal(hits.length, 1);
+  assert.match(hits[0]!.cluster.name.en, /H\.K\.U\.S\.T\./);
+});
+
+test("searchStops matches a spelled-out name by its initials", () => {
+  const stops = [
+    {
+      operator: "GMB" as const,
+      stopId: "a",
+      name: { en: "Hong Kong University of Science and Technology", tc: "香港科技大學", sc: null },
+      lat: 22.3375,
+      lng: 114.2633,
+    },
+  ];
+  assert.equal(searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 }).length, 1, "stop words are skipped in the acronym");
+  assert.equal(searchStops(stops, "HKUST", { lat: 22.2863, lng: 114.1597 }).length, 1, "case-insensitive");
+  assert.equal(searchStops(stops, "h.k.u.s.t.", { lat: 22.2863, lng: 114.1597 }).length, 1, "punctuated query");
+});
+
+test("searchStops matches names typed without spaces", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "a", name: { en: "Tsim Sha Tsui", tc: "", sc: null }, lat: 22.2975, lng: 114.1722 },
+  ];
+  assert.equal(searchStops(stops, "tsimshatsui", { lat: 22.2863, lng: 114.1597 }).length, 1);
+});
+
 test("searchStops returns nothing for an empty or unmatched query", () => {
   const stops = [
     { operator: "GMB" as const, stopId: "a", name: { en: "Hollywood Road", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
@@ -355,4 +407,26 @@ test("searchStops returns nothing for an empty or unmatched query", () => {
   assert.equal(searchStops(stops, "   ", { lat: 22.2863, lng: 114.1597 }).length, 0);
   assert.equal(searchStops(stops, "zzz", { lat: 22.2863, lng: 114.1597 }).length, 0);
   assert.equal(searchStops(stops, "road", { lat: 22.2863, lng: 114.1597 }).length, 1, "mid-word match works");
+});
+
+test("searchStops does not match an acronym across a word boundary", () => {
+  const stops = [
+    {
+      operator: "GMB" as const,
+      stopId: "a",
+      name: { en: "Pok Fu Lam Road, near HKU Station Exit C1", tc: "", sc: null },
+      lat: 22.2838,
+      lng: 114.1287,
+    },
+    {
+      operator: "KMB" as const,
+      stopId: "b",
+      name: { en: "H.K.U.S.T. (North)", tc: "", sc: null },
+      lat: 22.3375,
+      lng: 114.2633,
+    },
+  ];
+  const hits = searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 });
+  assert.equal(hits.length, 1, "'HKU Station' must not answer a search for HKUST");
+  assert.match(hits[0]!.cluster.name.en, /H\.K\.U\.S\.T\./);
 });

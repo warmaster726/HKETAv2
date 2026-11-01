@@ -4,7 +4,7 @@
  * One deployment serves both halves of the app:
  *
  *   /__relay?url=…   allowlisted fetch proxy (required for Citybus, which sends no
- *                    CORS header on successful responses — see docs/01)
+ *                    CORS header on successful responses)
  *   everything else  the built SPA from ./apps/web/dist, via the ASSETS binding
  *
  * Because the relay is same-origin, the browser never makes a cross-origin request

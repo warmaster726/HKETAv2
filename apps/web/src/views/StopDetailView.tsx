@@ -8,12 +8,14 @@ import {
   clockOf,
   displayName,
   distanceLabel,
+  ellipsize,
   etaDisplay,
   OPERATOR_NAME,
-  remarkTag,
   OperatorBadge,
+  remarkTag,
   RouteBadge,
   routeLabel,
+  sentenceCase,
   toneClasses,
 } from "../ui.js";
 
@@ -164,7 +166,7 @@ function LineRow({
   const display = etaDisplay(first, now);
   const tone = toneClasses(display.tone);
   const later = arrivals.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
-  const firstRemark = remarkTag(first);
+  const firstRemark = sentenceCase(remarkTag(first));
 
   return (
     <div>
@@ -183,8 +185,10 @@ function LineRow({
               {displayName(line.destination?.en || line.destination?.tc)}
             </p>
             <p className="mt-0.5 truncate text-[11px] text-faint">
-              {firstRemark && <span className="font-medium text-warn">{firstRemark} · </span>}
               {OPERATOR_NAME[line.operator]}
+              {firstRemark && (
+                <span className="font-medium text-warn"> · {ellipsize(firstRemark)}</span>
+              )}
               {later.length > 0 && (
                 <>
                   {" · then "}
@@ -266,7 +270,7 @@ function DepartureRow({ arrival, index, now }: { arrival: Arrival; index: number
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
         {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}
         {remarkTag(arrival) && (
-          <span className="ml-1.5 font-medium text-warn">{remarkTag(arrival)!.toLowerCase()}</span>
+          <span className="ml-1.5 font-medium text-warn">{sentenceCase(remarkTag(arrival))}</span>
         )}
       </span>
     </li>

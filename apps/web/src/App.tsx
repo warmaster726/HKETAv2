@@ -6,7 +6,6 @@ import {
   serviceKey,
   type StopCluster,
   type StopInfo,
-  type SelectedStop,
   searchStops,
 } from "@hkbus/core";
 import { useTheme } from "./theme.js";
@@ -111,26 +110,18 @@ export default function App() {
 
   /* --------------------------------------------------------------------- pins -- */
 
-  /** Which operator's stop id a line belongs to, within this physical stop. */
-  const memberFor = useCallback(
-    (line: LineGroup, cluster: StopCluster): SelectedStop | null => {
-      const exact = cluster.members.find((m) => m.operator === line.operator);
-      if (exact) return exact;
-      const kmbFamily = cluster.members.find(
-        (m) => (m.operator === "KMB" || m.operator === "LWB") && (line.operator === "KMB" || line.operator === "LWB"),
-      );
-      return kmbFamily ?? cluster.members[0] ?? null;
-    },
-    [],
-  );
-
+  /**
+   * A line already knows the pole it was published at, so pinning needs no guessing —
+   * which matters at a kerb where one operator runs several poles metres apart.
+   */
   const pinIdFor = useCallback(
     (line: LineGroup, cluster: StopCluster): string => {
-      const member = memberFor(line, cluster);
-      if (!member) return serviceKey(line.service);
-      return pinKey(line.service, member);
+      const pole = cluster.poles.find(
+        (p) => p.operator === line.stop.operator && p.stopId === line.stop.stopId,
+      );
+      return pinKey(line.service, pole ?? line.stop);
     },
-    [memberFor],
+    [],
   );
 
   const togglePin = useCallback(
@@ -140,11 +131,14 @@ export default function App() {
         await removePin(id);
         return;
       }
-      const member = memberFor(line, cluster);
-      if (!member) return;
-      await addPin(makePin(line.service, member as StopInfo, line.destination));
+      const pole =
+        cluster.poles.find(
+          (p) => p.operator === line.stop.operator && p.stopId === line.stop.stopId,
+        ) ?? cluster.members.find((m) => m.operator === line.stop.operator);
+      if (!pole) return;
+      await addPin(makePin(line.service, pole as StopInfo, line.destination));
     },
-    [addPin, removePin, hasPin, memberFor, pinIdFor],
+    [addPin, removePin, hasPin, pinIdFor],
   );
 
   /* ----------------------------------------------------------------- location -- */
