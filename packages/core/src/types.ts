@@ -65,6 +65,27 @@ export type ServiceRef =
       routeCode: string | null;
     };
 
+/**
+ * One (operator, route code, direction) in the local route catalogue.
+ *
+ * Route codes are NOT unique: "1", "5C", "69" exist at KMB, Citybus and the minibuses at
+ * the same time, and KMB splits a code further by `serviceType` while the minibuses use
+ * numeric (routeId, routeSeq). This is the identity the UI searches on and the adapter
+ * needs to fetch the stop sequence.
+ */
+export interface RouteEntry {
+  operator: Operator;
+  code: string;
+  direction: "O" | "I";
+  origin: LocalizedNames;
+  destination: LocalizedNames;
+  /** KMB service_type (1 = normal, 2 = short-working/special). */
+  serviceType?: number;
+  /** GMB numeric ids — the only handle its ETA and route-stop APIs accept. */
+  routeId?: number;
+  routeSeq?: number;
+}
+
 export type ArrivalState =
   /** A real-time prediction from the operator. */
   | "live"

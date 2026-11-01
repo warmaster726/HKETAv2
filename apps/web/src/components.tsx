@@ -163,3 +163,53 @@ export function LoadErrorCard({
     </div>
   );
 }
+
+/* ----------------------------------------------------------------- loading --- */
+
+/**
+ * Placeholder rows shaped like the content that is coming.
+ *
+ * A spinner tells you nothing about what is about to appear; a skeleton that mirrors the
+ * real row (badge, two lines, right-aligned number) keeps the layout still, so the list
+ * does not jump when data lands.
+ */
+export function SkeletonRows({
+  rows = 4,
+  showBadge = true,
+}: {
+  rows?: number;
+  showBadge?: boolean;
+}) {
+  return (
+    <ul className="divide-y divide-border" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <li key={i} className="flex items-center gap-3 px-4 py-3">
+          {showBadge && <div className="h-8 w-16 shrink-0 animate-pulse rounded-lg bg-sunken" />}
+          <div className="min-w-0 flex-1 space-y-2">
+            <div
+              className="h-3 animate-pulse rounded bg-sunken"
+              style={{ width: `${70 - i * 7}%` }}
+            />
+            <div className="h-2.5 w-1/3 animate-pulse rounded bg-sunken" />
+          </div>
+          <div className="h-3.5 w-10 shrink-0 animate-pulse rounded bg-sunken" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * Indeterminate progress for the one genuinely slow thing: the 3.2 MB stop directory.
+ * It sits above the board and never blocks interaction with what is already there.
+ */
+export function TopProgress({ label }: { label: string }) {
+  return (
+    <div className="space-y-1.5" role="status" aria-live="polite">
+      <div className="h-0.5 w-full overflow-hidden rounded-full bg-sunken">
+        <div className="h-full w-1/3 animate-[slide_1.1s_ease-in-out_infinite] rounded-full bg-accent" />
+      </div>
+      <p className="text-[11px] text-faint">{label}</p>
+    </div>
+  );
+}

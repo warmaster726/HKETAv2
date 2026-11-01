@@ -3,20 +3,25 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   clusterNearbyStops,
   pinKey,
+  searchRoutes,
+  searchStops,
   serviceKey,
+  type RouteEntry,
   type StopCluster,
   type StopInfo,
-  searchStops,
 } from "@hkbus/core";
 import { useTheme } from "./theme.js";
-import { ThemeSwitch } from "./components.js";
-import { clearStopIndexCache, loadStopIndex } from "./data/stopIndex.js";
+import { ThemeSwitch, TopProgress } from "./components.js";
+import { clearStopIndexCache, loadRouteIndex, loadStopIndex } from "./data/stopIndex.js";
 import { fetchClusterLines, fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
-import { SearchResults, StopSearchBar } from "./views/StopSearch.js";
+import { RouteView } from "./views/RouteView.js";
+import { SearchBox } from "./views/StopSearch.js";
 
+/** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
+const EMPTY_ROUTES: RouteEntry[] = [];
 
 /** Central Ferry Piers — a sensible default so the app is useful before GPS. */
 const DEFAULT_LOCATION = { lat: 22.286355, lng: 114.159735, label: "Central Ferry Piers" };
@@ -24,13 +29,18 @@ const SEARCH_RADIUS_M = 500;
 const MAX_STOPS = 8;
 const POLL_MS = 30_000;
 
+type View =
+  | { kind: "stops" }
+  | { kind: "stop"; cluster: StopCluster }
+  | { kind: "route"; entry: RouteEntry };
+
 export default function App() {
   const { pref, setPref } = useTheme();
 
   const [position, setPosition] = useState({ ...DEFAULT_LOCATION, source: "default" as "default" | "gps" });
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<StopCluster | null>(null);
+  const [view, setView] = useState<View>({ kind: "stops" });
   const [query, setQuery] = useState("");
 
   // One ticker drives every countdown so all visible numbers agree.
@@ -51,10 +61,25 @@ export default function App() {
   });
   const index = indexQuery.data;
 
-  const clusters = useMemo(
+  // The route catalogue is fetched in the background: search by bus number lights up a
+  // moment after the stops, instead of delaying first paint by another 0.4 MB.
+  const routesQuery = useQuery({
+    queryKey: ["route-index"],
+    queryFn: ({ signal }) => loadRouteIndex(signal),
+    enabled: Boolean(index),
+    staleTime: 12 * 60 * 60 * 1000,
+    retry: 2,
+    refetchOnWindowFocus: false,
+  });
+  const routeCatalogue = routesQuery.data ?? EMPTY_ROUTES;
+
+  const nearby = useMemo(
     () =>
       index
-        ? clusterNearbyStops(index.stops, position, { maxMeters: SEARCH_RADIUS_M, maxClusters: MAX_STOPS })
+        ? clusterNearbyStops(index.stops, position, {
+            maxMeters: SEARCH_RADIUS_M,
+            maxClusters: MAX_STOPS,
+          })
         : [],
     [index, position],
   );
@@ -83,46 +108,32 @@ export default function App() {
     };
   });
 
-  /* ------------------------------------------------------------------ search -- */
+  /* -------------------------------------------------------------------- search -- */
 
   const trimmedQuery = query.trim();
   const searching = trimmedQuery.length > 0;
-  const hits = useMemo(
-    () => (searching && index ? searchStops(index.stops, trimmedQuery, position) : []),
+
+  const routeHits = useMemo(
+    () => (searching ? searchRoutes(routeCatalogue, trimmedQuery, 12) : []),
+    [searching, routeCatalogue, trimmedQuery],
+  );
+  const stopHits = useMemo(
+    () => (searching && index ? searchStops(index.stops, trimmedQuery, position, 8) : []),
     [searching, index, trimmedQuery, position],
   );
 
-  const retryIndex = useCallback(() => {
-    void indexQuery.refetch();
-  }, [indexQuery]);
-
-  const clearAndRetry = useCallback(() => {
-    void (async () => {
-      await clearStopIndexCache();
-      await indexQuery.refetch();
-    })();
-  }, [indexQuery]);
-
-  const openSearchHit = useCallback((cluster: StopCluster) => {
-    setSelected(cluster);
-    setQuery("");
-  }, []);
-
-  /* --------------------------------------------------------------------- pins -- */
+  /* ---------------------------------------------------------------------- pins -- */
 
   /**
    * A line already knows the pole it was published at, so pinning needs no guessing —
    * which matters at a kerb where one operator runs several poles metres apart.
    */
-  const pinIdFor = useCallback(
-    (line: LineGroup, cluster: StopCluster): string => {
-      const pole = cluster.poles.find(
-        (p) => p.operator === line.stop.operator && p.stopId === line.stop.stopId,
-      );
-      return pinKey(line.service, pole ?? line.stop);
-    },
-    [],
-  );
+  const pinIdFor = useCallback((line: LineGroup, cluster: StopCluster): string => {
+    const pole = cluster.poles.find(
+      (p) => p.operator === line.stop.operator && p.stopId === line.stop.stopId,
+    );
+    return pinKey(line.service, pole ?? line.stop);
+  }, []);
 
   const togglePin = useCallback(
     async (line: LineGroup, cluster: StopCluster) => {
@@ -141,7 +152,7 @@ export default function App() {
     [addPin, removePin, hasPin, pinIdFor],
   );
 
-  /* ----------------------------------------------------------------- location -- */
+  /* ------------------------------------------------------------------ location -- */
 
   const locate = useCallback(() => {
     if (!("geolocation" in navigator)) {
@@ -158,7 +169,7 @@ export default function App() {
           label: `My location (±${Math.round(pos.coords.accuracy)} m)`,
           source: "gps",
         });
-        setSelected(null);
+        setView({ kind: "stops" });
         setLocating(false);
       },
       (err) => {
@@ -173,7 +184,60 @@ export default function App() {
     );
   }, []);
 
-  /* ------------------------------------------------------------------- render -- */
+  /* --------------------------------------------------------------- navigation -- */
+
+  /** A stop anywhere becomes the same detail screen the nearby list opens. */
+  const openStopAt = useCallback(
+    (stop: StopInfo) => {
+      if (!index) return;
+      const [cluster] = clusterNearbyStops(index.stops, stop, { maxMeters: 200, maxClusters: 1 });
+      setView(
+        cluster
+          ? { kind: "stop", cluster }
+          : {
+              kind: "stop",
+              cluster: {
+                id: `${stop.operator}:${stop.stopId}`,
+                name: stop.name,
+                lat: stop.lat,
+                lng: stop.lng,
+                distanceM: 0,
+                members: [{ ...stop, distanceM: 0 }],
+                poles: [{ ...stop, distanceM: 0 }],
+                operators: [stop.operator],
+              },
+            },
+      );
+    },
+    [index],
+  );
+
+  const alternateDirection = useMemo(() => {
+    if (view.kind !== "route") return null;
+    return (
+      routeCatalogue.find(
+        (r) =>
+          r.operator === view.entry.operator &&
+          r.code === view.entry.code &&
+          r.direction !== view.entry.direction &&
+          (r.serviceType ?? 0) === (view.entry.serviceType ?? 0) &&
+          (r.routeSeq ?? 0) === (view.entry.routeSeq ?? 0),
+      ) ?? null
+    );
+  }, [view, routeCatalogue]);
+
+  const retryIndex = useCallback(() => {
+    void indexQuery.refetch();
+  }, [indexQuery]);
+
+  const clearAndRetry = useCallback(() => {
+    void (async () => {
+      await clearStopIndexCache();
+      await indexQuery.refetch();
+    })();
+  }, [indexQuery]);
+
+  /* -------------------------------------------------------------------- render -- */
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6">
@@ -185,36 +249,46 @@ export default function App() {
         <ThemeSwitch value={pref} onChange={setPref} />
       </header>
 
-      <StopSearchBar
-        value={query}
-        onChange={setQuery}
-        resultCount={hits.length}
+      <SearchBox
+        query={query}
+        onQueryChange={setQuery}
+        routeHits={routeHits}
+        stopHits={stopHits}
         ready={Boolean(index)}
+        error={indexQuery.isError ? indexQuery.error : null}
+        onSelectRoute={(entry) => setView({ kind: "route", entry })}
+        onSelectStop={(cluster) => setView({ kind: "stop", cluster })}
+        onRetry={retryIndex}
+        onClearCache={clearAndRetry}
       />
 
-      {searching ? (
-        <SearchResults
-          query={trimmedQuery}
-          hits={hits}
-          ready={Boolean(index)}
-          error={indexQuery.isError}
-          onSelect={openSearchHit}
-          onRetry={retryIndex}
-          onClearCache={clearAndRetry}
+      {indexQuery.isLoading && (
+        <TopProgress label="Loading the stop directory (3.2 MB) — cached for 12 hours after this" />
+      )}
+
+      {view.kind === "route" && index ? (
+        <RouteView
+          entry={view.entry}
+          index={index}
+          origin={position}
+          alternate={alternateDirection}
+          onBack={() => setView({ kind: "stops" })}
+          onSwitchDirection={(next) => setView({ kind: "route", entry: next })}
+          onOpenStop={openStopAt}
         />
-      ) : selected && index ? (
+      ) : view.kind === "stop" && index ? (
         <StopDetailView
-          cluster={selected}
+          cluster={view.cluster}
           index={index}
           now={now}
-          onBack={() => setSelected(null)}
+          onBack={() => setView({ kind: "stops" })}
           hasPin={(id) => hasPin(id)}
-          pinIdFor={(line) => pinIdFor(line, selected)}
-          onTogglePin={(line) => void togglePin(line, selected)}
+          pinIdFor={(line) => pinIdFor(line, view.cluster)}
+          onTogglePin={(line) => void togglePin(line, view.cluster)}
         />
       ) : (
         <StopsView
-          clusters={clusters}
+          clusters={nearby}
           loading={indexQuery.isLoading}
           error={indexQuery.error}
           position={position}
@@ -224,7 +298,7 @@ export default function App() {
           pinRows={pinRows}
           savedCount={pins.length}
           onRemovePin={(id) => void removePin(id)}
-          onSelect={setSelected}
+          onSelect={(cluster) => setView({ kind: "stop", cluster })}
           onRetry={retryIndex}
           onClearCache={clearAndRetry}
           now={now}

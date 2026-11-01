@@ -4,7 +4,7 @@ Real-time Hong Kong bus and minibus arrivals at the stops near you, for the rout
 you actually care about. Browser-first, installable as a PWA, theme-aware, and
 designed to become a floating desktop mini-widget.
 
-**Status:** Step 2.5 complete — **stop-first** UI in English, all three operators
+**Status:** Step 3 complete — **stop-first** UI in English, plus route search, all three operators
 (KMB/LWB, Citybus, green minibus), every line at a stop listed, expandable per-line
 departures, saved lines, live-tested adapters.
 
@@ -20,14 +20,15 @@ scripts/build-stop-index.mjs ← build-time stop directory generator
 ```bash
 npm install
 npm run dev             # http://localhost:5173 — the committed index is ready to use
-npm test                # 32 adapter/geo/search tests against real captured payloads
+npm test                # 37 adapter/geo/search tests against real captured payloads
 npm run typecheck
 ```
 
 Only needed after a data refresh (see below):
 
 ```bash
-npm run index:stops     # KMB + GMB, ~5 s
+npm run index:stops     # KMB + GMB, ~5 s (also rewrites data/routes.index.json)
+node scripts/build-stop-index.mjs --gmb-only   # minibus only, keeps KMB/Citybus stops
 npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 ```
 
@@ -53,11 +54,23 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 - **Bus stops and minibus stops are listed separately** — franchised buses (KMB, LWB,
   Citybus) in one section, green minibus in another, in both the nearby list and search
   results. A stop served by both keeps both badges.
+- **Search is one field for two questions**, and the results drop down over the page
+  instead of replacing it. Typing a **bus number** (`5c`, `N21`, `69`) lists matching
+  routes — code matches first, then the stops that match, then routes that *go* where you
+  typed. Typing a **place** (`tsim sha tsui`) puts the stops first and the routes to there
+  below, so neither answer buries the other. Full keyboard support (↑ ↓ Enter Esc) and
+  pointer/touch, with a scrim so the panel reads as a layer.
+- **A route opens its whole stop sequence.** Picking a route shows every stop in order
+  with the distance to each, and a one-tap switch to the opposite direction (KMB/Citybus
+  only — the minibus feed publishes no bound, so none is claimed for it).
 - **Stop search** across all 14,147 stops — local, instant, no key and no network,
   because the directory is already on the device. It ignores punctuation and spacing and
   understands acronyms: `hkust` finds `H.K.U.S.T.` *and* "Hong Kong University of Science
   and Technology"; `tsimshatsui` finds "Tsim Sha Tsui". Same-kerb operators merge into
-  one row.
+  one row. **Same-name poles are one row too:** KMB publishes each pole of one stop under
+  the same name with a different id (`SOY STREET MONG KOK (MK163)` / `(MK523)`), often 40 m+
+  apart, so clustering merges same-name stops within 150 m — 15 duplicate rows across four
+  sampled interchanges became 0 — while a different name 75 m away stays separate.
 - **Live and scheduled, always both shown:** timetable-derived times (KMB 原定班次,
   GMB 未開出) are never hidden, but they are amber, labelled `Scheduled`, and never
   counted down — so they can't be mistaken for a prediction.
@@ -77,6 +90,9 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | Scheduled times shown, never disguised | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Hiding them made a stop look emptier than it is, so they are always listed — as `state: "scheduled"`, in amber, labelled `Scheduled`, with a clock time and no countdown. A legend above the list names both kinds. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
+| Search results are a dropdown, not a page | The screen you were reading stays behind the panel, so a search can be abandoned without losing your stop; keyboard and pointer selection share one code path. |
+| Two data files, not one | The stop directory (3 MB) is needed for first paint; the route catalogue (0.5 MB, 2,970 entries) is only needed to search by number, so it loads in the background and is cached under its own build tag. |
+| Loading shows shape, not a spinner | Every list renders skeleton rows that match the real row height, and a kerb's per-pole requests appear as they answer (`12 of 20 stops`) instead of one blank wait. |
 | A stop is a *set of poles*, not one id | Each pole is a separate stop id with its own route list. "Nearby stops" groups poles within 40 m into one row for display, but queries every pole — otherwise whole routes silently disappear at busy interchanges. |
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
@@ -108,7 +124,7 @@ alternative for deploying from GitHub Actions instead.
 
 1. ~~Stack + scaffold + adapters~~ ✅
 2. ~~Citybus directory + GMB catalogue + multi-operator nearby board + pins~~ ✅
-3. Route search (find a line without being near it), reorder saved lines.
+3. ~~Route search (find a line without being near it)~~ ✅ — reorder saved lines is next.
 4. PWA (manifest + service worker, offline shell) + **Document Picture-in-Picture**
    floating mini window.
 5. Deploy to Cloudflare Pages + Worker; optional background push.
@@ -123,5 +139,6 @@ indicative; always check the operator's own display.
 
 ## Screenshots
 
-`shot-light.png` and `shot-dark.png` at the repo root, captured from the running
-dev server.
+Screenshots of every state live in the repo root: `shot-loading-skeleton.png` (directory
+loading), `shot-stop-dropdown.png` / `shot-dropdown-dark.png` (search results), and
+`shot-route-detail.png` (a route's stop sequence).

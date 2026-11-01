@@ -1,5 +1,5 @@
 import type { StopCluster } from "@hkbus/core";
-import { Card, Chevron, LoadErrorCard, SectionHeader, Stat } from "../components.js";
+import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
 import {
   displayName,
   distanceLabel,
@@ -7,6 +7,7 @@ import {
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  stopLabel,
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
@@ -184,6 +185,7 @@ function StopGroup({
         title={title}
         hint={loading ? "Loading…" : `${clusters.length} · ${subtitle}`}
       />
+      {loading && <SkeletonRows rows={4} showBadge={false} />}
       <ul className="divide-y divide-border">
         {clusters.map((cluster) => (
           <li key={cluster.id}>
@@ -194,7 +196,7 @@ function StopGroup({
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold leading-tight">
-                  {displayName(cluster.name.en || cluster.name.tc) || "Unnamed stop"}
+                  {stopLabel(cluster.name, cluster.poles.length) || "Unnamed stop"}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {cluster.operators.map((op) => (

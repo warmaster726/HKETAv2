@@ -26,10 +26,15 @@
  *            JSON_BUS.json are a DIFFERENT id space and must NOT be used to query
  *            the Citybus ETA API.
  *
+ * The route catalogue (for searching by bus number) comes from two cheap calls —
+ * KMB's route list and Citybus's route list — plus the GMB variants already parsed out
+ * of the GeoJSON, so `--routes-only` refreshes it in seconds without touching stops.
+ *
  * Usage:
  *   node scripts/build-stop-index.mjs
  *   node scripts/build-stop-index.mjs --include-ctb
  *   node scripts/build-stop-index.mjs --include-ctb --ctb-limit=50   (smoke test)
+ *   node scripts/build-stop-index.mjs --routes-only                  (catalogue refresh)
  */
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -40,13 +45,23 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_DIR = join(ROOT, ".cache", "td");
 const OUT_FILE = join(ROOT, "data", "stops.index.json");
+/**
+ * The route catalogue lives in its own file.
+ *
+ * It is only needed for search, not for the first screen, and it is ~0.4 MB against the
+ * directory's 3.2 MB — so the app loads it in the background after the stops render.
+ */
+const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 
 const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
 const KMB_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/stop";
+const KMB_ROUTES = "https://data.etabus.gov.hk/v1/transport/kmb/route/";
 const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
 
 const opts = {
   includeCtb: process.argv.includes("--include-ctb"),
+  routesOnly: process.argv.includes("--routes-only"),
+  gmbOnly: process.argv.includes("--gmb-only"),
   ctbLimit: Number(argValue("--ctb-limit") ?? Infinity),
   concurrency: Number(argValue("--concurrency") ?? 3),
 };
@@ -170,6 +185,23 @@ async function buildKmb() {
   return { stops, routes: [] };
 }
 
+/**
+ * Minibus terminus names sometimes carry an operator remark mid-string
+ * ("Wong Chuk Hang Station Please inquire with the operator about …"). The remark is
+ * shown as a remark elsewhere; in a one-line destination it is noise.
+ */
+function stripTerminusRemark(value) {
+  return value
+    .replace(/\s+Please (inquire|contact|call)[\s\S]*$/i, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+const terminusNames = (en, tc, sc) => {
+  const tuple = compactNames(en, tc, sc);
+  return [stripTerminusRemark(tuple[0]), stripTerminusRemark(tuple[1]), stripTerminusRemark(tuple[2])];
+};
+
 async function buildGmb() {
   console.log("GMB: TD routes-fares GeoJSON (one Point per route-stop)");
   const geo = await cachedDownload(TD_GMB);
@@ -202,7 +234,10 @@ async function buildGmb() {
         routeSeq: p.routeSeq,
         region: p.district,
         code: p.routeNameE,
-        dest: compactNames(p.locEndNameE, p.locEndNameC, p.locEndNameS),
+        // Both termini: the ETA feed knows only (routeId, routeSeq), so this catalogue is
+        // the only place a minibus route can get a "from … to …" label.
+        orig: terminusNames(p.locStartNameE, p.locStartNameC, p.locStartNameS),
+        dest: terminusNames(p.locEndNameE, p.locEndNameC, p.locEndNameS),
       });
     }
   }
@@ -279,11 +314,138 @@ async function buildCtb() {
   return { stops, routes, ctbRoutes: routes, stopRoutes: Object.fromEntries(stopRoutes) };
 }
 
+/* ------------------------------------------------------- route catalogue ----- */
+
+/**
+ * One flat catalogue entry per (operator, route code, direction).
+ *
+ * The stop index answers "where am I?"; this answers "where does 5C go and where does
+ * it stop?". Codes are not globally unique — KMB, Citybus and the minibuses reuse "1",
+ * "5C", "69" — so the operator and direction are part of every entry.
+ */
+async function buildRouteCatalogue() {
+  console.log("Routes: KMB + Citybus route lists");
+  const [kmb, ctb] = await Promise.all([
+    fetchJson(KMB_ROUTES),
+    fetchJson(`${CTB_BASE}/route/CTB`),
+  ]);
+
+  const kmbRoutes = kmb.data.map((r) => ({
+    o: "KMB",
+    code: r.route,
+    dir: r.bound === "I" ? "I" : "O",
+    st: Number(r.service_type) || 1,
+    orig: compactNames(r.orig_en, r.orig_tc, r.orig_sc),
+    dest: compactNames(r.dest_en, r.dest_tc, r.dest_sc),
+  }));
+
+  // Citybus publishes one row per code with a single orig/dest pair; the inbound
+  // direction is the same pair reversed, which is exactly how its route-stop URLs work.
+  const ctbRoutes = ctb.data.flatMap((r) => [
+    {
+      o: "CTB",
+      code: r.route,
+      dir: "O",
+      orig: compactNames(r.orig_en, r.orig_tc, r.orig_sc),
+      dest: compactNames(r.dest_en, r.dest_tc, r.dest_sc),
+    },
+    {
+      o: "CTB",
+      code: r.route,
+      dir: "I",
+      orig: compactNames(r.dest_en, r.dest_tc, r.dest_sc),
+      dest: compactNames(r.orig_en, r.orig_tc, r.orig_sc),
+    },
+  ]);
+
+  console.log(`  ${kmbRoutes.length} KMB, ${ctbRoutes.length} Citybus entries`);
+  return [...kmbRoutes, ...ctbRoutes];
+}
+
+/**
+ * Collapse variants that read identically in a search result.
+ *
+ * KMB publishes some routes twice (service_type 1 and 2) with the same termini, and GMB
+ * lists the same code under several routeSeq values. In a dropdown those rows are
+ * indistinguishable duplicates, so only the plain variant (service_type 1, lowest
+ * routeSeq) is kept. Keyed on operator + code + direction + destination, so a genuine
+ * short-working with a different terminus still gets its own row.
+ */
+function dedupeRoutes(routes) {
+  const seen = new Map();
+  for (const r of routes) {
+    const key = [r.o, r.code, r.dir, r.dest[0] ?? ""].join("\u0000");
+    const prev = seen.get(key);
+    if (!prev) {
+      seen.set(key, r);
+      continue;
+    }
+    const rank = (x) => (x.st ?? 1) * 1000 + (x.rseq ?? 1);
+    if (rank(r) < rank(prev)) seen.set(key, r);
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Green minibus catalogue.
+ *
+ * The minibus feed gives no bound and no terminus at the origin end — routeSeq numbers a
+ * *variant*, not a direction — so every entry is marked "O" and the UI simply does not
+ * claim a direction for minibuses. `rid`/`rseq` are kept because a route's stop sequence
+ * can only be fetched with them, and roughly a quarter of variants do not publish them.
+ */
+function gmbCatalogue(gmbRoutes) {
+  return gmbRoutes.map((r) => ({
+    o: "GMB",
+    code: r.code,
+    dir: "O",
+    rid: r.routeId,
+    rseq: r.routeSeq,
+    orig: r.orig ?? ["", "", ""],
+    dest: r.dest,
+  }));
+}
+
 /* --------------------------------------------------------------------- main -- */
 
 const only = argValue("--only")?.split(",");
 
 async function main() {
+  if (opts.routesOnly) {
+    console.log("Refreshing the route catalogue only (stops untouched)");
+    const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
+    const all = [...(await buildRouteCatalogue()), ...gmbCatalogue(existing.gmbRoutes ?? [])];
+    const routes = dedupeRoutes(all);
+    const body = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
+    await writeFile(ROUTES_FILE, body);
+    console.log(`\n✔ ${routes.length} route entries (${(body.length / 1024).toFixed(0)} kB)`);
+    return;
+  }
+
+  // Minibus-only refresh: KMB and Citybus stops are preserved from the existing file
+  // (a full Citybus rebuild means thousands of per-stop requests), while the GMB stop
+  // list and route variants are rebuilt from scratch.
+  if (opts.gmbOnly) {
+    console.log("Refreshing Green minibus data only (KMB/Citybus preserved)");
+    const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
+    const gmb = await buildGmb();
+    const stops = [...existing.stops.filter((s) => s.o !== "GMB"), ...gmb.stops];
+    const gmbRoutes = gmb.routes;
+    const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
+    const out = { ...existing, version: 4, generatedAt: new Date().toISOString(), counts, gmbRoutes, stops };
+    const body = JSON.stringify(out);
+    await writeFile(OUT_FILE, body);
+
+    const routes = dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]);
+    const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
+    await writeFile(ROUTES_FILE, routesBody);
+
+    console.log(`\n✔ ${stops.length} stops (${JSON.stringify(counts)})`);
+    console.log(`  ${gmbRoutes.length} GMB variants, ${routes.length} route entries`);
+    console.log(`  ${(body.length / 1024 / 1024).toFixed(2)} MB -> ${OUT_FILE}`);
+    return;
+  }
+
   console.log(`Building stop index (ctb=${opts.includeCtb ? "yes" : "skipped"})`);
   const sources = [];
 
@@ -296,9 +458,12 @@ async function main() {
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
+  const routes = dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]);
+  const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
+  await writeFile(ROUTES_FILE, routesBody);
 
   const out = {
-    version: 3,
+    version: 4,
     generatedAt: new Date().toISOString(),
     counts,
     note: "Generated by scripts/build-stop-index.mjs. Stop ids are operator-native.",
@@ -317,6 +482,7 @@ async function main() {
   console.log(`\n✔ ${stops.length} stops (${JSON.stringify(counts)})`);
   console.log(`  ${gmbRoutes.length} GMB route variants, ${Object.keys(ctbStopRoutes).length} CTB stops with routes, ${ctbRoutes.length} CTB routes`);
   console.log(`  ${(body.length / 1024 / 1024).toFixed(2)} MB -> ${OUT_FILE}`);
+  console.log(`  ${routes.length} route entries (${(routesBody.length / 1024).toFixed(0)} kB) -> ${ROUTES_FILE}`);
 }
 
 main().catch((err) => {

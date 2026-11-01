@@ -94,6 +94,24 @@ export function selectNearbyStops(
   return accepted;
 }
 
+/**
+ * The name of a stop with its pole code removed.
+ *
+ * Operators name every pole separately ("NELSON STREET MONG KOK (MK515)",
+ * "STAR FERRY, HARBOUR CITY (YT914)"), so two poles of the same stop look like two
+ * different places to a plain string comparison. Stripping a trailing parenthetical or
+ * dash-code leaves the name a passenger would actually say.
+ */
+export function stopNameBase(name: { en: string; tc: string; sc?: string | null }): string {
+  const raw = name.en || name.tc || "";
+  return raw
+    .replace(/\s*[\(（]\s*[A-Za-z]{1,4}\d{2,4}\s*[\)）]\s*$/i, "")
+    .replace(/\s*[-–—]\s*[A-Za-z]{1,4}\d{2,4}\s*$/i, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .toUpperCase();
+}
+
 /** A physical stop, which two or three operators may publish separately. */
 export interface StopCluster {
   id: string;
@@ -128,9 +146,28 @@ export interface StopCluster {
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
   point: { lat: number; lng: number },
-  opts: { maxMeters?: number; withinM?: number; maxClusters?: number; maxPoles?: number } = {},
+  opts: {
+    maxMeters?: number;
+    withinM?: number;
+    maxClusters?: number;
+    maxPoles?: number;
+    /** Same-name poles further apart than `withinM` still combine out to this radius. */
+    sameNameM?: number;
+    /**
+     * Ceiling on how wide one cluster may grow. Without it, linking pole-to-pole would
+     * walk a whole avenue of stops 40 m at a time into a single row.
+     */
+    maxClusterM?: number;
+  } = {},
 ): StopCluster[] {
-  const { maxMeters = 500, withinM = 40, maxClusters = 8, maxPoles = 12 } = opts;
+  const {
+    maxMeters = 500,
+    withinM = 40,
+    maxClusters = 8,
+    maxPoles = 12,
+    sameNameM = 150,
+    maxClusterM = 120,
+  } = opts;
 
   const candidates: SelectedStop[] = [];
   for (const stop of stops) {
@@ -141,7 +178,27 @@ export function clusterNearbyStops(
 
   const clusters: StopCluster[] = [];
   for (const stop of candidates) {
-    const home = clusters.find((c) => haversineMeters(c, stop) <= withinM);
+    // Two ways to belong to a cluster: you are physically at the same kerb, or you carry
+    // the same stop name within a short walk — operators publish separate ids (and
+    // separate poles) for one place, and a rider should see one row, not three.
+    //
+    // Distance is measured to the nearest *existing pole*, not to the anchor, otherwise a
+    // row of poles 40–70 m apart (Soy Street, Mong Kok) splits into several look-alike
+    // rows. `maxClusterM` keeps that from chaining along a whole street.
+    const key = stopNameBase(stop.name);
+    const home =
+      clusters.find((c) => haversineMeters(c, stop) <= withinM) ??
+      (key
+        ? clusters.find((c) => {
+            if (stopNameBase(c.name) !== key) return false;
+            // Measured to the nearest pole of that name, so a cluster anchored on one pole
+            // still accepts the pole 50 m along rather than splitting the stop in two.
+            return (
+              c.poles.some((pole) => stopNameBase(pole.name) === key && haversineMeters(pole, stop) <= sameNameM) &&
+              haversineMeters(c, stop) <= maxClusterM
+            );
+          })
+        : undefined);
     if (home) {
       // Every pole is kept (candidates are distance-sorted, so this stays ordered),
       // because each pole serves a different set of routes.

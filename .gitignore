@@ -16,6 +16,6 @@ dist/
 .DS_Store
 *.local
 
-# NOTE: data/stops.index.json IS committed on purpose.
+# NOTE: data/stops.index.json and data/routes.index.json ARE committed on purpose.
 # It is a ~2-3 MB generated artifact that changes monthly, and committing it means
 # CI never has to enumerate 3,500 Citybus endpoints just to build a deploy.
