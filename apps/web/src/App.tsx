@@ -16,6 +16,33 @@ const DEFAULT_LOCATION = { lat: 22.286355, lng: 114.159735, label: "中環碼頭
 const ETA_POLL_MS = 30_000;
 const SEARCH_RADIUS_M = 500;
 
+/**
+ * Real-time only by default.
+ *
+ * Requirement: this app shows the operators' *predicted arrival times*, not the
+ * timetable. Some feeds annotate a row as timetable-derived (KMB "Scheduled Bus" /
+ * 原定班次, GMB "未開出" / "Scheduled") because the bus has not reported yet — those
+ * rows are hidden unless the user explicitly opts in, and are never rendered as a
+ * live countdown when they are shown.
+ */
+const REALTIME_PREF_KEY = "hkbus.realtimeOnly";
+
+function readRealtimePref(): boolean {
+  try {
+    const v = localStorage.getItem(REALTIME_PREF_KEY);
+    if (v === "0") return false;
+    if (v === "1") return true;
+  } catch {
+    /* storage blocked */
+  }
+  return true;
+}
+
+/** Only timetable-derived *times* are filtered; status-only rows carry no time. */
+function isPredicted(arrival: Arrival): boolean {
+  return arrival.state !== "scheduled";
+}
+
 const OPERATOR_LABEL: Record<Operator, string> = {
   KMB: "九巴",
   LWB: "龍運",
@@ -29,6 +56,15 @@ export default function App() {
   const [locError, setLocError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [filter, setFilter] = useState<"all" | Operator>("all");
+  const [realtimeOnly, setRealtimeOnly] = useState(readRealtimePref);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(REALTIME_PREF_KEY, realtimeOnly ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  }, [realtimeOnly]);
 
   // One ticker drives every countdown so all rows stay consistent with each other.
   const [now, setNow] = useState(() => Date.now());
@@ -92,21 +128,30 @@ export default function App() {
    * service, which would otherwise render as duplicate rows (and duplicate keys).
    * The second bus is shown as a "then HH:MM" trailing time instead.
    */
-  const nearbyDepartures = useMemo(() => {
+  const { nearbyDepartures, departureCount, hiddenScheduled } = useMemo(() => {
     const groups = new Map<string, Departure[]>();
+    let hidden = 0;
     for (const d of stopQueries.flatMap((q) => q.data ?? [])) {
       const key = pinKey(d.arrival.service, d.arrival.stop);
       if (pinnedKeys.has(key)) continue;
       if (filter !== "all" && !operatorMatches(d.arrival.service.operator, filter)) continue;
+      if (realtimeOnly && !isPredicted(d.arrival)) {
+        hidden += 1;
+        continue;
+      }
       const group = groups.get(key);
       if (group) group.push(d);
       else groups.set(key, [d]);
     }
-    return [...groups.entries()]
+    const all = [...groups.entries()]
       .map(([key, list]) => ({ key, first: list[0]!, following: list[1] ?? null }))
-      .sort((a, b) => byEta(a.first, b.first))
-      .slice(0, 30);
-  }, [stopQueries, pinnedKeys, filter]);
+      .sort((a, b) => byEta(a.first, b.first));
+    return {
+      nearbyDepartures: all.slice(0, 30),
+      departureCount: all.length,
+      hiddenScheduled: hidden,
+    };
+  }, [stopQueries, pinnedKeys, filter, realtimeOnly]);
 
   const locate = useCallback(() => {
     if (!("geolocation" in navigator)) {
@@ -182,12 +227,18 @@ export default function App() {
 
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
           <Stat label="附近站" value={index ? String(nearby.length) : "—"} />
-          <Stat label="班次" value={String(nearbyDepartures.length)} />
+          <Stat label="實時班次" value={String(departureCount)} />
           <Stat label="已儲存" value={String(pins.length)} />
         </dl>
       </section>
 
-      <FilterChips value={filter} onChange={setFilter} />
+      <FilterChips
+        value={filter}
+        onChange={setFilter}
+        realtimeOnly={realtimeOnly}
+        onToggleRealtime={() => setRealtimeOnly((v) => !v)}
+        hiddenScheduled={hiddenScheduled}
+      />
 
       {/* ---------------------------------------------------------- saved pins */}
       {pins.length > 0 && (
@@ -195,7 +246,8 @@ export default function App() {
           <SectionHeader title="已儲存 Saved" hint={`${pins.length} 條路線`} />
           <ul className="divide-y divide-border">
             {pins.map((pin, i) => {
-              const departure = pinQueries[i]?.data?.[0];
+              const all = pinQueries[i]?.data ?? [];
+              const departure = (realtimeOnly ? all.filter((d) => isPredicted(d.arrival)) : all)[0];
               return (
                 <li key={pin.id}>
                   <DepartureRow
@@ -275,7 +327,10 @@ export default function App() {
 
       <footer className="mt-auto space-y-2 pt-2 text-center text-xs text-faint">
         <p>
-          資料來源：資料一線通 DATA.GOV.HK（九巴、龍運、城巴、綠色小巴）。城巴為逐線查詢，附近站最多顯示 8 條路線；已儲存路線不受此限。
+          顯示的是營運商發佈的<strong className="font-semibold">實時到站預測</strong>，非時間表。原定班次（營運商尚未收到車輛報告）預設隱藏。
+        </p>
+        <p>
+          資料來源：資料一線通 DATA.GOV.HK（九巴、龍運、城巴、綠色小巴）。城巴為逐線查詢，附近站最多 8 條路線；已儲存路線不受此限。
         </p>
         <p>Data: DATA.GOV.HK open data. Unofficial client — arrivals are indicative only.</p>
       </footer>
@@ -336,9 +391,15 @@ function Stat({ label, value }: { label: string; value: string }) {
 function FilterChips({
   value,
   onChange,
+  realtimeOnly,
+  onToggleRealtime,
+  hiddenScheduled,
 }: {
   value: "all" | Operator;
   onChange: (v: "all" | Operator) => void;
+  realtimeOnly: boolean;
+  onToggleRealtime: () => void;
+  hiddenScheduled: number;
 }) {
   const chips: Array<{ id: "all" | Operator; label: string }> = [
     { id: "all", label: "全部 All" },
@@ -347,21 +408,45 @@ function FilterChips({
     { id: "GMB", label: "小巴" },
   ];
   return (
-    <div className="flex gap-2 overflow-x-auto pb-0.5" role="group" aria-label="營運商篩選 Filter by operator">
-      {chips.map((c) => (
+    <div className="space-y-2">
+      <div className="flex gap-2 overflow-x-auto pb-0.5" role="group" aria-label="營運商篩選 Filter by operator">
+        {chips.map((c) => (
+          <button
+            key={c.id}
+            onClick={() => onChange(c.id)}
+            aria-pressed={value === c.id}
+            className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+              value === c.id
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-border bg-raised text-muted hover:text-text"
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="text-faint">
+          {realtimeOnly ? "只顯示營運商實時預測" : "實時預測 + 原定班次"}
+        </span>
         <button
-          key={c.id}
-          onClick={() => onChange(c.id)}
-          aria-pressed={value === c.id}
-          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
-            value === c.id
-              ? "border-accent bg-accent-soft text-accent"
-              : "border-border bg-raised text-muted hover:text-text"
+          type="button"
+          onClick={onToggleRealtime}
+          aria-pressed={realtimeOnly}
+          className={`shrink-0 rounded-full border px-2.5 py-1 font-medium transition-colors ${
+            realtimeOnly
+              ? "border-live/40 bg-live-soft text-live"
+              : "border-warn/40 bg-warn-soft text-warn"
           }`}
         >
-          {c.label}
+          {realtimeOnly
+            ? hiddenScheduled > 0
+              ? `實時 · 隱藏 ${hiddenScheduled} 班原定`
+              : "實時"
+            : "顯示原定班次中"}
         </button>
-      ))}
+      </div>
     </div>
   );
 }
@@ -407,7 +492,9 @@ function DepartureRow({
   pinned: boolean;
   onTogglePin: () => void;
 }) {
-  const minutes = arrival ? minutesUntil(arrival.etaIso, new Date(now)) : null;
+  const isScheduled = arrival?.state === "scheduled";
+  // A timetable-derived time must never be styled as a live countdown.
+  const minutes = arrival && !isScheduled ? minutesUntil(arrival.etaIso, new Date(now)) : null;
   const clock =
     arrival?.etaIso != null
       ? new Date(arrival.etaIso).toLocaleTimeString("en-GB", {
@@ -448,6 +535,8 @@ function DepartureRow({
       <div className="shrink-0 text-right">
         {loading ? (
           <span className="text-sm text-faint">…</span>
+        ) : isScheduled ? (
+          <span className="text-xs font-semibold uppercase tracking-wide text-warn">原定</span>
         ) : minutes === null ? (
           <span className="text-sm font-medium text-faint">—</span>
         ) : minutes <= 0 ? (
@@ -460,7 +549,7 @@ function DepartureRow({
         )}
         <p className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
           {clock ?? "—"}
-          {following?.etaIso && (
+          {!isScheduled && following?.etaIso && (
             <span className="ml-1">
               ·{" "}
               {new Date(following.etaIso).toLocaleTimeString("en-GB", {
