@@ -103,21 +103,55 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --shadow-card: var(--shadow);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", sans-serif;
+  /*
+   * Typography
+   * ----------
+   * System UI first: it is the fastest font to first paint, it costs zero bytes,
+   * it works offline (this is a PWA), and it is the typeface each OS is tuned for
+   * — San Francisco on macOS/iOS, Segoe UI Variable on Windows, Roboto on Android.
+   * A webfont would be a 30-80 kB download to look *less* native on each platform.
+   * The CJK fallbacks stay at the end: the UI is English, but a stop whose English
+   * name is missing still needs glyphs.
+   */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+    system-ui, ui-sans-serif, Roboto, "Helvetica Neue", Arial,
+    "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", sans-serif;
   /* Tabular digits stop the countdown from jittering as numbers change. */
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", "Segoe UI Mono",
+    "Roboto Mono", Menlo, Consolas, monospace;
+
+  /* A small, deliberate type scale instead of one-off pixel values. */
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1.35;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.4;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.45;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.45;
+  --text-title: 1.1875rem;
+  --text-title--line-height: 1.3;
+  --text-display: 1.4375rem;
+  --text-display--line-height: 1.2;
 }
 
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   body {
     background-color: var(--surface);
     color: var(--text);
     font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.5;
+    /* Optical niceties that make a system stack look designed rather than default. */
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-optical-sizing: auto;
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
     /* Respect notches/rounded corners when installed as a PWA or widget window. */
     padding: env(safe-area-inset-top) env(safe-area-inset-right)
       env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -125,6 +159,28 @@
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  /* Headings: tighten tracking as size grows, and avoid single-word last lines. */
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.012em;
+    text-wrap: balance;
+  }
+  h1 {
+    letter-spacing: -0.02em;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  /* Numbers that change on a timer must never shift width. */
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1, "zero" 1;
+  }
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--text);
   }
   @media (prefers-reduced-motion: reduce) {
     *,

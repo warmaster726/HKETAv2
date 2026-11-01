@@ -93,3 +93,64 @@ export function selectNearbyStops(
   }
   return accepted;
 }
+
+/** A physical stop, which two or three operators may publish separately. */
+export interface StopCluster {
+  id: string;
+  /** Nearest member decides the primary name and distance. */
+  name: StopInfo["name"];
+  lat: number;
+  lng: number;
+  distanceM: number;
+  /** One entry per operator serving this kerb. */
+  members: SelectedStop[];
+  operators: StopInfo["operator"][];
+}
+
+/**
+ * Group nearby stops that are the same physical kerb.
+ *
+ * This is the "select a bus stop" unit in the UI: a passenger standing at Central
+ * Ferry sees one stop with three operator badges, not three separate rows with the
+ * same name — but each operator still has to be queried with its own stop id,
+ * because KMB, Citybus and GMB publish different ids for the same pole.
+ */
+export function clusterNearbyStops(
+  stops: readonly StopInfo[],
+  point: { lat: number; lng: number },
+  opts: { maxMeters?: number; withinM?: number; maxClusters?: number } = {},
+): StopCluster[] {
+  const { maxMeters = 500, withinM = 40, maxClusters = 8 } = opts;
+
+  const candidates: SelectedStop[] = [];
+  for (const stop of stops) {
+    const distanceM = haversineMeters(point, stop);
+    if (distanceM <= maxMeters) candidates.push({ ...stop, distanceM });
+  }
+  candidates.sort((a, b) => a.distanceM - b.distanceM);
+
+  const clusters: StopCluster[] = [];
+  for (const stop of candidates) {
+    const home = clusters.find((c) => haversineMeters(c, stop) <= withinM);
+    if (home) {
+      // One member per operator — the closest, since candidates are sorted.
+      if (!home.members.some((m) => m.operator === stop.operator)) {
+        home.members.push(stop);
+        home.operators.push(stop.operator);
+      }
+      continue;
+    }
+    if (clusters.length >= maxClusters) continue;
+    clusters.push({
+      id: `${stop.operator}:${stop.stopId}`,
+      name: stop.name,
+      lat: stop.lat,
+      lng: stop.lng,
+      distanceM: stop.distanceM,
+      members: [stop],
+      operators: [stop.operator],
+    });
+  }
+
+  return clusters;
+}
