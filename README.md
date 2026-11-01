@@ -34,8 +34,13 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 
 ## What works today
 
-- **Stop first, then lines.** The app lists the stops near you (GPS, or a default
-  location) out of a locally cached directory of **14,147 stops**, each row showing
+- **It opens where you are.** The browser is asked for a location on first paint, with no
+  button to press: the last fix (cached for up to six hours) centres the board instantly
+  while a fresh one is taken, and every failure — permission denied, timeout, insecure
+  origin, no location service — is named in plain English with the next step to take.
+  The default (Central Ferry Piers) is only ever a fallback, and the header says so.
+- **Stop first, then lines.** The app lists the stops near you out of a locally cached
+  directory of **14,147 stops**, each row showing
   *which operators* serve it as an optional hint. Tapping a stop opens its lines.
 - **Every line at every pole is listed** — no silent cap. One operator can run several
   poles a few metres apart and each carries different routes: Tsim Sha Tsui (Star Ferry)
@@ -88,6 +93,13 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 - **System / Light / Dark** theme via CSS tokens — follows the OS live, with a
   manual override that survives reloads and does not flash on first paint.
 
+## Logo
+
+A bus front on a squircle tile — five shapes, no lettering, legible at 16 px. The mark and
+its rules live in [brand/logo.html](brand/logo.html); the app uses
+`apps/web/public/logo.svg` as the favicon and `LogoMark` (drawn from theme tokens) in the
+header, with PNG icons for apple-touch and the web app manifest.
+
 ## Design decisions worth knowing
 
 | Decision | Why |
@@ -99,6 +111,7 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | Scheduled times shown, never disguised | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Hiding them made a stop look emptier than it is, so they are always listed — as `state: "scheduled"`, in amber, labelled `Scheduled`, with a clock time and no countdown. A legend above the list names both kinds. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
+| Ask for location on load, not on a button | A location app that opens on a default address and waits to be corrected is asking the rider to do its job. The permission prompt appears immediately, a cached fix covers the wait, and the fallback announces itself. |
 | Search results are a dropdown, not a page | The screen you were reading stays behind the panel, so a search can be abandoned without losing your stop; keyboard and pointer selection share one code path. |
 | Two data files, not one | The stop directory (3 MB) is needed for first paint; the route catalogue (0.5 MB, 2,970 entries) is only needed to search by number, so it loads in the background and is cached under its own build tag. |
 | Loading shows shape, not a spinner | Every list renders skeleton rows that match the real row height, and a kerb's per-pole requests appear as they answer (`12 of 20 stops`) instead of one blank wait. |
