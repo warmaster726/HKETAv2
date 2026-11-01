@@ -26,7 +26,9 @@ export {
   dedupeStopsByProximity,
   haversineMeters,
   nearestStops,
+  selectNearbyStops,
   type NearbyStop,
+  type SelectedStop,
 } from "./geo.js";
 
 export {

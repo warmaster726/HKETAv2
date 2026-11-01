@@ -7,7 +7,7 @@ import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapte
 import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
-import { dedupeStopsByProximity, haversineMeters, nearestStops } from "../src/geo.js";
+import { dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops } from "../src/geo.js";
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)), "utf8"));
@@ -241,4 +241,40 @@ test("dedupeStopsByProximity collapses two operators sharing one kerb", () => {
     { operator: "KMB" as const, stopId: "other", name: { en: "", tc: "", sc: null }, lat: 22.2875, lng: 114.1605, distanceM: 150 },
   ];
   assert.deepEqual(dedupeStopsByProximity(stops).map((s) => s.stopId), ["k", "other"]);
+});
+
+/* ------------------------------------------------- selectNearbyStops (query set) */
+
+test("selectNearbyStops keeps one stop per operator per kerb, not one per kerb", () => {
+  const s = (operator: "KMB" | "CTB", stopId: string, lat: number, lng: number) => ({
+    operator,
+    stopId,
+    name: { en: "", tc: "", sc: null },
+    lat,
+    lng,
+  });
+  const stops = [
+    s("KMB", "kmb-1", 22.28635, 114.15973), // same kerb
+    s("CTB", "ctb-1", 22.28636, 114.15974), // same kerb, different operator => keep
+    s("KMB", "kmb-2", 22.28637, 114.15975), // same operator, ~3 m away => drop
+    s("KMB", "kmb-far", 22.2885, 114.1605), // 250 m away => keep
+  ];
+  const picked = selectNearbyStops(stops, { lat: 22.286355, lng: 114.159735 }, { maxMeters: 400 });
+  // Order among the two co-located kerb stops is not meaningful (they differ by
+  // centimetres), so assert membership, not sequence.
+  assert.deepEqual(picked.map((p) => p.stopId).sort(), ["ctb-1", "kmb-1", "kmb-far"]);
+  assert.equal(picked[2]!.stopId, "kmb-far", "far stop is last by distance");
+});
+
+test("selectNearbyStops respects maxStops and the radius", () => {
+  const stops = Array.from({ length: 10 }, (_, i) => ({
+    operator: "KMB" as const,
+    stopId: `s${i}`,
+    name: { en: "", tc: "", sc: null },
+    lat: 22.286 + i * 0.002,
+    lng: 114.16,
+  }));
+  const picked = selectNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxStops: 3, maxMeters: 2000 });
+  assert.equal(picked.length, 3);
+  assert.ok(picked.every((p, i) => i === 0 || p.distanceM >= picked[i - 1]!.distanceM));
 });
