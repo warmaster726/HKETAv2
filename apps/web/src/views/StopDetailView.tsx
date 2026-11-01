@@ -1,9 +1,9 @@
-import { useCallback, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import type { Arrival, StopCluster } from "@hkbus/core";
-import { fetchClusterLines, type LineGroup } from "../data/lines.js";
+import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import type { StopIndex } from "../data/stopIndex.js";
-import { Card, Chevron } from "../components.js";
+import { Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
   displayName,
@@ -16,6 +16,7 @@ import {
   RouteBadge,
   routeLabel,
   sentenceCase,
+  stopLabel,
   toneClasses,
 } from "../ui.js";
 
@@ -41,12 +42,29 @@ export function StopDetailView({
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
-  const { data: lines = [], isLoading, isError, dataUpdatedAt } = useQuery({
-    queryKey: ["lines", cluster.id],
-    queryFn: ({ signal }) => fetchClusterLines(cluster, index, signal),
-    refetchInterval: POLL_MS,
-    staleTime: 15_000,
+  // One query per pole: each answers independently, so the list fills in as poles reply
+  // rather than freezing until the slowest one does.
+  const poles = useMemo(() => clusterPoles(cluster), [cluster]);
+  const poleQueries = useQueries({
+    queries: poles.map((pole) => ({
+      queryKey: ["pole-lines", pole.operator, pole.stopId],
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchPoleLines(pole, index, signal),
+      refetchInterval: POLL_MS,
+      staleTime: 15_000,
+    })),
   });
+
+  const answered = poleQueries.filter((q) => q.data !== undefined);
+  const pending = poles.length - answered.length;
+  const lines = useMemo(
+    () => mergePoleLines(answered.map((q) => q.data!)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [answered.map((q) => q.dataUpdatedAt).join(",")],
+  );
+
+  const isLoading = answered.length === 0;
+  const isError = poleQueries.length > 0 && poleQueries.every((q) => q.isError);
+  const dataUpdatedAt = answered.reduce((latest, q) => Math.max(latest, q.dataUpdatedAt || 0), 0);
 
   const toggle = useCallback((key: string) => {
     setExpanded((prev) => {
@@ -84,7 +102,7 @@ export function StopDetailView({
 
         <div className="px-4 pb-4 pt-1">
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
-            {displayName(cluster.name.en || cluster.name.tc) || "Unnamed stop"}
+            {stopLabel(cluster.name, cluster.poles.length) || "Unnamed stop"}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {cluster.operators.map((op) => (
@@ -102,7 +120,11 @@ export function StopDetailView({
         <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
           <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Lines at this stop</h2>
           <span className="shrink-0 text-xs text-faint">
-            {isLoading ? "Loading…" : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
+            {isLoading
+              ? "Loading…"
+              : `${lines.length} ${lines.length === 1 ? "line" : "lines"}${
+                  pending > 0 ? ` · ${poles.length - pending}/${poles.length} stops` : ""
+                }`}
           </span>
         </div>
 
@@ -120,7 +142,7 @@ export function StopDetailView({
         </div>
 
         {isError && <p className="px-4 py-4 text-sm text-danger">Could not load arrivals for this stop.</p>}
-        {isLoading && <p className="px-4 py-4 text-sm text-muted">Loading lines…</p>}
+        {isLoading && <SkeletonRows rows={5} />}
         {!isLoading && !isError && lines.length === 0 && (
           <p className="px-4 py-4 text-sm text-muted">No lines are listed for this stop.</p>
         )}

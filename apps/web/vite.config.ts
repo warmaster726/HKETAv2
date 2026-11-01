@@ -15,25 +15,33 @@ import { fileURLToPath } from "node:url";
  */
 const DATA_FILE = fileURLToPath(new URL("../../data/stops.index.json", import.meta.url));
 const DATA_URL = "/data/stops.index.json";
+/** Route catalogue — searched by bus number, loaded in the background. */
+const ROUTES_FILE = fileURLToPath(new URL("../../data/routes.index.json", import.meta.url));
+const ROUTES_URL = "/data/routes.index.json";
 
 function stopIndexPlugin(): Plugin {
+  const serve = (url: string, file: string, missing: string) => {
+    return (_req: unknown, res: any) => {
+      if (!existsSync(file)) {
+        res.statusCode = 404;
+        res.end(missing);
+        return;
+      }
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-cache");
+      // Public, read-only data. Allowing any origin means the app still works when it is
+      // embedded in a sandboxed frame (an opaque origin sends `Origin: null`, which a
+      // same-origin-only header would reject).
+      res.setHeader("access-control-allow-origin", "*");
+      res.end(readFileSync(file));
+    };
+  };
+
   return {
     name: "hkbus-stop-index",
     configureServer(server) {
-      server.middlewares.use(DATA_URL, (_req, res) => {
-        if (!existsSync(DATA_FILE)) {
-          res.statusCode = 404;
-          res.end("stops.index.json missing — run `npm run index:stops`");
-          return;
-        }
-        res.setHeader("content-type", "application/json; charset=utf-8");
-        res.setHeader("cache-control", "no-cache");
-        // The stop directory is public, read-only data. Allowing any origin means the
-        // app still works when it is embedded in a sandboxed frame (an opaque origin
-        // sends `Origin: null`, which a same-origin-only header would reject).
-        res.setHeader("access-control-allow-origin", "*");
-        res.end(readFileSync(DATA_FILE));
-      });
+      server.middlewares.use(DATA_URL, serve(DATA_URL, DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
+      server.middlewares.use(ROUTES_URL, serve(ROUTES_URL, ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));
     },
     generateBundle() {
       if (!existsSync(DATA_FILE)) {
@@ -45,6 +53,13 @@ function stopIndexPlugin(): Plugin {
         fileName: "data/stops.index.json",
         source: readFileSync(DATA_FILE),
       });
+      if (existsSync(ROUTES_FILE)) {
+        this.emitFile({
+          type: "asset",
+          fileName: "data/routes.index.json",
+          source: readFileSync(ROUTES_FILE),
+        });
+      }
     },
   };
 }

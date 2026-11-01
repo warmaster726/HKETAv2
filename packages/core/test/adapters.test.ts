@@ -7,8 +7,8 @@ import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapte
 import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
-import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops } from "../src/geo.js";
-import { searchStops } from "../src/search.js";
+import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops, stopNameBase } from "../src/geo.js";
+import { searchRoutes, searchStops } from "../src/search.js";
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)), "utf8"));
@@ -429,4 +429,81 @@ test("searchStops does not match an acronym across a word boundary", () => {
   const hits = searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 });
   assert.equal(hits.length, 1, "'HKU Station' must not answer a search for HKUST");
   assert.match(hits[0]!.cluster.name.en, /H\.K\.U\.S\.T\./);
+});
+
+/* ---------------------------------------------------------------- route search */
+
+const routeFixture = [
+  { operator: "KMB" as const, code: "5C", direction: "I" as const, origin: { en: "STAR FERRY", tc: "", sc: null }, destination: { en: "TSZ WAN SHAN (CENTRAL)", tc: "", sc: null }, serviceType: 1 },
+  { operator: "KMB" as const, code: "5C", direction: "O" as const, origin: { en: "TSZ WAN SHAN (CENTRAL)", tc: "", sc: null }, destination: { en: "STAR FERRY", tc: "", sc: null }, serviceType: 1 },
+  { operator: "CTB" as const, code: "5B", direction: "O" as const, origin: { en: "Kennedy Town", tc: "", sc: null }, destination: { en: "Wan Chai", tc: "", sc: null } },
+  { operator: "GMB" as const, code: "69", direction: "O" as const, origin: { en: "", tc: "", sc: null }, destination: { en: "Quarry Bay", tc: "", sc: null }, routeId: 2000410, routeSeq: 1 },
+];
+
+test("searchRoutes finds a route by number, ignoring case and punctuation", () => {
+  const hits = searchRoutes(routeFixture, "5c");
+  assert.equal(hits.length, 2, "both directions of 5C");
+  assert.ok(hits.every((h) => h.entry.code === "5C"));
+  assert.equal(searchRoutes(routeFixture, " 5 C ")[0]!.entry.code, "5C", "stray spaces are ignored");
+});
+
+test("searchRoutes ranks an exact code above a prefix", () => {
+  const hits = searchRoutes([...routeFixture, { operator: "KMB" as const, code: "5", direction: "O" as const, origin: { en: "", tc: "", sc: null }, destination: { en: "Kwun Tong", tc: "", sc: null }, serviceType: 1 }], "5");
+  assert.equal(hits[0]!.entry.code, "5");
+});
+
+test("searchRoutes also matches where the route goes", () => {
+  const hits = searchRoutes(routeFixture, "wan chai");
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]!.entry.code, "5B");
+});
+
+/* ------------------------------------------------------- combining same names */
+
+test("clusterNearbyStops combines same-name poles that are further apart than a kerb", () => {
+  const pole = (stopId: string, lat: number) => ({
+    operator: "KMB" as const,
+    stopId,
+    name: { en: `SOY STREET MONG KOK (${stopId})`, tc: "", sc: null },
+    lat,
+    lng: 114.169,
+  });
+  // ~75 m apart: too far for the 40 m kerb rule, same stop to a passenger.
+  const clusters = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31718)], { lat: 22.3165, lng: 114.169 }, { maxMeters: 500 });
+  assert.equal(clusters.length, 1, "one row, not two look-alike rows");
+  assert.equal(clusters[0]!.poles.length, 2, "both poles are still queried");
+
+  // A different name 75 m away must NOT be swallowed.
+  const other = { operator: "KMB" as const, stopId: "X1", name: { en: "SHANTUNG STREET", tc: "", sc: null }, lat: 22.31718, lng: 114.169 };
+  const split = clusterNearbyStops([pole("MK523", 22.3165), other], { lat: 22.3165, lng: 114.169 }, { maxMeters: 500 });
+  assert.equal(split.length, 2);
+});
+
+test("stopNameBase strips pole codes but keeps real names", () => {
+  assert.equal(stopNameBase({ en: "STAR FERRY, HARBOUR CITY (YT914)", tc: "x" }), "STAR FERRY HARBOUR CITY");
+  assert.equal(stopNameBase({ en: "SOY STREET MONG KOK (MK163)", tc: "x" }), "SOY STREET MONG KOK");
+  assert.equal(stopNameBase({ en: "Central Ferry Piers", tc: "x" }), "CENTRAL FERRY PIERS");
+});
+
+test("searchStops returns one row per stop, not one per pole", () => {
+  const stop = (operator: "KMB" | "CTB" | "GMB", stopId: string, en: string, lat: number, lng: number) => ({
+    operator,
+    stopId,
+    name: { en, tc: "", sc: null },
+    lat,
+    lng,
+  });
+  const stops = [
+    stop("KMB", "MK521", "SOY STREET MONG KOK (MK521)", 22.316021, 114.170116),
+    stop("KMB", "MK520", "SOY STREET MONG KOK (MK520)", 22.316772, 114.170023),
+    stop("KMB", "MK163", "SOY STREET MONG KOK (MK163)", 22.316266, 114.169865),
+    stop("CTB", "001558", "Soy Street, Nathan Road", 22.316763, 114.169962),
+    stop("GMB", "20019968", "Reclamation Street, near Soy Street", 22.316537, 114.168129),
+  ];
+  const hits = searchStops(stops, "soy street", { lat: 22.3165, lng: 114.1698 }, 12);
+  const bases = hits.map((h) => stopNameBase(h.cluster.name));
+  assert.equal(new Set(bases).size, bases.length, "no two rows share a stop name");
+
+  const kmbRow = hits.find((h) => stopNameBase(h.cluster.name) === "SOY STREET MONG KOK")!;
+  assert.equal(kmbRow.cluster.poles.filter((p) => p.operator === "KMB").length, 3, "every KMB pole of that stop is queried");
 });

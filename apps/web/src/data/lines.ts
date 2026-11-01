@@ -216,18 +216,39 @@ async function fetchStopLines(
  * Every line at a physical stop, across all operators serving that kerb.
  * One query unit for the stop-detail screen.
  */
+/**
+ * Every pole at this kerb.
+ *
+ * One operator can run several poles a few metres apart and each serves different routes
+ * (see StopCluster.poles), so a "stop" is really N requests. They are exposed one at a
+ * time so the screen can fill in row by row instead of waiting for the slowest pole.
+ */
+export function clusterPoles(cluster: StopCluster): StopRef[] {
+  return cluster.poles?.length ? cluster.poles : cluster.members;
+}
+
+/** Lines at one pole, never throwing — a dead pole must not blank the whole kerb. */
+export async function fetchPoleLines(
+  pole: StopRef,
+  index: StopIndex,
+  signal?: AbortSignal,
+): Promise<LineGroup[]> {
+  return fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[]);
+}
+
 export async function fetchClusterLines(
   cluster: StopCluster,
   index: StopIndex,
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
-  // Every pole at this kerb: one operator can run several a few metres apart and each
-  // serves different routes (see StopCluster.poles).
-  const poles = cluster.poles?.length ? cluster.poles : cluster.members;
   const perMember = await Promise.all(
-    poles.map((pole) => fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[])),
+    clusterPoles(cluster).map((pole) => fetchPoleLines(pole, index, signal)),
   );
+  return mergePoleLines(perMember);
+}
 
+/** Fold per-pole line lists into one list for the kerb. */
+export function mergePoleLines(perMember: LineGroup[][]): LineGroup[] {
   // The same route can serve two members of one cluster; keep the soonest copy.
   const merged = new Map<string, LineGroup>();
   for (const line of perMember.flat()) {

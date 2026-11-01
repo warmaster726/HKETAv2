@@ -6,6 +6,7 @@ export type {
   LocalizedNames,
   Operator,
   Pin,
+  RouteEntry,
   ServiceRef,
   StopInfo,
   StopRef,
@@ -33,7 +34,12 @@ export {
   type StopCluster,
 } from "./geo.js";
 
-export { searchStops, type StopSearchHit } from "./search.js";
+export {
+  searchRoutes,
+  searchStops,
+  type RouteSearchHit,
+  type StopSearchHit,
+} from "./search.js";
 
 export {
   ctbUrls,
