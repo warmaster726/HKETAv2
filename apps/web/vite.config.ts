@@ -44,8 +44,65 @@ function stopIndexPlugin(): Plugin {
   };
 }
 
+/**
+ * Dev-only relay: the same allowlisted proxy the Cloudflare Worker provides in
+ * production, so `getRelayedJson` works identically in both. Needed because
+ * Citybus does not send CORS headers on successful responses.
+ */
+function devRelayPlugin(): Plugin {
+  const ALLOWED_HOSTS = new Set(["data.etabus.gov.hk", "rt.data.gov.hk", "data.etagmb.gov.hk"]);
+  const TIMEOUT_MS = 8_000;
+
+  return {
+    name: "hkbus-dev-relay",
+    configureServer(server) {
+      server.middlewares.use("/__relay", (req, res) => {
+        void (async () => {
+          const parsed = new URL(req.url ?? "", "http://localhost");
+          const target = parsed.searchParams.get("url");
+          const fail = (status: number, error: string) => {
+            res.statusCode = status;
+            res.setHeader("content-type", "application/json");
+            res.end(JSON.stringify({ error }));
+          };
+
+          if (!target) return fail(400, "missing_url");
+
+          let upstream: URL;
+          try {
+            upstream = new URL(target);
+          } catch {
+            return fail(400, "invalid_url");
+          }
+          if (upstream.protocol !== "https:" || !ALLOWED_HOSTS.has(upstream.hostname)) {
+            return fail(403, "host_not_allowed");
+          }
+
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+          try {
+            const r = await fetch(upstream, {
+              signal: controller.signal,
+              headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev relay)" },
+            });
+            const body = Buffer.from(await r.arrayBuffer());
+            res.statusCode = r.status;
+            res.setHeader("content-type", r.headers.get("content-type") ?? "application/json");
+            res.setHeader("x-dev-relay", "1");
+            res.end(body);
+          } catch (err) {
+            fail(err instanceof Error && err.name === "AbortError" ? 504 : 502, "upstream_unreachable");
+          } finally {
+            clearTimeout(timer);
+          }
+        })();
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), stopIndexPlugin()],
+  plugins: [react(), tailwindcss(), stopIndexPlugin(), devRelayPlugin()],
   server: {
     // Bind all interfaces so the sandbox preview proxy can reach the dev server.
     host: "0.0.0.0",

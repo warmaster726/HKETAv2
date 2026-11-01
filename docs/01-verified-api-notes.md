@@ -4,20 +4,51 @@ Everything here was **measured against the live endpoints from this machine**, n
 copied from blog posts. Sample payloads live in `packages/core/fixtures/` and are
 asserted by `npm test`.
 
-## CORS — verified
+## CORS — verified in a real browser, and a correction
 
-| Endpoint | `access-control-allow-origin` |
+This is the single most important finding in the project, and it took a real
+browser to see it.
+
+| Endpoint family | `access-control-allow-origin` on **success (200)** |
 |---|---|
-| `data.etabus.gov.hk/v1/transport/kmb/*` (KMB/LWB) | `*` ✅ |
-| `rt.data.gov.hk/v2/transport/citybus/*` (Citybus) | `*` ✅ |
-| `data.etagmb.gov.hk/*` (GMB) | `*` ✅ |
-| `static.data.gov.hk/td/routes-fares-geojson/*.json` | `*` ✅ |
-| `rt.data.gov.hk/v2/transport/nlb/*` (NLB, not yet wired) | — not probed |
+| `data.etabus.gov.hk/v1/transport/kmb/*` (KMB/LWB) | `*` ✅ callable from the browser |
+| `data.etagmb.gov.hk/*` (GMB) | `*` ✅ callable from the browser |
+| `rt.data.gov.hk/v2/transport/nlb/*` (NLB) | `*` ✅ callable from the browser |
+| `static.data.gov.hk/td/routes-fares-geojson/*` | `*` ✅ (but 20–78 MB — build time only) |
+| **`rt.data.gov.hk/v2/transport/citybus/*`** | **absent ❌** — browser cannot read any response |
 
-> **Correction to the Step 0 doc:** the widely repeated claim that the Transport
-> Department GeoJSON has *no* CORS headers is **false** — it sends `*`. It is still
-> unusable at runtime, but for a better reason: **20.6 MB (GMB) / 78.5 MB (BUS)**.
-> Pre-processing at build time is right; the rationale was wrong.
+> ### ⚠️ Correction (was wrong in the Step 0 doc)
+> I originally recorded Citybus as CORS-enabled, based on `curl` probes. That was
+> wrong, and the reason is instructive: **Citybus sends `access-control-allow-origin: *`
+> on its *error* responses (403/404/422) but NOT on successful 200s.** `curl` does not
+> enforce CORS, so probing headers with curl on a deliberately-invalid request returns
+> `*` and looks like success. Only a browser caught it:
+>
+> ```
+> Access to fetch at 'https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001145/11'
+> from origin 'http://localhost:5173' has been blocked by CORS policy:
+> No 'Access-Control-Allow-Origin' header is present on the requested resource.
+> ```
+>
+> **Consequence: the Cloudflare Worker relay is REQUIRED for Citybus.** It is no longer
+> optional resilience — it is the only way the browser can read Citybus data. KMB, GMB
+> and NLB still work directly, so the relay is only in the path for Citybus requests
+> (and locally the Vite dev server provides an identical allowlisted relay).
+
+## Rate limiting — verified the hard way
+
+Sweeping ~3,400 Citybus requests at concurrency 8 was enough to get this sandbox's IP
+**blocked by CloudFront with HTTP 403 on every subsequent request** (any user-agent,
+any endpoint — KMB unaffected). The block outlasted the session.
+
+Hard-won rules, now enforced in `scripts/build-stop-index.mjs`:
+
+- Default concurrency **3**, with 120–240 ms randomised pacing per Citybus request.
+- Every response is cached on disk (`.cache/ctb-http/`), so an interrupted or
+  blocked sweep resumes instead of re-hammering the API.
+- **HTTP 403 is a hard error, never "no such stop".** Treating it as "missing" would
+  silently produce an incomplete directory that looks perfectly healthy.
+- Run `--include-ctb` rarely; the generated index is committed so CI never sweeps.
 
 ## Response shapes and traps
 
@@ -36,6 +67,11 @@ asserted by `npm test`.
 - Stop ids are 16-char hex (`A3ADFCDF8487ADB9`).
 
 ### Citybus — `rt.data.gov.hk/v2/transport/citybus`
+
+Measured directory build: **410 route codes → 820 route×direction calls → 2,594 unique
+stop ids → 2,148 stops with usable details.** The other 446 ids are referenced by
+`route-stop` but return `"data": {}` from `/stop/{id}` (retired or internal-only stops),
+so they cannot be indexed — they have no name and no coordinates.
 
 - **There is no bulk stop endpoint.** `GET /stop` returns **HTTP 422**. The directory must be built by enumerating routes → `route-stop` → unique stop ids → `GET /stop/{id}` each (~1,048 route×direction combos, then ~2–3k stops).
 - **Unknown stop ids return HTTP 200 with `"data": {}`** — a silent empty object, not a 404. Always check `data.stop` exists. (Verified: `/stop/000360` → `{}`.)

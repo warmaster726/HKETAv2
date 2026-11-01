@@ -46,7 +46,7 @@ C4 is the decisive one. It eliminates Flutter, React Native, .NET MAUI and Xamar
 > **Map (later):** MapLibre GL JS + OpenStreetMap raster/vector tiles (no API key, no bill)
 > **Desktop shell (Step 4):** Tauri v2 (Rust core + OS webview) → frameless always-on-top mini window + tray/menu-bar popover
 > **True OS widgets (Step 5, optional):** tiny native providers that read a JSON snapshot written by the Tauri app — SwiftUI/WidgetKit on macOS, C#/WinAppSDK Adaptive Cards on Windows
-> **Hosting:** static (Cloudflare Pages / GitHub Pages), with an optional Cloudflare Worker relay as a CORS anti-fragility fallback
+> **Hosting:** Cloudflare Pages (static) + **Cloudflare Worker relay — required for Citybus**
 
 Rationale in one line: **this app is 90% UI + data-shaping and 10% platform glue, and every one of the three delivery targets (browser, desktop widget, OS widget) can consume a TypeScript/React codebase or its JSON output — nothing else can say that.**
 
@@ -151,7 +151,7 @@ runtime (browser / Tauri webview / widget snapshot)
 - [x] **Step 1: monorepo scaffold** — done (npm workspaces: `apps/web`, `workers/api`, `packages/core`, `scripts/`)
 - [x] **Step 1b: feed adapters + normalized model** — done, 19 tests green against live fixtures
 - [x] **Step 1c: build-time stop index** — done, 11,553 stops → 1.71 MB
-- [ ] Step 2: CTB directory (route enumeration) + GMB catalogue wiring + nearby board across all 3 operators
+- [x] **Step 2: Citybus directory + GMB catalogue + multi-operator board + pins** — done
 - [ ] Step 3: pin management (route × stop × direction), search, i18n zh-HK/en, error states
 - [ ] Step 4: PWA (manifest + service worker) + Document PiP mini window
 - [ ] Step 5: Cloudflare Pages + Worker deploy, background refresh
