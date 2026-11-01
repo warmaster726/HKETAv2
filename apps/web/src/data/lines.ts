@@ -70,6 +70,37 @@ function groupArrivals(arrivals: Arrival[]): LineGroup[] {
   });
 }
 
+/**
+ * Two KMB service types can both be published for one route at one stop, with
+ * identical times (route 5C at TST Star Ferry lists service_type 1 AND 2). They are
+ * one line to a waiting passenger, so merge them: same operator, route, direction and
+ * terminus. Different termini stay separate, which is what distinguishes real
+ * variants (e.g. a short-working that ends early).
+ */
+function mergeKeyOf(line: LineGroup): string {
+  const direction = "direction" in line.service ? line.service.direction : String(line.service.routeSeq);
+  const route = line.service.kind === "gmb" ? (line.service.routeCode ?? "") : line.service.route;
+  const dest = (line.destination?.en || line.destination?.tc || "").toUpperCase();
+  return `${line.operator}|${route}|${direction}|${dest}`;
+}
+
+function mergeDuplicateLines(lines: readonly LineGroup[]): LineGroup[] {
+  const out = new Map<string, LineGroup>();
+  for (const line of lines) {
+    const key = mergeKeyOf(line);
+    const existing = out.get(key);
+    if (!existing) {
+      out.set(key, line);
+      continue;
+    }
+    const seen = new Set(existing.arrivals.map((a) => `${a.etaIso}|${a.state}`));
+    const extra = line.arrivals.filter((a) => !seen.has(`${a.etaIso}|${a.state}`));
+    const arrivals = sortArrivals([...existing.arrivals, ...extra]);
+    out.set(key, { ...existing, arrivals, state: bestState(arrivals) });
+  }
+  return [...out.values()];
+}
+
 /** Sort lines so the ones you can actually catch come first. */
 function sortLines(lines: LineGroup[]): LineGroup[] {
   return [...lines].sort((a, b) => {
@@ -101,12 +132,12 @@ async function fetchStopLines(
     case "KMB":
     case "LWB": {
       const payload = await getJson(kmbUrls.stopEta(stop.stopId), signal);
-      return groupArrivals(parseKmbStopEta(payload, stop.stopId));
+      return mergeDuplicateLines(groupArrivals(parseKmbStopEta(payload, stop.stopId)));
     }
 
     case "GMB": {
       const payload = await getJson(gmbUrls.stopEta(stop.stopId), signal);
-      return groupArrivals(parseGmbStopEta(payload, stop.stopId, gmbResolver(index)));
+      return mergeDuplicateLines(groupArrivals(parseGmbStopEta(payload, stop.stopId, gmbResolver(index))));
     }
 
     case "CTB": {
@@ -207,7 +238,7 @@ export async function fetchClusterLines(
     });
   }
 
-  return sortLines([...merged.values()]);
+  return sortLines(mergeDuplicateLines([...merged.values()]));
 }
 
 /** A single pinned line at its own stop (used by the Saved section). */

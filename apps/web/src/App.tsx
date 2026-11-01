@@ -7,6 +7,7 @@ import {
   type StopCluster,
   type StopInfo,
   type SelectedStop,
+  searchStops,
 } from "@hkbus/core";
 import { useTheme } from "./theme.js";
 import { ThemeSwitch } from "./components.js";
@@ -15,21 +16,14 @@ import { fetchClusterLines, fetchLineAtStop, type LineGroup } from "./data/lines
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
+import { SearchResults, StopSearchBar } from "./views/StopSearch.js";
+
 
 /** Central Ferry Piers — a sensible default so the app is useful before GPS. */
 const DEFAULT_LOCATION = { lat: 22.286355, lng: 114.159735, label: "Central Ferry Piers" };
 const SEARCH_RADIUS_M = 500;
 const MAX_STOPS = 8;
 const POLL_MS = 30_000;
-const REALTIME_PREF_KEY = "hkbus.realtimeOnly";
-
-function readRealtimePref(): boolean {
-  try {
-    return localStorage.getItem(REALTIME_PREF_KEY) !== "0";
-  } catch {
-    return true;
-  }
-}
 
 export default function App() {
   const { pref, setPref } = useTheme();
@@ -38,15 +32,7 @@ export default function App() {
   const [locating, setLocating] = useState(false);
   const [locateError, setLocateError] = useState<string | null>(null);
   const [selected, setSelected] = useState<StopCluster | null>(null);
-  const [realtimeOnly, setRealtimeOnly] = useState(readRealtimePref);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(REALTIME_PREF_KEY, realtimeOnly ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-  }, [realtimeOnly]);
+  const [query, setQuery] = useState("");
 
   // One ticker drives every countdown so all visible numbers agree.
   const [now, setNow] = useState(() => Date.now());
@@ -86,19 +72,27 @@ export default function App() {
 
   const pinRows: PinRow[] = pins.map((pin, i) => {
     const lines = pinQueries[i]?.data ?? [];
-    const found = lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null;
-    // Respect the live-only preference for saved lines too.
-    const line =
-      found && realtimeOnly
-        ? { ...found, arrivals: found.arrivals.filter((a) => a.state !== "scheduled") }
-        : found;
     return {
       pinId: pin.id,
-      line,
+      line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
       stopName: pin.stopName.en || pin.stopName.tc || "Saved stop",
       loading: pinQueries[i]?.isLoading ?? false,
     };
   });
+
+  /* ------------------------------------------------------------------ search -- */
+
+  const trimmedQuery = query.trim();
+  const searching = trimmedQuery.length > 0;
+  const hits = useMemo(
+    () => (searching && index ? searchStops(index.stops, trimmedQuery, position) : []),
+    [searching, index, trimmedQuery, position],
+  );
+
+  const openSearchHit = useCallback((cluster: StopCluster) => {
+    setSelected(cluster);
+    setQuery("");
+  }, []);
 
   /* --------------------------------------------------------------------- pins -- */
 
@@ -182,13 +176,26 @@ export default function App() {
         <ThemeSwitch value={pref} onChange={setPref} />
       </header>
 
-      {selected && index ? (
+      <StopSearchBar
+        value={query}
+        onChange={setQuery}
+        resultCount={hits.length}
+        ready={Boolean(index)}
+      />
+
+      {searching ? (
+        <SearchResults
+          query={trimmedQuery}
+          hits={hits}
+          ready={Boolean(index)}
+          error={indexQuery.isError}
+          onSelect={openSearchHit}
+        />
+      ) : selected && index ? (
         <StopDetailView
           cluster={selected}
           index={index}
           now={now}
-          realtimeOnly={realtimeOnly}
-          onToggleRealtime={() => setRealtimeOnly((v) => !v)}
           onBack={() => setSelected(null)}
           hasPin={(id) => hasPin(id)}
           pinIdFor={(line) => pinIdFor(line, selected)}
@@ -214,8 +221,8 @@ export default function App() {
 
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
         <p>
-          Arrival times are the operators&apos; own real-time predictions, not timetable times.
-          Scheduled times stay hidden unless you turn them on.
+          Live predictions and scheduled (timetable) times are both shown — scheduled
+          ones are in amber and never counted down, so the two can never be confused.
         </p>
         <p>
           Data from DATA.GOV.HK (KMB, LWB, Citybus, Green Minibus). Unofficial client — arrivals

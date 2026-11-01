@@ -33,6 +33,8 @@ export {
   type StopCluster,
 } from "./geo.js";
 
+export { searchStops, type StopSearchHit } from "./search.js";
+
 export {
   ctbUrls,
   parseCtbRouteStop,
