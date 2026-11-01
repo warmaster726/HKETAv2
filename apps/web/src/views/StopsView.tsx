@@ -1,5 +1,5 @@
 import type { StopCluster } from "@hkbus/core";
-import { Card, Chevron, SectionHeader, Stat } from "../components.js";
+import { Card, Chevron, LoadErrorCard, SectionHeader, Stat } from "../components.js";
 import {
   displayName,
   distanceLabel,
@@ -31,11 +31,12 @@ export function StopsView({
   onRemovePin,
   onSelect,
   onRetry,
+  onClearCache,
   now,
 }: {
   clusters: StopCluster[];
   loading: boolean;
-  error: boolean;
+  error: unknown | null;
   position: { label: string; source: "default" | "gps" };
   onLocate: () => void;
   locating: boolean;
@@ -45,6 +46,7 @@ export function StopsView({
   onRemovePin: (pinId: string) => void;
   onSelect: (cluster: StopCluster) => void;
   onRetry: () => void;
+  onClearCache: () => void;
   now: number;
 }) {
   return (
@@ -125,15 +127,10 @@ export function StopsView({
       <Card>
         <SectionHeader title="Nearby stops" hint={clusters.length ? "Tap to see lines" : undefined} />
 
-        {error && (
-          <p className="px-4 py-3 text-sm text-danger">
-            Could not load the stop directory.{" "}
-            <button className="underline" onClick={onRetry}>
-              Retry
-            </button>
-          </p>
-        )}
-        {loading && <p className="px-4 py-4 text-sm text-muted">Loading stops…</p>}
+        {error ? (
+          <LoadErrorCard error={error} onRetry={onRetry} onClearCache={onClearCache} />
+        ) : null}
+        {loading && !error && <p className="px-4 py-4 text-sm text-muted">Loading stops…</p>}
         {!loading && !error && clusters.length === 0 && (
           <p className="px-4 py-4 text-sm text-muted">No stops within 500 m.</p>
         )}

@@ -116,3 +116,28 @@ npm run build && npx wrangler deploy
 
 with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the environment. This is
 exactly what the manual **Deploy (manual)** GitHub Actions workflow does.
+
+## If the stop directory fails to load
+
+The app is useless without `data/stops.index.json` (3.2 MB, 14,147 stops), so a failure
+there now names its cause instead of saying "cannot be loaded". Check the message:
+
+| Message | Cause | Fix |
+|---|---|---|
+| "Could not reach the stop directory … sandboxed frame" | The request never completed: offline, or the page is inside a sandboxed iframe with an opaque origin (the in-app preview pane is one) | Open the deployed URL directly — `https://hketa.warmaster726.workers.dev` |
+| "returned HTTP 404" | `npm run build` ran without the index, or `wrangler deploy` ran against a stale `apps/web/dist` | `npm run build && npx wrangler deploy` |
+| "sent an HTML page instead of the stop directory" | The request fell through to the SPA fallback — the JSON is not in the deployed assets | Same as above; verify with `curl -I https://<worker>/data/stops.index.json` |
+| "cached stop directory is unusable" | IndexedDB held a half-written copy (tab closed mid-save) or storage is full | "Clear cached data", then "Try again" |
+
+Verified shape of a healthy response:
+
+```console
+$ curl -s https://hketa.warmaster726.workers.dev/data/stops.index.json | head -c 80
+{"version":3,"generatedAt":...     # 200, content-type: application/json, ~3.2 MB
+```
+
+Client-side recovery already in place: three retries with backoff, automatic eviction and
+refetch when the cached copy is stale/corrupt/wrong-version, and a "Clear cached data"
+button that does not require devtools. In development the Vite middleware also sends
+`access-control-allow-origin: *` on that file, so the app still works when embedded in a
+frame whose origin is opaque.

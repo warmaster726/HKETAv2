@@ -5,7 +5,7 @@ import {
   type Operator,
   type StopInfo,
 } from "@hkbus/core";
-import { cachedJson, db, getJson } from "../api.js";
+import { DataLoadError, cachedJson, db, getStaticJson } from "../api.js";
 
 /**
  * Shape of `data/stops.index.json` (version 3), produced by
@@ -73,18 +73,61 @@ function expand(raw: RawStop): StopInfo {
   };
 }
 
-export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
-  const raw = await cachedJson<RawIndex>(
-    CACHE_KEY,
-    TTL,
-    () => getJson<RawIndex>("/data/stops.index.json"),
-    signal,
+/** Drop the cached directory (any generation) so the next load refetches it. */
+export async function clearStopIndexCache(): Promise<void> {
+  await Promise.all(
+    ["stops:index:v1", "stops:index:v2", "stops:index:v3"].map((key) =>
+      db.kv.delete(key).catch(() => undefined),
+    ),
   );
+}
 
-  // Guard against an old cached shape after an index format change.
+function isUsable(raw: RawIndex | undefined | null): raw is RawIndex {
+  return Boolean(
+    raw &&
+      Array.isArray(raw.stops) &&
+      raw.stops.length > 0 &&
+      raw.stops.every((s) => s && typeof s.id === "string" && typeof s.lat === "number"),
+  );
+}
+
+export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
+  const load = () =>
+    cachedJson<RawIndex>(
+      CACHE_KEY,
+      TTL,
+      () => getStaticJson<RawIndex>("/data/stops.index.json", signal),
+      signal,
+    );
+
+  let raw = await load();
+
+  // An index written by an older build — or a half-written one from a tab that was
+  // closed mid-save — can survive in IndexedDB. Clear it and try once more rather
+  // than failing the whole screen.
+  if (!isUsable(raw)) {
+    await clearStopIndexCache();
+    raw = await load();
+  }
+
+  if (!isUsable(raw)) {
+    throw new DataLoadError(
+      "The cached stop directory is unusable and could not be replaced.",
+      "Storage may be full or blocked. Try 'Clear cached data'; if that fails, close other tabs of this app and reload.",
+      "/data/stops.index.json",
+    );
+  }
+
   if (raw.version !== 3) {
-    await db.kv.delete(CACHE_KEY).catch(() => undefined);
-    throw new Error(`Stop index version ${raw.version} is unsupported; refetching.`);
+    await clearStopIndexCache();
+    raw = await load();
+    if (raw.version !== 3) {
+      throw new DataLoadError(
+        `The stop directory is version ${raw.version}, but this build needs version 3.`,
+        "The deployed data/stops.index.json is older than the app. Rebuild the index (npm run refresh:data) and redeploy.",
+        "/data/stops.index.json",
+      );
+    }
   }
 
   return {
