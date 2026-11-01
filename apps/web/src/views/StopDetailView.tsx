@@ -102,7 +102,7 @@ export function StopDetailView({
 
         <div className="px-4 pb-4 pt-1">
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
-            {stopLabel(cluster.name, cluster.poles.length) || "Unnamed stop"}
+            {stopLabel(cluster.name) || "Unnamed stop"}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {cluster.operators.map((op) => (

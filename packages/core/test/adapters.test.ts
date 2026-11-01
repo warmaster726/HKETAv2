@@ -7,7 +7,7 @@ import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapte
 import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
-import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops, stopNameBase } from "../src/geo.js";
+import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops, stopNameBase, stopKind } from "../src/geo.js";
 import { searchRoutes, searchStops } from "../src/search.js";
 
 const fixture = (name: string): unknown =>
@@ -282,25 +282,33 @@ test("selectNearbyStops respects maxStops and the radius", () => {
 
 /* ------------------------------------------------------- clusterNearbyStops */
 
-test("clusterNearbyStops merges one kerb served by three operators into one stop", () => {
-  const s = (operator: "KMB" | "CTB" | "GMB", stopId: string, lat: number, lng: number) => ({
+test("clusterNearbyStops keeps buses on one row and the minibus stop on its own", () => {
+  const s = (operator: "KMB" | "CTB" | "GMB", stopId: string, lat: number, lng: number, name: string) => ({
     operator,
     stopId,
-    name: { en: `stop ${stopId}`, tc: "", sc: null },
+    name: { en: name, tc: "", sc: null },
     lat,
     lng,
   });
   const stops = [
-    s("CTB", "001145", 22.286355, 114.159735), // exact
-    s("KMB", "C1FC4F", 22.28636, 114.15974), // ~1 m away, same pole
-    s("GMB", "20000284", 22.28637, 114.15975), // ~2 m away, same pole
-    s("KMB", "FAR", 22.2885, 114.1605), // 250 m away, separate stop
+    s("CTB", "001145", 22.286355, 114.159735, "Central Ferry - Bus Terminus"),
+    s("KMB", "C1FC4F", 22.28636, 114.15974, "Central (Central Ferry Piers)"), // ~1 m away
+    s("GMB", "20000284", 22.28637, 114.15975, "Central (Central Ferry Piers)"), // ~2 m away
+    s("KMB", "FAR", 22.2885, 114.1605, "Man Yiu Street"), // 250 m away
   ];
   const clusters = clusterNearbyStops(stops, { lat: 22.286355, lng: 114.159735 }, { maxMeters: 400 });
-  assert.equal(clusters.length, 2, "one cluster for the shared kerb, one for the far stop");
-  assert.deepEqual([...clusters[0]!.operators].sort(), ["CTB", "GMB", "KMB"]);
-  assert.equal(clusters[0]!.members.length, 3, "each operator keeps its own stop id");
-  assert.equal(clusters[1]!.operators.length, 1);
+
+  assert.equal(clusters.length, 3, "bus kerb, minibus stop, far stop");
+  const bus = clusters.find((c) => stopKind(c) === "bus")!;
+  const minibus = clusters.find((c) => stopKind(c) === "minibus")!;
+  assert.deepEqual([...bus.operators].sort(), ["CTB", "KMB"], "a minibus never joins a bus row");
+  assert.equal(bus.members.length, 2, "each bus operator keeps its own stop id");
+  assert.equal(minibus.operators.length, 1);
+  assert.equal(minibus.name.en, "Central (Central Ferry Piers)", "the minibus keeps its own name");
+  assert.ok(
+    clusters.every((c) => !(c.operators.includes("GMB") && c.operators.length > 1)),
+    "no row mixes a minibus with a bus operator",
+  );
 });
 
 test("clusterNearbyStops keeps one display member per operator but every pole", () => {
@@ -460,7 +468,7 @@ test("searchRoutes also matches where the route goes", () => {
 
 /* ------------------------------------------------------- combining same names */
 
-test("clusterNearbyStops combines same-name poles that are further apart than a kerb", () => {
+test("clusterNearbyStops combines same-name poles only while they are the same stop", () => {
   const pole = (stopId: string, lat: number) => ({
     operator: "KMB" as const,
     stopId,
@@ -468,14 +476,32 @@ test("clusterNearbyStops combines same-name poles that are further apart than a 
     lat,
     lng: 114.169,
   });
-  // ~75 m apart: too far for the 40 m kerb rule, same stop to a passenger.
-  const clusters = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31718)], { lat: 22.3165, lng: 114.169 }, { maxMeters: 500 });
-  assert.equal(clusters.length, 1, "one row, not two look-alike rows");
-  assert.equal(clusters[0]!.poles.length, 2, "both poles are still queried");
+  const origin = { lat: 22.3165, lng: 114.169 };
 
-  // A different name 75 m away must NOT be swallowed.
-  const other = { operator: "KMB" as const, stopId: "X1", name: { en: "SHANTUNG STREET", tc: "", sc: null }, lat: 22.31718, lng: 114.169 };
-  const split = clusterNearbyStops([pole("MK523", 22.3165), other], { lat: 22.3165, lng: 114.169 }, { maxMeters: 500 });
+  // 75 m apart: two poles of one name but two different stops — KMB reuses a name for
+  // the poles on both sides of a road, and merging them put one direction's routes on the
+  // other's stop. They stay separate rows.
+  const wide = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31718)], origin, {
+    maxMeters: 500,
+  });
+  assert.equal(wide.length, 2, "same name, different stop: two rows");
+
+  // 30 m apart with a shared name is one stop with two poles.
+  const close = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31677)], origin, {
+    maxMeters: 500,
+  });
+  assert.equal(close.length, 1, "same name, one kerb: one row");
+  assert.equal(close[0]!.poles.length, 2, "both poles are still queried");
+
+  // A different name 75 m away must never be swallowed.
+  const other = {
+    operator: "KMB" as const,
+    stopId: "X1",
+    name: { en: "SHANTUNG STREET", tc: "", sc: null },
+    lat: 22.31718,
+    lng: 114.169,
+  };
+  const split = clusterNearbyStops([pole("MK523", 22.3165), other], origin, { maxMeters: 500 });
   assert.equal(split.length, 2);
 });
 
@@ -495,8 +521,8 @@ test("searchStops returns one row per stop, not one per pole", () => {
   });
   const stops = [
     stop("KMB", "MK521", "SOY STREET MONG KOK (MK521)", 22.316021, 114.170116),
+    stop("KMB", "MK522", "SOY STREET MONG KOK (MK522)", 22.316078, 114.170175),
     stop("KMB", "MK520", "SOY STREET MONG KOK (MK520)", 22.316772, 114.170023),
-    stop("KMB", "MK163", "SOY STREET MONG KOK (MK163)", 22.316266, 114.169865),
     stop("CTB", "001558", "Soy Street, Nathan Road", 22.316763, 114.169962),
     stop("GMB", "20019968", "Reclamation Street, near Soy Street", 22.316537, 114.168129),
   ];
@@ -504,6 +530,14 @@ test("searchStops returns one row per stop, not one per pole", () => {
   const bases = hits.map((h) => stopNameBase(h.cluster.name));
   assert.equal(new Set(bases).size, bases.length, "no two rows share a stop name");
 
-  const kmbRow = hits.find((h) => stopNameBase(h.cluster.name) === "SOY STREET MONG KOK")!;
-  assert.equal(kmbRow.cluster.poles.filter((p) => p.operator === "KMB").length, 3, "every KMB pole of that stop is queried");
+  const busRows = hits.filter((h) => stopKind(h.cluster) === "bus");
+  assert.ok(busRows.length >= 1, "the bus stop is its own row");
+  assert.ok(
+    busRows.every((h) => h.cluster.poles.every((p) => p.operator !== "GMB")),
+    "no minibus pole is attached to a bus stop",
+  );
+  assert.ok(
+    hits.some((h) => stopKind(h.cluster) === "minibus"),
+    "the minibus stop is listed separately",
+  );
 });

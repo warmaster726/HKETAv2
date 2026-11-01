@@ -24,14 +24,18 @@ export {
 } from "./normalize.js";
 
 export {
+  CLUSTER_DEFAULTS,
+  clusterNearbyStops,
   dedupeStopsByProximity,
   haversineMeters,
   nearestStops,
   selectNearbyStops,
-  clusterNearbyStops,
+  stopKind,
+  stopNameBase,
   type NearbyStop,
   type SelectedStop,
   type StopCluster,
+  type StopKind,
 } from "./geo.js";
 
 export {

@@ -51,9 +51,18 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
   the two sides of Castle Peak Road are different stops with different ETAs.
   Pinned lines are queried exactly, are never capped, and work with GPS denied.
 - **English throughout**, system-light/dark, numeric columns that never jitter.
-- **Bus stops and minibus stops are listed separately** — franchised buses (KMB, LWB,
-  Citybus) in one section, green minibus in another, in both the nearby list and search
-  results. A stop served by both keeps both badges.
+- **Bus stops and minibus stops are completely separate** — franchised buses (KMB, LWB,
+  Citybus) and green minibus are different kerbs, different names and different decisions,
+  so they are never combined: separate sections in the nearby list, separate groups in the
+  search dropdown, and a bus row always carries the *bus* name (a minibus name can never
+  become the title of a bus stop).
+- **Merging is deliberately tight.** Two rules only: identical stop names within 50 m
+  (`SOY STREET MONG KOK (MK163)` and `(MK520)` are one stop) and different names within
+  20 m (one physical kerb). Anything further apart stays its own row *even when the name
+  matches* — KMB reuses "STAR FERRY, HARBOUR CITY" for the poles either side of the
+  terminus, 79 m apart, and folding those together put one direction's routes on the other
+  direction's stop. When two rows in one list do share a name, the pole code is kept in the
+  title so they can be told apart.
 - **Search is one field for two questions**, and the results drop down over the page
   instead of replacing it. Typing a **bus number** (`5c`, `N21`, `69`) lists matching
   routes — code matches first, then the stops that match, then routes that *go* where you
@@ -93,7 +102,9 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | Search results are a dropdown, not a page | The screen you were reading stays behind the panel, so a search can be abandoned without losing your stop; keyboard and pointer selection share one code path. |
 | Two data files, not one | The stop directory (3 MB) is needed for first paint; the route catalogue (0.5 MB, 2,970 entries) is only needed to search by number, so it loads in the background and is cached under its own build tag. |
 | Loading shows shape, not a spinner | Every list renders skeleton rows that match the real row height, and a kerb's per-pole requests appear as they answer (`12 of 20 stops`) instead of one blank wait. |
-| A stop is a *set of poles*, not one id | Each pole is a separate stop id with its own route list. "Nearby stops" groups poles within 40 m into one row for display, but queries every pole — otherwise whole routes silently disappear at busy interchanges. |
+| A stop is a *set of poles*, not one id | Each pole is a separate stop id with its own route list. "Nearby stops" groups the poles of one stop into a single row for display, but queries every one of them — otherwise whole routes silently disappear at busy interchanges. |
+| Bus and minibus never share a row | They are different services at different kerbs; combining them meant a bus stop could be titled with a minibus name and could list minibus arrivals. `stopKind()` gates every merge. |
+| Merging is name-or-kerb, never "nearby" | A stop's poles share its name (within 50 m) or stand on the same kerb (within 20 m). Loosening that to "within 40 m" merged Citybus's Shantung Street stop into Soy Street and put its routes on the wrong stop. |
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
 | The stop index is committed to git | It is a 3 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
