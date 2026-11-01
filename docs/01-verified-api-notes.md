@@ -105,6 +105,24 @@ KMB 26,338 · CTB 17,359 · KMB+CTB 4,973 · LWB 3,540 · NLB 2,634 · LRTFeeder
 
 > ⚠️ **But its `stopId` is a different id space from the operators' ETA APIs.** KMB rows carry `stopId: 4001` while the KMB API uses `18492910339410B1`; CTB rows carry `stopId: 360` and querying `rt.data.gov.hk/.../stop/000360` returns `"data": {}`. So this file **cannot** be joined to the ETA feeds for buses — it is useful only for fares and route geometry. GMB is the exception where the ids line up.
 
+## Product rule: real-time predictions only
+
+The app shows **operator-published predicted arrival times**, not schedules. The feeds
+mix the two, so each operator has a marker that must be honoured:
+
+| Operator | Timetable-derived marker | Meaning |
+|---|---|---|
+| KMB/LWB | `rmk_en: "Scheduled Bus"` / `rmk_tc: "原定班次"` | Bus has not reported by GPS yet; time comes from the timetable |
+| GMB | `remarks_en: "Scheduled"` / `remarks_tc: "未開出"` | Minibus has not departed the terminus |
+| Citybus | `rmk_*` containing "scheduled" | Same |
+
+Implementation: such rows carry `ArrivalState = "scheduled"` and are **hidden by
+default** (opt-in via the filter bar). When shown they are labelled `原定` and are
+**never** given a live countdown — a timetable time must not look like a prediction.
+
+Status-only rows (`no-signal`, `suspended`) are *not* filtered: they carry no time at
+all, so hiding them would just lose the "no data" information.
+
 ## General rules confirmed on every feed
 
 - All timestamps are ISO-8601 with **`+08:00`**; there is no UTC anywhere. Compute countdowns locally from the absolute time.
