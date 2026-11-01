@@ -1,59 +1,91 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
-  kmbUrls,
   minutesUntil,
-  nearestStops,
-  parseKmbStops,
-  parseKmbStopEta,
+  pinKey,
   serviceKey,
-  sortArrivals,
   type Arrival,
-  type NearbyStop,
+  type Operator,
 } from "@hkbus/core";
-import { cachedJson, getJson } from "./api.js";
 import { useTheme, type ThemePreference } from "./theme.js";
+import { gmbResolver, loadStopIndex, selectQueryStops } from "./data/stopIndex.js";
+import { fetchPinDepartures, fetchStopDepartures, type Departure } from "./data/arrivals.js";
+import { makePin, usePins } from "./data/pins.js";
 
 /** Central Ferry Piers — a sane default so the board is useful before GPS. */
 const DEFAULT_LOCATION = { lat: 22.286355, lng: 114.159735, label: "中環碼頭 Central Ferry Piers" };
-const STOP_DIRECTORY_TTL = 12 * 60 * 60 * 1000;
 const ETA_POLL_MS = 30_000;
-const SEARCH_RADIUS_M = 600;
+const SEARCH_RADIUS_M = 500;
+
+const OPERATOR_LABEL: Record<Operator, string> = {
+  KMB: "九巴",
+  LWB: "龍運",
+  CTB: "城巴",
+  GMB: "小巴",
+};
 
 export default function App() {
   const { pref, setPref } = useTheme();
   const [position, setPosition] = useState({ ...DEFAULT_LOCATION, source: "default" as "default" | "gps" });
   const [locError, setLocError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
+  const [filter, setFilter] = useState<"all" | Operator>("all");
 
-  // A single ticker drives every countdown, so all rows stay consistent.
+  // One ticker drives every countdown so all rows stay consistent with each other.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(id);
   }, []);
 
-  const stopsQuery = useQuery({
-    queryKey: ["kmb-stops"],
-    queryFn: async () =>
-      parseKmbStops(await cachedJson("kmb:stops", STOP_DIRECTORY_TTL, () => getJson(kmbUrls.stops))),
-    staleTime: STOP_DIRECTORY_TTL,
+  const indexQuery = useQuery({
+    queryKey: ["stop-index"],
+    queryFn: ({ signal }) => loadStopIndex(signal),
+    staleTime: 12 * 60 * 60 * 1000,
   });
+  const index = indexQuery.data;
 
-  const nearby = useMemo<NearbyStop[]>(() => {
-    if (!stopsQuery.data) return [];
-    return nearestStops(stopsQuery.data, position, { limit: 3, maxMeters: SEARCH_RADIUS_M });
-  }, [stopsQuery.data, position]);
+  const nearby = useMemo(
+    () => (index ? selectQueryStops(index, position, { maxMeters: SEARCH_RADIUS_M, maxStops: 6 }) : []),
+    [index, position],
+  );
 
-  const etaQueries = useQueries({
+  const { pins, add: addPin, remove: removePin, has: hasPin } = usePins();
+
+  const stopQueries = useQueries({
     queries: nearby.map((stop) => ({
-      queryKey: ["kmb-stop-eta", stop.stopId],
-      queryFn: async () =>
-        sortArrivals(parseKmbStopEta(await getJson(kmbUrls.stopEta(stop.stopId)), stop.stopId)),
+      queryKey: ["dep", stop.operator, stop.stopId],
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchStopDepartures(stop, index!, signal),
+      enabled: Boolean(index),
       refetchInterval: ETA_POLL_MS,
       staleTime: 15_000,
     })),
   });
+
+  const pinQueries = useQueries({
+    queries: pins.map((pin) => ({
+      queryKey: ["pin-dep", pin.id],
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchPinDepartures(pin, index!, signal),
+      enabled: Boolean(index),
+      refetchInterval: ETA_POLL_MS,
+      staleTime: 15_000,
+    })),
+  });
+
+  /** Pinned (service @ stop) keys, so the nearby list doesn't repeat them. */
+  const pinnedKeys = useMemo(
+    () => new Set(pins.map((p) => pinKey(p.service, p.stop))),
+    [pins],
+  );
+
+  const nearbyDepartures = useMemo(() => {
+    const all = stopQueries.flatMap((q) => q.data ?? []);
+    return all
+      .filter((d) => !pinnedKeys.has(pinKey(d.arrival.service, d.arrival.stop)))
+      .filter((d) => filter === "all" || operatorMatches(d.arrival.service.operator, filter))
+      .sort(byEta)
+      .slice(0, 30);
+  }, [stopQueries, pinnedKeys, filter]);
 
   const locate = useCallback(() => {
     if (!("geolocation" in navigator)) {
@@ -84,12 +116,25 @@ export default function App() {
     );
   }, []);
 
+  const togglePin = useCallback(
+    async (d: Departure) => {
+      const key = pinKey(d.arrival.service, d.arrival.stop);
+      if (hasPin(key)) {
+        await removePin(key);
+        return;
+      }
+      if (!d.stopInfo) return;
+      await addPin(makePin(d.arrival.service, d.stopInfo, d.arrival.destination));
+    },
+    [addPin, removePin, hasPin],
+  );
+
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-xl flex-col gap-4 px-4 py-6">
       <header className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">附近巴士到站</h1>
-          <p className="text-sm text-muted">Nearby bus arrivals</p>
+          <p className="text-sm text-muted">Nearby bus &amp; minibus arrivals</p>
         </div>
         <ThemeSwitch value={pref} onChange={setPref} />
       </header>
@@ -112,82 +157,127 @@ export default function App() {
           </button>
         </div>
 
-        {locError && (
-          <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">{locError}</p>
-        )}
+        {locError && <p className="mt-3 rounded-lg bg-warn-soft px-3 py-2 text-xs text-warn">{locError}</p>}
 
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-          <Stat label="附近站" value={stopsQuery.isSuccess ? String(nearby.length) : "—"} />
-          <Stat
-            label="路線"
-            value={
-              etaQueries.some((q) => q.data)
-                ? String(
-                    new Set(
-                      etaQueries.flatMap((q) => (q.data ?? []).map((a) => serviceKey(a.service))),
-                    ).size,
-                  )
-                : "—"
-            }
-          />
-          <Stat label="更新" value={`${ETA_POLL_MS / 1000}s`} />
+          <Stat label="附近站" value={index ? String(nearby.length) : "—"} />
+          <Stat label="班次" value={String(nearbyDepartures.length)} />
+          <Stat label="已儲存" value={String(pins.length)} />
         </dl>
       </section>
 
-      {stopsQuery.isLoading && <Panel>正在載入站點資料… Loading stop directory…</Panel>}
-      {stopsQuery.isError && (
-        <Panel tone="danger">
-          站點資料載入失敗 Unable to load stops
-          <button className="ml-2 underline" onClick={() => void stopsQuery.refetch()}>
-            重試 Retry
-          </button>
-        </Panel>
-      )}
-      {stopsQuery.isSuccess && nearby.length === 0 && (
-        <Panel>此範圍內未找到站點 No stops within {SEARCH_RADIUS_M} m</Panel>
+      <FilterChips value={filter} onChange={setFilter} />
+
+      {/* ---------------------------------------------------------- saved pins */}
+      {pins.length > 0 && (
+        <section className="overflow-hidden rounded-2xl border border-border bg-raised shadow-card">
+          <SectionHeader title="已儲存 Saved" hint={`${pins.length} 條路線`} />
+          <ul className="divide-y divide-border">
+            {pins.map((pin, i) => {
+              const departure = pinQueries[i]?.data?.[0];
+              return (
+                <li key={pin.id}>
+                  <DepartureRow
+                    service={pin.service}
+                    destination={pin.destination}
+                    stopName={pin.stopName}
+                    distanceM={null}
+                    arrival={departure?.arrival ?? null}
+                    loading={pinQueries[i]?.isLoading ?? false}
+                    error={pinQueries[i]?.isError ?? false}
+                    now={now}
+                    pinned
+                    onTogglePin={() => void removePin(pin.id)}
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
-      {nearby.map((stop, i) => (
-        <StopCard
-          key={stop.stopId}
-          stop={stop}
-          arrivals={etaQueries[i]?.data ?? []}
-          loading={etaQueries[i]?.isLoading ?? false}
-          error={etaQueries[i]?.isError ?? false}
-          now={now}
+      {/* ----------------------------------------------------- nearby departures */}
+      <section className="overflow-hidden rounded-2xl border border-border bg-raised shadow-card">
+        <SectionHeader
+          title="附近到站 Nearby"
+          hint={
+            index
+              ? `${nearby.length} 個站 · ${SEARCH_RADIUS_M} m 內`
+              : "載入站點資料…"
+          }
         />
-      ))}
+
+        {indexQuery.isError && (
+          <p className="px-4 py-3 text-sm text-danger">
+            站點資料載入失敗 Unable to load stop directory
+          </p>
+        )}
+        {indexQuery.isLoading && <p className="px-4 py-3 text-sm text-muted">Loading…</p>}
+        {index && nearby.length === 0 && (
+          <p className="px-4 py-3 text-sm text-muted">此範圍內未找到站點 No stops nearby</p>
+        )}
+
+        <ul className="divide-y divide-border">
+          {nearbyDepartures.map((d) => (
+            <li key={`${serviceKey(d.arrival.service)}@${d.arrival.stop.operator}:${d.arrival.stop.stopId}`}>
+              <DepartureRow
+                service={d.arrival.service}
+                destination={d.arrival.destination}
+                stopName={d.stopName}
+                distanceM={d.distanceM}
+                arrival={d.arrival}
+                loading={false}
+                error={false}
+                now={now}
+                pinned={hasPin(pinKey(d.arrival.service, d.arrival.stop))}
+                onTogglePin={() => void togglePin(d)}
+              />
+            </li>
+          ))}
+        </ul>
+
+        {index && nearby.length > 0 && nearbyDepartures.length === 0 && (
+          <p className="px-4 py-6 text-center text-sm text-muted">
+            {Object.values(stopQueries).some((q) => q.isLoading)
+              ? "正在查詢到站時間… Fetching arrivals…"
+              : "暫無班次 No service right now"}
+          </p>
+        )}
+      </section>
 
       <footer className="mt-auto space-y-2 pt-2 text-center text-xs text-faint">
         <p>
-          資料來源：資料一線通 DATA.GOV.HK（九巴 KMB）。此版本示範九巴即時到站；城巴與綠色小巴需先建立站點索引。
+          資料來源：資料一線通 DATA.GOV.HK（九巴、龍運、城巴、綠色小巴）。城巴為逐線查詢，附近站最多顯示 8 條路線；已儲存路線不受此限。
         </p>
-        <p>Data: DATA.GOV.HK open data. Unofficial client — reference only.</p>
+        <p>Data: DATA.GOV.HK open data. Unofficial client — arrivals are indicative only.</p>
       </footer>
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ pieces ---- */
+/* ------------------------------------------------------------------- helpers -- */
 
-function ThemeSwitch({
-  value,
-  onChange,
-}: {
-  value: ThemePreference;
-  onChange: (v: ThemePreference) => void;
-}) {
+function operatorMatches(operator: Operator, filter: Operator): boolean {
+  if (filter === "KMB") return operator === "KMB" || operator === "LWB";
+  return operator === filter;
+}
+
+function byEta(a: Departure, b: Departure): number {
+  const ta = a.arrival.etaIso ? Date.parse(a.arrival.etaIso) : Number.POSITIVE_INFINITY;
+  const tb = b.arrival.etaIso ? Date.parse(b.arrival.etaIso) : Number.POSITIVE_INFINITY;
+  return ta - tb;
+}
+
+/* ------------------------------------------------------------------- pieces --- */
+
+function ThemeSwitch({ value, onChange }: { value: ThemePreference; onChange: (v: ThemePreference) => void }) {
   const options: Array<{ id: ThemePreference; label: string; title: string }> = [
     { id: "system", label: "自動", title: "跟隨系統 Follow system" },
     { id: "light", label: "光", title: "淺色 Light" },
     { id: "dark", label: "暗", title: "深色 Dark" },
   ];
   return (
-    <div
-      role="radiogroup"
-      aria-label="主題 Theme"
-      className="flex shrink-0 rounded-xl border border-border bg-sunken p-0.5"
-    >
+    <div role="radiogroup" aria-label="主題 Theme" className="flex shrink-0 rounded-xl border border-border bg-sunken p-0.5">
       {options.map((o) => (
         <button
           key={o.id}
@@ -215,115 +305,120 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Panel({ children, tone = "muted" }: { children: React.ReactNode; tone?: "muted" | "danger" }) {
+function FilterChips({
+  value,
+  onChange,
+}: {
+  value: "all" | Operator;
+  onChange: (v: "all" | Operator) => void;
+}) {
+  const chips: Array<{ id: "all" | Operator; label: string }> = [
+    { id: "all", label: "全部 All" },
+    { id: "KMB", label: "九巴/龍運" },
+    { id: "CTB", label: "城巴" },
+    { id: "GMB", label: "小巴" },
+  ];
   return (
-    <div
-      className={`rounded-2xl border px-4 py-3 text-sm ${
-        tone === "danger"
-          ? "border-danger/40 bg-danger-soft text-danger"
-          : "border-border bg-raised text-muted"
-      }`}
-    >
-      {children}
+    <div className="flex gap-2 overflow-x-auto pb-0.5" role="group" aria-label="營運商篩選 Filter by operator">
+      {chips.map((c) => (
+        <button
+          key={c.id}
+          onClick={() => onChange(c.id)}
+          aria-pressed={value === c.id}
+          className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+            value === c.id
+              ? "border-accent bg-accent-soft text-accent"
+              : "border-border bg-raised text-muted hover:text-text"
+          }`}
+        >
+          {c.label}
+        </button>
+      ))}
     </div>
   );
 }
 
-function StopCard({
-  stop,
-  arrivals,
-  loading,
-  error,
-  now,
-}: {
-  stop: NearbyStop;
-  arrivals: Arrival[];
-  loading: boolean;
-  error: boolean;
-  now: number;
-}) {
-  // One row per service: keep the next two buses at this stop.
-  const grouped = useMemo(() => {
-    const map = new Map<string, Arrival[]>();
-    for (const a of arrivals) {
-      const key = serviceKey(a.service);
-      const list = map.get(key);
-      if (list) list.push(a);
-      else map.set(key, [a]);
-    }
-    return [...map.entries()]
-      .map(([key, list]) => ({ key, list: sortArrivals(list).slice(0, 2) }))
-      .sort((a, b) => {
-        const ta = a.list[0]?.etaIso ? Date.parse(a.list[0].etaIso) : Infinity;
-        const tb = b.list[0]?.etaIso ? Date.parse(b.list[0].etaIso) : Infinity;
-        return ta - tb;
-      });
-  }, [arrivals]);
-
+function SectionHeader({ title, hint }: { title: string; hint: string }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-raised shadow-card">
-      <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
-        <h2 className="min-w-0 truncate text-sm font-semibold">
-          {stop.name.tc || stop.name.en}
-          {stop.name.tc && stop.name.en && (
-            <span className="ml-1.5 font-normal text-faint">{stop.name.en}</span>
-          )}
-        </h2>
-        <span className="shrink-0 font-mono text-xs tabular-nums text-faint">{Math.round(stop.distanceM)} m</span>
-      </div>
-
-      {loading && <p className="px-4 py-3 text-sm text-muted">載入中… Loading…</p>}
-      {error && <p className="px-4 py-3 text-sm text-danger">到站資料暫時無法取得 Temporary error</p>}
-      {!loading && !error && grouped.length === 0 && (
-        <p className="px-4 py-3 text-sm text-muted">暫無班次 No service right now</p>
-      )}
-
-      <ul className="divide-y divide-border">
-        {grouped.map(({ key, list }) => (
-          <ArrivalRow key={key} list={list} now={now} />
-        ))}
-      </ul>
-    </section>
+    <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <span className="shrink-0 text-xs text-faint">{hint}</span>
+    </div>
   );
 }
 
-function ArrivalRow({ list, now }: { list: Arrival[]; now: number }) {
-  const first = list[0];
-  if (!first) return null;
-  const minutes = minutesUntil(first.etaIso, new Date(now));
-  const clock = first.etaIso
-    ? new Date(first.etaIso).toLocaleTimeString("en-GB", {
-        hour: "2-digit",
-        minute: "2-digit",
-        timeZone: "Asia/Hong_Kong",
-      })
-    : null;
+const BADGE_STYLE: Record<Operator, string> = {
+  KMB: "bg-danger-soft text-danger",
+  LWB: "bg-warn-soft text-warn",
+  CTB: "bg-accent-soft text-accent",
+  GMB: "bg-live-soft text-live",
+};
 
-  const service = first.service;
-  const routeLabel =
-    service.kind === "gmb" ? (service.routeCode ?? "—") : service.route;
+function DepartureRow({
+  service,
+  destination,
+  stopName,
+  distanceM,
+  arrival,
+  loading,
+  error,
+  now,
+  pinned,
+  onTogglePin,
+}: {
+  service: Departure["arrival"]["service"];
+  destination: Departure["arrival"]["destination"] | null;
+  stopName: { en: string; tc: string };
+  distanceM: number | null;
+  arrival: Arrival | null;
+  loading: boolean;
+  error: boolean;
+  now: number;
+  pinned: boolean;
+  onTogglePin: () => void;
+}) {
+  const minutes = arrival ? minutesUntil(arrival.etaIso, new Date(now)) : null;
+  const clock =
+    arrival?.etaIso != null
+      ? new Date(arrival.etaIso).toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+          timeZone: "Asia/Hong_Kong",
+        })
+      : null;
+
   const operator = service.operator;
+  const routeLabel = service.kind === "gmb" ? (service.routeCode ?? "—") : service.route;
+  const dest = destination ?? arrival?.destination ?? { en: "", tc: "" };
 
   return (
-    <li className="flex items-center gap-3 px-4 py-2.5">
-      <span className="flex w-14 shrink-0 items-center justify-center rounded-lg bg-accent-soft px-1 py-1 font-mono text-sm font-bold text-accent">
+    <div className="flex items-center gap-3 px-4 py-2.5">
+      <span
+        className={`flex w-14 shrink-0 items-center justify-center rounded-lg px-1 py-1 font-mono text-sm font-bold ${BADGE_STYLE[operator]}`}
+      >
         {routeLabel}
       </span>
 
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">
-          {first.destination.tc || first.destination.en || "—"}
+          {dest.tc || dest.en || "—"}
+          <span className="ml-1.5 text-xs font-normal text-faint">{OPERATOR_LABEL[operator]}</span>
         </p>
         <p className="truncate text-xs text-faint">
-          {operator}
-          {first.state === "scheduled" && " · 原定班次 scheduled"}
-          {first.state === "no-signal" && " · 訊號未回傳 no signal"}
-          {first.remark?.tc && first.state !== "scheduled" && ` · ${first.remark.tc}`}
+          {stopName.tc || stopName.en}
+          {distanceM !== null && ` · ${Math.round(distanceM)} m`}
+          {arrival?.state === "scheduled" && " · 原定班次"}
+          {arrival?.state === "no-signal" && !loading && " · 訊號未回傳"}
+          {arrival?.state === "suspended" && " · 暫停 suspended"}
+          {arrival?.remark?.tc && arrival.state === "live" && ` · ${arrival.remark.tc}`}
+          {error && " · 暫時無法取得"}
         </p>
       </div>
 
       <div className="shrink-0 text-right">
-        {minutes === null ? (
+        {loading ? (
+          <span className="text-sm text-faint">…</span>
+        ) : minutes === null ? (
           <span className="text-sm font-medium text-faint">—</span>
         ) : minutes <= 0 ? (
           <span className="text-sm font-semibold text-live">到站 Arriving</span>
@@ -333,20 +428,21 @@ function ArrivalRow({ list, now }: { list: Arrival[]; now: number }) {
             <span className="ml-0.5 text-xs font-normal text-muted">min</span>
           </span>
         )}
-        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">
-          {clock ?? "—"}
-          {list[1]?.etaIso && (
-            <span className="ml-1.5">
-              ·{" "}
-              {new Date(list[1].etaIso).toLocaleTimeString("en-GB", {
-                hour: "2-digit",
-                minute: "2-digit",
-                timeZone: "Asia/Hong_Kong",
-              })}
-            </span>
-          )}
-        </p>
+        <p className="mt-0.5 font-mono text-[11px] tabular-nums text-faint">{clock ?? "—"}</p>
       </div>
-    </li>
+
+      <button
+        type="button"
+        onClick={onTogglePin}
+        aria-pressed={pinned}
+        aria-label={pinned ? "移除儲存 Remove saved route" : "儲存此路線 Save this route"}
+        title={pinned ? "移除儲存" : "儲存此路線"}
+        className={`shrink-0 rounded-lg px-1.5 py-1 text-base leading-none transition-colors ${
+          pinned ? "text-warn" : "text-faint hover:text-text"
+        }`}
+      >
+        {pinned ? "★" : "☆"}
+      </button>
+    </div>
   );
 }
