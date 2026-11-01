@@ -27,6 +27,10 @@ function stopIndexPlugin(): Plugin {
         }
         res.setHeader("content-type", "application/json; charset=utf-8");
         res.setHeader("cache-control", "no-cache");
+        // The stop directory is public, read-only data. Allowing any origin means the
+        // app still works when it is embedded in a sandboxed frame (an opaque origin
+        // sends `Origin: null`, which a same-origin-only header would reject).
+        res.setHeader("access-control-allow-origin", "*");
         res.end(readFileSync(DATA_FILE));
       });
     },
