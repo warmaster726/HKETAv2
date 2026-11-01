@@ -27,8 +27,10 @@ export {
   haversineMeters,
   nearestStops,
   selectNearbyStops,
+  clusterNearbyStops,
   type NearbyStop,
   type SelectedStop,
+  type StopCluster,
 } from "./geo.js";
 
 export {

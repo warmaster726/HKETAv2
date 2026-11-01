@@ -8,10 +8,10 @@ import {
 import { cachedJson, db, getJson } from "../api.js";
 
 /**
- * Shape of `data/stops.index.json` (version 2), produced by
+ * Shape of `data/stops.index.json` (version 3), produced by
  * `scripts/build-stop-index.mjs`.
  *
- * Deliberately compact — one-letter keys and a name tuple instead of objects —
+ * Deliberately compact — one-letter keys and name tuples instead of objects —
  * because this file is downloaded once and cached, and every byte is duplicated
  * across ~14k stops.
  */
@@ -31,6 +31,12 @@ export interface GmbRouteVariant {
   dest: [string, string, string];
 }
 
+export interface CtbRoute {
+  code: string;
+  orig: [string, string, string];
+  dest: [string, string, string];
+}
+
 interface RawIndex {
   version: number;
   generatedAt: string;
@@ -39,6 +45,7 @@ interface RawIndex {
   gmbRoutes: GmbRouteVariant[];
   /** Citybus only: which (route, direction) pairs serve each stop. */
   ctbStopRoutes: Record<string, Array<{ route: string; dir: "O" | "I" }>>;
+  ctbRoutes: CtbRoute[];
 }
 
 export interface StopIndex {
@@ -49,9 +56,12 @@ export interface StopIndex {
   ctbStopRoutes: Record<string, Array<{ route: string; dir: "O" | "I" }>>;
   /** `${routeId}:${routeSeq}` -> variant, for resolving GMB ETA rows. */
   gmbByKey: Map<string, GmbRouteVariant>;
+  /** Citybus route code -> terminus names, so lines show even with no prediction. */
+  ctbByRoute: Map<string, CtbRoute>;
 }
 
 const TTL = 12 * 60 * 60 * 1000;
+const CACHE_KEY = "stops:index:v3";
 
 function expand(raw: RawStop): StopInfo {
   return {
@@ -65,15 +75,15 @@ function expand(raw: RawStop): StopInfo {
 
 export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
   const raw = await cachedJson<RawIndex>(
-    "stops:index:v2",
+    CACHE_KEY,
     TTL,
     () => getJson<RawIndex>("/data/stops.index.json"),
     signal,
   );
 
   // Guard against an old cached shape after an index format change.
-  if (raw.version !== 2) {
-    await db.kv.delete("stops:index:v2").catch(() => undefined);
+  if (raw.version !== 3) {
+    await db.kv.delete(CACHE_KEY).catch(() => undefined);
     throw new Error(`Stop index version ${raw.version} is unsupported; refetching.`);
   }
 
@@ -84,6 +94,7 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
     gmbRoutes: raw.gmbRoutes ?? [],
     ctbStopRoutes: raw.ctbStopRoutes ?? {},
     gmbByKey: new Map((raw.gmbRoutes ?? []).map((r) => [`${r.routeId}:${r.routeSeq}`, r])),
+    ctbByRoute: new Map((raw.ctbRoutes ?? []).map((r) => [r.code, r])),
   };
 }
 
@@ -100,7 +111,7 @@ export function gmbResolver(index: StopIndex) {
   };
 }
 
-/** Thin wrapper so the app keeps importing from one place. */
+/** Kept for callers that only need the flat nearest list. */
 export function selectQueryStops(
   index: StopIndex,
   point: { lat: number; lng: number },

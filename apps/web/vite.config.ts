@@ -56,6 +56,53 @@ function devRelayPlugin(): Plugin {
   return {
     name: "hkbus-dev-relay",
     configureServer(server) {
+      // Batched Citybus stop lookup: mirrors the Worker's /api/stop-eta so the
+      // stop-detail view behaves identically in dev and production.
+      server.middlewares.use("/api/stop-eta", (req, res) => {
+        void (async () => {
+          const parsed = new URL(req.url ?? "", "http://localhost");
+          const stop = parsed.searchParams.get("stop");
+          const routes = (parsed.searchParams.get("routes") ?? "")
+            .split(",")
+            .map((r) => r.trim())
+            .filter(Boolean)
+            .slice(0, 60);
+          const fail = (status: number, error: string) => {
+            res.statusCode = status;
+            res.setHeader("content-type", "application/json");
+            res.end(JSON.stringify({ error }));
+          };
+          if (!stop || !/^\d{6}$/.test(stop)) return fail(400, "bad_stop");
+          if (routes.length === 0) return fail(400, "no_routes");
+
+          const rows: unknown[] = [];
+          const failures: string[] = [];
+          let i = 0;
+          const runner = async () => {
+            for (;;) {
+              const route = routes[i++];
+              if (!route) return;
+              try {
+                const r = await fetch(
+                  `https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${stop}/${encodeURIComponent(route)}`,
+                  { headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev)" } },
+                );
+                if (r.ok) {
+                  const payload = (await r.json()) as { data?: unknown[] };
+                  if (Array.isArray(payload.data)) rows.push(...payload.data);
+                } else if (r.status !== 404) failures.push(`${route}:${r.status}`);
+              } catch {
+                failures.push(`${route}:timeout`);
+              }
+            }
+          };
+          await Promise.all(Array.from({ length: Math.min(6, routes.length) }, runner));
+          res.statusCode = 200;
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify({ stop, requested: routes.length, failures, data: rows }));
+        })();
+      });
+
       server.middlewares.use("/__relay", (req, res) => {
         void (async () => {
           const parsed = new URL(req.url ?? "", "http://localhost");

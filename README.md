@@ -4,8 +4,9 @@ Real-time Hong Kong bus and minibus arrivals at the stops near you, for the rout
 you actually care about. Browser-first, installable as a PWA, theme-aware, and
 designed to become a floating desktop mini-widget.
 
-**Status:** Step 2 complete — nearby board across **all three operators** (KMB/LWB,
-Citybus, green minibus), saved route pins, operator filter, live-tested adapters.
+**Status:** Step 2.5 complete — **stop-first** UI in English, all three operators
+(KMB/LWB, Citybus, green minibus), every line at a stop listed, expandable per-line
+departures, saved lines, live-tested adapters.
 
 ```
 docs/
@@ -14,6 +15,8 @@ docs/
   02-git-and-deploy.md         ← GitHub deploy key + Cloudflare Pages/Worker setup
   03-data-source-strategy.md   ← is there an integrated ETA feed? (no — but there is a
                                  better directory source)
+  04-deploy-private-repo.md    ← single-Worker deploy (SPA + relay, one origin)
+  05-stop-first-ui.md          ← the screen model, type scale, and why nothing is capped
 packages/core/             ← DOM-free model + adapters + geo (shared by every surface)
 apps/web/                  ← React 19 + Vite + Tailwind v4 PWA
 workers/api/               ← optional Cloudflare Worker relay (allowlisted, cached)
@@ -25,7 +28,7 @@ scripts/build-stop-index.mjs ← build-time stop directory generator
 ```bash
 npm install
 npm run dev             # http://localhost:5173 — the committed index is ready to use
-npm test                # 21 adapter/geo tests against real captured payloads
+npm test                # 24 adapter/geo tests against real captured payloads
 npm run typecheck
 ```
 
@@ -38,14 +41,20 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 
 ## What works today
 
-- **Nearest stops from your GPS** (or a default location) out of a locally cached
-  directory of **~14k stops**, served from IndexedDB after first load.
-- **One merged departure board** across KMB/LWB, Citybus and green minibus,
-  sorted by actual arrival time, refreshed every 30 s on visible tabs only.
-- **Saved pins — (route × stop × direction)** — the unit that actually matters:
+- **Stop first, then lines.** The app lists the stops near you (GPS, or a default
+  location) out of a locally cached directory of **14,147 stops**, each row showing
+  *which operators* serve it as an optional hint. Tapping a stop opens its lines.
+- **Every line at a stop is listed** — no silent cap. Citybus alone has 15–17 routes
+  at the Central ferry terminus; the old 8-route cap hid 7–9 of them. Lines with no
+  prediction still appear, flagged, instead of vanishing.
+- **Each line expands** to reveal its further departures (the feeds publish up to
+  three per route), with clock times alongside the countdown.
+- **One merged list across KMB/LWB, Citybus and green minibus**, sorted by the
+  soonest actual arrival, refreshed every 30 s on visible tabs only.
+- **Saved lines — (route × stop × direction)** — the unit that actually matters:
   the two sides of Castle Peak Road are different stops with different ETAs.
-  Pinned routes are queried exactly, are never capped, and work with GPS denied.
-- **Operator filter** (all / 九巴·龍運 / 城巴 / 小巴).
+  Pinned lines are queried exactly, are never capped, and work with GPS denied.
+- **English throughout**, system-light/dark, numeric columns that never jitter.
 - **Real-time only:** operator predictions by default; timetable-derived rows
   (原定班次 / 未開出) are hidden behind an explicit toggle and never shown as a
   countdown.
@@ -66,7 +75,7 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
-| Citybus nearby is capped at 8 routes/stop | Its ETA API is per (stop, route) — there is no bulk call. Pins are never capped, so your own lines are always exact; the Worker exists to batch this properly. |
+| Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
 | The stop index is committed to git | It is a 2 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
 
 ## Deployment
@@ -85,6 +94,7 @@ there is no cross-origin request and no relay URL to configure. Details:
 | Route | Serves |
 |---|---|
 | `/__relay?url=…` | allowlisted, edge-cached proxy (Citybus needs it — see `docs/01`) |
+| `/api/stop-eta?stop=&routes=` | one Citybus stop, every route, batched server-side |
 | everything else | static assets with SPA fallback |
 
 CI runs tests/typecheck on every push; `.github/workflows/deploy.yml` is a manual
@@ -94,7 +104,7 @@ alternative for deploying from GitHub Actions instead.
 
 1. ~~Stack + scaffold + adapters~~ ✅
 2. ~~Citybus directory + GMB catalogue + multi-operator nearby board + pins~~ ✅
-3. Route search (find a line without being near it), zh-HK/en i18n, reorder pins.
+3. Route search (find a line without being near it), reorder saved lines.
 4. PWA (manifest + service worker, offline shell) + **Document Picture-in-Picture**
    floating mini window.
 5. Deploy to Cloudflare Pages + Worker; optional background push.

@@ -7,7 +7,7 @@ import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapte
 import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
-import { dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops } from "../src/geo.js";
+import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops } from "../src/geo.js";
 
 const fixture = (name: string): unknown =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url)), "utf8"));
@@ -277,4 +277,49 @@ test("selectNearbyStops respects maxStops and the radius", () => {
   const picked = selectNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxStops: 3, maxMeters: 2000 });
   assert.equal(picked.length, 3);
   assert.ok(picked.every((p, i) => i === 0 || p.distanceM >= picked[i - 1]!.distanceM));
+});
+
+/* ------------------------------------------------------- clusterNearbyStops */
+
+test("clusterNearbyStops merges one kerb served by three operators into one stop", () => {
+  const s = (operator: "KMB" | "CTB" | "GMB", stopId: string, lat: number, lng: number) => ({
+    operator,
+    stopId,
+    name: { en: `stop ${stopId}`, tc: "", sc: null },
+    lat,
+    lng,
+  });
+  const stops = [
+    s("CTB", "001145", 22.286355, 114.159735), // exact
+    s("KMB", "C1FC4F", 22.28636, 114.15974), // ~1 m away, same pole
+    s("GMB", "20000284", 22.28637, 114.15975), // ~2 m away, same pole
+    s("KMB", "FAR", 22.2885, 114.1605), // 250 m away, separate stop
+  ];
+  const clusters = clusterNearbyStops(stops, { lat: 22.286355, lng: 114.159735 }, { maxMeters: 400 });
+  assert.equal(clusters.length, 2, "one cluster for the shared kerb, one for the far stop");
+  assert.deepEqual([...clusters[0]!.operators].sort(), ["CTB", "GMB", "KMB"]);
+  assert.equal(clusters[0]!.members.length, 3, "each operator keeps its own stop id");
+  assert.equal(clusters[1]!.operators.length, 1);
+});
+
+test("clusterNearbyStops keeps only one stop per operator per kerb", () => {
+  const stops = [
+    { operator: "KMB" as const, stopId: "a", name: { en: "", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
+    { operator: "KMB" as const, stopId: "b", name: { en: "", tc: "", sc: null }, lat: 22.28632, lng: 114.15972 },
+  ];
+  const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 400 });
+  assert.equal(clusters.length, 1);
+  assert.equal(clusters[0]!.members.length, 1, "duplicate KMB stops collapse to the closest");
+});
+
+test("clusterNearbyStops honours maxClusters", () => {
+  const stops = Array.from({ length: 12 }, (_, i) => ({
+    operator: "KMB" as const,
+    stopId: `s${i}`,
+    name: { en: "", tc: "", sc: null },
+    lat: 22.286 + i * 0.002,
+    lng: 114.16,
+  }));
+  const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 5000, maxClusters: 4 });
+  assert.equal(clusters.length, 4);
 });
