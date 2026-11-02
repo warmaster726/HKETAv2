@@ -8,6 +8,7 @@ import {
   searchRoutes,
   searchStops,
   serviceKey,
+  warmSearchIndex,
   type RouteEntry,
   type StopCluster,
   type StopInfo,
@@ -119,6 +120,16 @@ export default function App() {
   });
 
   /* -------------------------------------------------------------------- search -- */
+
+  // Preparing the search index is a one-off cost (~46k names) that would otherwise be paid
+  // on the first letter typed. The directory is already in memory by the time this fires,
+  // and a zero-delay timer runs it after the first paint, so nothing waits for it.
+  useEffect(() => {
+    if (!index) return;
+    const handle = window.setTimeout(() => warmSearchIndex(index.stops, routeCatalogue), 0);
+    return () => window.clearTimeout(handle);
+  }, [index, routeCatalogue]);
+
 
   const trimmedQuery = query.trim();
   const searching = trimmedQuery.length > 0;

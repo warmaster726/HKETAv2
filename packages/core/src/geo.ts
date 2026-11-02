@@ -179,6 +179,81 @@ export const CLUSTER_DEFAULTS = {
   sameNameM: 50,
 };
 
+
+/* ------------------------------------------------------------------ spatial grid -- */
+
+/**
+ * A lat/lng bucket index over the stop directory.
+ *
+ * "Which stops are within 200 m of here" is asked once per search candidate, and answering
+ * it by measuring every one of the 14k stops costs more than the search itself. A grid of
+ * ~400 m cells turns it into a handful of array lookups: at most nine cells hold every stop
+ * that could possibly be in range.
+ *
+ * Built once per stop array (the directory is immutable while loaded) and cached by identity.
+ */
+export interface StopGrid {
+  cellDeg: number;
+  buckets: Map<string, StopInfo[]>;
+}
+
+const GRID_CELL_DEG = 0.004; // ≈ 445 m north–south at Hong Kong's latitude
+const grids = new WeakMap<readonly StopInfo[], StopGrid>();
+
+function cellKey(lat: number, lng: number, cellDeg: number): string {
+  return `${Math.floor(lat / cellDeg)}:${Math.floor(lng / cellDeg)}`;
+}
+
+export function buildStopGrid(stops: readonly StopInfo[], cellDeg = GRID_CELL_DEG): StopGrid {
+  const buckets = new Map<string, StopInfo[]>();
+  for (const stop of stops) {
+    const key = cellKey(stop.lat, stop.lng, cellDeg);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(stop);
+    else buckets.set(key, [stop]);
+  }
+  return { cellDeg, buckets };
+}
+
+/** The grid for this directory, built on first use and reused after that. */
+export function gridOf(stops: readonly StopInfo[]): StopGrid {
+  const cached = grids.get(stops);
+  if (cached) return cached;
+  const grid = buildStopGrid(stops);
+  grids.set(stops, grid);
+  return grid;
+}
+
+/**
+ * Every stop in the cells that could hold something within `meters` of `point`.
+ *
+ * Deliberately a superset — callers still measure exact distances. The point is to never
+ * measure 14,000 of them to find the twelve that are close.
+ */
+export function stopsWithin(
+  grid: StopGrid,
+  point: { lat: number; lng: number },
+  meters: number,
+): StopInfo[] {
+  const dLat = meters / 111_320;
+  const cosLat = Math.max(0.2, Math.cos((point.lat * Math.PI) / 180));
+  const dLng = meters / (111_320 * cosLat);
+
+  const minLat = Math.floor((point.lat - dLat) / grid.cellDeg);
+  const maxLat = Math.floor((point.lat + dLat) / grid.cellDeg);
+  const minLng = Math.floor((point.lng - dLng) / grid.cellDeg);
+  const maxLng = Math.floor((point.lng + dLng) / grid.cellDeg);
+
+  const out: StopInfo[] = [];
+  for (let latCell = minLat; latCell <= maxLat; latCell += 1) {
+    for (let lngCell = minLng; lngCell <= maxLng; lngCell += 1) {
+      const bucket = grid.buckets.get(`${latCell}:${lngCell}`);
+      if (bucket) out.push(...bucket);
+    }
+  }
+  return out;
+}
+
 /**
  * Group nearby stops that are the same physical kerb.
  *
@@ -208,6 +283,12 @@ export function clusterNearbyStops(
     maxPoles?: number;
     /** Same-name poles further apart than `withinM` still combine out to this radius. */
     sameNameM?: number;
+    /**
+     * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
+     * whole directory is measured, which is right for the nearby list but far too expensive
+     * to repeat once per search candidate.
+     */
+    pool?: readonly StopInfo[];
   } = {},
 ): StopCluster[] {
   const {
@@ -216,10 +297,11 @@ export function clusterNearbyStops(
     maxClusters = 8,
     maxPoles = 12,
     sameNameM = CLUSTER_DEFAULTS.sameNameM,
+    pool = stops,
   } = opts;
 
   const candidates: SelectedStop[] = [];
-  for (const stop of stops) {
+  for (const stop of pool) {
     const distanceM = haversineMeters(point, stop);
     if (distanceM <= maxMeters) candidates.push({ ...stop, distanceM });
   }
