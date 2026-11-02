@@ -11,6 +11,8 @@ import {
   ellipsize,
   etaDescription,
   etaDisplay,
+  arrivalServiceType,
+  arrivalServiceTypes,
   specialDepartures,
   LiveSignal,
   operatedByRemark,
@@ -186,10 +188,13 @@ function LineRow({
   onPin: () => void;
 }) {
   const arrivals = line.arrivals;
-  const first = arrivals[0] ?? null;
+  // The row's summary is one bus per time: a route published under two service types
+  // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
+  const collapsed = collapseByTime(arrivals);
+  const first = collapsed[0] ?? null;
   const display = etaDisplay(first, now);
   const tone = toneClasses(display.tone);
-  const later = arrivals.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
+  const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
   // Rows the operator listed but has no time for ("no prediction" placeholders) would fill
   // the expanded list with three identical lines; the line itself is still shown.
   const listed = arrivals.filter((a) => Boolean(a.etaIso)).slice(0, MAX_LISTED_DEPARTURES);
@@ -201,6 +206,18 @@ function LineRow({
   const specialText = special ? sentenceCase(remarkTag(first)) : null;
   const firstRemark = special ? null : sentenceCase(remarkTag(first));
   const joint = line.operators.length > 1;
+
+  /*
+   * A line at a stop can be published under more than one service_type — a short-working
+   * and the ordinary service, or the same bus listed twice. Where that happens the
+   * departures are filterable by variant here, in the line itself, rather than only being
+   * marked with a badge you cannot act on.
+   */
+  const types = arrivalServiceTypes(listed);
+  const [variant, setVariant] = useState<number | null>(null);
+  const shown = collapseByTime(
+    variant === null ? listed : listed.filter((a) => arrivalServiceType(a) === variant),
+  );
 
   return (
     <div>
@@ -290,11 +307,35 @@ function LineRow({
 
       {expanded && (
         <div className="border-t border-border bg-sunken px-4 py-3">
+          {types.length > 1 && (
+            <div
+              role="group"
+              aria-label="Service variant"
+              className="mb-2 flex flex-wrap items-center gap-1.5"
+            >
+              <VariantChip active={variant === null} onClick={() => setVariant(null)}>
+                All
+              </VariantChip>
+              {types.map((type) => (
+                <VariantChip
+                  key={type}
+                  active={variant === type}
+                  special={type !== 1}
+                  onClick={() => setVariant(variant === type ? null : type)}
+                >
+                  {type === 1 ? "Standard" : type === 2 ? "Special" : `Special ${type}`}
+                </VariantChip>
+              ))}
+            </div>
+          )}
+
           {listed.length === 0 ? (
             <p className="text-[13px] text-muted">No prediction for this line right now.</p>
+          ) : shown.length === 0 ? (
+            <p className="text-[13px] text-muted">No {variant === 1 ? "standard" : "special"} departure for this line right now.</p>
           ) : (
             <ul className="space-y-1.5">
-              {listed.map((arrival, i) => (
+              {shown.map((arrival, i) => (
                 <DepartureRow
                   key={`${arrival.etaIso}-${i}`}
                   arrival={arrival}
@@ -314,6 +355,61 @@ function LineRow({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * One row per arrival time.
+ *
+ * A route published under two service types carries the same bus twice at the same minute.
+ * Showing both would read as two buses, so the ordinary service wins the slot — unless the
+ * rider has filtered to the special variant, in which case they are asking for exactly that
+ * row and it is shown.
+ */
+function collapseByTime(list: readonly Arrival[]): Arrival[] {
+  const byTime = new Map<string, Arrival>();
+  for (const arrival of list) {
+    const key = arrival.etaIso ?? `none:${byTime.size}`;
+    const existing = byTime.get(key);
+    if (!existing || (arrivalServiceType(existing) !== 1 && arrivalServiceType(arrival) === 1)) {
+      byTime.set(key, arrival);
+    }
+  }
+  return [...byTime.values()];
+}
+
+/** One variant filter pill. The special ones carry the same diamond as the badge. */
+function VariantChip({
+  active,
+  special = false,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  special?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+        active
+          ? special
+            ? "border-special bg-special-soft text-special"
+            : "border-accent bg-accent-soft text-accent"
+          : "border-border bg-raised text-muted hover:bg-sunken"
+      }`}
+    >
+      {special && (
+        <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
+          <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+        </svg>
+      )}
+      {children}
+    </button>
   );
 }
 
