@@ -215,6 +215,15 @@ function LineRow({
   const special = first ? specials.has(first) : false;
   const specialText = special ? sentenceCase(remarkTag(first)) : null;
   const firstRemark = special ? null : sentenceCase(remarkTag(first));
+  // Every remark the operator attaches to this line here, not just the one the first bus
+  // carries: the row has space for one truncated note, the open panel has space for all of it.
+  const remarks = [
+    ...new Set(
+      arrivals
+        .map((arrival) => sentenceCase(remarkTag(arrival)))
+        .filter((remark): remark is string => Boolean(remark)),
+    ),
+  ];
   const joint = line.operators.length > 1;
   const fare = serviceBoardingFare(stopFareBook(), line.service, line.stop.stopId);
 
@@ -246,12 +255,14 @@ function LineRow({
             operators={line.operators}
           />
 
-          <div className="min-w-0 flex-1">
+          {/* A hard edge: the caption and its pills belong to this column, and a pill that
+              does not fit truncates here rather than printing over the prediction beside it. */}
+          <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
               <span className="min-w-0 truncate">{displayName(line.destination?.en || line.destination?.tc)}</span>
               {/* On a joint route the rider needs to know whose bus the next one is. */}
               {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
-              {special && <SpecialTag text={specialText} />}
+              {special && <SpecialTag text={specialText} maxWidth="max-w-full" />}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
@@ -347,6 +358,41 @@ function LineRow({
 
       {expanded && (
         <div className="border-t border-border bg-sunken px-4 py-3">
+          {/*
+            The row is a list item: one line for the destination, two for everything else,
+            because a row that grows to five lines stops being a list. Opening it is where the
+            text it had to cut goes — the whole destination, the operators, the fare at this
+            kerb, the operator's own name for the service, and every remark in full, wrapped
+            at the panel's full width instead of a 125 px column.
+          */}
+          <div className="mb-2 space-y-1 text-[11.5px] leading-snug text-faint">
+            <p className="break-words">
+              <span className="font-semibold text-text">
+                {displayName(line.destination?.en || line.destination?.tc) || "—"}
+              </span>
+              {" · "}
+              {operatorNames(line.operators, joint)}
+              {fare !== null && (
+                <span className="num font-medium text-muted"> · ${fare.toFixed(1)} boarding here</span>
+              )}
+              {line.service.kind === "gmb" && (
+                <>
+                  {" "}
+                  <VariantTag
+                    text={
+                      line.description && (line.description.en || line.description.tc)
+                        ? displayName(line.description.en || line.description.tc)
+                        : "Normal"
+                    }
+                  />
+                </>
+              )}
+            </p>
+            {remarks.length > 0 && (
+              <p className="break-words font-medium text-special">{remarks.join(" · ")}</p>
+            )}
+          </div>
+
           {types.length > 1 && (
             <div
               role="group"

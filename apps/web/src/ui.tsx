@@ -1,3 +1,4 @@
+import * as React from "react";
 import {
   minutesUntil,
   operatedByRemark,
@@ -120,14 +121,23 @@ export { specialDepartures } from "@hkbus/core";
 /** Which service_type a departure belongs to, and which ones a list holds. */
 export { arrivalServiceType, arrivalServiceTypes } from "@hkbus/core";
 
-export function SpecialTag({ text }: { text?: string | null }) {
+export function SpecialTag({
+  text,
+  maxWidth = "max-w-[9rem]",
+}: {
+  text?: string | null;
+  /** How wide the pill may get before it truncates. A caption column is narrower than a row. */
+  maxWidth?: string;
+}) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10.5px] font-semibold leading-snug text-special">
+    // `max-w-full` on the pill: an inline-flex box sizes to its content unless the container
+    // says otherwise, and the inner `truncate` can only cut text once the box has a limit.
+    <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10.5px] font-semibold leading-snug text-special">
       <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5 shrink-0" fill="currentColor">
         <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
       </svg>
       {/* One line: an operator remark can be a sentence, and a three-line pill is not a tag. */}
-      <span className="max-w-[9rem] truncate">{text || "Special trip"}</span>
+      <span className={`${maxWidth} truncate`}>{text || "Special trip"}</span>
     </span>
   );
 }
@@ -459,4 +469,56 @@ export function ellipsize(text: string, max = 38): string {
   const cut = text.slice(0, max);
   const lastSpace = cut.lastIndexOf(" ");
   return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
+/**
+ * Is a line of text being cut off by its container?
+ *
+ * The heading of a route screen holds a destination the operator chose the length of —
+ * "Kowloon Bay (Zero Carbon Building)" does not fit beside a badge on a 390 px phone. Rather
+ * than guess from the character count (which depends on the font, the zoom and the language),
+ * this asks the element itself: `scrollWidth` past `clientWidth` means there is something the
+ * rider cannot see, and only then is a way to see it offered.
+ *
+ * `subject` re-measures when the screen changes underneath the hook: the same two refs are
+ * reused for every route, so without it the first route's answer would stick to all of them.
+ */
+export function useIsClipped(
+  subject: string,
+  expanded: boolean,
+  ...refs: Array<React.RefObject<HTMLElement | null>>
+): boolean {
+  const [clipped, setClipped] = React.useState(false);
+  React.useEffect(() => {
+    if (expanded) return; // the text is being shown in full; there is nothing to measure
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      setClipped(
+        refs.some((ref) => {
+          const el = ref.current;
+          if (el === null || el.clientWidth === 0) return false;
+          // A single pixel is enough: the ellipsis means the browser had to drop text, and
+          // on a 390 px card the difference between "fits" and "does not" is often exactly 1.
+          return el.scrollWidth - el.clientWidth >= 1;
+        }),
+      );
+    };
+    // Once now, once after the next frame: the card is measured after the route's own data
+    // has filled it, and a measurement taken before that says nothing about its final width.
+    measure();
+    const queued = requestAnimationFrame(measure);
+    // A rotate or a font that finishes loading changes the width without a re-render.
+    const observer = new ResizeObserver(measure);
+    for (const ref of refs) if (ref.current) observer.observe(ref.current);
+    window.addEventListener("resize", measure);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      cancelAnimationFrame(queued);
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject, expanded]);
+  return clipped;
 }

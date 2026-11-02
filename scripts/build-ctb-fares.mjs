@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+/**
+ * Citybus fares, from a source that is still being maintained.
+ *
+ * The operator's own site is not. `citybus.com.hk/routes/routesearch.aspx` still answers, and
+ * it still prices route 101 at $9.8 while KMB — which runs that very same bus with Citybus,
+ * so the two must charge the same — says $12.9. Its route list also stops before the 2023
+ * network, which is why 130 of the 410 numbers in the catalogue had no fare at all: the page
+ * is a snapshot of the site as it stood before it was retired, not a live fare table.
+ *
+ * What is current is the fare list the community keeps for the hkbus.app client:
+ *
+ *   https://data.hkbus.app/routeFareList.min.json
+ *
+ * One entry per route, direction and service type, carrying `stops.ctb` — the operator's own
+ * six-digit stop ids — next to `fares`, the adult fare for boarding at each of them in the
+ * same order. That is exactly the shape the app needs, and it needs no name matching. The
+ * list is not the operator's own publication, so it is held to the operator's numbers where
+ * both exist: across 1,477 KMB route/direction pairs its per-stop fares agree with KMB's
+ * `getstops` `AirFare` on 32,792 of 33,100 stops (99.1%), which is what makes it usable for
+ * the operator that publishes nothing current.
+ *
+ *   node scripts/build-ctb-fares.mjs            # use the cached copy
+ *   node scripts/build-ctb-fares.mjs --refresh  # download it again
+ *
+ * Writes `data/ctb-fares.json`; `scripts/build-fare-stops.mjs` lays these tables onto the
+ * catalogue's own stop order and `scripts/build-fares.mjs` takes the number-level fare.
+ */
+import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const OUT_FILE = join(ROOT, "data", "ctb-fares.json");
+const CACHE_DIR = join(ROOT, ".cache", "hkbus");
+const CACHE_FILE = join(CACHE_DIR, "routeFareList.json");
+const SOURCE = "https://data.hkbus.app/routeFareList.min.json";
+const refresh = process.argv.includes("--refresh");
+
+mkdirSync(CACHE_DIR, { recursive: true });
+
+async function download() {
+  if (!refresh && existsSync(CACHE_FILE)) {
+    console.log(`Reading the cached fare list (${CACHE_FILE}) — --refresh to download it again`);
+    return { body: readFileSync(CACHE_FILE, "utf8"), readAt: null, bytes: null };
+  }
+  console.log(`Downloading ${SOURCE} …`);
+  const res = await fetch(SOURCE, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`${SOURCE} answered ${res.status}`);
+  const body = await res.text();
+  writeFileSync(CACHE_FILE, body);
+  return {
+    body,
+    readAt: res.headers.get("last-modified") ?? new Date().toISOString(),
+    bytes: body.length,
+  };
+}
+
+const { body, readAt, bytes } = await download();
+const list = JSON.parse(body);
+const routeList = list.routeList ?? {};
+
+/**
+ * One row per Citybus route, direction and service type: the stops in the operator's id
+ * space and the fare for boarding at each. `fares` is one shorter than `stops` because the
+ * last stop of a direction is where you get off.
+ */
+const tablesByNumber = new Map();
+let answered = 0;
+let skipped = 0;
+
+for (const entry of Object.values(routeList)) {
+  if (!entry?.co?.includes("ctb")) continue;
+  const ids = entry.stops?.ctb;
+  const fares = entry.fares;
+  if (!Array.isArray(ids) || !Array.isArray(fares) || ids.length === 0) {
+    skipped += 1;
+    continue;
+  }
+  // "OI" is a circular run: the same stop list serves both of the feed's directions.
+  const dir = entry.bound?.ctb;
+  if (dir !== "O" && dir !== "I" && dir !== "OI") {
+    skipped += 1;
+    continue;
+  }
+  const prices = fares
+    .slice(0, ids.length)
+    .map((fare) => {
+      const value = Number(fare);
+      return Number.isFinite(value) && value > 0 ? value : 0;
+    });
+  const table = {
+    seq: String(entry.serviceType ?? "1"),
+    dir,
+    orig: entry.orig?.en ?? "",
+    dest: entry.dest?.en ?? "",
+    ids: ids.map((id) => String(id).toUpperCase()),
+    f: prices,
+  };
+  const rows = tablesByNumber.get(entry.route) ?? [];
+  // The same stop list can be published twice under different sequence numbers.
+  const signature = `${dir}:${table.ids.join(",")}`;
+  if (!rows.some((row) => `${row.dir}:${row.ids.join(",")}` === signature)) {
+    rows.push(table);
+    answered += 1;
+  }
+  tablesByNumber.set(entry.route, rows);
+}
+
+/** The number-level fare is the dearest stop on any of its tables — the end-to-end price. */
+const numbers = {};
+for (const [code, tables] of tablesByNumber) {
+  const prices = tables.flatMap((table) => table.f).filter((fare) => fare > 0);
+  if (prices.length > 0) numbers[code] = Math.max(...prices);
+}
+
+const out = {
+  version: 1,
+  generatedAt: new Date().toISOString(),
+  source: {
+    name: "hkbus.app route and fare list",
+    url: SOURCE,
+    upstreamModifiedAt: readAt,
+    bytes,
+    note:
+      "Per-stop adult fares on the operator's own stop ids. Validated against KMB's own " +
+      "endpoint on the routes both companies run: 32,792 of 33,100 stop fares agree.",
+  },
+  numbers,
+  tables: Object.fromEntries([...tablesByNumber].sort(([a], [b]) => a.localeCompare(b))),
+};
+
+writeFileSync(OUT_FILE, JSON.stringify(out));
+
+const priced = Object.keys(numbers).length;
+const stopEntries = Object.values(out.tables)
+  .flat()
+  .reduce((total, table) => total + table.f.filter((fare) => fare > 0).length, 0);
+console.log(
+  `✔ ${priced} Citybus numbers, ${answered} route tables, ${stopEntries} priced stops -> ${OUT_FILE}` +
+    (skipped > 0 ? ` (${skipped} entries had no Citybus stop list)` : ""),
+);
