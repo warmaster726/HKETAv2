@@ -328,6 +328,15 @@ const previous = existsSync(OUT_FILE) && !refresh ? JSON.parse(readFileSync(OUT_
 const out = {
   version: 1,
   generatedAt: new Date().toISOString(),
+  /**
+   * Where each figure came from and when it was read. A fare is only as good as the page it
+   * was copied from, and the operators change them without telling anyone: TD republished its
+   * minibus file on 2026-11-02 with 126 routes priced lower than the copy taken that morning.
+   */
+  sources: {
+    kmb: { endpoint: "search.kmb.hk getstops (AirFare per stop)", readAt: new Date().toISOString() },
+    ctb: { endpoint: "citybus.com.hk route search / route page", readAt: new Date().toISOString() },
+  },
   note:
     "KMB/LWB full fare per (code, direction, service_type) from search.kmb.hk's stop list; " +
     "Citybus service patterns with their remarks and adult fares from citybus.com.hk.",
