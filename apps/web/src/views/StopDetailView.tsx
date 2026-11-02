@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import type { Arrival, Operator, StopCluster } from "@hkbus/core";
+import { serviceBoardingFare, type Arrival, type Operator, type StopCluster } from "@hkbus/core";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
-import type { StopIndex } from "../data/stopIndex.js";
+import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
@@ -216,6 +216,7 @@ function LineRow({
   const specialText = special ? sentenceCase(remarkTag(first)) : null;
   const firstRemark = special ? null : sentenceCase(remarkTag(first));
   const joint = line.operators.length > 1;
+  const fare = serviceBoardingFare(stopFareBook(), line.service, line.stop.stopId);
 
   /*
    * A line at a stop can be published under more than one service_type — a short-working
@@ -259,6 +260,12 @@ function LineRow({
               <span className={joint ? "font-medium text-muted" : undefined}>
                 {operatorNames(line.operators, joint)}
               </span>
+              {/*
+                What boarding this line here costs. A section fare is common — 112 is $9.3
+                at North Point and $5.7 after the harbour crossing — so this is the number a
+                rider standing at the pole actually pays, not the end-to-end fare.
+              */}
+              {fare !== null && <span className="num font-medium text-muted"> · ${fare.toFixed(1)}</span>}
               {/* Every minibus run says which service it is, in one neutral voice: the
                   operator's own word for a variant ("Busy Hour", "Express Service"), or
                   "Normal" for the ordinary run. Red is kept for the departures the feed

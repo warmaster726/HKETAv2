@@ -29,8 +29,11 @@ interface CatalogueRow {
 }
 
 let routes: CatalogueRow[] | null = null;
+let stopFares: Record<string, { full: number; cheap?: Record<string, number> }> = {};
 try {
-  routes = JSON.parse(readFileSync(file, "utf8")).routes as CatalogueRow[];
+  const raw = JSON.parse(readFileSync(file, "utf8"));
+  routes = raw.routes as CatalogueRow[];
+  stopFares = raw.stopFares ?? {};
 } catch {
   routes = null;
 }
@@ -81,5 +84,41 @@ test("Citybus pattern notes are sentences, not empty strings", { skip }, () => {
   for (const note of notes) {
     assert.equal(typeof note, "string");
     assert.ok(note.trim().length > 3, `suspicious note: ${JSON.stringify(note)}`);
+  }
+});
+
+test("every priced route direction has a fare table, with the full fare at the top", { skip }, () => {
+  const priced = all.filter((r) => typeof r.fare === "number" && r.o !== "GMB");
+  const tables = priced.filter((r) => stopFares[`${r.o}:${r.code}:${r.dir}`]);
+  // KMB's stop list carries a fare at every stop; Citybus publishes one for 338 of the 560
+  // directions its priced numbers cover, so this is a coverage floor rather than a total.
+  assert.ok(tables.length > 1600, `expected wholesale tables, got ${tables.length}`);
+  for (const row of priced) {
+    const table = stopFares[`${row.o}:${row.code}:${row.dir}`];
+    if (table) assert.ok(table.full > 0, `${row.code} has no full fare`);
+  }
+});
+
+test("1A is priced as a staircase, not a single number", { skip }, () => {
+  const table = stopFares["KMB:1A:O"];
+  assert.equal(table?.full, 8.2);
+  const values = Object.values(table?.cheap ?? {});
+  // $7.9 from Kwun Tong, $6.7 at Tsim Sha Tsui, $5.8 at the last few stops before the pier.
+  assert.deepEqual([...new Set(values)].sort((a, b) => b - a), [7.9, 6.7, 5.8]);
+});
+
+test("a cross-harbour Citybus number charges less after the tunnel", { skip }, () => {
+  const table = stopFares["CTB:112:O"];
+  assert.equal(table?.full, 9.3);
+  assert.ok(Object.values(table?.cheap ?? {}).includes(5.7), "expected the $5.7 section");
+});
+
+test("the fare book holds no fare for nothing", { skip }, () => {
+  for (const [key, table] of Object.entries(stopFares)) {
+    assert.ok(Number.isFinite(table.full) && table.full > 0, `${key} has no full fare`);
+    for (const [stopId, fare] of Object.entries(table.cheap ?? {})) {
+      assert.ok(Number.isFinite(fare) && fare > 0, `${key} prices ${stopId} at ${fare}`);
+      assert.ok(fare < table.full, `${key} lists ${stopId} as a discount at the full fare`);
+    }
   }
 });

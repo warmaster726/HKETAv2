@@ -702,6 +702,79 @@ function applyFares(routes) {
   return out;
 }
 
+/* ---------------------------------------------------------------- stop fares -- */
+
+const FARE_STOPS_FILE = join(ROOT, "data", "fare-stops.json");
+
+/**
+ * Fold the per-stop fare tables into the catalogue.
+ *
+ * `scripts/build-fare-stops.mjs` reads them from the operators' pages; this turns them into
+ * one table per (operator, code, direction) — not per catalogue row — because KMB's service
+ * types of one route run the same stops at the same fares, and a copy per variant would
+ * quadruple the payload for no information.
+ *
+ * Only stops that cost *less* than the full fare are kept. Measured November 2026: 30,903
+ * KMB stop entries, of which 43% are sectional; writing the other 17,000 down as one
+ * repeated number cost 206 kB gzipped against 92 kB for this shape.
+ */
+function buildStopFares(routes) {
+  if (!existsSync(FARE_STOPS_FILE)) {
+    console.log("Stop fares: data/fare-stops.json missing — run scripts/build-fare-stops.mjs");
+    return {};
+  }
+  const raw = JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8"));
+  const rowByKey = new Map();
+  for (const row of routes) {
+    if (row.o === "KMB") rowByKey.set(`${row.code}|${row.dir}|${row.st ?? 1}`, row);
+    else if (row.o === "CTB") rowByKey.set(`${row.code}|${row.dir}`, row);
+  }
+
+  /** `${operator}:${code}:${dir}` -> Map(stopId -> fare) */
+  const union = new Map();
+  let conflicts = 0;
+  for (const source of [raw.kmb ?? {}, raw.ctb ?? {}]) {
+    for (const [key, table] of Object.entries(source)) {
+      const row = rowByKey.get(key);
+      if (!row) continue;
+      const tableKey = `${row.o}:${row.code}:${row.dir}`;
+      const stops = union.get(tableKey) ?? new Map();
+      table.ids.forEach((id, i) => {
+        const fare = table.f[i];
+        // A zero is the terminus: no one boards there, so it is not a fare to show.
+        if (!Number.isFinite(fare) || fare <= 0) return;
+        const previous = stops.get(id);
+        if (previous === undefined) stops.set(id, fare);
+        else if (previous !== fare) conflicts += 1;
+        // First answer wins, which is the lowest service type — the ordinary service.
+      });
+      union.set(tableKey, stops);
+    }
+  }
+
+  const out = {};
+  let cheap = 0;
+  let entries = 0;
+  for (const [key, stops] of union) {
+    if (stops.size === 0) continue;
+    const fares = [...stops.values()];
+    const full = Math.max(...fares);
+    const discounted = {};
+    for (const [id, fare] of stops) {
+      if (fare !== full) discounted[id] = fare;
+    }
+    entries += stops.size;
+    cheap += Object.keys(discounted).length;
+    out[key] =
+      Object.keys(discounted).length > 0 ? { full, cheap: discounted } : { full };
+  }
+  console.log(
+    `Stop fares: ${Object.keys(out).length} route directions, ${entries} stops, ` +
+      `${cheap} below the full fare, ${conflicts} disagreements between service types`,
+  );
+  return out;
+}
+
 /* --------------------------------------------------------------------- main -- */
 
 const only = argValue("--only")?.split(",");
@@ -712,7 +785,13 @@ async function main() {
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
     const all = [...(await buildRouteCatalogue()), ...gmbCatalogue(existing.gmbRoutes ?? [])];
     const routes = applyFares(dedupeRoutes(all));
-    const body = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
+    const stopFares = buildStopFares(routes);
+    const body = JSON.stringify({
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      stopFares,
+      routes,
+    });
     await writeFile(ROUTES_FILE, body);
     console.log(`\n✔ ${routes.length} route entries (${(body.length / 1024).toFixed(0)} kB)`);
     return;
@@ -739,7 +818,12 @@ async function main() {
     const routes = applyFares(
       dedupeRoutes([...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)]),
     );
-    const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
+    const routesBody = JSON.stringify({
+      version: 1,
+      generatedAt: new Date().toISOString(),
+      stopFares: buildStopFares(routes),
+      routes,
+    });
     await writeFile(ROUTES_FILE, routesBody);
 
     console.log(`\n✔ ${stops.length} stops (${JSON.stringify(counts)})`);
@@ -761,7 +845,12 @@ async function main() {
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
   const routes = applyFares(dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]));
-  const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
+  const routesBody = JSON.stringify({
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    stopFares: buildStopFares(routes),
+    routes,
+  });
   await writeFile(ROUTES_FILE, routesBody);
 
   const out = {
