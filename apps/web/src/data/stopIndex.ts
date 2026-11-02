@@ -51,6 +51,10 @@ interface RawRoute {
   desc?: [string, string, string];
   /** The published full fare in HKD, when there is one. */
   fare?: number;
+  /** Citybus only: which published stop list this row is, when a number runs more than one. */
+  v?: number;
+  /** Citybus only: the baked stop sequence for a variant, in call order. */
+  stops?: string[];
   /** Citybus only: the operator's description of each pattern run in this direction. */
   patterns?: Array<{ note: string; fare?: number }>;
 }
@@ -271,6 +275,8 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       ...(r.desc ? { description: names(r.desc[0], r.desc[1], r.desc[2] || null) } : {}),
       ...(typeof r.fare === "number" ? { fare: r.fare } : {}),
       ...(r.patterns && r.patterns.length > 0 ? { patterns: r.patterns } : {}),
+      ...(r.v ? { variant: r.v } : {}),
+      ...(r.stops && r.stops.length > 0 ? { stops: r.stops } : {}),
     }));
   };
 

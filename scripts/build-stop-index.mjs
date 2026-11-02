@@ -568,7 +568,9 @@ function dedupeRoutes(routes) {
     // journeys unreachable. For everyone else the number, bound, service type and
     // destination still identify a row.
     const identity = r.rid ? `${r.rid}:${r.rseq ?? ""}` : "";
-    const key = [r.o, r.code, r.dir, r.st ?? "", r.dest[0] ?? "", identity].join("\u0000");
+    const key = [r.o, r.code, r.dir, r.st ?? "", r.v ?? "", r.dest[0] ?? "", identity].join(
+      "\u0000",
+    );
     const prev = seen.get(key);
     if (!prev) {
       seen.set(key, r);
@@ -611,6 +613,81 @@ function gmbCatalogue(gmbRoutes) {
     // runs are left without one, because "Normal Route" adds nothing to a destination.
     ...(r.desc && !/^normal/i.test(r.desc[0]) ? { desc: r.desc } : {}),
   }));
+}
+
+/* --------------------------------------------------------- Citybus variants -- */
+
+const FARE_STOPS_FILE_FOR_VARIANTS = join(ROOT, "data", "fare-stops.json");
+
+/**
+ * A Citybus number that runs two different journeys.
+ *
+ * KMB says so in the feed: `service_type` gets its own route row, its own stop sequence and
+ * its own arrivals. Citybus says nothing at all — one code is one route — so the only record
+ * of a second journey is the operator's route page, which prints one stop table per pattern.
+ * `scripts/build-fare-stops.mjs` keeps those tables, and this turns every second and later
+ * one into a catalogue row of its own, with its stop sequence baked in.
+ *
+ * What it does not do is invent arrivals: the ETA feed carries no variant field, so a
+ * variant row shows the same departures as its number. The line screen's switch changes the
+ * stops, which is what a rider reads it for.
+ */
+function citybusVariantRows(rows) {
+  if (!existsSync(FARE_STOPS_FILE_FOR_VARIANTS)) {
+    console.log("Citybus variants: data/fare-stops.json missing");
+    return [];
+  }
+  const raw = JSON.parse(readFileSync(FARE_STOPS_FILE_FOR_VARIANTS, "utf8"));
+  const sections = raw.ctbSections ?? {};
+  if (Object.keys(sections).length === 0) return [];
+
+  // Stop names come from the directory, so a baked sequence can be titled the way the rest
+  // of the app titles stops.
+  const stopName = new Map();
+  const stopFile = join(ROOT, "data", "stops.index.json");
+  if (existsSync(stopFile)) {
+    for (const stop of JSON.parse(readFileSync(stopFile, "utf8")).stops) {
+      stopName.set(`${stop.o}:${stop.id}`, stop.n);
+    }
+  }
+  const nameOf = (id) => stopName.get(`CTB:${id}`) ?? ["", "", ""];
+
+  const primaryByKey = new Map();
+  for (const row of rows) {
+    if (row.o !== "CTB") continue;
+    primaryByKey.set(`${row.code}|${row.dir}`, row);
+  }
+
+  const extra = [];
+  for (const [key, list] of Object.entries(sections)) {
+    const primary = primaryByKey.get(key);
+    if (!primary || list.length < 2) continue;
+    const [code, dir] = key.split("|");
+
+    list.slice(1).forEach((section, index) => {
+      const first = section.ids[0];
+      const last = section.ids[section.ids.length - 1];
+      if (!first || !last) return;
+      const fares = section.f.filter((fare) => Number.isFinite(fare) && fare > 0);
+      extra.push({
+        o: "CTB",
+        code,
+        dir,
+        // The variant's own endpoints: a short-working ends where it ends, not where the
+        // ordinary service does.
+        orig: nameOf(first),
+        dest: nameOf(last),
+        v: index + 1,
+        stops: section.ids,
+        ...(fares.length > 0 ? { fare: Math.max(...fares) } : {}),
+      });
+    });
+  }
+  console.log(
+    `Citybus variants: ${extra.length} extra rows across ` +
+      `${new Set(extra.map((r) => `${r.code}|${r.dir}`)).size} number-directions`,
+  );
+  return extra;
 }
 
 /* --------------------------------------------------------------------- fares -- */
@@ -733,6 +810,14 @@ function buildStopFares(routes) {
   /** `${operator}:${code}:${dir}` -> Map(stopId -> fare) */
   const union = new Map();
   let conflicts = 0;
+
+  // Every stop list Citybus publishes for a number and direction, not just the one the feed
+  // matches: a variant runs stops the ordinary service skips, and those need fares too.
+  const sectionTables = [];
+  for (const sections of Object.values(raw.ctbSections ?? {})) {
+    for (const section of sections) sectionTables.push(section);
+  }
+
   for (const source of [raw.kmb ?? {}, raw.ctb ?? {}]) {
     for (const [key, table] of Object.entries(source)) {
       const row = rowByKey.get(key);
@@ -750,6 +835,22 @@ function buildStopFares(routes) {
       });
       union.set(tableKey, stops);
     }
+  }
+
+  for (const [key, sections] of Object.entries(raw.ctbSections ?? {})) {
+    const [code, dir] = key.split("|");
+    const tableKey = `CTB:${code}:${dir}`;
+    const stops = union.get(tableKey) ?? new Map();
+    for (const section of sections) {
+      section.ids.forEach((id, i) => {
+        const fare = section.f[i];
+        if (!Number.isFinite(fare) || fare <= 0) return;
+        const previous = stops.get(id);
+        if (previous === undefined) stops.set(id, fare);
+        else if (previous !== fare) conflicts += 1;
+      });
+    }
+    union.set(tableKey, stops);
   }
 
   const out = {};
@@ -783,8 +884,11 @@ async function main() {
   if (opts.routesOnly) {
     console.log("Refreshing the route catalogue only (stops untouched)");
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
-    const all = [...(await buildRouteCatalogue()), ...gmbCatalogue(existing.gmbRoutes ?? [])];
-    const routes = applyFares(dedupeRoutes(all));
+    const all = [
+      ...(await buildRouteCatalogue()),
+      ...gmbCatalogue(existing.gmbRoutes ?? []),
+    ];
+    const routes = applyFares(dedupeRoutes([...all, ...citybusVariantRows(all)]));
     const stopFares = buildStopFares(routes);
     const body = JSON.stringify({
       version: 1,
@@ -815,8 +919,9 @@ async function main() {
     // changed, and re-fetching two route lists to throw them away again is both slower and
     // another way for the build to fail.
     const existingRoutes = JSON.parse(await readFile(ROUTES_FILE, "utf8")).routes;
+    const kept = [...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)];
     const routes = applyFares(
-      dedupeRoutes([...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)]),
+      dedupeRoutes([...kept.filter((r) => r.v === undefined), ...citybusVariantRows(kept)]),
     );
     const routesBody = JSON.stringify({
       version: 1,
@@ -844,7 +949,8 @@ async function main() {
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
-  const routes = applyFares(dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]));
+  const base = [...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)];
+  const routes = applyFares(dedupeRoutes([...base, ...citybusVariantRows(base)]));
   const routesBody = JSON.stringify({
     version: 1,
     generatedAt: new Date().toISOString(),

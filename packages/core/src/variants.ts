@@ -34,6 +34,12 @@ export function isSpecialVariant(entry: RouteEntry): boolean {
  * that collision check possible.
  */
 export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] = []): string {
+  // Citybus publishes no service types; what it does publish is a second stop list for a
+  // number, which the build turns into a second row. Calling it a "special trip" would claim
+  // a reason the data does not give — all that is known is that the stops differ, so that is
+  // what the label says.
+  if (entry.variant !== undefined) return "Alternate route";
+
   const type = entry.serviceType ?? 1;
   if (type === 1) return "Standard";
 
@@ -65,7 +71,8 @@ function sameService(a: RouteEntry, b: RouteEntry): boolean {
     a.code === b.code &&
     a.direction === b.direction &&
     (a.serviceType ?? 0) === (b.serviceType ?? 0) &&
-    (a.routeSeq ?? 0) === (b.routeSeq ?? 0)
+    (a.routeSeq ?? 0) === (b.routeSeq ?? 0) &&
+    (a.variant ?? 0) === (b.variant ?? 0)
   );
 }
 
@@ -92,13 +99,16 @@ export function routeVariants(routes: readonly RouteEntry[], entry: RouteEntry):
 
   const seen = new Set<string>();
   const unique = variants.filter((r) => {
-    const key = `${r.serviceType ?? 0}:${r.routeSeq ?? 0}`;
+    const key = `${r.serviceType ?? 0}:${r.routeSeq ?? 0}:${r.variant ?? 0}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   });
 
-  unique.sort((a, b) => (a.serviceType ?? 1) - (b.serviceType ?? 1));
+  unique.sort(
+    (a, b) =>
+      (a.serviceType ?? 1) - (b.serviceType ?? 1) || (a.variant ?? 0) - (b.variant ?? 0),
+  );
   return unique.length > 0 ? unique : [entry];
 }
 

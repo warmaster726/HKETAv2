@@ -130,6 +130,9 @@ export function RouteView({
     entry.direction,
     entry.serviceType ?? "",
     entry.routeSeq ?? "",
+    // A Citybus number can run two different stop lists; without this the second one was
+    // served the first one's cached answer and the switch appeared to do nothing.
+    entry.variant ?? "",
   ].join(":");
 
   const { data, isLoading, isError } = useQuery({
@@ -241,7 +244,9 @@ export function RouteView({
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <span>{OPERATOR_NAME[entry.operator]}</span>
-            {isSpecialVariant(entry) && <span>· {variantLabel(entry, variants)}</span>}
+            {(isSpecialVariant(entry) || entry.variant !== undefined) && (
+              <span>· {variantLabel(entry, variants)}</span>
+            )}
             {entry.operator === "GMB" && (
               <span className="normal-case tracking-normal">
                 <VariantTag
