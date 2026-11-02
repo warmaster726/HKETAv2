@@ -231,9 +231,15 @@ export function RouteView({
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <span>{OPERATOR_NAME[entry.operator]}</span>
             {isSpecialVariant(entry) && <span>· {variantLabel(entry)}</span>}
-            {entry.description && (
+            {entry.operator === "GMB" && (
               <span className="normal-case tracking-normal">
-                <VariantTag text={displayName(entry.description.en || entry.description.tc)} />
+                <VariantTag
+                  text={
+                    entry.description && (entry.description.en || entry.description.tc)
+                      ? displayName(entry.description.en || entry.description.tc)
+                      : "Normal"
+                  }
+                />
               </span>
             )}
           </p>

@@ -1,4 +1,4 @@
-import type { RouteEntry } from "./types.js";
+import type { RouteEntry, ServiceRef } from "./types.js";
 
 /**
  * Variants of one bus line.
@@ -170,4 +170,70 @@ export function directionChoices(
     entry.direction === direction ? entry : other?.direction === direction ? other : null;
 
   return { O: pick("O"), I: pick("I") };
+}
+
+/* ------------------------------------------------------ shadow service types -- */
+
+/** The identity of a departure for "is this the same bus?" purposes. */
+function departureKey(etaIso: string | null, state: string): string | null {
+  return etaIso ? `${etaIso}|${state}` : null;
+}
+
+/**
+ * Drop service variants that are not variants at all: the same buses, listed twice.
+ *
+ * KMB publishes a route number under several `service_type`s. Sometimes the type really is
+ * a different journey — a short-working that turns back early, a racecourse special — and
+ * sometimes the operator simply lists the ordinary service again under another type, with
+ * identical times at the same stops. 5C at Tsim Sha Tsui Star Ferry is the plain case:
+ * `service_type` 1 and 2 both carry the 20:00 / 20:15 / 20:30 departures, so the stop
+ * screen showed one bus twice, once badged "Special".
+ *
+ * A live snapshot of all 288 special KMB variants found **60** that publish the same
+ * departures at every shared stop (docs/kmb-duplicates.md). Those are the ones this drops,
+ * and the rule is deliberately exact: a single extra or missing time means the variant is
+ * a real separate journey and it stays, badge and all.
+ *
+ * Stops with no prediction at all are left alone — two empty lists are not evidence of
+ * anything.
+ */
+export function dropShadowVariants<
+  T extends { service: ServiceRef; etaIso: string | null; state: string; stop: { stopId: string } },
+>(arrivals: readonly T[]): T[] {
+  const groups = new Map<string, T[]>();
+  for (const arrival of arrivals) {
+    const service = arrival.service;
+    const route = service.kind === "gmb" ? `${service.routeId}/${service.routeSeq}` : `${service.route}/${service.direction}`;
+    // The stop is part of the identity: the same route at a neighbouring pole is a
+    // different question, and it is answered by that pole's own list.
+    const key = `${service.operator}|${route}|${arrival.stop.stopId}`;
+    const list = groups.get(key);
+    if (list) list.push(arrival);
+    else groups.set(key, [arrival]);
+  }
+
+  const dropped = new Set<T>();
+  for (const list of groups.values()) {
+    const timesOf = (type: number) =>
+      new Set(
+        list
+          .filter((a) => arrivalServiceType(a) === type)
+          .map((a) => departureKey(a.etaIso, a.state))
+          .filter((k): k is string => k !== null),
+      );
+
+    const standard = timesOf(1);
+    if (standard.size === 0) continue;
+
+    const types = [...new Set(list.map(arrivalServiceType))].filter((t) => t !== 1);
+    for (const type of types) {
+      const variant = timesOf(type);
+      if (variant.size !== standard.size) continue;
+      if ([...variant].every((k) => standard.has(k))) {
+        for (const a of list) if (arrivalServiceType(a) === type) dropped.add(a);
+      }
+    }
+  }
+
+  return dropped.size === 0 ? [...arrivals] : arrivals.filter((a) => !dropped.has(a));
 }

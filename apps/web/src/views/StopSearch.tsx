@@ -367,9 +367,12 @@ function RouteRow({
           {entry.operator === "GMB"
             ? [
                 "Minibus",
-                // The operator's own name for the variant, when it is not a normal run:
-                // 54's busy-hour and night services end at the same place as its ordinary one.
-                entry.description ? displayName(entry.description.en || entry.description.tc) : "",
+                // Every minibus entry says which service it is: the operator's own word for a
+                // variant ("Busy Hour"), or "Normal" — 54's busy-hour and night services end
+                // at the same place as its ordinary one, so silence cannot mean "normal".
+                entry.description && (entry.description.en || entry.description.tc)
+                  ? displayName(entry.description.en || entry.description.tc)
+                  : "Normal",
                 `from ${displayName(entry.origin.en || entry.origin.tc) || "—"}`,
               ]
                 .filter(Boolean)
