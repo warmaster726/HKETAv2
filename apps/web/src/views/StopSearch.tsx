@@ -39,6 +39,8 @@ function entryCode(entry: RouteEntry): string {
 export function SearchBox({
   query,
   onQueryChange,
+  open: openRequested,
+  onOpenChange,
   routeHits,
   stopHits,
   ready,
@@ -50,6 +52,9 @@ export function SearchBox({
 }: {
   query: string;
   onQueryChange: (next: string) => void;
+  /** Whether the panel is showing; the typed text is owned by the caller and outlives it. */
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
   routeHits: RouteSearchHit[];
   stopHits: StopSearchHit[];
   ready: boolean;
@@ -59,7 +64,8 @@ export function SearchBox({
   onRetry: () => void;
   onClearCache: () => void;
 }) {
-  const open = query.trim().length > 0;
+  const hasQuery = query.trim().length > 0;
+  const open = openRequested && hasQuery;
 
   /**
    * A code match and a "goes there" match are different answers: typing "5C" asks for
@@ -104,26 +110,34 @@ export function SearchBox({
 
   useEffect(() => setActive(0), [query]);
 
+  /*
+   * Tapping elsewhere closes the panel but keeps the words in the box. The query is the
+   * reader's context — clearing it on every tap outside meant retyping "wan chai" after
+   * every look at a stop, which is exactly the sort of tidying that costs the user work.
+   */
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!boxRef.current?.contains(event.target as Node)) onQueryChange("");
+      if (!boxRef.current?.contains(event.target as Node)) onOpenChange(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open, onQueryChange]);
+  }, [open, onOpenChange]);
 
   const choose = (index: number) => {
     const item = items[index];
     if (!item) return;
     if (item.kind === "route") onSelectRoute(item.hit.entry);
     else onSelectStop(item.hit.cluster);
-    onQueryChange("");
+    // Close, never clear: the same search is usually the next thing the reader wants.
+    onOpenChange(false);
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
-      onQueryChange("");
+      // First Escape closes the results; a second one, with nothing to close, clears.
+      if (open) onOpenChange(false);
+      else onQueryChange("");
       return;
     }
     if (!open || items.length === 0) return;
@@ -177,14 +191,23 @@ export function SearchBox({
         aria-controls="search-results"
         aria-autocomplete="list"
         aria-activedescendant={open && items.length > 0 ? `search-item-${active}` : undefined}
-        onChange={(e) => onQueryChange(e.target.value)}
+        onChange={(e) => {
+          onQueryChange(e.target.value);
+          onOpenChange(true);
+        }}
+        onFocus={() => {
+          if (hasQuery) onOpenChange(true);
+        }}
         onKeyDown={onKeyDown}
         className="h-11 w-full rounded-xl border border-border bg-raised pl-9 pr-10 text-[15px] text-text placeholder:text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
       />
       {query ? (
         <button
           type="button"
-          onClick={() => onQueryChange("")}
+          onClick={() => {
+            onQueryChange("");
+            onOpenChange(false);
+          }}
           aria-label="Clear search"
           className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-faint hover:bg-sunken hover:text-text"
         >
@@ -198,7 +221,7 @@ export function SearchBox({
       {open && (
         <div
           aria-hidden="true"
-          onClick={() => onQueryChange("")}
+          onClick={() => onOpenChange(false)}
           className="scrim fixed inset-0 z-20"
         />
       )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   clusterNearbyStops,
@@ -24,6 +24,9 @@ import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
 import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
+import { stopLabel } from "./ui.js";
+import { useNavigationStack } from "./navigation.js";
+import { useSwipeBack } from "./useSwipeBack.js";
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
 const EMPTY_ROUTES: RouteEntry[] = [];
@@ -39,6 +42,9 @@ type View =
   | { kind: "stop"; cluster: StopCluster }
   | { kind: "route"; entry: RouteEntry; anchor?: DepartureAnchor | null };
 
+/** The nearby list — the one screen with nowhere further back to go. */
+const ROOT: View = { kind: "stops" };
+
 export default function App() {
   const { pref, setPref } = useTheme();
 
@@ -52,8 +58,11 @@ export default function App() {
     locate,
     pinToFallback,
   } = useAutoLocation(DEFAULT_LOCATION);
-  const [view, setView] = useState<View>({ kind: "stops" });
+  const navigation = useNavigationStack<View>(ROOT);
+  const { view, push, replace, back, canGoBack, previous } = navigation;
   const [query, setQuery] = useState("");
+  /** Whether the results panel is showing. The typed text outlives it, on purpose. */
+  const [searchOpen, setSearchOpen] = useState(false);
 
   // One ticker drives every countdown so all visible numbers agree.
   const [now, setNow] = useState(() => Date.now());
@@ -163,7 +172,7 @@ export default function App() {
           ...(service.kind === "gmb" ? { routeId: service.routeId, routeSeq: service.routeSeq } : {}),
         };
 
-      setView({
+      push({
         kind: "route",
         entry,
         anchor: {
@@ -174,7 +183,7 @@ export default function App() {
         },
       });
     },
-    [routeCatalogue],
+    [routeCatalogue, push],
   );
 
   /* -------------------------------------------------------------------- search -- */
@@ -238,7 +247,7 @@ export default function App() {
     (stop: StopInfo) => {
       if (!index) return;
       const [cluster] = clusterNearbyStops(index.stops, stop, { maxMeters: 200, maxClusters: 1 });
-      setView(
+      push(
         cluster
           ? { kind: "stop", cluster }
           : {
@@ -256,7 +265,7 @@ export default function App() {
             },
       );
     },
-    [index],
+    [index, push],
   );
 
   // Every published variant of the line on screen — the special departures are selectable
@@ -272,6 +281,40 @@ export default function App() {
     return directionChoices(routeCatalogue, view.entry);
   }, [view, routeCatalogue]);
 
+  /**
+   * Where back goes.
+   *
+   * The search panel is a layer over the screen, not a screen of its own, so back closes it
+   * first and only then leaves the screen — otherwise a rider who opened the search would
+   * be walked out of the stop they were reading.
+   */
+  const goBack = useCallback(() => {
+    if (searchOpen) {
+      setSearchOpen(false);
+      return;
+    }
+    back();
+  }, [searchOpen, back]);
+
+  const swipe = useSwipeBack(canGoBack || searchOpen, goBack);
+
+  // Coming back to the list with a search still in the box puts the results back in front of
+  // the reader, instead of making them retype what they can already see.
+  useEffect(() => {
+    if (view.kind === "stops" && trimmedQuery.length > 0) setSearchOpen(true);
+  }, [view, trimmedQuery]);
+
+  /**
+   * What the back chevron should say. "Stops" on every screen was a small lie: a route
+   * opened from a stop returned to the nearby list, not to the stop you were reading.
+   */
+  const backLabel = useMemo(() => {
+    if (!canGoBack || !previous) return "Stops";
+    if (previous.kind === "stop") return stopLabel(previous.cluster.name) || "Stop";
+    if (previous.kind === "route") return previous.entry.code.toUpperCase() || "Line";
+    return "Stops";
+  }, [canGoBack, previous]);
+
   const retryIndex = useCallback(() => {
     void indexQuery.refetch();
   }, [indexQuery]);
@@ -286,7 +329,12 @@ export default function App() {
   /* -------------------------------------------------------------------- render -- */
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6">
+    <div
+      className={`mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6 ${
+        swipe.settling ? "transition-transform duration-200 ease-out" : ""
+      }`}
+      style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+    >
       <header className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <LogoMark size={30} />
@@ -305,8 +353,12 @@ export default function App() {
         stopHits={stopHits}
         ready={Boolean(index)}
         error={indexQuery.isError ? indexQuery.error : null}
-        onSelectRoute={(entry) => setView({ kind: "route", entry })}
-        onSelectStop={(cluster) => setView({ kind: "stop", cluster })}
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        // Selecting something leaves the text where it is: the query is the reader's
+        // context, and coming back to an empty box is how a search gets retyped.
+        onSelectRoute={(entry) => push({ kind: "route", entry })}
+        onSelectStop={(cluster) => push({ kind: "stop", cluster })}
         onRetry={retryIndex}
         onClearCache={clearAndRetry}
       />
@@ -322,24 +374,26 @@ export default function App() {
           origin={position}
           variants={routeVariantList}
           directions={routeDirections}
-          onBack={() => setView({ kind: "stops" })}
+          backLabel={backLabel}
+          onBack={goBack}
           /*
            * Switching direction or variant drops the traced departure: the bus the rider
            * tapped runs one way on one service, and reusing its time on another direction
            * would trace a bus that does not exist.
            */
-          onSwitchDirection={(next) => setView({ kind: "route", entry: next })}
-          onSwitchVariant={(next) => setView({ kind: "route", entry: next })}
+          onSwitchDirection={(next) => replace({ kind: "route", entry: next })}
+          onSwitchVariant={(next) => replace({ kind: "route", entry: next })}
           onOpenStop={openStopAt}
           anchor={view.anchor ?? null}
-          onClearAnchor={() => setView({ kind: "route", entry: view.entry, anchor: null })}
+          onClearAnchor={() => replace({ kind: "route", entry: view.entry, anchor: null })}
         />
       ) : view.kind === "stop" && index ? (
         <StopDetailView
           cluster={view.cluster}
           index={index}
           now={now}
-          onBack={() => setView({ kind: "stops" })}
+          backLabel={backLabel}
+          onBack={goBack}
           hasPin={(id) => hasPin(id)}
           pinIdFor={(line) => pinIdFor(line, view.cluster)}
           onTogglePin={(line) => void togglePin(line, view.cluster)}
@@ -359,7 +413,7 @@ export default function App() {
           pinRows={pinRows}
           savedCount={pins.length}
           onRemovePin={(id) => void removePin(id)}
-          onSelect={(cluster) => setView({ kind: "stop", cluster })}
+          onSelect={(cluster) => push({ kind: "stop", cluster })}
           onRetry={retryIndex}
           onClearCache={clearAndRetry}
           now={now}

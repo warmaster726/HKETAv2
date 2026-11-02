@@ -97,6 +97,7 @@ export function RouteView({
   variants,
   directions,
   anchor,
+  backLabel,
   onBack,
   onSwitchDirection,
   onSwitchVariant,
@@ -114,6 +115,8 @@ export function RouteView({
   onSwitchDirection: (next: RouteEntry) => void;
   onSwitchVariant: (next: RouteEntry) => void;
   onOpenStop: (stop: StopInfo) => void;
+  /** What the back button returns to — the stop, line or list you came from. */
+  backLabel: string;
   /** Present when the view was opened by tapping one departure at a stop. */
   anchor?: DepartureAnchor | null;
   onClearAnchor?: () => void;
@@ -202,13 +205,13 @@ export function RouteView({
           <button
             type="button"
             onClick={onBack}
-            aria-label="Back to nearby stops"
+            aria-label={`Back to ${backLabel}`}
             className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
           >
             <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12.5 4.5 7 10l5.5 5.5" />
             </svg>
-            Stops
+            <span className="max-w-[9.5rem] truncate">{backLabel}</span>
           </button>
         </div>
 
