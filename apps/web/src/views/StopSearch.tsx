@@ -224,7 +224,7 @@ export function SearchBox({
               {codeMatches.length > 0 && <GroupLabel>Routes</GroupLabel>}
               {codeMatches.map((hit, i) => (
                 <RouteRow
-                  key={`${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeSeq ?? ""}`}
+                  key={`${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeId ?? ""}:${hit.entry.routeSeq ?? ""}`}
                   entry={hit.entry}
                   active={active === i}
                   index={i}
@@ -270,7 +270,7 @@ export function SearchBox({
                 const index = nameOffset + i;
                 return (
                   <RouteRow
-                    key={`name:${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}`}
+                    key={`name:${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeId ?? ""}:${hit.entry.routeSeq ?? ""}`}
                     entry={hit.entry}
                     active={active === index}
                     index={index}

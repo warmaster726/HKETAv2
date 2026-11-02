@@ -1,4 +1,4 @@
-import { clusterNearbyStops, haversineMeters, stopNameBase } from "./geo.js";
+import { clusterNearbyStops, gridOf, haversineMeters, stopNameBase, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
 import type { RouteEntry, StopInfo } from "./types.js";
 
@@ -31,6 +31,119 @@ export interface StopSearchHit {
 /** How many raw name matches to fold into clusters before truncating to `limit`. */
 const MAX_SCAN_HITS = 60;
 
+/**
+ * A name, prepared once: normalised form, its words, and its acronym.
+ *
+ * The scan touches every stop in the directory on every keystroke, so anything computed per
+ * stop is paid ~14,000 times. Normalising three name fields (NFKD + three regex passes)
+ * and deriving an acronym for each used to cost ~250 ms per keystroke on desktop and far
+ * more on a phone — which is exactly the lag a rider feels while typing. Names never
+ * change while the directory is loaded, so they are prepared once and looked up after.
+ */
+interface PreparedName {
+  text: string;
+  norm: string;
+  words: string[];
+  initials: string;
+  /**
+   * One bit per letter a–z that occurs in the name.
+   *
+   * Every tier of the match ladder requires the query's letters to be present somewhere in
+   * the name, so a single integer AND rejects the great majority of the 14k stops before any
+   * string work happens. This is the cheapest honest filter available — it can only ever say
+   * "impossible", never "no match".
+   */
+  letters: number;
+}
+
+function letterMask(value: string): number {
+  let mask = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i) - 97; // "a"
+    if (code >= 0 && code < 26) mask |= 1 << code;
+  }
+  return mask;
+}
+
+function prepareName(text: string): PreparedName {
+  const norm = text ? normalize(text) : "";
+  const words = norm ? norm.split(" ") : [];
+  return {
+    text,
+    norm,
+    words,
+    initials: words.filter((w) => !ACRONYM_STOP_WORDS.has(w)).map((w) => w[0] ?? "").join(""),
+    letters: letterMask(norm),
+  };
+}
+
+interface PreparedStop {
+  stop: StopInfo;
+  names: PreparedName[];
+  /** Union of the three name masks: one test rejects a stop without touching a string. */
+  letters: number;
+}
+
+interface PreparedRoute {
+  entry: RouteEntry;
+  code: string;
+  orig: PreparedName;
+  dest: PreparedName;
+}
+
+/**
+ * Caches keyed by the array identity.
+ *
+ * The app hands the same stop directory and route catalogue to every keystroke, so the
+ * prepared copy survives for the life of the data and is thrown away with it.
+ */
+const preparedStops = new WeakMap<readonly StopInfo[], PreparedStop[]>();
+const preparedRoutes = new WeakMap<readonly RouteEntry[], PreparedRoute[]>();
+
+function prepareStops(stops: readonly StopInfo[]): PreparedStop[] {
+  const cached = preparedStops.get(stops);
+  if (cached) return cached;
+  const prepared = stops.map((stop) => {
+    const names = [stop.name.en ?? "", stop.name.tc ?? "", stop.name.sc ?? ""].map(prepareName);
+    return {
+      stop,
+      names,
+      letters: names.reduce((mask, name) => mask | name.letters, 0),
+    };
+  });
+  preparedStops.set(stops, prepared);
+  return prepared;
+}
+
+function prepareRoutes(routes: readonly RouteEntry[]): PreparedRoute[] {
+  const cached = preparedRoutes.get(routes);
+  if (cached) return cached;
+  const prepared = routes.map((entry) => ({
+    entry,
+    code: normalizeCode(entry.code),
+    orig: prepareName(entry.origin.en || entry.origin.tc || ""),
+    dest: prepareName(entry.destination.en || entry.destination.tc || ""),
+  }));
+  preparedRoutes.set(routes, prepared);
+  return prepared;
+}
+
+/**
+ * Prepare the search indexes now rather than on the first keystroke.
+ *
+ * Preparing is a one-off cost (~4k names for the route catalogue, ~42k for the stops) that
+ * would otherwise land on the first letter the rider types. The app calls this once the
+ * directory has loaded, when there is nothing else to do.
+ */
+export function warmSearchIndex(
+  stops: readonly StopInfo[],
+  routes: readonly RouteEntry[],
+): void {
+  prepareStops(stops);
+  prepareRoutes(routes);
+  gridOf(stops);
+}
+
 /** Words that do not contribute a letter to an acronym: HKUST, not HKUoSaT. */
 const ACRONYM_STOP_WORDS = new Set(["of", "and", "the", "at", "in", "on", "to", "for", "&"]);
 
@@ -51,10 +164,9 @@ function normalize(value: string): string {
  * "tsimshatsui" must match "Tsim Sha Tsui", but "hkust" must NOT match "HKU Station"
  * — the query has to end exactly on a word boundary, not in the middle of a word.
  */
-function matchesWithoutSpaces(name: string, queryCompact: string): boolean {
+function matchesWithoutSpaces(words: readonly string[], queryCompact: string): boolean {
   if (queryCompact.length === 0) return false;
 
-  const words = normalize(name).split(" ").filter(Boolean);
   for (let start = 0; start < words.length; start += 1) {
     let chunk = "";
     for (let end = start; end < words.length; end += 1) {
@@ -68,15 +180,6 @@ function matchesWithoutSpaces(name: string, queryCompact: string): boolean {
   return false;
 }
 
-/** "Hong Kong University of Science and Technology" -> "hkust" */
-function initials(value: string): string {
-  return normalize(value)
-    .split(" ")
-    .filter((word) => word.length > 0 && !ACRONYM_STOP_WORDS.has(word))
-    .map((word) => word[0] ?? "")
-    .join("");
-}
-
 /**
  * Score one name against one query. Lower is better; `Infinity` means no match.
  *
@@ -84,37 +187,86 @@ function initials(value: string): string {
  * which beats a word starting with it, which beats a bare substring, which beats an
  * acronym or space-insensitive match.
  */
-function scoreName(name: string, query: string, queryCompact: string): number {
-  if (!name) return Number.POSITIVE_INFINITY;
+interface PreparedQuery {
+  norm: string;
+  compact: string;
+  words: string[];
+  letters: number;
+}
 
-  const n = normalize(name);
+/**
+ * The query, prepared once per keystroke instead of once per stop.
+ *
+ * `scoreName` is called 42k times per keystroke (three name fields across the directory),
+ * so anything derived from the query — its words, its letter mask — must be computed
+ * outside the scan.
+ */
+function prepareQuery(rawQuery: string): PreparedQuery {
+  const norm = normalize(rawQuery);
+  return {
+    norm,
+    compact: norm.replace(/\s+/g, ""),
+    words: norm ? norm.split(" ") : [],
+    letters: letterMask(norm),
+  };
+}
+
+function scoreName(name: PreparedName, query: PreparedQuery): number {
+  const n = name.norm;
   if (!n) return Number.POSITIVE_INFINITY;
 
-  if (n === query) return 0;
-  if (n.startsWith(query)) return 1;
+  // Cheap reject: a name missing one of the query's letters cannot satisfy any tier below.
+  if (query.letters !== 0 && (name.letters & query.letters) !== query.letters) {
+    return Number.POSITIVE_INFINITY;
+  }
 
-  const words = n.split(" ");
-  if (words.some((word) => word.startsWith(query))) return 2;
-  if (n.includes(query)) return 3;
+  const queryNorm = query.norm;
+  const queryCompact = query.compact;
+  if (n === queryNorm) return 0;
+  if (n.startsWith(queryNorm)) return 1;
+
+  // Plain loops rather than `some`/`every` with a closure: this runs 42k times per
+  // keystroke and the callbacks were the most expensive part of it.
+  const words = name.words;
+  for (let i = 0; i < words.length; i += 1) {
+    if (words[i]!.startsWith(queryNorm)) return 2;
+  }
+  if (n.includes(queryNorm)) return 3;
 
   // "tsimshatsui" typed without spaces.
-  if (matchesWithoutSpaces(name, queryCompact)) return 4;
+  if (matchesWithoutSpaces(words, queryCompact)) return 4;
 
   // "hkust" → H.K.U.S.T. (already covered above once periods are stripped) or the
   // initials of a spelled-out name.
-  const letters = initials(name);
-  if (letters.startsWith(queryCompact)) return 5;
-  if (queryCompact.length >= 3 && letters.includes(queryCompact)) return 6;
+  if (name.initials.startsWith(queryCompact)) return 5;
+  if (queryCompact.length >= 3 && name.initials.includes(queryCompact)) return 6;
 
   // Every word of the query appears somewhere in the name, in any order and possibly with
   // words in between: "tsim sha tsui middle road" still finds "TSIM SHA TSUI BBI - MIDDLE
   // ROAD". Weakest tier of all, because it says nothing about the order.
-  const queryWords = query.split(" ").filter(Boolean);
-  if (queryWords.length > 1 && queryWords.every((word) => words.some((w) => w.startsWith(word)))) {
-    return 7;
+  const queryWords = query.words;
+  if (queryWords.length > 1) {
+    let all = true;
+    for (let q = 0; q < queryWords.length && all; q += 1) {
+      const wanted = queryWords[q]!;
+      let found = false;
+      for (let w = 0; w < words.length; w += 1) {
+        if (words[w]!.startsWith(wanted)) {
+          found = true;
+          break;
+        }
+      }
+      all = found;
+    }
+    if (all) return 7;
   }
 
   return Number.POSITIVE_INFINITY;
+}
+
+/** Convenience wrapper for callers that only have a raw name (and for the tests). */
+export function scoreStopName(name: string, rawQuery: string): number {
+  return scoreName(prepareName(name), prepareQuery(rawQuery));
 }
 
 export function searchStops(
@@ -123,44 +275,82 @@ export function searchStops(
   origin: { lat: number; lng: number },
   limit = 12,
 ): StopSearchHit[] {
-  const query = normalize(rawQuery);
-  if (query.length === 0) return [];
-  const queryCompact = query.replace(/\s+/g, "");
+  const query = prepareQuery(rawQuery);
+  if (query.norm.length === 0) return [];
 
   type Scored = { stop: StopInfo; score: number; distanceM: number; matchedText: string };
   const scored: Scored[] = [];
 
-  for (const stop of stops) {
-    const en = stop.name.en ?? "";
-    const tc = stop.name.tc ?? "";
-    const sc = stop.name.sc ?? "";
+  for (const prepared of prepareStops(stops)) {
+    // One integer test per stop: a stop whose names are missing a letter of the query can
+    // never match, whatever the field. This is what keeps a 14k-stop scan cheap.
+    if (query.letters !== 0 && (prepared.letters & query.letters) !== query.letters) continue;
 
-    const scoreEn = scoreName(en, query, queryCompact);
-    const scoreTc = scoreName(tc, query, queryCompact);
-    const scoreSc = scoreName(sc, query, queryCompact);
+    const [en, tc, sc] = prepared.names as [PreparedName, PreparedName, PreparedName];
+
+    const scoreEn = scoreName(en, query);
+    if (scoreEn === 0) {
+      scored.push({ stop: prepared.stop, score: 0, distanceM: Number.NaN, matchedText: en.text });
+      continue;
+    }
+    const scoreTc = scoreName(tc, query);
+    const scoreSc = scoreName(sc, query);
     const score = Math.min(scoreEn, scoreTc, scoreSc);
     if (score === Number.POSITIVE_INFINITY) continue;
 
     scored.push({
-      stop,
+      stop: prepared.stop,
       score,
-      distanceM: haversineMeters(origin, stop),
-      matchedText: scoreEn <= Math.min(scoreTc, scoreSc) ? en : tc || sc,
+      distanceM: Number.NaN,
+      matchedText: scoreEn <= Math.min(scoreTc, scoreSc) ? en.text : tc.text || sc.text,
     });
   }
 
   // Best name match first; among equals, walkable beats far away.
-  scored.sort((a, b) => (a.score !== b.score ? a.score - b.score : a.distanceM - b.distanceM));
+  //
+  // Distances are filled in one score group at a time and only as far as the fold below
+  // actually reaches: a broad query like "t" matches thousands of stops, and measuring all
+  // of them from the device's position was the largest remaining cost per keystroke.
+  scored.sort((a, b) => a.score - b.score);
+
+  let distancesReady = 0; // how many leading candidates have a distance (whole groups only)
+  const fillDistances = (wanted: number): void => {
+    while (distancesReady < wanted && distancesReady < scored.length) {
+      const band = scored[distancesReady]?.score;
+      let end = distancesReady;
+      while (end < scored.length && scored[end]?.score === band) end += 1;
+      const group = scored.slice(distancesReady, end);
+      for (const item of group) item.distanceM = haversineMeters(origin, item.stop);
+      group.sort((a, b) => a.distanceM - b.distanceM);
+      scored.splice(distancesReady, group.length, ...group);
+      distancesReady = end;
+    }
+  };
 
   // Fold same-kerb stops together: two operators publish one pole and the user wants one
   // row with two badges, exactly like the nearby list. The scan radius is wider than a kerb
   // so the poles of one stop are all in play, but the clustering rules themselves
   // (CLUSTER_DEFAULTS) are what decide — bus and minibus never combine.
-  const built: Array<{ cluster: StopCluster; matchedText: string; order: number }> = [];
-  scored.slice(0, MAX_SCAN_HITS).forEach((candidate, order) => {
-    const [cluster] = clusterNearbyStops(stops, candidate.stop, { maxMeters: 200, maxClusters: 1 });
+  //
+  // Folding stops as soon as `limit` rows are on the screen rather than walking a fixed
+  // sixty candidates: each candidate used to cost a full sweep of the 14k-stop directory,
+  // and almost none of them could still reach the list.
+  const grid = gridOf(stops);
+  const shown: Array<{ keys: Set<string> }> = [];
+  const hits: StopSearchHit[] = [];
+  const candidates = Math.min(scored.length, MAX_SCAN_HITS);
+  for (let order = 0; order < candidates && hits.length < limit; order += 1) {
+    fillDistances(order + 1);
+    const candidate = scored[order];
+    if (!candidate) break;
+
+    const [cluster] = clusterNearbyStops(stops, candidate.stop, {
+      maxMeters: 200,
+      maxClusters: 1,
+      pool: stopsWithin(grid, candidate.stop, 200),
+    });
     const merged: StopCluster = cluster
-      ? { ...cluster, distanceM: haversineMeters(origin, candidate.stop) }
+      ? { ...cluster, distanceM: candidate.distanceM }
       : {
           id: `${candidate.stop.operator}:${candidate.stop.stopId}`,
           name: candidate.stop.name,
@@ -171,23 +361,17 @@ export function searchStops(
           poles: [{ ...candidate.stop, distanceM: candidate.distanceM }],
           operators: [candidate.stop.operator],
         };
-    built.push({ cluster: merged, matchedText: candidate.matchedText, order });
-  });
 
-  // One row per stop: a cluster whose anchor pole has already been shown is the same
-  // place seen from a neighbouring candidate. Everyone's poles are still queried there,
-  // because each pole serves different routes — only the row is suppressed.
-  const shown: Array<{ keys: Set<string> }> = [];
-  const hits: StopSearchHit[] = [];
-  for (const item of built.sort((a, b) => a.order - b.order)) {
-    const keys = new Set(item.cluster.poles.map((pole) => `${pole.operator}:${pole.stopId}`));
-    const anchor = item.cluster.members[0];
+    // One row per stop: a cluster whose anchor pole has already been shown is the same
+    // place seen from a neighbouring candidate. Everyone's poles are still queried there,
+    // because each pole serves different routes — only the row is suppressed.
+    const keys = new Set(merged.poles.map((pole) => `${pole.operator}:${pole.stopId}`));
+    const anchor = merged.members[0];
     const anchorKey = anchor ? `${anchor.operator}:${anchor.stopId}` : "";
     const duplicate = anchorKey.length > 0 && shown.some((entry) => entry.keys.has(anchorKey));
     shown.push({ keys });
     if (duplicate) continue;
-    hits.push({ cluster: item.cluster, matchedText: item.matchedText });
-    if (hits.length >= limit) break;
+    hits.push({ cluster: merged, matchedText: candidate.matchedText });
   }
 
   return hits;
@@ -208,6 +392,43 @@ export interface RouteSearchHit {
   match: "code" | "name";
 }
 
+/** A hit under construction: the prepared code rides along so sorting costs no work. */
+type ScoredRoute = RouteSearchHit & { code: string };
+
+/**
+ * Order two route numbers the way a rider reads them: 5, 5C, 5X, 9, 102, 102P.
+ *
+ * Digits compare by value, so "102" comes before "1000" rather than after it, and letters
+ * after the number come after the bare number. Replaces `localeCompare(…, "numeric")`,
+ * which normalised both codes on every comparison of the sort.
+ */
+function compareCodes(a: string, b: string): number {
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const ca = a.charCodeAt(i);
+    const cb = b.charCodeAt(j);
+    const digitA = ca >= 48 && ca <= 57;
+    const digitB = cb >= 48 && cb <= 57;
+    if (digitA && digitB) {
+      let endA = i;
+      while (endA < a.length && a.charCodeAt(endA) >= 48 && a.charCodeAt(endA) <= 57) endA += 1;
+      let endB = j;
+      while (endB < b.length && b.charCodeAt(endB) >= 48 && b.charCodeAt(endB) <= 57) endB += 1;
+      const numA = Number(a.slice(i, endA));
+      const numB = Number(b.slice(j, endB));
+      if (numA !== numB) return numA - numB;
+      i = endA;
+      j = endB;
+      continue;
+    }
+    if (ca !== cb) return ca - cb;
+    i += 1;
+    j += 1;
+  }
+  return a.length - i - (b.length - j);
+}
+
 /**
  * Find routes by code, or by where they go.
  *
@@ -221,12 +442,12 @@ export function searchRoutes(
   limit = 6,
 ): RouteSearchHit[] {
   const query = normalizeCode(rawQuery);
-  const nameQuery = normalize(rawQuery);
-  if (!query && !nameQuery) return [];
+  const nameQuery = prepareQuery(rawQuery);
+  if (!query && !nameQuery.norm) return [];
 
-  const hits: RouteSearchHit[] = [];
-  for (const entry of routes) {
-    const code = normalizeCode(entry.code);
+  const hits: ScoredRoute[] = [];
+  for (const prepared of prepareRoutes(routes)) {
+    const code = prepared.code;
 
     let score = Number.POSITIVE_INFINITY;
     if (query) {
@@ -235,21 +456,24 @@ export function searchRoutes(
       else if (code.includes(query)) score = 2;
     }
 
-    if (score === Number.POSITIVE_INFINITY && nameQuery) {
-      const dest = scoreName(entry.destination.en || entry.destination.tc, nameQuery, nameQuery);
-      const orig = scoreName(entry.origin.en || entry.origin.tc, nameQuery, nameQuery);
+    if (score === Number.POSITIVE_INFINITY && nameQuery.norm) {
+      const dest = scoreName(prepared.dest, nameQuery);
+      const orig = scoreName(prepared.orig, nameQuery);
       const best = Math.min(dest, orig);
       if (best !== Number.POSITIVE_INFINITY) score = 3 + best * 0.1;
     }
 
     if (score !== Number.POSITIVE_INFINITY) {
-      hits.push({ entry, score, match: score < 3 ? "code" : "name" });
+      hits.push({ entry: prepared.entry, score, match: score < 3 ? "code" : "name", code });
     }
   }
 
+  // Sorting used to re-normalise both codes inside every comparison — for a broad query
+  // ("t" matches a third of the catalogue) that was thousands of regex passes on the main
+  // thread. The prepared code is carried on the hit and compared directly.
   hits.sort((a, b) => {
     if (a.score !== b.score) return a.score - b.score;
-    const byCode = normalizeCode(a.entry.code).localeCompare(normalizeCode(b.entry.code), "en", { numeric: true });
+    const byCode = compareCodes(a.code, b.code);
     if (byCode !== 0) return byCode;
     if (a.entry.operator !== b.entry.operator) return a.entry.operator.localeCompare(b.entry.operator);
     if (a.entry.direction !== b.entry.direction) return a.entry.direction.localeCompare(b.entry.direction);

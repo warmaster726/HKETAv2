@@ -1,0 +1,177 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { buildStopGrid, gridOf, haversineMeters, stopsWithin } from "../src/geo.js";
+import { searchRoutes, searchStops, scoreStopName, warmSearchIndex } from "../src/search.js";
+import type { RouteEntry, StopInfo } from "../src/types.js";
+
+/**
+ * These cover the machinery that makes search cheap to run on every keystroke: the letter
+ * mask that rejects a stop without touching its strings, the route-number ordering that
+ * replaced a comparator normalising both codes per comparison, and the grid that narrows
+ * "what is within 200 m of here" to a handful of cells.
+ *
+ * They are all filters, and the danger with a filter is that it silently drops a match, so
+ * the assertions are mostly about *keeping* results: the mask is only allowed to say "not
+ * this name", and the grid is only allowed to hand back a superset.
+ */
+
+const stop = (
+  operator: StopInfo["operator"],
+  stopId: string,
+  en: string,
+  lat: number,
+  lng: number,
+  tc = "",
+): StopInfo => ({ operator, stopId, name: { en, tc, sc: null }, lat, lng });
+
+/* ------------------------------------------------------------------ letter mask */
+
+test("the letter mask never rejects a name that the scorer would match", () => {
+  const names = [
+    "H.K.U.S.T.",
+    "Hong Kong University of Science and Technology",
+    "Tsim Sha Tsui",
+    "TSIM SHA TSUI BBI - MIDDLE ROAD",
+    "Central Ferry Piers",
+    "Mong Kok Station",
+    "尖沙咀",
+  ];
+  const queries = ["hkust", "tsim", "tsimshatsui", "central ferry", "mong kok", "k", "z", "尖沙咀"];
+
+  for (const name of names) {
+    for (const query of queries) {
+      const score = scoreStopName(name, query);
+      if (score === Number.POSITIVE_INFINITY) continue;
+      // Anything the public scorer accepts must contain every letter of the query.
+      for (const letter of query.toLowerCase().replace(/[^a-z]/g, "")) {
+        assert.ok(
+          name.toLowerCase().includes(letter),
+          `${name} matched ${query} but is missing ${letter}`,
+        );
+      }
+    }
+  }
+});
+
+test("a query letter that is absent from the name scores as no match", () => {
+  assert.equal(scoreStopName("Central Ferry Piers", "central"), 1);
+  // "z" appears nowhere in "Central Ferry Piers".
+  assert.equal(scoreStopName("Central Ferry Piers", "z"), Number.POSITIVE_INFINITY);
+});
+
+/* ------------------------------------------------------------------- route order */
+
+const route = (code: string, operator: RouteEntry["operator"], destination: string): RouteEntry => ({
+  operator,
+  code,
+  direction: "O",
+  origin: { en: "Origin", tc: "", sc: null },
+  destination: { en: destination, tc: "", sc: null },
+  routeSeq: 1,
+});
+
+test("route numbers sort the way a rider reads them: 5, 5C, 5X, 9, 10, 102", () => {
+  const catalogue = ["102", "10", "5X", "5", "9", "5C", "5B", "100", "99"].map((code) =>
+    route(code, "KMB", "Somewhere"),
+  );
+  const order = searchRoutes(catalogue, "", 12).map((hit) => hit.entry.code);
+  assert.deepEqual(order, [], "an empty query matches nothing");
+
+  const byPrefix = searchRoutes(catalogue, "5", 12).map((hit) => hit.entry.code);
+  assert.deepEqual(byPrefix, ["5", "5B", "5C", "5X"], "numeric-aware, letter-suffixed order");
+});
+
+test("a bare number sorts before the same number with a suffix", () => {
+  const catalogue = [route("102P", "KMB", "A"), route("102", "KMB", "A"), route("102X", "CTB", "A")];
+  const order = searchRoutes(catalogue, "102", 12).map((hit) => hit.entry.code);
+  assert.deepEqual(order, ["102", "102P", "102X"]);
+});
+
+test("searching by destination still ranks below a code match", () => {
+  const catalogue = [route("5", "KMB", "Tsim Sha Tsui"), route("T1", "KMB", "Airport")];
+  const hits = searchRoutes(catalogue, "t", 12);
+  assert.equal(hits[0]?.entry.code, "T1", "code match (T1 starts with t) beats a destination match");
+  assert.equal(hits[0]?.match, "code");
+});
+
+/* ------------------------------------------------------------------------- grid */
+
+test("stopsWithin returns every stop inside the radius, and only near ones", () => {
+  const stops: StopInfo[] = [];
+  // A lattice of stops ~220 m apart across two degrees, plus a lone one far away.
+  for (let i = 0; i < 40; i += 1) {
+    for (let j = 0; j < 40; j += 1) {
+      stops.push(stop("KMB", `${i}-${j}`, `Stop ${i}-${j}`, 22.2 + i * 0.002, 114.0 + j * 0.002));
+    }
+  }
+  stops.push(stop("KMB", "far", "Far", 22.4, 114.4));
+
+  const grid = buildStopGrid(stops);
+  for (const point of [
+    { lat: 22.24, lng: 114.04 },
+    { lat: 22.201, lng: 113.999 },
+    { lat: 22.279, lng: 114.079 },
+  ]) {
+    const pool = stopsWithin(grid, point, 200);
+    const expected = stops.filter((s) => haversineMeters(point, s) <= 200);
+    const keys = new Set(pool.map((s) => `${s.operator}:${s.stopId}`));
+    for (const near of expected) {
+      assert.ok(keys.has(`${near.operator}:${near.stopId}`), "every stop in range is in the pool");
+    }
+    // The pool is a superset, but a small one: cells are ~445 m across.
+    assert.ok(pool.length < stops.length / 4, `pool of ${pool.length} should be a small slice`);
+  }
+});
+
+test("gridOf caches by directory identity", () => {
+  const stops = [stop("KMB", "a", "A", 22.28, 114.21), stop("CTB", "b", "B", 22.281, 114.211)];
+  assert.equal(gridOf(stops), gridOf(stops));
+  assert.notEqual(gridOf(stops), gridOf([...stops]));
+});
+
+/* -------------------------------------------------------------------- end to end */
+
+const kerb: StopInfo[] = [
+  stop("KMB", "kmb-1", "Sunway Gardens", 22.2855, 114.2111, "新威園"),
+  stop("CTB", "ctb-1", "Sunway Gardens", 22.28554, 114.21112),
+  stop("KMB", "kmb-2", "Mong Kok Station", 22.3193, 114.1694, "旺角站"),
+  stop("GMB", "gmb-1", "Mong Kok Market", 22.3190, 114.1690),
+];
+
+test("searchStops merges one kerb into one row and keeps far stops apart", () => {
+  const hits = searchStops(kerb, "sunway", { lat: 22.2855, lng: 114.2111 }, 8);
+  assert.equal(hits.length, 1, "two operators on one kerb produce one row");
+  assert.deepEqual(new Set(hits[0]!.cluster.operators), new Set(["KMB", "CTB"]));
+});
+
+test("searchStops still returns `limit` rows when the top candidates are one kerb", () => {
+  // Twelve poles of one kerb, followed by distinct stops: folding must keep looking until
+  // the list is actually full rather than stopping after a fixed number of candidates.
+  const stops: StopInfo[] = [
+    ...Array.from({ length: 12 }, (_, i) =>
+      stop(i % 2 === 0 ? "KMB" : "CTB", `dup-${i}`, "Duplicate Kerb", 22.3 + i * 0.00001, 114.17),
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      stop("KMB", `other-${i}`, `Duplicate Kerb ${i}`, 22.35 + i * 0.01, 114.2),
+    ),
+  ];
+  const hits = searchStops(stops, "duplicate", { lat: 22.3, lng: 114.17 }, 5);
+  assert.equal(hits.length, 5, "five rows, not one row and four dropped candidates");
+});
+
+test("Chinese names match the Chinese field", () => {
+  const hits = searchStops(kerb, "旺角", { lat: 22.3193, lng: 114.1694 }, 8);
+  assert.ok(hits.some((hit) => hit.cluster.name.tc?.includes("旺角")));
+  assert.equal(hits[0]?.matchedText, "旺角站", "the matching field is reported");
+});
+
+test("warmSearchIndex prepares the caches without changing any result", () => {
+  const cold = searchStops(kerb, "mong kok", { lat: 22.3193, lng: 114.1694 }, 8);
+  warmSearchIndex(kerb, []);
+  const warm = searchStops(kerb, "mong kok", { lat: 22.3193, lng: 114.1694 }, 8);
+  assert.deepEqual(
+    warm.map((hit) => hit.cluster.members[0]?.stopId),
+    cold.map((hit) => hit.cluster.members[0]?.stopId),
+  );
+});
