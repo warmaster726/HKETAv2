@@ -114,6 +114,9 @@ export { operatedByRemark } from "@hkbus/core";
 /** Departures that are special in their own right (see core). */
 export { specialDepartures } from "@hkbus/core";
 
+/** Which service_type a departure belongs to, and which ones a list holds. */
+export { arrivalServiceType, arrivalServiceTypes } from "@hkbus/core";
+
 export function SpecialTag({ text }: { text?: string | null }) {
   return (
     <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-special">

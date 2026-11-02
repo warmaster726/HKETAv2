@@ -26,6 +26,8 @@ export {
 } from "./normalize.js";
 
 export {
+  arrivalServiceType,
+  arrivalServiceTypes,
   isCurrentEntry,
   isSpecialVariant,
   oppositeDirection,
