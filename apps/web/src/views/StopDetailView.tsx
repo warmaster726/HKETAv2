@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import type { Arrival, StopCluster } from "@hkbus/core";
+import type { Arrival, Operator, StopCluster } from "@hkbus/core";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import type { StopIndex } from "../data/stopIndex.js";
 import { Card, Chevron, SkeletonRows } from "../components.js";
@@ -9,8 +9,13 @@ import {
   displayName,
   distanceLabel,
   ellipsize,
+  etaDescription,
   etaDisplay,
-  OPERATOR_NAME,
+  specialDepartures,
+  LiveSignal,
+  operatedByRemark,
+  operatorNames,
+  SpecialTag,
   OperatorBadge,
   remarkTag,
   RouteBadge,
@@ -128,17 +133,14 @@ export function StopDetailView({
           </span>
         </div>
 
-        {/* Both kinds of time are always shown; this legend is what separates them. */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-sunken px-4 py-2 text-[11px] text-muted">
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-live" />
-            Live prediction
+        {/* Real time is green with a signal; timetable times are yellow. Nothing to read. */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-sunken px-4 py-2 text-[11px]">
+          <span className="flex items-center gap-1.5 font-semibold text-live">
+            <LiveSignal />
+            <span className="num">5 min</span>
           </span>
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-warn" />
-            Scheduled (timetable)
-          </span>
-          <span className="text-faint">Tap a line for later departures</span>
+          <span className="num font-semibold text-warn">12:45</span>
+          <span className="ml-auto text-faint">Tap a line for later departures</span>
         </div>
 
         {isError && <p className="px-4 py-4 text-sm text-danger">Could not load arrivals for this stop.</p>}
@@ -188,7 +190,17 @@ function LineRow({
   const display = etaDisplay(first, now);
   const tone = toneClasses(display.tone);
   const later = arrivals.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
-  const firstRemark = sentenceCase(remarkTag(first));
+  // Rows the operator listed but has no time for ("no prediction" placeholders) would fill
+  // the expanded list with three identical lines; the line itself is still shown.
+  const listed = arrivals.filter((a) => Boolean(a.etaIso)).slice(0, MAX_LISTED_DEPARTURES);
+
+  // Only departures that are special in their own right — not the same bus re-published
+  // under a variant code — get a badge.
+  const specials = new Set(specialDepartures(arrivals));
+  const special = first ? specials.has(first) : false;
+  const specialText = special ? sentenceCase(remarkTag(first)) : null;
+  const firstRemark = special ? null : sentenceCase(remarkTag(first));
+  const joint = line.operators.length > 1;
 
   return (
     <div>
@@ -200,16 +212,23 @@ function LineRow({
           aria-label={`${expanded ? "Hide" : "Show"} departures for ${routeLabel(line.service)}`}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
-          <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
+          <RouteBadge
+            label={routeLabel(line.service)}
+            operator={line.operator}
+            operators={line.operators}
+          />
 
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-semibold leading-tight">
-              {displayName(line.destination?.en || line.destination?.tc)}
+            <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
+              <span className="min-w-0 truncate">{displayName(line.destination?.en || line.destination?.tc)}</span>
+              {special && <SpecialTag text={specialText} />}
             </p>
             <p className="mt-0.5 truncate text-[11px] text-faint">
-              {OPERATOR_NAME[line.operator]}
+              <span className={joint ? "font-medium text-muted" : undefined}>
+                {operatorNames(line.operators, joint)}
+              </span>
               {firstRemark && (
-                <span className="font-medium text-warn"> · {ellipsize(firstRemark)}</span>
+                <span className="font-medium text-special"> · {ellipsize(firstRemark)}</span>
               )}
               {later.length > 0 && (
                 <>
@@ -217,9 +236,20 @@ function LineRow({
                   {later.map((a, i) => (
                     <span
                       key={`${a.etaIso}-${i}`}
-                      className={a.state === "scheduled" ? "font-medium text-warn" : undefined}
+                      className={
+                        a.state === "scheduled"
+                          ? "font-medium text-warn"
+                          : a.state === "live"
+                            ? "font-medium text-live"
+                            : undefined
+                      }
                     >
                       {i > 0 ? ", " : ""}
+                      {specials.has(a) && (
+                        <span aria-hidden="true" className="text-special">
+                          ◆
+                        </span>
+                      )}
                       {clockOf(a.etaIso!)}
                     </span>
                   ))}
@@ -229,7 +259,13 @@ function LineRow({
           </div>
 
           <div className="shrink-0 text-right">
-            <p className={`num text-[15px] font-semibold leading-none ${tone.text}`}>{display.primary}</p>
+            <p className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}>
+              {display.tone === "live" && <LiveSignal />}
+              <span className="num" aria-hidden="true">
+                {display.primary}
+              </span>
+              <span className="sr-only">{etaDescription(display)}</span>
+            </p>
             {display.secondary && (
               <p className={`num mt-1 text-[11px] ${tone.sub}`}>{display.secondary}</p>
             )}
@@ -254,12 +290,19 @@ function LineRow({
 
       {expanded && (
         <div className="border-t border-border bg-sunken px-4 py-3">
-          {arrivals.length === 0 ? (
+          {listed.length === 0 ? (
             <p className="text-[13px] text-muted">No prediction for this line right now.</p>
           ) : (
             <ul className="space-y-1.5">
-              {arrivals.slice(0, MAX_LISTED_DEPARTURES).map((arrival, i) => (
-                <DepartureRow key={`${arrival.etaIso}-${i}`} arrival={arrival} index={i} now={now} />
+              {listed.map((arrival, i) => (
+                <DepartureRow
+                  key={`${arrival.etaIso}-${i}`}
+                  arrival={arrival}
+                  index={i}
+                  now={now}
+                  lineOperator={joint ? line.operator : null}
+                  special={specials.has(arrival)}
+                />
               ))}
             </ul>
           )}
@@ -274,25 +317,46 @@ function LineRow({
   );
 }
 
-function DepartureRow({ arrival, index, now }: { arrival: Arrival; index: number; now: number }) {
+function DepartureRow({
+  arrival,
+  index,
+  now,
+  lineOperator,
+  special,
+}: {
+  arrival: Arrival;
+  index: number;
+  now: number;
+  /** Set only on a jointly operated line: who runs *this* bus, if the feed says. */
+  lineOperator: Operator | null;
+  /** Marked by the line, which knows whether a normal bus runs at the same time. */
+  special: boolean;
+}) {
   const display = etaDisplay(arrival, now);
   const tone = toneClasses(display.tone);
   const ordinal = ["Next", "Then", "3rd", "4th", "5th"][index] ?? `${index + 1}th`;
   const scheduled = arrival.state === "scheduled";
+  const runner = operatedByRemark(arrival.remark);
+  const partner = runner && lineOperator && runner !== lineOperator ? runner : null;
 
   return (
     <li className="flex items-center gap-3 text-[13px]">
       <span className="w-10 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-faint">
         {ordinal}
       </span>
-      <span className={`num min-w-0 flex-1 ${tone.text}`}>
-        {display.primary}
-        {scheduled && <span className="ml-1.5 text-[11px] font-medium">· scheduled</span>}
+      <span className={`flex min-w-0 flex-1 items-center gap-1 ${tone.text}`}>
+        {display.tone === "live" && <LiveSignal />}
+        <span className="num" aria-hidden="true">
+          {display.primary}
+        </span>
+        <span className="sr-only">{etaDescription(display)}</span>
+        {special && <SpecialTag text={sentenceCase(remarkTag(arrival))} />}
+        {partner && <OperatorBadge operator={partner} compact />}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
         {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}
-        {remarkTag(arrival) && (
-          <span className="ml-1.5 font-medium text-warn">{sentenceCase(remarkTag(arrival))}</span>
+        {!special && remarkTag(arrival) && (
+          <span className="ml-1.5 font-medium text-special">{sentenceCase(remarkTag(arrival))}</span>
         )}
       </span>
     </li>

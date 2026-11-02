@@ -17,11 +17,25 @@ export {
   names,
   headingOf,
   isEmptyNames,
+  isSpecialDeparture,
+  specialDepartures,
   pinKey,
   serviceKey,
   sortArrivals,
   stopKey,
 } from "./normalize.js";
+
+export {
+  isJointGroup,
+  isJointRoute,
+  jointGroups,
+  jointOperatorsForRoute,
+  normalizeTerminus,
+  operatedByRemark,
+  orderedOperators,
+  sameJointLine,
+  terminusCompatible,
+} from "./joint.js";
 
 export {
   CLUSTER_DEFAULTS,

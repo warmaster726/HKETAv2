@@ -288,10 +288,6 @@ export default function App() {
 
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
         <p>
-          Live predictions and scheduled (timetable) times are both shown — scheduled
-          ones are in amber and never counted down, so the two can never be confused.
-        </p>
-        <p>
           Data from DATA.GOV.HK (KMB, LWB, Citybus, Green Minibus). Unofficial client — arrivals
           are indicative; always check the operator&apos;s own display.
         </p>
