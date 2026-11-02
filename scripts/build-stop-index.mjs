@@ -54,6 +54,8 @@ const OUT_FILE = join(ROOT, "data", "stops.index.json");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 
 const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
+/** When TD's minibus routes-and-fares file was last read, for the catalogue's provenance. */
+let tdBuiltAt = null;
 const GMB_BASE = "https://data.etagmb.gov.hk";
 const KMB_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/stop";
 const KMB_ROUTES = "https://data.etabus.gov.hk/v1/transport/kmb/route/";
@@ -238,6 +240,9 @@ function isReturnJourney(outbound, inbound) {
 async function buildGmb() {
   console.log("GMB: TD routes-fares GeoJSON (one Point per route-stop)");
   const geo = await cachedDownload(TD_GMB);
+  /* The publication this run read: the file's own `lastUpdateDate` is per row, so the
+     dataset's freshness is its download time plus the newest row. */
+  tdBuiltAt = new Date().toISOString();
   const seen = new Map();
   const routes = new Map();
   /** Ordered stops per variant, kept only to work out which way each variant runs. */
@@ -911,7 +916,15 @@ async function main() {
     const stops = [...existing.stops.filter((s) => s.o !== "GMB"), ...gmb.stops];
     const gmbRoutes = withoutNormalDescriptions(gmb.routes);
     const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
-    const out = { ...existing, version: 4, generatedAt: new Date().toISOString(), counts, gmbRoutes, stops };
+    const out = {
+      ...existing,
+      version: 4,
+      generatedAt: new Date().toISOString(),
+      ...(tdBuiltAt ? { tdBuiltAt } : {}),
+      counts,
+      gmbRoutes,
+      stops,
+    };
     const body = JSON.stringify(out);
     await writeFile(OUT_FILE, body);
 
