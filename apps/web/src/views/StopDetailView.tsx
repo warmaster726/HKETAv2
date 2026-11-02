@@ -251,7 +251,10 @@ function LineRow({
               {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
               {special && <SpecialTag text={specialText} />}
             </p>
-            <p className="mt-0.5 truncate text-[11px] text-faint">
+            {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
+                variant name is the thing that tells two rows apart — truncating it to
+                "Minibus · Special Se…" hides exactly the information it was added for. */}
+            <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-faint">
               <span className={joint ? "font-medium text-muted" : undefined}>
                 {operatorNames(line.operators, joint)}
               </span>
