@@ -43,13 +43,19 @@ function sameService(a: RouteEntry, b: RouteEntry): boolean {
  * Ordinary service first, then special variants in ascending `service_type`, so the chip
  * row never leads with the exception. When an operator publishes only one variant the
  * result is that single entry, and the UI shows no picker at all.
+ *
+ * Minibus numbers are shared: `69` is a Cyberport–Quarry Bay route *and* a Laguna City–Kowloon
+ * City one, run by different operators under one number. Those are not variants of each
+ * other, so a line is scoped to its own `routeId` and the picker stays empty rather than
+ * offering three pills all reading "Standard".
  */
 export function routeVariants(routes: readonly RouteEntry[], entry: RouteEntry): RouteEntry[] {
   const variants = routes.filter(
     (r) =>
       r.operator === entry.operator &&
       r.code === entry.code &&
-      r.direction === entry.direction,
+      r.direction === entry.direction &&
+      (entry.routeId === undefined || r.routeId === entry.routeId),
   );
 
   const seen = new Set<string>();
@@ -80,7 +86,12 @@ export function oppositeDirection(
       r.operator === entry.operator &&
       r.code === entry.code &&
       r.direction !== entry.direction &&
-      (r.routeSeq ?? 0) === (entry.routeSeq ?? 0),
+      // A minibus route is one `routeId` whose `routeSeq` *is* the direction — 1 runs one
+      // way, 2 runs back — so the pairing is by routeId, not by sequence number. Bus routes
+      // have no routeId and pair on the sequence they were published under.
+      (entry.routeId !== undefined
+        ? r.routeId === entry.routeId
+        : (r.routeSeq ?? 0) === (entry.routeSeq ?? 0)),
   );
   if (other.length === 0) return null;
 
