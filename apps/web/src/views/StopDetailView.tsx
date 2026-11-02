@@ -38,6 +38,7 @@ export function StopDetailView({
   hasPin,
   pinIdFor,
   onTogglePin,
+  onTraceDeparture,
 }: {
   cluster: StopCluster;
   index: StopIndex;
@@ -46,6 +47,8 @@ export function StopDetailView({
   hasPin: (pinId: string) => boolean;
   pinIdFor: (line: LineGroup) => string;
   onTogglePin: (line: LineGroup) => void;
+  /** Follow one departure down its route, in the line view. */
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
@@ -161,6 +164,7 @@ export function StopDetailView({
                 onToggle={() => toggle(line.key)}
                 pinned={hasPin(pinIdFor(line))}
                 onPin={() => onTogglePin(line)}
+                onTraceDeparture={onTraceDeparture}
               />
             </li>
           ))}
@@ -179,6 +183,7 @@ function LineRow({
   onToggle,
   pinned,
   onPin,
+  onTraceDeparture,
 }: {
   line: LineGroup;
   now: number;
@@ -186,6 +191,7 @@ function LineRow({
   onToggle: () => void;
   pinned: boolean;
   onPin: () => void;
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
   const arrivals = line.arrivals;
   // The row's summary is one bus per time: a route published under two service types
@@ -345,6 +351,7 @@ function LineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   special={specials.has(arrival)}
+                  onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i))}
                 />
               ))}
             </ul>
@@ -421,6 +428,7 @@ function DepartureRow({
   now,
   lineOperator,
   special,
+  onTrace,
 }: {
   arrival: Arrival;
   index: number;
@@ -429,18 +437,20 @@ function DepartureRow({
   lineOperator: Operator | null;
   /** Marked by the line, which knows whether a normal bus runs at the same time. */
   special: boolean;
+  /** Follow this bus down the route. Absent when the departure has no time to follow. */
+  onTrace?: () => void;
 }) {
   const display = etaDisplay(arrival, now);
   const tone = toneClasses(display.tone);
-  const ordinal = ["Next", "Then", "3rd", "4th", "5th"][index] ?? `${index + 1}th`;
+  const ordinal = ordinalOf(index);
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
   const runner = runnerOf(arrival);
   const showRunner = lineOperator !== null;
 
-  return (
-    <li className="flex items-center gap-3 text-[13px]">
+  const body = (
+    <>
       <span className="w-10 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-faint">
         {ordinal}
       </span>
@@ -459,6 +469,36 @@ function DepartureRow({
           <span className="ml-1.5 font-medium text-special">{sentenceCase(remarkTag(arrival))}</span>
         )}
       </span>
+      {onTrace && (
+        <span aria-hidden="true" className="shrink-0 text-[13px] text-faint">
+          ›
+        </span>
+      )}
+    </>
+  );
+
+  /*
+   * A departure is tappable because a time on its own answers "when does the next bus come",
+   * not "where will this one be in ten minutes". Following it down the route is the next
+   * question a rider asks, and it needs this exact bus — so the tap carries the departure
+   * into the line view rather than opening the route clean.
+   */
+  if (!onTrace) return <li className="flex items-center gap-3 text-[13px]">{body}</li>;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onTrace}
+        aria-label={`Follow this departure down the route — ${ordinal}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}`}
+        className="-mx-1 flex w-full items-center gap-3 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-raised"
+      >
+        {body}
+      </button>
     </li>
   );
+}
+
+/** "Next", "Then", "3rd" … as the expanded list words the order. */
+function ordinalOf(index: number): string {
+  return ["Next", "Then", "3rd", "4th", "5th"][index] ?? `${index + 1}th`;
 }

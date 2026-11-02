@@ -4,12 +4,16 @@ import {
   haversineMeters,
   kmbUrls,
   parseCtbRouteStop,
+  parseCtbStopEta,
   parseGmbRouteStop,
+  parseGmbStopEta,
+  parseKmbRouteEta,
   parseKmbRouteStop,
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
-import { getJson, getRelayedJson } from "../api.js";
+import { getJson, getRelayedJson, relayBase } from "../api.js";
+import { gmbResolver } from "./stopIndex.js";
 import type { StopIndex } from "./stopIndex.js";
 
 /** One stop on a route, in the order the bus calls there. */
@@ -88,4 +92,123 @@ export async function fetchRouteStops(
     out.push({ seq: row.seq, stop, distanceM: haversineMeters(origin, stop) });
   }
   return { rows: out, published };
+}
+
+/* ------------------------------------------------------- following one departure -- */
+
+/** Every prediction the operator publishes for a route, keyed by the stop it belongs to. */
+export interface RouteTimeline {
+  /** `OPERATOR:stopId` → predicted arrivals at that stop, in epoch milliseconds. */
+  byStop: Map<string, number[]>;
+}
+
+/**
+ * The prediction lists for every stop on a route — the raw material for following one bus.
+ *
+ * Cost differs by operator and it drives the whole design:
+ *
+ *  - KMB answers the entire route in one call (`route-eta/{route}/{service_type}`, both
+ *    directions, three buses per stop), so a forty-stop route is one request.
+ *  - Citybus has no route-level endpoint, only per (stop, route). Those go through the
+ *    Worker's batch relay, so the browser still opens one connection per stop but never
+ *    more than six at a time.
+ *  - Minibuses are per stop as well, but their stop endpoint returns every route at that
+ *    stop, so the rows are filtered to this route id afterwards.
+ *
+ * A stop that fails is left out rather than failing the whole trace: the reachable stops are
+ * still worth showing.
+ */
+export async function fetchRouteTimeline(
+  entry: RouteEntry,
+  rows: readonly RouteStopRow[],
+  index: StopIndex,
+  signal?: AbortSignal,
+): Promise<RouteTimeline> {
+  const byStop = new Map<string, number[]>();
+  const keyOf = (stop: StopInfo) => `${stop.operator}:${stop.stopId}`;
+
+  if (entry.operator === "KMB" || entry.operator === "LWB") {
+    const payload = await getJson(kmbUrls.routeEta(entry.code, entry.serviceType ?? 1), signal);
+    const times = new Map<number, number[]>();
+    for (const row of parseKmbRouteEta(payload)) {
+      if (row.direction !== entry.direction) continue;
+      if (row.serviceType !== (entry.serviceType ?? 1)) continue;
+      const at = Date.parse(row.etaIso);
+      if (!Number.isFinite(at)) continue;
+      const list = times.get(row.seq);
+      if (list) list.push(at);
+      else times.set(row.seq, [at]);
+    }
+    for (const row of rows) {
+      const list = times.get(row.seq);
+      if (list) byStop.set(keyOf(row.stop), list);
+    }
+    return { byStop };
+  }
+
+  const chunk = 6;
+  for (let start = 0; start < rows.length; start += chunk) {
+    const batch = rows.slice(start, start + chunk);
+    const answers = await Promise.all(
+      batch.map(async (row) => {
+        try {
+          const arrivals = await stopPredictions(entry, row.stop, index, signal);
+          return { row, arrivals };
+        } catch {
+          return { row, arrivals: [] as number[] };
+        }
+      }),
+    );
+    for (const { row, arrivals } of answers) {
+      if (arrivals.length > 0) byStop.set(keyOf(row.stop), arrivals);
+    }
+  }
+  return { byStop };
+
+  async function stopPredictions(
+    route: RouteEntry,
+    stop: StopInfo,
+    index2: StopIndex,
+    abort?: AbortSignal,
+  ): Promise<number[]> {
+    if (route.operator === "CTB") {
+      const payload = await getJson<{ data?: unknown[] }>(
+        `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(route.code)}`,
+        abort,
+      );
+      const parsed = parseCtbStopEta(
+        {
+          type: "ETA",
+          version: "2.0",
+          generated_timestamp: new Date().toISOString(),
+          data: payload.data ?? [],
+        },
+        stop.stopId,
+        route.code,
+      );
+      return parsed
+        .filter(
+          (a) =>
+            a.service.kind === "ctb" &&
+            a.service.route === route.code &&
+            a.service.direction === route.direction &&
+            a.etaIso,
+        )
+        .map((a) => Date.parse(a.etaIso!))
+        .filter((t) => Number.isFinite(t));
+    }
+
+    // Minibus: the stop endpoint answers every route at that stop.
+    const payload = await getJson(gmbUrls.stopEta(stop.stopId), abort);
+    return parseGmbStopEta(payload, stop.stopId, gmbResolver(index2))
+      .filter(
+        (a) =>
+          a.service.kind === "gmb" &&
+          a.service.routeId === route.routeId &&
+          a.service.routeSeq === route.routeSeq &&
+          a.etaIso,
+      )
+      .map((a) => Date.parse(a.etaIso!))
+      .filter((t) => Number.isFinite(t));
+  }
 }
