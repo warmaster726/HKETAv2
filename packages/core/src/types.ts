@@ -73,6 +73,14 @@ export type ServiceRef =
  * numeric (routeId, routeSeq). This is the identity the UI searches on and the adapter
  * needs to fetch the stop sequence.
  */
+/** One service pattern of a Citybus number, in the operator's own words. */
+export interface RoutePattern {
+  /** "Monday to Friday only, Morning Peak only", "Express, School Days only". */
+  note: string;
+  /** The adult fare of this pattern, when it differs from the number's own. */
+  fare?: number;
+}
+
 export interface RouteEntry {
   operator: Operator;
   code: string;
@@ -87,12 +95,22 @@ export interface RouteEntry {
   /** GMB only: the operator's description of this variant, when it is not the normal run. */
   description?: LocalizedNames;
   /**
-   * The published full fare, in HKD — GMB only.
+   * The published full fare for this journey, in HKD, when the operator publishes one.
    *
-   * Minibuses publish it in TD's routes-and-fares file; the franchised-bus feeds publish no
-   * fare at all, and TD's fare files for them are not served, so nothing is invented there.
+   * No feed carries a fare — not KMB's, not Citybus's — so these come from the operators'
+   * own pages (see `scripts/build-fares.mjs`). Absent means "not published where we can read
+   * it", which for Citybus is most of its post-2023 route numbers; it never means free.
    */
   fare?: number;
+  /**
+   * Citybus only: the operator's description of each service pattern run in this direction.
+   *
+   * Its feed splits a number by nothing at all — 1P exists, but not the fact that one
+   * pattern is Mon–Fri mornings and the reverse is Mon–Fri evenings — while the route page
+   * spells both out. KMB does not need this: it splits the same information into
+   * `service_type`, which the catalogue already carries as separate rows.
+   */
+  patterns?: RoutePattern[];
 }
 
 export type ArrivalState =

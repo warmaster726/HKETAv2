@@ -48,8 +48,10 @@ interface RawRoute {
   rseq?: number;
   /** GMB only: the operator's description of a non-normal variant. */
   desc?: [string, string, string];
-  /** GMB only: full fare in HKD. */
+  /** The published full fare in HKD, when there is one. */
   fare?: number;
+  /** Citybus only: the operator's description of each pattern run in this direction. */
+  patterns?: Array<{ note: string; fare?: number }>;
 }
 
 export interface CtbRoute {
@@ -250,6 +252,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       routeSeq: r.rseq,
       ...(r.desc ? { description: names(r.desc[0], r.desc[1], r.desc[2] || null) } : {}),
       ...(typeof r.fare === "number" ? { fare: r.fare } : {}),
+      ...(r.patterns && r.patterns.length > 0 ? { patterns: r.patterns } : {}),
     }));
 
   const usable = (raw: RawRoutes | undefined | null): boolean =>
