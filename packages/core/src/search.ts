@@ -251,7 +251,11 @@ export function searchRoutes(
     if (a.score !== b.score) return a.score - b.score;
     const byCode = normalizeCode(a.entry.code).localeCompare(normalizeCode(b.entry.code), "en", { numeric: true });
     if (byCode !== 0) return byCode;
-    return a.entry.operator.localeCompare(b.entry.operator);
+    if (a.entry.operator !== b.entry.operator) return a.entry.operator.localeCompare(b.entry.operator);
+    if (a.entry.direction !== b.entry.direction) return a.entry.direction.localeCompare(b.entry.direction);
+    // Within one line, the ordinary service is listed before its special variants, so the
+    // variant rows read as variations on the row above them rather than as other routes.
+    return (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1);
   });
 
   return hits.slice(0, limit);

@@ -1,0 +1,98 @@
+import type { RouteEntry } from "./types.js";
+
+/**
+ * Variants of one bus line.
+ *
+ * A route number is not always one service. KMB splits a code with `service_type`: 1 is the
+ * ordinary all-day service, 2 is a short-working or otherwise special departure, and both
+ * are published as separate catalogue rows with their own stop sequences. Until now the app
+ * treated them as interchangeable, so the only way to see a special variant's stops was to
+ * not be able to at all.
+ *
+ * These helpers keep the variants addressable: every catalogue row stays selectable, the
+ * ordinary service is listed first, and switching direction carries the variant with it
+ * when the operator publishes that pairing.
+ */
+
+/** service_type 1 (or absent) is the ordinary service; anything else is a variant of it. */
+export function isSpecialVariant(entry: RouteEntry): boolean {
+  return (entry.serviceType ?? 1) !== 1;
+}
+
+/** What to call this variant in a picker. */
+export function variantLabel(entry: RouteEntry): string {
+  const type = entry.serviceType ?? 1;
+  if (type === 1) return "Standard";
+  return type === 2 ? "Special" : `Special ${type}`;
+}
+
+/** The same service identity: operator, code, direction and variant. */
+function sameService(a: RouteEntry, b: RouteEntry): boolean {
+  return (
+    a.operator === b.operator &&
+    a.code === b.code &&
+    a.direction === b.direction &&
+    (a.serviceType ?? 0) === (b.serviceType ?? 0) &&
+    (a.routeSeq ?? 0) === (b.routeSeq ?? 0)
+  );
+}
+
+/**
+ * Every published variant of `entry` — same operator, same number, same direction.
+ *
+ * Ordinary service first, then special variants in ascending `service_type`, so the chip
+ * row never leads with the exception. When an operator publishes only one variant the
+ * result is that single entry, and the UI shows no picker at all.
+ */
+export function routeVariants(routes: readonly RouteEntry[], entry: RouteEntry): RouteEntry[] {
+  const variants = routes.filter(
+    (r) =>
+      r.operator === entry.operator &&
+      r.code === entry.code &&
+      r.direction === entry.direction,
+  );
+
+  const seen = new Set<string>();
+  const unique = variants.filter((r) => {
+    const key = `${r.serviceType ?? 0}:${r.routeSeq ?? 0}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  unique.sort((a, b) => (a.serviceType ?? 1) - (b.serviceType ?? 1));
+  return unique.length > 0 ? unique : [entry];
+}
+
+/**
+ * The same line in the opposite direction.
+ *
+ * The same variant is preferred, so a rider looking at the special departure outbound sees
+ * the special departure inbound. If that pairing was never published, the ordinary service
+ * of the other direction is offered instead — better a related route than a dead button.
+ */
+export function oppositeDirection(
+  routes: readonly RouteEntry[],
+  entry: RouteEntry,
+): RouteEntry | null {
+  const other = routes.filter(
+    (r) =>
+      r.operator === entry.operator &&
+      r.code === entry.code &&
+      r.direction !== entry.direction &&
+      (r.routeSeq ?? 0) === (entry.routeSeq ?? 0),
+  );
+  if (other.length === 0) return null;
+
+  return (
+    other.find((r) => (r.serviceType ?? 1) === (entry.serviceType ?? 1)) ??
+    other.find((r) => (r.serviceType ?? 1) === 1) ??
+    other[0] ??
+    null
+  );
+}
+
+/** Is `candidate` the entry currently being viewed? */
+export function isCurrentEntry(candidate: RouteEntry, entry: RouteEntry): boolean {
+  return sameService(candidate, entry);
+}
