@@ -138,10 +138,13 @@ export function SpecialTag({ text }: { text?: string | null }) {
  * between two rows that would otherwise read identically — 54 runs Central to Queen Mary
  * Hospital as a normal service, a busy-hour service and a night service.
  */
-export function VariantTag({ text }: { text: string }) {
+export function VariantTag({ text, maxWidth = "max-w-full" }: { text: string; maxWidth?: string }) {
   return (
-    <span className="inline-flex shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 text-[10px] font-semibold text-muted">
-      {text}
+    <span
+      className={`inline-flex ${maxWidth} shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 align-middle text-[10px] font-semibold text-muted`}
+    >
+      {/* One line, always: a tag that wraps to three lines is not a label any more. */}
+      <span className="truncate">{text}</span>
     </span>
   );
 }

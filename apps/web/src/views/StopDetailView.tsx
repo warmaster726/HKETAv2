@@ -18,6 +18,7 @@ import {
   LiveSignal,
   operatorNames,
   SpecialTag,
+  VariantTag,
   OperatorBadge,
   remarkTag,
   RouteBadge,
@@ -258,15 +259,23 @@ function LineRow({
               <span className={joint ? "font-medium text-muted" : undefined}>
                 {operatorNames(line.operators, joint)}
               </span>
-              {/* Two minibus variants of one number can end at the same place; the
-                  operator's own word for the variant is what tells them apart. It goes on
-                  the second line because on a phone a long one ("Special Service (Omit Yat
-                  Chee Villas)") leaves no room for the destination beside it. */}
-              {line.description && (
-                <span className="font-medium text-special">
-                  {" · "}
-                  {displayName(line.description.en || line.description.tc)}
-                </span>
+              {/* Every minibus run says which service it is, in one neutral voice: the
+                  operator's own word for a variant ("Busy Hour", "Express Service"), or
+                  "Normal" for the ordinary run. Red is kept for the departures the feed
+                  itself marks special — a service name is not a warning, and when both
+                  kinds were printed in red a rider could no longer tell them apart. */}
+              {line.service.kind === "gmb" && (
+                <>
+                  <VariantTag
+                    maxWidth="max-w-[10rem]"
+                    text={
+                      line.description && (line.description.en || line.description.tc)
+                        ? displayName(line.description.en || line.description.tc)
+                        : "Normal"
+                    }
+                  />
+                  {" "}
+                </>
               )}
               {firstRemark && (
                 <span className="font-medium text-special"> · {ellipsize(firstRemark)}</span>

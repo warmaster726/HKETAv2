@@ -1,5 +1,6 @@
 import {
   ctbUrls,
+  dropShadowVariants,
   gmbUrls,
   kmbUrls,
   names,
@@ -67,7 +68,11 @@ function bestState(arrivals: Arrival[]): ArrivalState {
 }
 
 /** Group raw arrivals into one entry per service. */
-function groupArrivals(arrivals: Arrival[]): LineGroup[] {
+function groupArrivals(raw: Arrival[]): LineGroup[] {
+  // A service type that publishes the same buses as the ordinary service is that service
+  // listed twice (KMB does it for 60 of its 288 special variants). Fold it in before the
+  // rows are built, so a rider sees one row — the normal departure — not two identical ones.
+  const arrivals = dropShadowVariants(raw);
   const map = new Map<string, Arrival[]>();
   for (const a of arrivals) {
     const key = serviceKey(a.service);
