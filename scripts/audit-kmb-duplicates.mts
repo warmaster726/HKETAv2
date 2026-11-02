@@ -16,8 +16,8 @@
  *   node_modules/.bin/tsx scripts/audit-kmb-duplicates.mts
  *   node_modules/.bin/tsx scripts/audit-kmb-duplicates.mts --refresh   # ignore the cache
  *
- * Writes docs/kmb-duplicates.md and .cache/kmb-duplicates.json (the build reads the same
- * answers, see scripts/build-stop-index.mjs).
+ * Writes docs/kmb-duplicates.md; every answer is cached under .cache/ so a re-run costs
+ * nothing and a dropped socket is a retry rather than a verdict.
  */
 import { mkdirSync, readFileSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -123,9 +123,6 @@ for (const [key, rows] of multi) {
 
 mkdirSync(dirname(CACHE), { recursive: true });
 saveCache();
-writeFileSync(join(ROOT, "data", "kmb-duplicates.json"), JSON.stringify(
-  verdicts.map((v) => ({ code: v.code, dir: v.dir, variants: v.variants.filter((x) => x.verdict === "identical") })),
-));
 
 const all = verdicts.flatMap((v) => v.variants);
 const tally = all.reduce<Record<string, number>>((acc, v) => ({ ...acc, [v.verdict]: (acc[v.verdict] ?? 0) + 1 }), {});
