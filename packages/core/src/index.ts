@@ -68,7 +68,9 @@ export {
 
 export {
   searchRoutes,
+  scoreStopName,
   searchStops,
+  warmSearchIndex,
   type RouteSearchHit,
   type StopSearchHit,
 } from "./search.js";

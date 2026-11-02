@@ -167,7 +167,21 @@ header, with PNG icons for apple-touch and the web app manifest.
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
 | The stop index is committed to git | It is a 3 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
+| Search is prepared once, not per stop | A keystroke used to cost **395 ms** on desktop: three name fields re-normalised (NFKD plus three regex passes) and acronyms rebuilt for all 14,147 stops, a distance measured from every one of them, and sixty candidates each sweeping the whole directory to find their neighbours. Names are now normalised once and cached by directory identity, a per-stop letter bitmask rejects a stop with one integer test, distances are filled in only for the score groups the list actually reaches, and clustering only looks inside the grid cells that could contain a kerb within 200 m. **395 ms → 13 ms per keystroke**, with the rows returned byte-for-byte identical (checked against a deliberately naive reference over 41 stop queries and 24 route queries by `scripts/check-search-parity.mts`). |
 | The index URL carries a content hash | One stable filename plus `max-age=86400` let an old v2 file outlive a v3 build. The build inlines a sha256 of the file into `?v=`, so new data is a new URL, the Worker can mark it `immutable`, and a stale copy can never be served again. |
+
+### How smooth is typing, really?
+
+Measured in a 390×844 viewport, typing `tsim sha tsui` one key at a time, against the
+production bundle:
+
+| | long tasks > 50 ms | slowest keystroke | median keystroke |
+|---|---|---|---|
+| before (`54ea192`) | 11 | 396 ms | 379 ms |
+| after | 0 | 35 ms | 28 ms |
+
+Re-measure with `node_modules/.bin/tsx scripts/bench-search.mts` (per-keystroke cost) and
+`node_modules/.bin/tsx scripts/check-search-parity.mts` (results unchanged).
 
 ## Deployment
 
