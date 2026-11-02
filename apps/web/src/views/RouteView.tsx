@@ -1,8 +1,11 @@
 import { Fragment } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  boardingFare,
+  fareTableKey,
   isCurrentEntry,
   isSpecialVariant,
+  lowestFare,
   traceDeparture,
   variantLabel,
   type RouteEntry,
@@ -11,7 +14,7 @@ import {
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
 import { clockOf, displayName, VariantTag, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
 import { fetchRouteStops, fetchRouteTimeline } from "../data/routes.js";
-import type { StopIndex } from "../data/stopIndex.js";
+import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
 /** One group of switches: a segmented control drawn with theme tokens. */
 function ToggleGroup({ label, children }: { label: string; children: React.ReactNode }) {
@@ -137,6 +140,14 @@ export function RouteView({
   const rows = data?.rows ?? [];
   const published = data?.published ?? 0;
 
+  // What boarding costs, stop by stop. One table per (operator, number, direction); the
+  // stops not listed in it cost the full fare, which is why most rows repeat one number.
+  const fareBook = stopFareBook();
+  const fareTable = fareBook[fareTableKey(entry.operator, entry.code, entry.direction)];
+  const cheapest = lowestFare(fareTable);
+  const fareAt = (stopId: string) =>
+    boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId);
+
   /*
    * Following one bus down the route.
    *
@@ -249,6 +260,9 @@ export function RouteView({
               // the one figure a row can carry without a label is the full adult fare.
               <span className="normal-case tracking-normal">
                 · Full fare ${entry.fare.toFixed(1)}
+                {/* A mid-route kerb pays the section fare, not this one. Saying so in the
+                    header is the difference between a price and the price you pay. */}
+                {cheapest !== null && ` · from $${cheapest.toFixed(1)}`}
               </span>
             )}
           </p>
@@ -415,6 +429,14 @@ export function RouteView({
                         : "distance unavailable"}
                   </p>
                 </div>
+                {typeof fareAt(row.stop.stopId) === "number" && (
+                  <span
+                    className="num shrink-0 text-right text-[12px] font-semibold text-muted"
+                    title="Fare when boarding here"
+                  >
+                    ${(fareAt(row.stop.stopId) as number).toFixed(1)}
+                  </span>
+                )}
                 {anchor && (
                   <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
                     {beyondPrediction(row.seq)

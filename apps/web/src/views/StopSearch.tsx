@@ -383,7 +383,16 @@ function RouteRow({
               ]
                 .filter(Boolean)
                 .join(" · ")
-            : [OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}
+            : [
+                OPERATOR_NAME[entry.operator],
+                directionLabel(entry),
+                // Citybus has no service types, so a number like 1P is the only hint that a
+                // pattern exists; the operator's own words for when it runs belong on the row
+                // a rider is choosing between, not only on the screen behind it.
+                entry.operator === "CTB" ? entry.patterns?.[0]?.note : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
           {/* The label sits under the name, not beside it: at 390 px a pill on the title
               line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
               destination is the one thing a rider is reading the row for. */}

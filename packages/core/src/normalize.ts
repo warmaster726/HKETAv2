@@ -39,6 +39,32 @@ export function serviceKey(service: ServiceRef): string {
   }
 }
 
+/**
+ * Bucket rows under the (route, direction) identity a stop's route list uses.
+ *
+ * A stop knows which `(route, direction)` pairs serve it long before it knows where each
+ * bus is going, and a row can be split further by destination — Citybus publishes no
+ * service types, so a short-working to another terminus is only distinguishable by where
+ * it ends. Matching a stop's pairs against the rows therefore has to ignore the
+ * destination, which is what this does and what `serviceKey` means.
+ *
+ * It exists because not doing it was invisible: keying the lookup on the full row key
+ * (service *and* destination) silently matched nothing, and every Citybus line at every
+ * stop read "No prediction" while the feed was answering normally.
+ */
+export function byRouteDirection<T extends { service: ServiceRef }>(
+  groups: readonly T[],
+): Map<string, T[]> {
+  const buckets = new Map<string, T[]>();
+  for (const group of groups) {
+    const key = serviceKey(group.service);
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(group);
+    else buckets.set(key, [group]);
+  }
+  return buckets;
+}
+
 export function stopKey(ref: { operator: string; stopId: string }): string {
   return `${ref.operator}:${ref.stopId}`;
 }

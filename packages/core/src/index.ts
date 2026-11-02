@@ -1,3 +1,13 @@
+export {
+  boardingFare,
+  fareRuns,
+  fareTableKey,
+  lowestFare,
+  serviceBoardingFare,
+  type FareBook,
+  type FareTable,
+} from "./fares.js";
+
 export { isStale, shortVersion } from "./version.js";
 
 export type {
@@ -22,6 +32,7 @@ export {
   isSpecialDeparture,
   specialDepartures,
   pinKey,
+  byRouteDirection,
   serviceKey,
   sortArrivals,
   stopKey,

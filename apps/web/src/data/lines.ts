@@ -9,6 +9,7 @@ import {
   parseKmbStopEta,
   serviceKey,
   sortArrivals,
+  byRouteDirection,
   jointGroups,
   isJointGroup,
   jointOperatorsForRoute,
@@ -278,27 +279,40 @@ async function fetchStopLines(
         return allowed.has(`${a.service.route}:${a.service.direction}`);
       });
 
-      const grouped = new Map(groupArrivals(arrivals).map((g) => [g.key, g]));
+      // Group the arrivals by (route, direction) — and only by that.
+      //
+      // `groupArrivals` keys a Citybus row by service *and destination*, because that is the
+      // only variant its feed publishes (a short-working to a different terminus is a
+      // different row). Indexing by `LineGroup.key` here therefore meant the lookup below
+      // never matched, and since that key gained the destination every Citybus line at every
+      // stop read "No prediction" — with the feed answering normally. Same function on both
+      // sides now: `serviceKey` is the route-and-direction identity, the destination split
+      // stays inside the group.
+      const running = byRouteDirection(groupArrivals(arrivals));
 
       // Lines that are listed but have no prediction still get a row, with the
       // destination taken from the route catalogue — otherwise the stop looks like
       // it is missing lines.
-      return sortLines(
-        mergeJointLines(pairs.map((pair) => {
-          const key = `CTB:${pair.route}:${pair.dir}`;
-          const existing = grouped.get(key);
-          if (existing) return existing;
+      const seen = new Set<string>();
+      const lines = pairs.flatMap((pair): LineGroup[] => {
+        const key = `CTB:${pair.route}:${pair.dir}`;
+        if (seen.has(key)) return [];
+        seen.add(key);
 
-          const catalogue = index.ctbByRoute.get(pair.route);
-          // "I" runs towards the route's origin, "O" towards its destination.
-          const end = pair.dir === "I" ? catalogue?.orig : catalogue?.dest;
-          const service: ServiceRef = {
-            kind: "ctb",
-            operator: "CTB",
-            route: pair.route,
-            direction: pair.dir,
-          };
-          return {
+        const line = running.get(key);
+        if (line && line.length > 0) return line;
+
+        const catalogue = index.ctbByRoute.get(pair.route);
+        // "I" runs towards the route's origin, "O" towards its destination.
+        const end = pair.dir === "I" ? catalogue?.orig : catalogue?.dest;
+        const service: ServiceRef = {
+          kind: "ctb",
+          operator: "CTB",
+          route: pair.route,
+          direction: pair.dir,
+        };
+        return [
+          {
             key,
             service,
             operator: "CTB" as const,
@@ -308,9 +322,11 @@ async function fetchStopLines(
             arrivals: [],
             state: "no-signal" as const,
             operators: ["CTB" as const],
-          };
-        })),
-      );
+          },
+        ];
+      });
+
+      return sortLines(mergeJointLines(lines));
     }
   }
 }
