@@ -30,6 +30,8 @@ export interface GmbRouteVariant {
   region: GmbRegion;
   code: string;
   dest: [string, string, string];
+  /** The operator's own name for this variant, when it is not the normal run. */
+  desc?: [string, string, string];
 }
 
 /** One catalogue row: (operator, code, direction), as stored in routes.index.json. */
@@ -44,6 +46,8 @@ interface RawRoute {
   /** GMB numeric ids. */
   rid?: number;
   rseq?: number;
+  /** GMB only: the operator's description of a non-normal variant. */
+  desc?: [string, string, string];
 }
 
 export interface CtbRoute {
@@ -195,6 +199,7 @@ export function gmbResolver(index: StopIndex) {
       routeCode: v.code,
       region: v.region,
       destination: names(v.dest[0], v.dest[1], v.dest[2] || null),
+      description: v.desc ? names(v.desc[0], v.desc[1], v.desc[2] || null) : null,
     };
   };
 }
@@ -241,6 +246,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       serviceType: r.st,
       routeId: r.rid,
       routeSeq: r.rseq,
+      ...(r.desc ? { description: names(r.desc[0], r.desc[1], r.desc[2] || null) } : {}),
     }));
 
   const usable = (raw: RawRoutes | undefined | null): boolean =>

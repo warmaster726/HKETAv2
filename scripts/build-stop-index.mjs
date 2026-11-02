@@ -54,6 +54,7 @@ const OUT_FILE = join(ROOT, "data", "stops.index.json");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 
 const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
+const GMB_BASE = "https://data.etagmb.gov.hk";
 const KMB_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/stop";
 const KMB_ROUTES = "https://data.etabus.gov.hk/v1/transport/kmb/route/";
 const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
@@ -329,7 +330,101 @@ async function buildGmb() {
   console.log(
     `  ${seen.size} unique stops, ${routes.size} route variants (${returnDirections} return directions)`,
   );
+
+  await applyGmbOperatorNames(routes);
+
   return { stops: [...seen.values()], routes: [...routes.values()] };
+}
+
+/**
+ * Replace TD's terminus names with the operator's own.
+ *
+ * TD's minibus GeoJSON glues three things into one string: the terminus, the variant
+ * description, and sometimes a fare notice — "Queen Mary Hospital (Circular) Busy
+ * HourPlease inquire with the operator about the payment arrangement…". 160 of the ~2,300
+ * catalogue name strings therefore read as places when they are a place plus a note, and the
+ * app printed them as destinations ("54 to Queen Mary Hospital (Circular) Busy Hour").
+ *
+ * The operator's own route record splits them properly: each direction has an `orig_en` and
+ * `dest_en`, and the route has a `description_en` ("Busy Hour", "Normal Route", "Special
+ * Service (Omit Yat Chee Villas)"). One request per (region, code) — 573 of them, cached on
+ * disk — answers every variant of that code, both directions included.
+ *
+ * A variant the operator does not list keeps TD's name rather than losing one.
+ */
+async function applyGmbOperatorNames(routes) {
+  const codes = new Map();
+  for (const route of routes.values()) {
+    codes.set(`${route.region}|${route.code}`, { region: route.region, code: route.code });
+  }
+  console.log(`  operator route records: ${codes.size} (region, code) pairs`);
+
+  /** route_id -> the operator's record for it. */
+  const byRouteId = new Map();
+  let failed = 0;
+  let blocked = 0;
+  await pool([...codes.values()], opts.concurrency, async ({ region, code }) => {
+    // CloudFront starts answering 403 to this IP after a few hundred requests. That is a
+    // reason to stop asking, not a reason to fail a build: the codes already cached keep
+    // their operator names, the rest keep TD's, and re-running later picks up where this
+    // stopped because every answer is cached on disk.
+    if (blocked > 5) return;
+    let payload;
+    try {
+      payload = await fetchCached(`${GMB_BASE}/route/${region}/${encodeURIComponent(code)}`);
+    } catch (error) {
+      if (/HTTP 403/.test(String(error.message))) {
+        blocked += 1;
+        return;
+      }
+      throw error;
+    }
+    if (!payload) {
+      failed += 1;
+      return;
+    }
+    for (const record of payload.data ?? []) {
+      byRouteId.set(Number(record.route_id), record);
+    }
+  });
+  if (blocked > 0) {
+    console.log(
+      `  ${blocked} code(s) refused with HTTP 403 — cached answers were used, the rest keep TD names. ` +
+        `Re-run later to finish them.`,
+    );
+  }
+
+  let renamed = 0;
+  let described = 0;
+  let unmatched = 0;
+  for (const route of routes.values()) {
+    const record = byRouteId.get(route.routeId);
+    if (!record) {
+      unmatched += 1;
+      continue;
+    }
+    const direction = (record.directions ?? []).find(
+      (d) => Number(d.route_seq) === Number(route.routeSeq),
+    );
+    if (direction && (direction.orig_en || direction.orig_tc)) {
+      route.orig = terminusNames(direction.orig_en, direction.orig_tc, direction.orig_sc);
+      route.dest = terminusNames(direction.dest_en, direction.dest_tc, direction.dest_sc);
+      renamed += 1;
+    }
+    const description = terminusNames(
+      record.description_en,
+      record.description_tc,
+      record.description_sc,
+    );
+    if (description[0] || description[1]) {
+      route.desc = description;
+      described += 1;
+    }
+  }
+  console.log(
+    `  names from the operator: ${renamed}/${routes.size} variants, ` +
+      `${described} with a description, ${unmatched} unmatched ids, ${failed} failed batches`,
+  );
 }
 
 /**
@@ -485,6 +580,16 @@ function dedupeRoutes(routes) {
  * stop sequence), so a two-way minibus route is two rows that can be told apart. `rid`/`rseq`
  * are kept because a route's stop sequence can only be fetched with them.
  */
+/**
+ * "Normal Route" / "Normal Schedule" are the operator's words for *not* being a variant.
+ * Two runs of 54 end at the same place; labelling one of them "Normal Route" tells a rider
+ * nothing, and on a phone the label costs a line of the terminus. Dropped once, here, so
+ * every consumer of the index agrees.
+ */
+function withoutNormalDescriptions(routes) {
+  return routes.map((r) => (r.desc && /^normal/i.test(r.desc[0]) ? { ...r, desc: undefined } : r));
+}
+
 function gmbCatalogue(gmbRoutes) {
   return gmbRoutes.map((r) => ({
     o: "GMB",
@@ -494,6 +599,9 @@ function gmbCatalogue(gmbRoutes) {
     rseq: r.routeSeq,
     orig: r.orig ?? ["", "", ""],
     dest: r.dest,
+    // The operator's own word for this variant ("Busy Hour", "Special Service"); normal
+    // runs are left without one, because "Normal Route" adds nothing to a destination.
+    ...(r.desc && !/^normal/i.test(r.desc[0]) ? { desc: r.desc } : {}),
   }));
 }
 
@@ -521,7 +629,7 @@ async function main() {
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
     const gmb = await buildGmb();
     const stops = [...existing.stops.filter((s) => s.o !== "GMB"), ...gmb.stops];
-    const gmbRoutes = gmb.routes;
+    const gmbRoutes = withoutNormalDescriptions(gmb.routes);
     const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
     const out = { ...existing, version: 4, generatedAt: new Date().toISOString(), counts, gmbRoutes, stops };
     const body = JSON.stringify(out);
@@ -552,7 +660,7 @@ async function main() {
   if (opts.includeCtb) sources.push(await buildCtb());
 
   const stops = sources.flatMap((s) => s.stops);
-  const gmbRoutes = sources.flatMap((s) => s.routes);
+  const gmbRoutes = withoutNormalDescriptions(sources.flatMap((s) => s.routes));
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});

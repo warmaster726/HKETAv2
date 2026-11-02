@@ -75,6 +75,12 @@ export {
   type StopSearchHit,
 } from "./search.js";
 
+export {
+  assembleRouteRows,
+  type AssembledRouteRow,
+  type PublishedRouteStop,
+} from "./routeStops.js";
+
 export { TRACE_HORIZON_MS, traceDeparture, type StopPredictions, type TracedStop, type TraceState } from "./timeline.js";
 
 export {
