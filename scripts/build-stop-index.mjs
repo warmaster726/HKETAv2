@@ -273,6 +273,13 @@ async function buildGmb() {
         // the only place a minibus route can get a "from … to …" label.
         orig: terminusNames(p.locStartNameE, p.locStartNameC, p.locStartNameS),
         dest: terminusNames(p.locEndNameE, p.locEndNameC, p.locEndNameS),
+        // The published full fare. TD is the only source that carries it, and this file is
+        // already downloaded for the stops, so it costs nothing to keep. (No equivalent
+        // exists for the franchised buses: their feeds publish no fare and the TD fare
+        // files for them are not served.)
+        ...(Number.isFinite(Number(p.fullFare)) && Number(p.fullFare) > 0
+          ? { fare: Number(p.fullFare) }
+          : {}),
       });
     }
     const sequence = sequences.get(key) ?? [];
@@ -599,6 +606,7 @@ function gmbCatalogue(gmbRoutes) {
     rseq: r.routeSeq,
     orig: r.orig ?? ["", "", ""],
     dest: r.dest,
+    ...(r.fare ? { fare: r.fare } : {}),
     // The operator's own word for this variant ("Busy Hour", "Special Service"); normal
     // runs are left without one, because "Normal Route" adds nothing to a destination.
     ...(r.desc && !/^normal/i.test(r.desc[0]) ? { desc: r.desc } : {}),

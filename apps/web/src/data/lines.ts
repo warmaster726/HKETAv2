@@ -75,7 +75,14 @@ function groupArrivals(raw: Arrival[]): LineGroup[] {
   const arrivals = dropShadowVariants(raw);
   const map = new Map<string, Arrival[]>();
   for (const a of arrivals) {
-    const key = serviceKey(a.service);
+    // Citybus has no service types at all: the only variant its feed publishes is the
+    // destination each departure is actually going to, so a short-working would otherwise
+    // be folded into the row for the full-length trip. KMB and the minibuses carry their
+    // variant in `service_type` / route id instead, and are left alone.
+    const key =
+      a.service.kind === "ctb"
+        ? `${serviceKey(a.service)}|${a.destination.en || a.destination.tc || ""}`
+        : serviceKey(a.service);
     const list = map.get(key);
     if (list) list.push(a);
     else map.set(key, [a]);

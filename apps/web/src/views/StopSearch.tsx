@@ -165,7 +165,10 @@ export function SearchBox({
   const nameOffset = minibusOffset + minibusHits.length;
 
   return (
-    <div className="relative" ref={boxRef} role="search">
+    // `z-30` keeps the field itself above the scrim: the scrim is a fixed, full-viewport
+    // layer, and without this the box you are typing into is the one thing on the screen
+    // that gets dimmed — the clear button and the caret included.
+    <div className="relative z-30" ref={boxRef} role="search">
       <label htmlFor="stop-search" className="sr-only">
         Search stops or route numbers
       </label>
@@ -249,6 +252,7 @@ export function SearchBox({
                 <RouteRow
                   key={`${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeId ?? ""}:${hit.entry.routeSeq ?? ""}`}
                   entry={hit.entry}
+                  siblings={codeMatches.map((m) => m.entry)}
                   active={active === i}
                   index={i}
                   onHover={() => setActive(i)}
@@ -295,6 +299,7 @@ export function SearchBox({
                   <RouteRow
                     key={`name:${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeId ?? ""}:${hit.entry.routeSeq ?? ""}`}
                     entry={hit.entry}
+                    siblings={nameMatches.map((m) => m.entry)}
                     active={active === index}
                     index={index}
                     onHover={() => setActive(index)}
@@ -324,12 +329,15 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 
 function RouteRow({
   entry,
+  siblings,
   active,
   index,
   onHover,
   onSelect,
 }: {
   entry: RouteEntry;
+  /** Every entry of this number in the list, so a variant can name what it changes. */
+  siblings: RouteEntry[];
   active: boolean;
   index: number;
   onHover: () => void;
@@ -354,8 +362,6 @@ function RouteRow({
           <span className="min-w-0 truncate">
             {displayName(entry.destination.en || entry.destination.tc) || "—"}
           </span>
-          {/* A special variant is a selectable row of its own, not the same row twice. */}
-          {isSpecialVariant(entry) && <SpecialTag text={variantLabel(entry)} />}
         </p>
         {/*
           A minibus row is labelled where it starts as well as where it ends. Numbers are
@@ -378,6 +384,14 @@ function RouteRow({
                 .filter(Boolean)
                 .join(" · ")
             : [OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}
+          {/* The label sits under the name, not beside it: at 390 px a pill on the title
+              line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
+              destination is the one thing a rider is reading the row for. */}
+          {isSpecialVariant(entry) && (
+            <span className="ml-1.5 inline-block align-middle">
+              <SpecialTag text={variantLabel(entry, siblings)} />
+            </span>
+          )}
         </p>
       </div>
       <Arrow />
