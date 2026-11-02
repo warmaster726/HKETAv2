@@ -142,10 +142,13 @@ export function routeLabel(service: { kind: string; route?: string; routeCode?: 
 }
 
 /**
- * Which way a route runs — but only where the operator actually publishes it.
+ * Which way a route runs — but only where a rider would read it that way.
  *
- * KMB and Citybus state a bound; the minibus feed does not (its routeSeq is a variant
- * number, not a direction), so claiming "Outbound" there would be invented detail.
+ * KMB and Citybus state a bound and their poles are labelled with it, so the word goes in
+ * the subtitle. A minibus is driven by its termini, never by "outbound", and its two
+ * directions are already distinguishable by the terminus pair on each row — so the label is
+ * left off there. (The route screen still offers the Outbound/Inbound switch, because a
+ * switch is a control rather than a claim, and `routeSeq` gives minibuses a real direction.)
  */
 export function directionLabel(entry: { operator: string; direction: string }): string {
   if (entry.operator === "GMB") return "";
