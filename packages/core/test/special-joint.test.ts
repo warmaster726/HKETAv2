@@ -348,8 +348,10 @@ describe("route variants", () => {
     assert.equal(isSpecialVariant(entry("5C", "O")), false);
     assert.equal(isSpecialVariant(entry("5C", "O", 2)), true);
     assert.equal(variantLabel(entry("5C", "O", 1)), "Standard");
-    assert.equal(variantLabel(entry("5C", "O", 2)), "Special");
-    assert.equal(variantLabel(entry("5C", "O", 3)), "Special 3");
+    // Same terminus as the ordinary service, so the only honest word is "special trip" —
+    // and two of them keep their numbers so the pills never read the same.
+    assert.equal(variantLabel(entry("5C", "O", 2)), "Special trip");
+    assert.equal(variantLabel(entry("5C", "O", 3)), "Special trip 3");
   });
 
   it("lists every variant of the same line, ordinary service first", () => {

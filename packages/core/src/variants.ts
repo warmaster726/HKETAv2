@@ -19,11 +19,43 @@ export function isSpecialVariant(entry: RouteEntry): boolean {
   return (entry.serviceType ?? 1) !== 1;
 }
 
-/** What to call this variant in a picker. */
-export function variantLabel(entry: RouteEntry): string {
+/**
+ * What to call this variant, in words a rider can act on.
+ *
+ * "Special" and "Special 3" told nobody anything, and on a phone they were the only content
+ * of a violet pill. "Special trip" is the plain wording. The destination is *not* repeated
+ * in the label: a variant's row already ends at the variant's own terminus ("Kai Tak Cruise
+ * Terminal"), so a tag reading "To Kai Tak Cruise Terminal" beside it is noise.
+ *
+ * Where the operator publishes two variants that end at the same place, both keep their
+ * `service_type` number so a picker never offers two identical pills.
+ *
+ * `siblings` is every entry of the same operator, number and direction, which is what makes
+ * that collision check possible.
+ */
+export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] = []): string {
   const type = entry.serviceType ?? 1;
   if (type === 1) return "Standard";
-  return type === 2 ? "Special" : `Special ${type}`;
+
+  const dest = entry.destination?.en ?? "";
+  const sameLine = siblings.filter(
+    (r) =>
+      r.operator === entry.operator &&
+      r.code === entry.code &&
+      r.direction === entry.direction &&
+      (r.serviceType ?? 1) !== 1,
+  );
+
+  const clash =
+    sameLine.length === 0
+      ? // No siblings to compare with: keep the number past the second service type, which
+        // is the only case where two pills could otherwise read the same.
+        type > 2
+      : sameLine.some(
+          (r) => (r.serviceType ?? 1) !== type && (r.destination?.en ?? "") === dest,
+        );
+
+  return clash ? `Special trip ${type}` : "Special trip";
 }
 
 /** The same service identity: operator, code, direction and variant. */
