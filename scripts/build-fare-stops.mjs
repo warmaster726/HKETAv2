@@ -295,6 +295,7 @@ function assignDirection(section, perDirection) {
 async function buildCtb(codes, rowsByCode) {
   console.log(`Citybus: ${codes.length} numbers, one page per pattern`);
   const out = {};
+  const sectionsOut = {};
   let done = 0;
   await pool(codes, 3, async ({ code, patterns }) => {
     const wanted = rowsByCode.get(code) ?? [];
@@ -305,7 +306,8 @@ async function buildCtb(codes, rowsByCode) {
       if (ids.length > 0) perDirection.set(dir, ids);
     }
 
-    const taken = new Map();
+    /** dir -> [section], best score first, one entry per distinct stop list. */
+    const found = new Map();
     for (const { routetype, company } of await ctbPatternPages(code, patterns)) {
       const url = `${CTB_INFO}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(
         code,
@@ -320,18 +322,38 @@ async function buildCtb(codes, rowsByCode) {
         const dir = byName?.dir ?? byStops?.dir;
         if (!dir) continue;
         const score = byStops?.dir === dir ? byStops.score : 1;
-        const previous = taken.get(dir);
-        if (previous && previous.score >= score) continue;
-        taken.set(dir, { score });
-        out[`${code}|${dir}`] = { ids: section.ids, f: section.fares };
+        const list = found.get(dir) ?? [];
+        const signature = section.ids.join(",");
+        if (!list.some((entry) => entry.signature === signature)) {
+          list.push({ score, section, signature });
+        }
+        found.set(dir, list);
       }
       await sleep(120);
+    }
+
+    for (const [dir, list] of found) {
+      // Best match to the feed's own stop list is the row the app already had; the others
+      // are the patterns that run a different set of stops from the same origin.
+      list.sort((a, b) => b.score - a.score);
+      const [best] = list;
+      out[`${code}|${dir}`] = { ids: best.section.ids, f: best.section.fares };
+      if (list.length > 1) {
+        sectionsOut[`${code}|${dir}`] = list.map((entry) => ({
+          from: entry.section.from,
+          ids: entry.section.ids,
+          f: entry.section.fares,
+        }));
+      }
     }
     done += 1;
     if (done % 100 === 0) console.log(`  ${done}/${codes.length}`);
   });
-  console.log(`  stop tables for ${Object.keys(out).length} Citybus directions`);
-  return out;
+  console.log(
+    `  stop tables for ${Object.keys(out).length} Citybus directions, ` +
+      `${Object.keys(sectionsOut).length} of them running more than one pattern`,
+  );
+  return { out, sectionsOut };
 }
 
 function samePlace(a, b) {
@@ -368,7 +390,8 @@ const ctbCodes = [...rowsByCode.entries()].map(([code, rows]) => ({
 }));
 
 const kmb = onlyCtb ? {} : await buildKmb(kmbRows, stopNames);
-const ctb = onlyKmb ? {} : await buildCtb(ctbCodes, rowsByCode);
+const ctbBuild = onlyKmb ? { out: {}, sectionsOut: {} } : await buildCtb(ctbCodes, rowsByCode);
+const ctb = ctbBuild.out;
 
 // A one-sided run keeps the other half: the two sources fail for different reasons.
 const previous = existsSync(OUT_FILE) && !refresh ? JSON.parse(readFileSync(OUT_FILE, "utf8")) : {};
@@ -382,6 +405,12 @@ const out = {
     "route-stop; Citybus from citybus.com.hk's route page.",
   kmb: onlyCtb ? (previous.kmb ?? {}) : kmb,
   ctb: onlyKmb ? (previous.ctb ?? {}) : ctb,
+  /**
+   * Citybus only: every distinct stop list the operator publishes for a number and
+   * direction, best match to the feed first. A second entry means this number really does
+   * run two different journeys — the closest thing it has to KMB's `service_type`.
+   */
+  ctbSections: onlyKmb ? (previous.ctbSections ?? {}) : ctbBuild.sectionsOut,
 };
 writeFileSync(OUT_FILE, JSON.stringify(out));
 
