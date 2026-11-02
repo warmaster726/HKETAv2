@@ -212,7 +212,7 @@ export function selectQueryStops(
 /* ------------------------------------------------------------ route catalogue -- */
 
 /** Keyed by build tag: a rebuilt catalogue invalidates the copy on the device. */
-const ROUTES_CACHE_KEY = `routes:index:v1:${__INDEX_TAG__}`;
+const ROUTES_CACHE_KEY = `routes:index:v2:${__ROUTES_TAG__}`;
 const ROUTES_VERSION = 1;
 const ROUTES_PATH = "/data/routes.index.json";
 
@@ -229,7 +229,7 @@ interface RawRoutes {
  * a rider who never searches by route never waits for it.
  */
 export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]> {
-  const url = () => `${ROUTES_PATH}?v=${__INDEX_TAG__}`;
+  const url = () => `${ROUTES_PATH}?v=${__ROUTES_TAG__}`;
 
   const expand = (raw: RawRoutes): RouteEntry[] =>
     raw.routes.map((r) => ({

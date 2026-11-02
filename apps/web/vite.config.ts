@@ -180,17 +180,32 @@ function devRelayPlugin(): Plugin {
  * Hashing the bytes means the URL changes if and only if the data changes, so the
  * Worker can mark the response `immutable` and stale copies can never be picked up.
  */
-const INDEX_TAG = (() => {
+const hashOf = (file: string) => {
   try {
-    return createHash("sha256").update(readFileSync(DATA_FILE)).digest("hex").slice(0, 12);
+    return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
   } catch {
     return "missing";
   }
-})();
+};
+
+/** Tag for the stop directory… */
+const INDEX_TAG = hashOf(DATA_FILE);
+/**
+ * …and its own tag for the route catalogue.
+ *
+ * They are separate files with separate caches: rebuilding the catalogue must change the
+ * catalogue's URL, or a phone that fetched the previous one keeps serving it for 12 hours
+ * and never sees the new service variants. Hashing the two together would work too, but
+ * would make every route refresh re-download the 3 MB stop directory.
+ */
+const ROUTES_TAG = hashOf(ROUTES_FILE);
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), stopIndexPlugin(), devRelayPlugin()],
-  define: { __INDEX_TAG__: JSON.stringify(INDEX_TAG) },
+  define: {
+    __INDEX_TAG__: JSON.stringify(INDEX_TAG),
+    __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
+  },
   server: {
     // Bind all interfaces so the sandbox preview proxy can reach the dev server.
     host: "0.0.0.0",

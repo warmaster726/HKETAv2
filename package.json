@@ -21,7 +21,8 @@
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
     "push": "bash scripts/push.sh",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "audit:variants": "tsx scripts/audit-variants.mts --stops"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

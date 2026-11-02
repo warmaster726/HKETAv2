@@ -66,7 +66,16 @@ export function SearchBox({
    * that bus, typing "tsim sha tsui" asks for a place. Code matches sit above the stops,
    * terminus matches below them, so neither buries the other.
    */
-  const codeMatches = useMemo(() => routeHits.filter((h) => h.match === "code").slice(0, 6), [routeHits]);
+  const codeMatches = useMemo(() => {
+    const codeHits = routeHits.filter((h) => h.match === "code");
+    // A rider who typed the whole number is asking for that line, and that line can have
+    // half a dozen service variants (101 has four outbound). Show them all rather than
+    // cutting the list at six and silently hiding the special departures.
+    const typed = query.trim().toUpperCase();
+    const exact = codeHits.filter((h) => h.entry.code.toUpperCase() === typed);
+    if (exact.length > 0) return exact.slice(0, 12);
+    return codeHits.slice(0, 6);
+  }, [routeHits, query]);
   const nameMatches = useMemo(() => routeHits.filter((h) => h.match === "name").slice(0, 4), [routeHits]);
 
   // Buses and minibuses are never the same stop here either: two groups, each keeping its
