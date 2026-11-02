@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  isSpecialVariant,
   stopKind,
   stopNameBase,
+  variantLabel,
   type RouteEntry,
   type RouteSearchHit,
   type StopCluster,
@@ -17,6 +19,7 @@ import {
   OPERATOR_NAME,
   OperatorBadge,
   RouteBadge,
+  SpecialTag,
   stopLabel,
 } from "../ui.js";
 
@@ -315,8 +318,12 @@ function RouteRow({
     >
       <RouteBadge label={entryCode(entry)} operator={entry.operator} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-semibold leading-tight">
-          {displayName(entry.destination.en || entry.destination.tc) || "—"}
+        <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
+          <span className="min-w-0 truncate">
+            {displayName(entry.destination.en || entry.destination.tc) || "—"}
+          </span>
+          {/* A special variant is a selectable row of its own, not the same row twice. */}
+          {isSpecialVariant(entry) && <SpecialTag text={variantLabel(entry)} />}
         </p>
         <p className="mt-0.5 truncate text-[11px] text-faint">
           {[OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}

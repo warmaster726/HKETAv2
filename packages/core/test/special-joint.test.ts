@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  isCurrentEntry,
   isJointGroup,
+  isSpecialVariant,
+  oppositeDirection,
+  routeVariants,
+  searchRoutes,
   specialDepartures,
+  variantLabel,
   isJointRoute,
   isSpecialDeparture,
   jointGroups,
@@ -11,6 +17,7 @@ import {
   sameJointLine,
   terminusCompatible,
   type LocalizedNames,
+  type RouteEntry,
   type ServiceRef,
 } from "../src/index.js";
 
@@ -320,5 +327,70 @@ describe("jointGroups", () => {
     const groups = jointGroups(rows);
     assert.equal(groups.length, 3);
     assert.ok(groups.every((g) => g.length === 1 && !isJointGroup(g)));
+  });
+});
+
+describe("route variants", () => {
+  const entry = (code: string, direction: "O" | "I", serviceType?: number): RouteEntry => ({
+    operator: "KMB",
+    code,
+    direction,
+    origin: names(`origin ${direction}`),
+    destination: names("Tsz Wan Shan (Central)"),
+    serviceType,
+  });
+
+  it("tells a short-working apart from the ordinary service", () => {
+    assert.equal(isSpecialVariant(entry("5C", "O", 1)), false);
+    assert.equal(isSpecialVariant(entry("5C", "O")), false);
+    assert.equal(isSpecialVariant(entry("5C", "O", 2)), true);
+    assert.equal(variantLabel(entry("5C", "O", 1)), "Standard");
+    assert.equal(variantLabel(entry("5C", "O", 2)), "Special");
+    assert.equal(variantLabel(entry("5C", "O", 3)), "Special 3");
+  });
+
+  it("lists every variant of the same line, ordinary service first", () => {
+    const routes = [entry("5C", "O", 2), entry("5C", "O", 1), entry("5C", "I", 1), entry("5X", "O", 1)];
+    assert.deepEqual(
+      routeVariants(routes, entry("5C", "O", 1)).map((r) => r.serviceType),
+      [1, 2],
+    );
+  });
+
+  it("falls back to the entry itself when the operator publishes one variant", () => {
+    const routes = [entry("5C", "O", 1)];
+    assert.deepEqual(routeVariants(routes, entry("5C", "O", 1)), [entry("5C", "O", 1)]);
+  });
+
+  it("carries the variant across a direction change when it exists", () => {
+    const routes = [entry("5C", "O", 1), entry("5C", "O", 2), entry("5C", "I", 1), entry("5C", "I", 2)];
+    assert.equal(oppositeDirection(routes, entry("5C", "O", 2))?.serviceType, 2);
+    assert.equal(oppositeDirection(routes, entry("5C", "O", 1))?.direction, "I");
+  });
+
+  it("offers the ordinary service the other way when the variant is one-directional", () => {
+    const routes = [entry("5C", "O", 1), entry("5C", "O", 2), entry("5C", "I", 1)];
+    const alternate = oppositeDirection(routes, entry("5C", "O", 2));
+    assert.equal(alternate?.direction, "I");
+    assert.equal(alternate?.serviceType, 1);
+  });
+
+  it("says there is no opposite direction when the line is one-way", () => {
+    assert.equal(oppositeDirection([entry("5C", "O", 1)], entry("5C", "O", 1)), null);
+  });
+
+  it("knows which variant is on screen", () => {
+    assert.equal(isCurrentEntry(entry("5C", "O", 2), entry("5C", "O", 2)), true);
+    assert.equal(isCurrentEntry(entry("5C", "O", 1), entry("5C", "O", 2)), false);
+    assert.equal(isCurrentEntry(entry("5C", "I", 2), entry("5C", "O", 2)), false);
+  });
+
+  it("puts the ordinary service above its special variants in search results", () => {
+    const routes = [entry("5C", "O", 2), entry("5C", "O", 1)];
+    const hits = searchRoutes(routes, "5c", 6);
+    assert.deepEqual(
+      hits.map((h) => h.entry.serviceType),
+      [1, 2],
+    );
   });
 });

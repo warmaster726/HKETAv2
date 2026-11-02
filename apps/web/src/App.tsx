@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   clusterNearbyStops,
+  oppositeDirection,
   pinKey,
+  routeVariants,
   searchRoutes,
   searchStops,
   serviceKey,
@@ -188,18 +190,17 @@ export default function App() {
     [index],
   );
 
+  // The opposite direction of the same line, preferring the variant being viewed.
   const alternateDirection = useMemo(() => {
     if (view.kind !== "route") return null;
-    return (
-      routeCatalogue.find(
-        (r) =>
-          r.operator === view.entry.operator &&
-          r.code === view.entry.code &&
-          r.direction !== view.entry.direction &&
-          (r.serviceType ?? 0) === (view.entry.serviceType ?? 0) &&
-          (r.routeSeq ?? 0) === (view.entry.routeSeq ?? 0),
-      ) ?? null
-    );
+    return oppositeDirection(routeCatalogue, view.entry);
+  }, [view, routeCatalogue]);
+
+  // Every published variant of the line on screen — the special departures are selectable
+  // here, not only visible as a chip somewhere else.
+  const routeVariantList = useMemo(() => {
+    if (view.kind !== "route") return [];
+    return routeVariants(routeCatalogue, view.entry);
   }, [view, routeCatalogue]);
 
   const retryIndex = useCallback(() => {
@@ -251,8 +252,10 @@ export default function App() {
           index={index}
           origin={position}
           alternate={alternateDirection}
+          variants={routeVariantList}
           onBack={() => setView({ kind: "stops" })}
           onSwitchDirection={(next) => setView({ kind: "route", entry: next })}
+          onSwitchVariant={(next) => setView({ kind: "route", entry: next })}
           onOpenStop={openStopAt}
         />
       ) : view.kind === "stop" && index ? (
