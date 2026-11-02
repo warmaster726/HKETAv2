@@ -103,6 +103,22 @@ export interface RouteEntry {
    */
   fare?: number;
   /**
+   * Citybus only: which of the number's published stop lists this row is, when it runs more
+   * than one. Absent on the ordinary journey.
+   *
+   * KMB splits the same idea into `service_type`, which the feed publishes; Citybus does not,
+   * so the variant is rebuilt from the operator's route page and numbered here instead.
+   */
+  variant?: number;
+  /**
+   * Citybus only: the stop sequence for a variant, in call order.
+   *
+   * Baked at build time from the operator's own stop table. The feed has one sequence per
+   * (number, direction) and no way to ask for another, so this is the only source for the
+   * stops a second journey calls at.
+   */
+  stops?: string[];
+  /**
    * Citybus only: the operator's description of each service pattern run in this direction.
    *
    * Its feed splits a number by nothing at all — 1P exists, but not the fact that one

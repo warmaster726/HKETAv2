@@ -59,6 +59,13 @@ export async function fetchRouteStops(
     }
 
     case "CTB": {
+      // A number that runs two different journeys has one stop list in the feed — the
+      // ordinary one. The second is baked into the catalogue from the operator's own route
+      // page, so it is read from there instead of asking an API that has no answer.
+      if (entry.stops && entry.stops.length > 0) {
+        rows = entry.stops.map((stopId, i) => ({ stopId, seq: i + 1 }));
+        break;
+      }
       const payload = await getRelayedJson(ctbUrls.routeStop(entry.code, dir), signal);
       rows = parseCtbRouteStop(payload)
         .filter((r) => r.direction === entry.direction)

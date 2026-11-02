@@ -389,6 +389,7 @@ function RouteRow({
                 // Citybus has no service types, so a number like 1P is the only hint that a
                 // pattern exists; the operator's own words for when it runs belong on the row
                 // a rider is choosing between, not only on the screen behind it.
+                entry.operator === "CTB" ? variantLabel(entry, siblings) : null,
                 entry.operator === "CTB" ? entry.patterns?.[0]?.note : null,
               ]
                 .filter(Boolean)
