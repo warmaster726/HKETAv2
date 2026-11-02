@@ -26,12 +26,20 @@
   --accent: #1f6feb;
   --accent-contrast: #ffffff;
   --accent-soft: #e7f0ff;
-  --live: #0d8a5f;
+  /*
+   * The live/scheduled pair. Both are text colours on the raised surface, so both are
+   * darkened until they clear 4.5:1 — a green that only reads as "green" at 3.9:1 is not
+   * readable at a glance on a phone in sunlight, which is where this app is used.
+   */
+  --live: #0a7a52;
   --live-soft: #e2f6ee;
-  --warn: #a86a00;
+  --warn: #9c6400;
   --warn-soft: #fdf3dd;
   --danger: #b42318;
   --danger-soft: #feeceb;
+  /* "Special departure" — violet, deliberately outside the live/scheduled pair. */
+  --special: #6d28d9;
+  --special-soft: #f1eafe;
   --shadow: 0 1px 2px rgb(16 21 29 / 0.06), 0 8px 24px -12px rgb(16 21 29 / 0.18);
   --shadow-dropdown: 0 1px 2px rgb(16 21 29 / 0.08), 0 14px 36px -10px rgb(16 21 29 / 0.3);
   /* Behind an open dropdown: enough to separate the layer, not a modal. */
@@ -59,6 +67,8 @@
     --warn-soft: #2c2411;
     --danger: #ff6b5e;
     --danger-soft: #2e1514;
+    --special: #b79bff;
+    --special-soft: #241a3d;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
     --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
     --scrim: rgb(0 0 0 / 0.55);
@@ -85,6 +95,8 @@
   --warn-soft: #2c2411;
   --danger: #ff6b5e;
   --danger-soft: #2e1514;
+  --special: #b79bff;
+  --special-soft: #241a3d;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
   --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
   --scrim: rgb(0 0 0 / 0.55);
@@ -109,6 +121,8 @@
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-special: var(--special);
+  --color-special-soft: var(--special-soft);
   --shadow-card: var(--shadow);
   /*
    * Typography

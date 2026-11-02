@@ -85,9 +85,21 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
   the same name with a different id (`SOY STREET MONG KOK (MK163)` / `(MK523)`), often 40 m+
   apart, so clustering merges same-name stops within 150 m — 15 duplicate rows across four
   sampled interchanges became 0 — while a different name 75 m away stays separate.
-- **Live and scheduled, always both shown:** timetable-derived times (KMB 原定班次,
-  GMB 未開出) are never hidden, but they are amber, labelled `Scheduled`, and never
-  counted down — so they can't be mistaken for a prediction.
+- **Live and scheduled, both always shown, told apart without a word:** a prediction is
+  **green with a wireless-signal glyph in front of the number**; a timetable time is
+  **yellow, a clock time, and never counted down**. There is no label, no legend copy and no
+  word anywhere that separates them — the glyph and the colour are the whole message. (Screen
+  readers still get the distinction in the accessible name.)
+- **Jointly operated lines say so.** Cross-harbour numbers are run by KMB and Citybus
+  together, and each company publishes its own row; the app merges them into **one row with
+  both names** (`Citybus + KMB`) and a two-colour stripe on the route badge. 75 routes are
+  known to be joint from the operators' own catalogues, so the label is right even at a pole
+  where only one company picks up.
+- **Special departures are marked.** Short-workings and added departures (KMB
+  `service_type` 2), the final bus of the night and any "only operates on…" service get a
+  violet `SPECIAL` badge with a diamond. A departure that is merely the same bus published
+  under a variant code is *not* marked: 5C at Star Ferry lists every bus twice with identical
+  times, and badging that would badge the only bus there is.
 - **Honest states:** `live` / `scheduled` / `no-signal` / `suspended` are four
   distinct things and are never rendered as "0 min".
 - **System / Light / Dark** theme via CSS tokens — follows the OS live, with a
@@ -108,7 +120,11 @@ header, with PNG icons for apple-touch and the web app manifest.
 | Stop directory built at build time | There is no "nearby stops" API. TD's files are 20–78 MB and the BUS file's ids **don't match** the operator ETA ids, so a generated index is the only workable path. |
 | Normalized `ServiceRef` discriminated union | "1A" is not one service — KMB/LWB/CTB/GMB all reuse route numbers, and KMB has `service_type`, GMB has `(routeId, routeSeq)`. The type system enforces this. |
 | Theme = CSS variables only | Zero `dark:` variants in components; new components are theme-correct by default, and the same tokens can be handed to a native widget later. |
-| Scheduled times shown, never disguised | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Hiding them made a stop look emptier than it is, so they are always listed — as `state: "scheduled"`, in amber, labelled `Scheduled`, with a clock time and no countdown. A legend above the list names both kinds. |
+| Scheduled times shown, never disguised | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Hiding them made a stop look emptier than it is, so they are always listed — as `state: "scheduled"`, in yellow, with a clock time and no countdown. |
+| Time state is a glyph and a colour, not a word | Green + signal glyph = a live prediction; yellow = the timetable. Both were labelled before, which put "Scheduled" on half the rows and read as an excuse. One legend row now *demonstrates* the pair (`⚡ 5 min` / `12:45`) instead of describing it, and `etaDescription()` keeps the words for assistive tech, where colour cannot carry anything. |
+| Joint routes merge, but only on evidence | KMB and Citybus publish cross-harbour numbers separately, so they looked like two different buses at the same minute. Rows merge only when the number matches and the termini are the same place — compared through the operators' own spellings (`SHAM SHUI PO (PAK TIN ESTATE)` = `Pak Tin Estate`), never by distance. Fuzzy containment is trusted only for the 75 routes the catalogues agree on; elsewhere it must match word for word, so route 8 to "Central" and route 8 to "Central (Exchange Square)" stay apart. That table is generated, not typed: `node_modules/.bin/tsx scripts/joint-routes.mts` reads both catalogues and writes `packages/core/src/data/jointRoutes.ts`. |
+| A joint route's bound is not part of its identity | The two companies number directions independently — KMB's outbound 102 runs to Mei Foo, Citybus's runs to Shau Kei Wan — so keying on the bound split exactly the pairs worth joining. The terminus already encodes the direction. |
+| "Special" means the bus is special, not the code | KMB republishes some short-working routes under `service_type` 2 with identical times, so a naive flag badges a bus that is simply the service. A departure is marked only when no normal departure runs at the same minute. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
 | Ask for location on load, not on a button | A location app that opens on a default address and waits to be corrected is asking the rider to do its job. The permission prompt appears immediately, a cached fix covers the wait, and the fallback announces itself. |

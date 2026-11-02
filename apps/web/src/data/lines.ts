@@ -8,6 +8,9 @@ import {
   parseKmbStopEta,
   serviceKey,
   sortArrivals,
+  jointGroups,
+  isJointGroup,
+  jointOperatorsForRoute,
   type Arrival,
   type ArrivalState,
   type LocalizedNames,
@@ -35,6 +38,15 @@ export interface LineGroup {
   arrivals: Arrival[];
   /** Best available state across the arrivals. */
   state: ArrivalState;
+  /**
+   * Every operator that runs this line from this stop.
+   *
+   * Cross-harbour routes (102, 104, 106, 112, 118, 171 …) are jointly operated by KMB and
+   * Citybus, so the same number arrives from two companies at the same kerb. They are one
+   * line to a rider — one row, with both names on it — while each departure keeps the
+   * operator that actually runs it.
+   */
+  operators: Operator[];
 }
 
 const STATE_RANK: Record<ArrivalState, number> = {
@@ -73,6 +85,7 @@ function groupArrivals(arrivals: Arrival[]): LineGroup[] {
       destination: first.destination.en || first.destination.tc ? first.destination : null,
       arrivals: sorted,
       state: bestState(sorted),
+      operators: [first.service.operator],
     };
   });
 }
@@ -103,9 +116,74 @@ function mergeDuplicateLines(lines: readonly LineGroup[]): LineGroup[] {
     const seen = new Set(existing.arrivals.map((a) => `${a.etaIso}|${a.state}`));
     const extra = line.arrivals.filter((a) => !seen.has(`${a.etaIso}|${a.state}`));
     const arrivals = sortArrivals([...existing.arrivals, ...extra]);
-    out.set(key, { ...existing, arrivals, state: bestState(arrivals) });
+    out.set(key, {
+      ...existing,
+      arrivals,
+      state: bestState(arrivals),
+      operators: existing.operators,
+    });
   }
   return [...out.values()];
+}
+
+/**
+ * Collapse jointly operated routes into one row per line.
+ *
+ * KMB and Citybus share a number of cross-harbour routes and publish separate rows for
+ * them, which used to read as two different buses at the same minute. One row per
+ * (number, direction, terminus), listing every operator that runs it — but only among the
+ * franchised buses: a minibus that happens to share a number is a different service.
+ */
+function mergeJointLines(lines: readonly LineGroup[]): LineGroup[] {
+  const out: LineGroup[] = [];
+
+  // The pairing rule itself lives in core (jointLineKey) so it can be tested; this only
+  // rebuilds the rows that rule says are the same line.
+  // A route both companies run is joint even where only one company's pole is in reach.
+  const labelled = lines.map((line) => {
+    const route = line.service.kind === "gmb" ? null : line.service.route;
+    // The joint-route table names KMB, but on the KMB feed "KMB" may really be LWB (the
+    // airport "A"/"B" routes). Name the company this row already knows, not a guess.
+    const shared = jointOperatorsForRoute(route).filter(
+      (op) => op !== "KMB" || !line.operators.some((o) => o === "KMB" || o === "LWB"),
+    );
+    return shared.length
+      ? { ...line, operators: [...new Set([...line.operators, ...shared])] }
+      : line;
+  });
+
+  for (const group of jointGroups(labelled)) {
+    if (group.length === 1 || !isJointGroup(group)) {
+      out.push(...group);
+      continue;
+    }
+
+    const [head, ...rest] = group;
+    const arrivals = sortArrivals([
+      ...head!.arrivals,
+      ...rest.flatMap((line) => line.arrivals),
+    ]).filter(
+      // The same bus can appear twice when both companies relay the other's data.
+      (a, i, all) =>
+        all.findIndex(
+          (b) => b.etaIso === a.etaIso && b.state === a.state && b.service.operator === a.service.operator,
+        ) === i,
+    );
+
+    out.push({
+      ...head!,
+      arrivals,
+      state: bestState(arrivals),
+      operators: [...new Set(group.map((line) => line.operator))],
+      // Whichever company runs the next bus becomes the row's primary identity, so the
+      // badge, the saved line and the pin all point at a service you could actually board.
+      service: arrivals[0]?.service ?? head!.service,
+      operator: arrivals[0]?.service.operator ?? head!.operator,
+      stop: arrivals[0]?.stop ?? head!.stop,
+    });
+  }
+
+  return out;
 }
 
 /** Sort lines so the ones you can actually catch come first. */
@@ -139,7 +217,7 @@ async function fetchStopLines(
     case "KMB":
     case "LWB": {
       const payload = await getJson(kmbUrls.stopEta(stop.stopId), signal);
-      return mergeDuplicateLines(groupArrivals(parseKmbStopEta(payload, stop.stopId)));
+      return mergeJointLines(mergeDuplicateLines(groupArrivals(parseKmbStopEta(payload, stop.stopId))));
     }
 
     case "GMB": {
@@ -183,7 +261,7 @@ async function fetchStopLines(
       // destination taken from the route catalogue — otherwise the stop looks like
       // it is missing lines.
       return sortLines(
-        pairs.map((pair) => {
+        mergeJointLines(pairs.map((pair) => {
           const key = `CTB:${pair.route}:${pair.dir}`;
           const existing = grouped.get(key);
           if (existing) return existing;
@@ -205,8 +283,9 @@ async function fetchStopLines(
             destination: end ? names(end[0], end[1], end[2] || null) : null,
             arrivals: [],
             state: "no-signal" as const,
+            operators: ["CTB" as const],
           };
-        }),
+        })),
       );
     }
   }
@@ -268,7 +347,7 @@ export function mergePoleLines(perMember: LineGroup[][]): LineGroup[] {
     });
   }
 
-  return sortLines(mergeDuplicateLines([...merged.values()]));
+  return sortLines(mergeJointLines(mergeDuplicateLines([...merged.values()])));
 }
 
 /** A single pinned line at its own stop (used by the Saved section). */

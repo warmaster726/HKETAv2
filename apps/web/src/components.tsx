@@ -116,10 +116,11 @@ export function StarButton({
   );
 }
 
-export function StateNote({ state, realtimeOnlyHidden }: { state: string; realtimeOnlyHidden?: number }) {
-  if (realtimeOnlyHidden && realtimeOnlyHidden > 0) {
-    return <span className="text-warn">No live prediction · {realtimeOnlyHidden} scheduled</span>;
-  }
+/**
+ * The one remaining state note. There is deliberately no note for the live/timetable split:
+ * that is carried by colour and by the signal glyph, not by words.
+ */
+export function StateNote({ state }: { state: string }) {
   if (state === "no-signal") return <span className="text-faint">No prediction</span>;
   if (state === "suspended") return <span className="text-danger">Suspended</span>;
   return null;

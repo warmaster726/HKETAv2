@@ -1,4 +1,12 @@
-import { minutesUntil, poleCodeOf, stopNameBase, type Arrival, type LocalizedNames, type Operator } from "@hkbus/core";
+import {
+  minutesUntil,
+  operatedByRemark,
+  poleCodeOf,
+  stopNameBase,
+  type Arrival,
+  type LocalizedNames,
+  type Operator,
+} from "@hkbus/core";
 
 /* ------------------------------------------------------------------- labels --- */
 
@@ -9,11 +17,26 @@ export const OPERATOR_NAME: Record<Operator, string> = {
   GMB: "Minibus",
 };
 
+/**
+ * Operator colours.
+ *
+ * Deliberately no green: green now means "this time is a live prediction", and a green
+ * company label next to a yellow timetable time would read as a third state. Minibuses
+ * therefore take the neutral treatment.
+ */
 const OPERATOR_STYLE: Record<Operator, string> = {
   KMB: "bg-danger-soft text-danger",
   LWB: "bg-warn-soft text-warn",
   CTB: "bg-accent-soft text-accent",
-  GMB: "bg-live-soft text-live",
+  GMB: "bg-sunken text-muted",
+};
+
+/** The same colours as ink, for the joint-service stripe on a route badge. */
+const OPERATOR_INK: Record<Operator, string> = {
+  KMB: "var(--danger)",
+  LWB: "var(--warn)",
+  CTB: "var(--accent)",
+  GMB: "var(--muted)",
 };
 
 export function OperatorBadge({ operator, compact = false }: { operator: Operator; compact?: boolean }) {
@@ -28,12 +51,76 @@ export function OperatorBadge({ operator, compact = false }: { operator: Operato
   );
 }
 
-export function RouteBadge({ label, operator }: { label: string; operator: Operator }) {
+/**
+ * The route number.
+ *
+ * When a route is jointly operated the badge carries a stripe along its bottom edge split
+ * into one segment per company, so the number reads as one line run by two operators
+ * instead of as a coincidence of two separate rows.
+ */
+export function RouteBadge({
+  label,
+  operator,
+  operators,
+}: {
+  label: string;
+  operator: Operator;
+  operators?: readonly Operator[];
+}) {
+  const joint = operators && new Set(operators).size > 1 ? [...new Set(operators)] : null;
+
   return (
     <span
-      className={`flex w-16 shrink-0 items-center justify-center rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${OPERATOR_STYLE[operator]}`}
+      className={`relative flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${
+        OPERATOR_STYLE[operator]
+      } ${joint ? "pb-2" : ""}`}
     >
       {label}
+      {joint && (
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 flex h-[3px]">
+          {joint.map((op, i) => (
+            <span
+              key={op}
+              className="h-full flex-1"
+              style={{ background: OPERATOR_INK[op], opacity: i === 0 ? 0.95 : 0.62 }}
+            />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Who runs this line, in the order the arrivals come: "KMB + Citybus".
+ *
+ * Jointly operated cross-harbour routes are published by each company separately; this is
+ * the label that says the two rows a rider used to see are the same bus route.
+ */
+export function operatorNames(operators: readonly Operator[], short = false): string {
+  const unique = [...new Set(operators)];
+  // "KMB + CTB" rather than "KMB + Citybus": a joint label shares the row with the
+  // departures that follow it, and the long form pushed them out of view.
+  const names = short ? unique.map((op) => op) : unique.map((op) => OPERATOR_NAME[op]);
+  return names.join(" + ");
+}
+
+/** Marks a departure that does not run the plain all-day pattern. */
+export { isSpecialDeparture } from "@hkbus/core";
+
+/** Who runs a single departure, when the feed names the company in the remark. */
+export { operatedByRemark } from "@hkbus/core";
+
+/** Departures that are special in their own right (see core). */
+export { specialDepartures } from "@hkbus/core";
+
+export function SpecialTag({ text }: { text?: string | null }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-special">
+      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
+        <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+      </svg>
+      {text || "Special"}
     </span>
   );
 }
@@ -249,8 +336,9 @@ export function etaDisplay(arrival: Arrival | null, now: number): EtaDisplay {
     return { primary: "No prediction", secondary: null, tone: "muted" };
   }
 
+  // A timetable time is an absolute clock time and is never counted down; a prediction is.
   if (arrival.state === "scheduled") {
-    return { primary: clockOf(arrival.etaIso), secondary: "Scheduled", tone: "scheduled" };
+    return { primary: clockOf(arrival.etaIso), secondary: null, tone: "scheduled" };
   }
 
   const minutes = minutesUntil(arrival.etaIso, new Date(now));
@@ -263,6 +351,31 @@ export function etaDisplay(arrival: Arrival | null, now: number): EtaDisplay {
   };
 }
 
+/**
+ * The glyph that means "this time came from the operator's live feed".
+ *
+ * A broadcast signal: two waves and a dot. It sits *before* the number, so the difference
+ * between a prediction and a timetable time is carried by shape and colour rather than by
+ * a word — one is green with a signal, the other is yellow.
+ */
+export function LiveSignal({ className = "" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+      className={`inline-block h-[13px] w-[13px] shrink-0 ${className}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+    >
+      <circle cx="3.2" cy="12.8" r="1.5" fill="currentColor" stroke="none" />
+      <path d="M4.6 8.6a5.2 5.2 0 0 1 4.8 4.9" />
+      <path d="M4.4 4.6a9.2 9.2 0 0 1 8.9 9" />
+    </svg>
+  );
+}
+
 /* --------------------------------------------------------------------- tones --- */
 
 export interface ToneClasses {
@@ -273,16 +386,25 @@ export interface ToneClasses {
 }
 
 /**
- * One place decides how "live" and "scheduled" look, so the distinction is identical
- * on the stop list, the saved lines and inside an expanded line.
- * Colour alone is not the only cue: scheduled rows also say "Scheduled"/"Timetable",
- * because ~1 in 12 men cannot rely on hue.
+ * One place decides how "live" and "scheduled" look, so the distinction is identical on the
+ * stop list, the saved lines and inside an expanded line.
+ *
+ * Live: green, with the signal glyph in front of the number. Scheduled: yellow, no glyph,
+ * no wording. Shape carries the live case so the pair is not colour-only; screen readers
+ * get the word through `aria-label` in the components that render these.
  */
 export const TONE_CLASSES: Record<EtaDisplay["tone"], ToneClasses> = {
-  live: { text: "text-text", sub: "text-faint" },
+  live: { text: "text-live", sub: "text-faint" },
   scheduled: { text: "text-warn", sub: "text-warn" },
   muted: { text: "text-faint", sub: "text-faint" },
 };
+
+/** Accessible description of a time, since the visual difference is glyph + colour. */
+export function etaDescription(display: EtaDisplay): string {
+  if (display.tone === "live") return `live prediction, ${display.primary}`;
+  if (display.tone === "scheduled") return `scheduled timetable time, ${display.primary}`;
+  return display.primary;
+}
 
 export function toneClasses(tone: EtaDisplay["tone"]): ToneClasses {
   return TONE_CLASSES[tone];
@@ -297,6 +419,9 @@ export function remarkTag(arrival: Arrival | null | undefined): string | null {
   const en = arrival?.remark?.en?.trim();
   if (!en) return null;
   if (/schedul/i.test(en)) return null;
+  // "KMB Cycle" names the company running that bus, not a property of the service; it is
+  // shown as an operator marker instead of as text.
+  if (operatedByRemark(arrival?.remark)) return null;
   return en;
 }
 
