@@ -96,3 +96,22 @@ export function oppositeDirection(
 export function isCurrentEntry(candidate: RouteEntry, entry: RouteEntry): boolean {
   return sameService(candidate, entry);
 }
+
+/* --------------------------------------------------- variants at a single stop -- */
+
+/** The service_type a departure belongs to; 1 where the operator does not split them. */
+export function arrivalServiceType(arrival: { service: { kind: string; serviceType?: number } }): number {
+  return typeof arrival.service.serviceType === "number" ? arrival.service.serviceType : 1;
+}
+
+/**
+ * Which service types a stop's departures actually carry.
+ *
+ * KMB can publish the same bus at a stop under both `service_type` 1 and 2 (5C at Star
+ * Ferry does exactly this, with identical times), and it can also publish a special
+ * departure that runs only once. A variant control is only worth showing where the list
+ * really holds more than one service type.
+ */
+export function arrivalServiceTypes(arrivals: readonly { service: { kind: string; serviceType?: number } }[]): number[] {
+  return [...new Set(arrivals.map(arrivalServiceType))].sort((a, b) => a - b);
+}

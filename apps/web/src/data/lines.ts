@@ -113,8 +113,11 @@ function mergeDuplicateLines(lines: readonly LineGroup[]): LineGroup[] {
       out.set(key, line);
       continue;
     }
-    const seen = new Set(existing.arrivals.map((a) => `${a.etaIso}|${a.state}`));
-    const extra = line.arrivals.filter((a) => !seen.has(`${a.etaIso}|${a.state}`));
+    // Two service types of one route can publish the same bus at the same minute. Both
+    // rows are kept here — the stop screen needs them to be able to filter by variant —
+    // and the duplicate is collapsed only when the list is drawn.
+    const seen = new Set(existing.arrivals.map((a) => `${a.etaIso}|${a.state}|${serviceKey(a.service)}`));
+    const extra = line.arrivals.filter((a) => !seen.has(`${a.etaIso}|${a.state}|${serviceKey(a.service)}`));
     const arrivals = sortArrivals([...existing.arrivals, ...extra]);
     out.set(key, {
       ...existing,
@@ -337,7 +340,9 @@ export function mergePoleLines(perMember: LineGroup[][]): LineGroup[] {
       continue;
     }
     const combined = [...existing.arrivals, ...line.arrivals];
-    const deduped = [...new Map(combined.map((a) => [a.etaIso ?? Math.random(), a])).values()];
+    const deduped = [
+      ...new Map(combined.map((a) => [`${a.etaIso}|${serviceKey(a.service)}`, a])).values(),
+    ];
     const sorted = sortArrivals(deduped);
     merged.set(line.key, {
       ...existing,
