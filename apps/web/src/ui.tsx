@@ -97,8 +97,11 @@ export function RouteBadge({
  * Jointly operated cross-harbour routes are published by each company separately; this is
  * the label that says the two rows a rider used to see are the same bus route.
  */
+/** A stable order for company names, so a joint label does not flip between refreshes. */
+const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, GMB: 3 };
+
 export function operatorNames(operators: readonly Operator[], short = false): string {
-  const unique = [...new Set(operators)];
+  const unique = [...new Set(operators)].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
   // "KMB + CTB" rather than "KMB + Citybus": a joint label shares the row with the
   // departures that follow it, and the long form pushed them out of view.
   const names = short ? unique.map((op) => op) : unique.map((op) => OPERATOR_NAME[op]);
@@ -109,7 +112,7 @@ export function operatorNames(operators: readonly Operator[], short = false): st
 export { isSpecialDeparture } from "@hkbus/core";
 
 /** Who runs a single departure, when the feed names the company in the remark. */
-export { operatedByRemark } from "@hkbus/core";
+export { operatedByRemark, runnerOf } from "@hkbus/core";
 
 /** Departures that are special in their own right (see core). */
 export { specialDepartures } from "@hkbus/core";
