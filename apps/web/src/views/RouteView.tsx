@@ -230,7 +230,7 @@ export function RouteView({
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <span>{OPERATOR_NAME[entry.operator]}</span>
-            {isSpecialVariant(entry) && <span>· {variantLabel(entry)}</span>}
+            {isSpecialVariant(entry) && <span>· {variantLabel(entry, variants)}</span>}
             {entry.operator === "GMB" && (
               <span className="normal-case tracking-normal">
                 <VariantTag
@@ -241,6 +241,11 @@ export function RouteView({
                   }
                 />
               </span>
+            )}
+            {typeof entry.fare === "number" && (
+              // Minibuses publish a single full fare; the octopus/single-journey split the
+              // operators advertise elsewhere is not in the data, so it is not implied.
+              <span className="normal-case tracking-normal">· Fare ${entry.fare.toFixed(1)}</span>
             )}
           </p>
 
@@ -278,7 +283,7 @@ export function RouteView({
                       !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
                     }
                   >
-                    {variantLabel(variant)}
+                    {variantLabel(variant, variants)}
                   </TogglePill>
                 ))}
               </ToggleGroup>

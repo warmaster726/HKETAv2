@@ -122,11 +122,12 @@ export { arrivalServiceType, arrivalServiceTypes } from "@hkbus/core";
 
 export function SpecialTag({ text }: { text?: string | null }) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-special">
-      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10.5px] font-semibold leading-snug text-special">
+      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5 shrink-0" fill="currentColor">
         <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
       </svg>
-      {text || "Special"}
+      {/* One line: an operator remark can be a sentence, and a three-line pill is not a tag. */}
+      <span className="max-w-[9rem] truncate">{text || "Special trip"}</span>
     </span>
   );
 }

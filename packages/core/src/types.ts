@@ -86,6 +86,13 @@ export interface RouteEntry {
   routeSeq?: number;
   /** GMB only: the operator's description of this variant, when it is not the normal run. */
   description?: LocalizedNames;
+  /**
+   * The published full fare, in HKD — GMB only.
+   *
+   * Minibuses publish it in TD's routes-and-fares file; the franchised-bus feeds publish no
+   * fare at all, and TD's fare files for them are not served, so nothing is invented there.
+   */
+  fare?: number;
 }
 
 export type ArrivalState =
