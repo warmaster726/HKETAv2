@@ -17,6 +17,7 @@
     "test": "npm test -w @hkbus/core",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "index:stops": "node scripts/build-stop-index.mjs",
+    "fares:ctb": "node scripts/build-ctb-fares.mjs",
     "refresh:data": "node scripts/build-stop-index.mjs --include-ctb",
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",

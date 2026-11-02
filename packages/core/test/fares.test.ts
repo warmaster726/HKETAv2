@@ -75,7 +75,7 @@ test("Citybus rows carry the operator's pattern note for their own direction", {
   const inbound = rows("CTB", "1P").find((r) => r.dir === "I");
   assert.equal(inbound?.patterns, undefined, "the inbound run has no published pattern");
   // It is still priced: the number has one adult fare whichever way the bus goes.
-  assert.equal(inbound?.fare, 3.4);
+  assert.equal(inbound?.fare, 4.8);
 });
 
 test("Citybus pattern notes are sentences, not empty strings", { skip }, () => {
@@ -109,8 +109,34 @@ test("1A is priced as a staircase, not a single number", { skip }, () => {
 
 test("a cross-harbour Citybus number charges less after the tunnel", { skip }, () => {
   const table = stopFares["CTB:112:O"];
-  assert.equal(table?.full, 9.3);
-  assert.ok(Object.values(table?.cheap ?? {}).includes(5.7), "expected the $5.7 section");
+  // $12.2 end to end, $7.7 once the bus is south of the harbour. These are the fares the
+  // current list publishes; the retired Citybus site still says $9.3 and $5.7.
+  assert.equal(table?.full, 12.2);
+  assert.ok(Object.values(table?.cheap ?? {}).includes(7.7), "expected the $7.7 section");
+});
+
+test("a jointly operated number charges the same on both operators", { skip }, () => {
+  // Cross-harbour routes are run by KMB and Citybus together, so both franchisees must
+  // charge one fare. KMB publishes it live; Citybus does not, which is how the retired
+  // price list survived so long. If the two disagree, the Citybus figure is the wrong one.
+  const joint = [
+    "101", "102", "104", "106", "107", "108", "109", "110", "111", "112", "113", "115",
+    "116", "117", "118", "171", "182", "601", "603", "606", "619", "621", "641", "671",
+    "680", "681", "690", "904", "905", "914",
+  ];
+  let compared = 0;
+  for (const code of joint) {
+    const ctb = rows("CTB", code).map((r) => r.fare).filter((fare) => typeof fare === "number");
+    const kmb = rows("KMB", code).map((r) => r.fare).filter((fare) => typeof fare === "number");
+    if (ctb.length === 0 || kmb.length === 0) continue;
+    compared += 1;
+    assert.equal(
+      Math.max(...ctb),
+      Math.max(...kmb),
+      `${code} costs $${Math.max(...ctb)} on Citybus and $${Math.max(...kmb)} on KMB`,
+    );
+  }
+  assert.ok(compared >= 25, `expected the joint network, compared ${compared} numbers`);
 });
 
 test("the fare book holds no fare for nothing", { skip }, () => {

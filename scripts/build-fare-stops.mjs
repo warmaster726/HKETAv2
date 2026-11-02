@@ -13,9 +13,13 @@
  *           `route-stop` gives the ordered ids — so the join is by name at the same
  *           position, and a row is only accepted when the two lists agree.
  *
- * Citybus   The route page's stop table carries the adult fare per stop, and each row's
- *           photo link embeds the Citybus stop id (`js_stopsupp('002801', …)`), so that
- *           join needs no guessing. One page per (number, routetype, company).
+ * Citybus   The route page still decides *which patterns exist* — the retired site is the
+ *           only place a Citybus variant is described ("Monday to Friday only, Morning Peak
+ *           only") — but it no longer sets a single price: it still calls route 101 $9.8
+ *           where KMB, running the same bus, says $12.9. Prices come from
+ *           `data/ctb-fares.json` (see `scripts/build-ctb-fares.mjs`), which carries the
+ *           current table on Citybus's own stop ids, so the join is by id and the pattern's
+ *           stop order is kept.
  *
  * Output: `data/fare-stops.json` — per catalogue row, the fares in stop order plus the stop
  * ids they belong to. See `scripts/build-stop-index.mjs` for how it is folded in.
@@ -44,6 +48,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KMB_EP = "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx";
 const ETABUS = "https://data.etabus.gov.hk/v1/transport/kmb";
 const CTB_INFO = "https://www.citybus.com.hk/routes/routeinfo.aspx";
+const CTB_FARES_FILE = join(ROOT, "data", "ctb-fares.json");
 
 const cacheFile = (key) => join(CACHE, `${key.replace(/[^a-z0-9]+/gi, "_").slice(0, 180)}.txt`);
 
@@ -292,8 +297,57 @@ function assignDirection(section, perDirection) {
   return best && best.score >= 0.8 && best.hits >= 4 ? best : null;
 }
 
+function loadCtbFares() {
+  if (!existsSync(CTB_FARES_FILE)) {
+    console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mjs");
+    return null;
+  }
+  return JSON.parse(readFileSync(CTB_FARES_FILE, "utf8"));
+}
+
+/**
+ * Which published fare table belongs to which direction of the feed, and what it says.
+ *
+ * A table names its own origin and destination, but the sources spell places differently and
+ * a circular run ("OI") serves both directions from one list, so the stop ids decide: a table
+ * belongs to a direction when at least four fifths of its stops appear in that direction's
+ * published list. The closest table wins; the others only fill stops it does not price.
+ */
+function ctbPricesFor(code, published, perDirection) {
+  const byDir = new Map();
+  const tables = published?.tables?.[code] ?? [];
+  const scored = [];
+  for (const table of tables) {
+    const priced = table.f.some((fare) => Number.isFinite(fare) && fare > 0);
+    if (!priced) continue;
+    for (const dir of table.dir === "OI" ? ["O", "I"] : [table.dir]) {
+      const ids = perDirection.get(dir);
+      if (!ids) continue;
+      const set = new Set(ids);
+      const hits = table.ids.filter((id) => set.has(id)).length;
+      const score = hits / Math.max(1, table.ids.length);
+      if (score >= 0.8 && hits >= 4) scored.push({ dir, score, table });
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || b.table.ids.length - a.table.ids.length);
+  for (const { dir, table } of scored) {
+    const prices = byDir.get(dir) ?? new Map();
+    table.ids.forEach((id, i) => {
+      const fare = table.f[i];
+      if (!Number.isFinite(fare) || fare <= 0) return;
+      if (!prices.has(id)) prices.set(id, fare);
+    });
+    byDir.set(dir, prices);
+  }
+  return byDir;
+}
+
 async function buildCtb(codes, rowsByCode) {
-  console.log(`Citybus: ${codes.length} numbers, one page per pattern`);
+  const published = loadCtbFares();
+  console.log(
+    `Citybus: ${codes.length} numbers, patterns from the operator's pages, ` +
+      `prices from ${published?.source?.name ?? "an unbuilt fare list"}`,
+  );
   const out = {};
   const sectionsOut = {};
   let done = 0;
@@ -305,6 +359,8 @@ async function buildCtb(codes, rowsByCode) {
       const ids = await ctbRouteStopIds(code, dir);
       if (ids.length > 0) perDirection.set(dir, ids);
     }
+
+    const prices = ctbPricesFor(code, published, perDirection);
 
     /** dir -> [section], best score first, one entry per distinct stop list. */
     const found = new Map();
@@ -337,14 +393,29 @@ async function buildCtb(codes, rowsByCode) {
       // are the patterns that run a different set of stops from the same origin.
       list.sort((a, b) => b.score - a.score);
       const [best] = list;
-      out[`${code}|${dir}`] = { ids: best.section.ids, f: best.section.fares };
+      const priced = prices.get(dir);
+      // A stop the current list does not price keeps a zero, which the catalogue reads as
+      // "nothing to show" — the page's own figure is never used to fill the hole.
+      const price = (ids) => ids.map((id) => priced?.get(id) ?? 0);
+      const feedIds = perDirection.get(dir);
+      const primaryIds = feedIds && feedIds.length > 0 ? feedIds : best.section.ids;
+      out[`${code}|${dir}`] = { ids: primaryIds, f: price(primaryIds) };
       if (list.length > 1) {
         sectionsOut[`${code}|${dir}`] = list.map((entry) => ({
           from: entry.section.from,
           ids: entry.section.ids,
-          f: entry.section.fares,
+          f: price(entry.section.ids),
         }));
       }
+    }
+
+    // A number whose pages render no section (the site never listed it, or renders nothing
+    // for it) still has a current price, and the stop it belongs to should show it.
+    for (const [dir, priced] of prices) {
+      if (found.has(dir)) continue;
+      const feedIds = perDirection.get(dir) ?? [];
+      if (feedIds.length === 0) continue;
+      out[`${code}|${dir}`] = { ids: feedIds, f: feedIds.map((id) => priced.get(id) ?? 0) };
     }
     done += 1;
     if (done % 100 === 0) console.log(`  ${done}/${codes.length}`);
