@@ -11,11 +11,12 @@
  *               first stop's value is the full fare and the rest is a sectional table.
  *               LWB rides the same endpoint (A41 answers here).
  *
- *   Citybus     https://www.citybus.com.hk/routes/routesearch.aspx
- *                 ?intLangID=1&searchtype=1&routenumber=<CODE>
- *               One row per service pattern: number, from → to, adult fare, operator and a
- *               remark that is exactly the variant description the open data omits
- *               ("Monday to Friday only, Morning Peak only").
+ *   Citybus     The operator's site only contributes the *remarks* now — one row per service
+ *               pattern carrying the variant description the open data omits ("Monday to
+ *               Friday only, Morning Peak only"). Its fares are not used: that page is a
+ *               snapshot of a site retired years ago and still prices route 101 at $9.8 where
+ *               KMB, on the same bus, says $12.9. Prices come from `data/ctb-fares.json`,
+ *               written by `scripts/build-ctb-fares.mjs` from a list that is maintained.
  *
  * Writes `data/fares.json`, which `scripts/build-stop-index.mjs` folds into the route
  * catalogue. Everything is cached under `.cache/fares`, so a re-run costs only what changed
@@ -34,6 +35,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 const OUT_FILE = join(ROOT, "data", "fares.json");
 const CACHE = join(ROOT, ".cache", "fares");
+const CTB_FARES_FILE = join(ROOT, "data", "ctb-fares.json");
 const refresh = process.argv.includes("--refresh");
 const onlyKmb = process.argv.includes("--kmb-only");
 const onlyCtb = process.argv.includes("--ctb-only");
@@ -287,17 +289,30 @@ async function ctbPatterns(code) {
   return ctbDetailDirect(code);
 }
 
+/** The maintained fare list, if it has been built: it, not the retired site, sets the price. */
+function readCtbPrices() {
+  if (!existsSync(CTB_FARES_FILE)) {
+    console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mjs first");
+    return null;
+  }
+  return JSON.parse(readFileSync(CTB_FARES_FILE, "utf8")).numbers ?? {};
+}
+
 async function buildCtbFares(codes) {
-  console.log(`Citybus: ${codes.length} route numbers to price and describe`);
+  const prices = readCtbPrices() ?? {};
+  console.log(`Citybus: ${codes.length} route numbers to describe, prices from ctb-fares.json`);
   const out = {};
   let done = 0;
   let missing = 0;
   await pool(codes, 3, async (code) => {
     const patterns = await ctbPatterns(code);
     if (patterns) {
-      const fares = patterns.map((p) => p.fare).filter((n) => Number.isFinite(n) && n > 0);
-      // One fare per number for the catalogue; the pattern list keeps the variants apart.
-      out[code] = { fare: fares.length > 0 ? Math.max(...fares) : null, patterns };
+      // The price is the current list's, and the pattern rows carry no price of their own:
+      // a stale number left beside a fresh one is how the old figure survives a refresh.
+      out[code] = {
+        fare: Number.isFinite(prices[code]) && prices[code] > 0 ? prices[code] : null,
+        patterns: patterns.map((pattern) => ({ ...pattern, fare: null })),
+      };
     } else {
       missing += 1;
     }
@@ -305,6 +320,18 @@ async function buildCtbFares(codes) {
     if (done % 100 === 0) console.log(`  ${done}/${codes.length}`);
     await sleep(200);
   });
+  // A number the retired site never listed — every route opened since it froze — still has a
+  // price, and that price alone is worth a row.
+  let priceOnly = 0;
+  for (const code of codes) {
+    if (out[code]) continue;
+    const fare = prices[code];
+    if (!Number.isFinite(fare) || fare <= 0) continue;
+    out[code] = { fare, patterns: [] };
+    priceOnly += 1;
+  }
+  if (priceOnly > 0) console.log(`  ${priceOnly} numbers priced without a pattern page`);
+
   const all = Object.values(out).flatMap((entry) => entry.patterns);
   console.log(
     `  priced ${Object.values(out).filter((e) => e.fare).length} numbers, ` +
@@ -335,7 +362,10 @@ const out = {
    */
   sources: {
     kmb: { endpoint: "search.kmb.hk getstops (AirFare per stop)", readAt: new Date().toISOString() },
-    ctb: { endpoint: "citybus.com.hk route search / route page", readAt: new Date().toISOString() },
+    ctb: {
+      endpoint: "data/ctb-fares.json (hkbus.app route and fare list); remarks from citybus.com.hk",
+      readAt: new Date().toISOString(),
+    },
   },
   note:
     "KMB/LWB full fare per (code, direction, service_type) from search.kmb.hk's stop list; " +

@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
@@ -12,7 +12,7 @@ import {
   type StopInfo,
 } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import { clockOf, displayName, VariantTag, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
+import { clockOf, displayName, useIsClipped, VariantTag, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
 import { fetchRouteStops, fetchRouteTimeline } from "../data/routes.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
@@ -212,6 +212,20 @@ export function RouteView({
     ? (rows.find((row) => `${row.stop.operator}:${row.stop.stopId}` === anchor.stopKey)?.stop.name ?? null)
     : null;
 
+  /**
+   * The route's own two names, which are the only text on this screen that can be longer
+   * than the card. Nothing is hidden behind the toggle unless something is actually cut.
+   */
+  const [headerOpen, setHeaderOpen] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const originRef = useRef<HTMLParagraphElement | null>(null);
+  const clipped = useIsClipped(
+    `${entry.operator}:${entryCode(entry)}:${entry.direction}:${entry.variant ?? ""}`,
+    headerOpen,
+    titleRef,
+    originRef,
+  );
+
   return (
     <div className="space-y-4">
       <Card>
@@ -233,12 +247,36 @@ export function RouteView({
           <div className="flex items-center gap-3">
             <RouteBadge label={entryCode(entry)} operator={entry.operator} />
             <div className="min-w-0">
-              <h1 className="truncate text-[19px] font-semibold leading-snug tracking-tight">
+              {/*
+                Both names come from the operator and can be long — "Kowloon Bay (Zero Carbon
+                Building)" beside a route badge on a 390 px phone is cut in half. Collapsed,
+                one line each, so the card keeps its shape; opened, they take as many lines as
+                they need, because "from Kowloon Bay (Zero Carbon Buildi…" is not a place.
+              */}
+              <h1
+                ref={titleRef}
+                className={`text-[19px] font-semibold leading-snug tracking-tight ${
+                  headerOpen ? "break-words" : "truncate"
+                }`}
+              >
                 {displayName(entry.destination.en || entry.destination.tc) || "—"}
               </h1>
-              <p className="mt-0.5 truncate text-[12px] text-muted">
+              <p
+                ref={originRef}
+                className={`mt-0.5 text-[12px] text-muted ${headerOpen ? "break-words" : "truncate"}`}
+              >
                 from {displayName(entry.origin.en || entry.origin.tc) || "—"}
               </p>
+              {(headerOpen || clipped) && (
+                <button
+                  type="button"
+                  onClick={() => setHeaderOpen((open) => !open)}
+                  aria-expanded={headerOpen}
+                  className="mt-1 rounded text-[11.5px] font-semibold text-accent hover:underline"
+                >
+                  {headerOpen ? "Show less" : "Show full name"}
+                </button>
+              )}
             </div>
           </div>
 
