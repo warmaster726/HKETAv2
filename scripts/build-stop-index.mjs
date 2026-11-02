@@ -38,7 +38,7 @@
  */
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -613,6 +613,95 @@ function gmbCatalogue(gmbRoutes) {
   }));
 }
 
+/* --------------------------------------------------------------------- fares -- */
+
+const FARES_FILE = join(ROOT, "data", "fares.json");
+
+/**
+ * Fares, and Citybus's service patterns.
+ *
+ * Neither feed carries a fare: KMB's and Citybus's open data stop at route, stop and ETA.
+ * `scripts/build-fares.mjs` reads them from the operators' own published pages (KMB's route
+ * search endpoint carries `AirFare` per stop; Citybus's route pages carry the adult fare and
+ * — the part the feed has no field for — a remark such as "Monday to Friday only, Morning
+ * Peak only" per service pattern). This folds those answers into the catalogue rows, and
+ * leaves a row without a `fare` when the operator publishes nothing, which is what most of
+ * Citybus's newest numbers do.
+ */
+function placeKey(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .replace(/\(circular\)/g, "")
+    .replace(/[^a-z0-9]+/g, "");
+}
+
+function applyFares(routes) {
+  if (!existsSync(FARES_FILE)) {
+    console.log("Fares: data/fares.json missing — run scripts/build-fares.mjs first");
+    return routes;
+  }
+  const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
+  const stats = { kmb: 0, ctb: 0, patterns: 0, unmatched: 0 };
+
+  const out = routes.map((r) => {
+    if (r.o === "KMB") {
+      const fare = fares.kmb?.[`${r.code}|${r.dir}|${r.st ?? 1}`];
+      if (!Number.isFinite(fare)) return r;
+      stats.kmb += 1;
+      return { ...r, fare };
+    }
+    if (r.o !== "CTB") return r;
+    const entry = fares.ctb?.[r.code];
+    if (!entry) return r;
+
+    // Which published pattern is this direction? Terminus names are the only handle: the
+    // feed's origin/destination pair against the operator's own "from - to" text.
+    //
+    // The direction matters. 1P is published twice — Wong Nai Chung Road to Central in the
+    // morning, Central to Happy Valley in the evening — and matching a row against the
+    // *reversed* pattern labelled the inbound run with the outbound run's hours. Reversal is
+    // only allowed for a number with one published pattern, where the return trip really is
+    // the same service run backwards.
+    const origin = placeKey(r.orig?.[0]);
+    const destination = placeKey(r.dest?.[0]);
+    const published = entry.patterns ?? [];
+    const strict = published.filter(
+      (p) => placeKey(p.from) === origin && placeKey(p.to) === destination,
+    );
+    const mine =
+      strict.length > 0 || published.length !== 1
+        ? strict
+        : published.filter(
+            (p) => placeKey(p.from) === destination && placeKey(p.to) === origin,
+          );
+
+    // A note that only names the brand ("Cityflyer") says nothing about when the bus runs.
+    const patterns = mine
+      .filter((p) => p.note && !/^(cityflyer|cityflyer,? ?)$/i.test(p.note))
+      .map((p) => ({ note: p.note, ...(Number.isFinite(p.fare) ? { fare: p.fare } : {}) }));
+    const fare = mine.find((p) => Number.isFinite(p.fare))?.fare ?? entry.fare;
+
+    if (!Number.isFinite(fare) && patterns.length === 0) {
+      stats.unmatched += 1;
+      return r;
+    }
+    if (Number.isFinite(fare)) stats.ctb += 1;
+    stats.patterns += patterns.length;
+    return {
+      ...r,
+      ...(Number.isFinite(fare) ? { fare } : {}),
+      ...(patterns.length > 0 ? { patterns } : {}),
+    };
+  });
+
+  console.log(
+    `Fares: ${stats.kmb}/${routes.filter((r) => r.o === "KMB").length} KMB/LWB rows, ` +
+      `${stats.ctb}/${routes.filter((r) => r.o === "CTB").length} Citybus rows, ` +
+      `${stats.patterns} Citybus pattern notes, ${stats.unmatched} Citybus rows without either`,
+  );
+  return out;
+}
+
 /* --------------------------------------------------------------------- main -- */
 
 const only = argValue("--only")?.split(",");
@@ -622,7 +711,7 @@ async function main() {
     console.log("Refreshing the route catalogue only (stops untouched)");
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
     const all = [...(await buildRouteCatalogue()), ...gmbCatalogue(existing.gmbRoutes ?? [])];
-    const routes = dedupeRoutes(all);
+    const routes = applyFares(dedupeRoutes(all));
     const body = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
     await writeFile(ROUTES_FILE, body);
     console.log(`\n✔ ${routes.length} route entries (${(body.length / 1024).toFixed(0)} kB)`);
@@ -647,10 +736,9 @@ async function main() {
     // changed, and re-fetching two route lists to throw them away again is both slower and
     // another way for the build to fail.
     const existingRoutes = JSON.parse(await readFile(ROUTES_FILE, "utf8")).routes;
-    const routes = dedupeRoutes([
-      ...existingRoutes.filter((r) => r.o !== "GMB"),
-      ...gmbCatalogue(gmbRoutes),
-    ]);
+    const routes = applyFares(
+      dedupeRoutes([...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)]),
+    );
     const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
     await writeFile(ROUTES_FILE, routesBody);
 
@@ -672,7 +760,7 @@ async function main() {
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
-  const routes = dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]);
+  const routes = applyFares(dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]));
   const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
   await writeFile(ROUTES_FILE, routesBody);
 

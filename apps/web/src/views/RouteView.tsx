@@ -243,9 +243,13 @@ export function RouteView({
               </span>
             )}
             {typeof entry.fare === "number" && (
-              // Minibuses publish a single full fare; the octopus/single-journey split the
-              // operators advertise elsewhere is not in the data, so it is not implied.
-              <span className="normal-case tracking-normal">· Fare ${entry.fare.toFixed(1)}</span>
+              // The price of the whole journey, which is what the operators publish: KMB's
+              // own stop list falls from $8.2 to $5.8 along 1A, so boarding short costs less
+              // than this. Adults only — Citybus also publishes child and senior fares, but
+              // the one figure a row can carry without a label is the full adult fare.
+              <span className="normal-case tracking-normal">
+                · Full fare ${entry.fare.toFixed(1)}
+              </span>
             )}
           </p>
 
@@ -289,6 +293,31 @@ export function RouteView({
               </ToggleGroup>
             )}
           </div>
+          {/*
+            Citybus runs some numbers as several patterns — same number, different hours or a
+            different routeing — and its feed says nothing about which is which. The operator
+            does, on the route page, so those descriptions are carried through to here:
+            "Monday to Friday only, Morning Peak only" is the difference between a bus that is
+            coming and a bus that only runs on weekday mornings. The pattern belongs to the
+            direction shown, so it moves when the direction switch does.
+          */}
+          {entry.patterns && entry.patterns.length > 0 && (
+            <div className="mt-2.5 rounded-lg bg-sunken px-2.5 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-faint">
+                Service patterns
+              </p>
+              <ul className="mt-1 space-y-1 text-[12px] leading-snug text-muted">
+                {entry.patterns.map((pattern) => (
+                  <li key={pattern.note}>
+                    {pattern.note}
+                    {typeof pattern.fare === "number" && pattern.fare !== entry.fare && (
+                      <span className="text-faint"> · ${pattern.fare.toFixed(1)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </Card>
 
