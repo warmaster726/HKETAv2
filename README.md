@@ -167,6 +167,8 @@ header, with PNG icons for apple-touch and the web app manifest.
 | Citybus sweeping gets you blocked | ~3,400 requests at concurrency 8 earned this sandbox a CloudFront 403. The builder now paces requests, caches every response on disk, and treats 403 as fatal rather than "stop not found". |
 | Nothing at a stop is capped | Citybus has no "all routes at this stop" endpoint, so its routes are fetched per (stop, route) — but batched by the Worker (`/api/stop-eta`, concurrency 6) rather than from the browser. Capping, as an earlier version did at 8 routes, silently deleted real lines. |
 | The stop index is committed to git | It is a 3 MB monthly artifact; committing it means CI builds in seconds instead of hammering 3,500 government endpoints per deploy. |
+| A minibus direction is worked out from its stops, not its label | The minibus feed names the *route*, not the bound: `route_seq` 1 and 2 carry identical termini, so the build marked both "O" and de-duplication folded each return trip into its outbound trip — **370 published return directions could not be opened anywhere in the app**, and the route screen never offered a Direction switch for minibuses. `route_seq` is the direction (1 one way, 2 back), and the stop sequence proves it: the return trip starts where the outbound one ends. The build now compares the two ends of each variant (≤800 m, because a terminus has two kerbs), marks the return trip "I", swaps its termini and keeps it — the catalogue went from 770 minibus rows to all 1,167 variants. `scripts/audit-minibus.mts` checks the result against the operator's own catalogue and writes `docs/minibus-audit.md`. |
+| A shared minibus number is not a family | `69` is both a Cyberport–Quarry Bay route and a Laguna City–Kowloon City one, run by different operators. They are separate rows, so the line view scopes itself to its own `routeId` (no three identical "Standard" pills) and the direction switch pairs on `routeId` — otherwise flipping direction could jump to an unrelated route that happens to share the number. |
 | Search is prepared once, not per stop | A keystroke used to cost **395 ms** on desktop: three name fields re-normalised (NFKD plus three regex passes) and acronyms rebuilt for all 14,147 stops, a distance measured from every one of them, and sixty candidates each sweeping the whole directory to find their neighbours. Names are now normalised once and cached by directory identity, a per-stop letter bitmask rejects a stop with one integer test, distances are filled in only for the score groups the list actually reaches, and clustering only looks inside the grid cells that could contain a kerb within 200 m. **395 ms → 13 ms per keystroke**, with the rows returned byte-for-byte identical (checked against a deliberately naive reference over 41 stop queries and 24 route queries by `scripts/check-search-parity.mts`). |
 | The index URL carries a content hash | One stable filename plus `max-age=86400` let an old v2 file outlive a v3 build. The build inlines a sha256 of the file into `?v=`, so new data is a new URL, the Worker can mark it `immutable`, and a stale copy can never be served again. |
 
@@ -182,6 +184,25 @@ production bundle:
 
 Re-measure with `node_modules/.bin/tsx scripts/bench-search.mts` (per-keystroke cost) and
 `node_modules/.bin/tsx scripts/check-search-parity.mts` (results unchanged).
+
+### What the minibus data looks like
+
+`node_modules/.bin/tsx scripts/audit-minibus.mts` compares what we ship with the operator's
+own catalogue (`/route/{region}/{code}`) and writes `docs/minibus-audit.md`. Current state:
+
+| | |
+|---|---|
+| Minibus stops | 4,779 (all 8-digit ids, all inside Hong Kong, no duplicates) |
+| Route variants `(routeId, routeSeq)` | 1,167 — every one published by the operator |
+| Two-way routes with both directions openable | 385 of 385 |
+| Directions published but missing from the app | 0 |
+| Termini identical to the operator / ours adds a service descriptor | 1,770 / 540 field pairs |
+| Termini that genuinely disagree | 18 fields, mostly the operator's own typos ("Princess Margaret Hosptil") |
+
+Still open, and reported rather than hidden: three of our route ids are not in the operator's
+current list (68, 76A, 811B). An arrival on the new id of 76A resolves to no number until
+TD's dump catches up. The live-arrival check in that audit is skipped when the sandbox has
+been rate-limited by CloudFront, which the script says out loud.
 
 ## Deployment
 

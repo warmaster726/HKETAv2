@@ -189,10 +189,16 @@ async function buildKmb() {
  * Minibus terminus names sometimes carry an operator remark mid-string
  * ("Wong Chuk Hang Station Please inquire with the operator about …"). The remark is
  * shown as a remark elsewhere; in a one-line destination it is noise.
+ *
+ * TD does not always put a space before the sentence, which is how "Pok Fu Lam Gardens
+ * Special Departure**Please** inquire …" ended up as a destination in the app. The
+ * separator is therefore optional, and a duplicated "CIRCULAR" left behind by the same
+ * concatenation is collapsed.
  */
 function stripTerminusRemark(value) {
   return value
-    .replace(/\s+Please (inquire|contact|call)[\s\S]*$/i, "")
+    .replace(/\s*Please (inquire|contact|call)[\s\S]*$/i, "")
+    .replace(/\)?\s*CIRCULAR\s*$/i, (match) => (match.startsWith(")") ? ")" : ""))
     .replace(/\s{2,}/g, " ")
     .trim();
 }
@@ -202,11 +208,39 @@ const terminusNames = (en, tc, sc) => {
   return [stripTerminusRemark(tuple[0]), stripTerminusRemark(tuple[1]), stripTerminusRemark(tuple[2])];
 };
 
+/** Metres between two {lat,lng} points — only used to recognise a return journey. */
+function metresBetween(a, b) {
+  const meanLat = ((a.lat + b.lat) / 2) * (Math.PI / 180);
+  const dy = (a.lat - b.lat) * 111_320;
+  const dx = (a.lng - b.lng) * 111_320 * Math.cos(meanLat);
+  return Math.hypot(dy, dx);
+}
+
+/**
+ * Is `b` the same journey as `a`, run the other way?
+ *
+ * Minibus routes are published twice — `route_seq` 1 one way, 2 back — but both rows carry
+ * the *same* route-level termini, so the two directions are indistinguishable from the
+ * names alone. The stop sequence is not: the return trip starts where the outbound one
+ * ends. The tolerance is loose because the two kerbs of a terminus can be a few hundred
+ * metres apart on a loop, and only the two ends are compared, so nothing in between is
+ * allowed to shift the answer.
+ */
+function isReturnJourney(outbound, inbound) {
+  if (outbound.length < 2 || inbound.length < 2) return false;
+  return (
+    metresBetween(outbound[0], inbound[inbound.length - 1]) <= 800 &&
+    metresBetween(outbound[outbound.length - 1], inbound[0]) <= 800
+  );
+}
+
 async function buildGmb() {
   console.log("GMB: TD routes-fares GeoJSON (one Point per route-stop)");
   const geo = await cachedDownload(TD_GMB);
   const seen = new Map();
   const routes = new Map();
+  /** Ordered stops per variant, kept only to work out which way each variant runs. */
+  const sequences = new Map();
 
   for (const feature of geo.features) {
     const p = feature.properties;
@@ -240,9 +274,61 @@ async function buildGmb() {
         dest: terminusNames(p.locEndNameE, p.locEndNameC, p.locEndNameS),
       });
     }
+    const sequence = sequences.get(key) ?? [];
+    sequence.push({ seq: Number(p.stopSeq) || 0, lat, lng });
+    sequences.set(key, sequence);
   }
 
-  console.log(`  ${seen.size} unique stops, ${routes.size} route variants`);
+  /*
+   * Which way does each variant run?
+   *
+   * `route_seq` is not a service variant — it is the direction: 1 runs one way, 2 runs back,
+   * and both rows are labelled with the same termini, because TD names the *route*, not the
+   * bound. Left at that, the build marked everything "O" and the de-duplication step then
+   * folded each route's return trip into its outbound trip, so half of every two-way minibus
+   * route could not be opened at all.
+   *
+   * The stop sequence settles it: compare the ends. A variant that runs the same journey
+   * backwards is direction "I" and gets its termini the right way round; anything else (a
+   * genuinely different service under the same number) keeps its own names.
+   */
+  const byRoute = new Map();
+  for (const route of routes.values()) {
+    const list = byRoute.get(route.routeId) ?? [];
+    list.push(route);
+    byRoute.set(route.routeId, list);
+  }
+
+  let returnDirections = 0;
+  for (const list of byRoute.values()) {
+    if (list.length < 2) {
+      list[0].dir = "O";
+      continue;
+    }
+    // Oldest sequence first: it is the one whose termini are already the right way round.
+    list.sort((a, b) => a.routeSeq - b.routeSeq);
+    const outbound = [...(sequences.get(`${list[0].routeId}:${list[0].routeSeq}`) ?? [])].sort(
+      (a, b) => a.seq - b.seq,
+    );
+    for (const route of list) {
+      const stops = [...(sequences.get(`${route.routeId}:${route.routeSeq}`) ?? [])].sort(
+        (a, b) => a.seq - b.seq,
+      );
+      if (route !== list[0] && isReturnJourney(outbound, stops)) {
+        route.dir = "I";
+        const orig = route.orig;
+        route.orig = route.dest;
+        route.dest = orig;
+        returnDirections += 1;
+      } else {
+        route.dir = "O";
+      }
+    }
+  }
+
+  console.log(
+    `  ${seen.size} unique stops, ${routes.size} route variants (${returnDirections} return directions)`,
+  );
   return { stops: [...seen.values()], routes: [...routes.values()] };
 }
 
@@ -375,7 +461,12 @@ async function buildRouteCatalogue() {
 function dedupeRoutes(routes) {
   const seen = new Map();
   for (const r of routes) {
-    const key = [r.o, r.code, r.dir, r.st ?? "", r.dest[0] ?? ""].join("\u0000");
+    // Minibus routes are identified by (routeId, routeSeq): several services can share a
+    // number, a terminus pair and now even a direction, and folding them away made whole
+    // journeys unreachable. For everyone else the number, bound, service type and
+    // destination still identify a row.
+    const identity = r.rid ? `${r.rid}:${r.rseq ?? ""}` : "";
+    const key = [r.o, r.code, r.dir, r.st ?? "", r.dest[0] ?? "", identity].join("\u0000");
     const prev = seen.get(key);
     if (!prev) {
       seen.set(key, r);
@@ -390,16 +481,15 @@ function dedupeRoutes(routes) {
 /**
  * Green minibus catalogue.
  *
- * The minibus feed gives no bound and no terminus at the origin end — routeSeq numbers a
- * *variant*, not a direction — so every entry is marked "O" and the UI simply does not
- * claim a direction for minibuses. `rid`/`rseq` are kept because a route's stop sequence
- * can only be fetched with them, and roughly a quarter of variants do not publish them.
+ * `routeSeq` is the direction (`buildGmb` works out which way each variant runs from its
+ * stop sequence), so a two-way minibus route is two rows that can be told apart. `rid`/`rseq`
+ * are kept because a route's stop sequence can only be fetched with them.
  */
 function gmbCatalogue(gmbRoutes) {
   return gmbRoutes.map((r) => ({
     o: "GMB",
     code: r.code,
-    dir: "O",
+    dir: r.dir ?? "O",
     rid: r.routeId,
     rseq: r.routeSeq,
     orig: r.orig ?? ["", "", ""],
@@ -437,7 +527,14 @@ async function main() {
     const body = JSON.stringify(out);
     await writeFile(OUT_FILE, body);
 
-    const routes = dedupeRoutes([...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)]);
+    // KMB and Citybus rows are kept as they are: only the minibus half of the catalogue
+    // changed, and re-fetching two route lists to throw them away again is both slower and
+    // another way for the build to fail.
+    const existingRoutes = JSON.parse(await readFile(ROUTES_FILE, "utf8")).routes;
+    const routes = dedupeRoutes([
+      ...existingRoutes.filter((r) => r.o !== "GMB"),
+      ...gmbCatalogue(gmbRoutes),
+    ]);
     const routesBody = JSON.stringify({ version: 1, generatedAt: new Date().toISOString(), routes });
     await writeFile(ROUTES_FILE, routesBody);
 

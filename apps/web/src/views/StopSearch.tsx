@@ -334,8 +334,16 @@ function RouteRow({
           {/* A special variant is a selectable row of its own, not the same row twice. */}
           {isSpecialVariant(entry) && <SpecialTag text={variantLabel(entry)} />}
         </p>
-        <p className="mt-0.5 truncate text-[11px] text-faint">
-          {[OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}
+        {/*
+          A minibus row is labelled where it starts as well as where it ends. Numbers are
+          shared — two different operators run a 69X to Cyberport, one of them via Wah Fu
+          Estate — so the destination alone can appear twice and the origin is the only
+          thing telling the two journeys apart.
+        */}
+        <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
+          {entry.operator === "GMB"
+            ? ["Minibus", `from ${displayName(entry.origin.en || entry.origin.tc) || "—"}`].join(" · ")
+            : [OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}
         </p>
       </div>
       <Arrow />

@@ -151,24 +151,22 @@ export function RouteView({
             the second one; every operator gets the first.
           */}
           <div className="mt-2 space-y-2">
-            {entry.operator !== "GMB" && (
-              <ToggleGroup label="Direction">
-                <TogglePill
-                  active={entry.direction === "O"}
-                  disabled={!directions.O}
-                  onClick={() => directions.O && onSwitchDirection(directions.O)}
-                >
-                  Outbound
-                </TogglePill>
-                <TogglePill
-                  active={entry.direction === "I"}
-                  disabled={!directions.I}
-                  onClick={() => directions.I && onSwitchDirection(directions.I)}
-                >
-                  Inbound
-                </TogglePill>
-              </ToggleGroup>
-            )}
+            <ToggleGroup label="Direction">
+              <TogglePill
+                active={entry.direction === "O"}
+                disabled={!directions.O}
+                onClick={() => directions.O && onSwitchDirection(directions.O)}
+              >
+                Outbound
+              </TogglePill>
+              <TogglePill
+                active={entry.direction === "I"}
+                disabled={!directions.I}
+                onClick={() => directions.I && onSwitchDirection(directions.I)}
+              >
+                Inbound
+              </TogglePill>
+            </ToggleGroup>
 
             {variants.length > 1 && (
               <ToggleGroup label="Service variant">
