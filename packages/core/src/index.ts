@@ -26,6 +26,14 @@ export {
 } from "./normalize.js";
 
 export {
+  isCurrentEntry,
+  isSpecialVariant,
+  oppositeDirection,
+  routeVariants,
+  variantLabel,
+} from "./variants.js";
+
+export {
   isJointGroup,
   isJointRoute,
   jointGroups,

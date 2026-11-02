@@ -1,7 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import type { RouteEntry, StopInfo } from "@hkbus/core";
+import { isCurrentEntry, isSpecialVariant, variantLabel, type RouteEntry, type StopInfo } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import { directionLabel, displayName, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
+import {
+  directionLabel,
+  displayName,
+  distanceLabel,
+  OPERATOR_NAME,
+  RouteBadge,
+  SpecialTag,
+  stopLabel,
+} from "../ui.js";
 import { fetchRouteStops } from "../data/routes.js";
 import type { StopIndex } from "../data/stopIndex.js";
 
@@ -22,16 +30,21 @@ export function RouteView({
   index,
   origin,
   alternate,
+  variants,
   onBack,
   onSwitchDirection,
+  onSwitchVariant,
   onOpenStop,
 }: {
   entry: RouteEntry;
   index: StopIndex;
   origin: { lat: number; lng: number };
   alternate: RouteEntry | null;
+  /** Every published variant of this line, ordinary service first. */
+  variants: RouteEntry[];
   onBack: () => void;
   onSwitchDirection: (next: RouteEntry) => void;
+  onSwitchVariant: (next: RouteEntry) => void;
   onOpenStop: (stop: StopInfo) => void;
 }) {
   const key = [
@@ -86,6 +99,7 @@ export function RouteView({
             <span className="rounded-full border border-border bg-raised px-2.5 py-1 text-[11px] font-semibold text-muted">
               {[OPERATOR_NAME[entry.operator], directionWord].filter(Boolean).join(" · ")}
             </span>
+            {isSpecialVariant(entry) && <SpecialTag text={variantLabel(entry)} />}
             {alternate && directionWord && (
               <button
                 type="button"
@@ -96,6 +110,39 @@ export function RouteView({
               </button>
             )}
           </div>
+
+          {/*
+            KMB publishes some numbers under more than one service_type, each with its own
+            stop sequence. They are the same line to a rider, so they belong here as a
+            switch rather than as several unrelated rows in the search list.
+          */}
+          {variants.length > 1 && (
+            <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Service variant">
+              {variants.map((variant) => {
+                const current = isCurrentEntry(variant, entry);
+                return (
+                  <button
+                    key={`${variant.serviceType ?? 0}:${variant.routeSeq ?? 0}`}
+                    type="button"
+                    aria-pressed={current}
+                    onClick={() => !current && onSwitchVariant(variant)}
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      current
+                        ? "border-special bg-special-soft text-special"
+                        : "border-border bg-raised text-muted hover:bg-sunken"
+                    }`}
+                  >
+                    {isSpecialVariant(variant) && (
+                      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
+                        <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+                      </svg>
+                    )}
+                    {variantLabel(variant)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </Card>
 
