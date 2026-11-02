@@ -4,7 +4,9 @@ import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from 
 import {
   displayName,
   distanceLabel,
+  etaDescription,
   etaDisplay,
+  LiveSignal,
   OperatorBadge,
   RouteBadge,
   routeLabel,
@@ -145,8 +147,14 @@ export function StopsView({
                     <p className="truncate text-xs text-faint">{displayName(stopName)}</p>
                   </div>
                   <span className="shrink-0 text-right">
-                    <span className={`num block text-[15px] font-semibold leading-none ${tone.text}`}>
-                      {pinLoading ? "…" : display.primary}
+                    <span
+                      className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}
+                    >
+                      {!pinLoading && display.tone === "live" && <LiveSignal />}
+                      <span className="num" aria-hidden="true">
+                        {pinLoading ? "…" : display.primary}
+                      </span>
+                      {!pinLoading && <span className="sr-only">{etaDescription(display)}</span>}
                     </span>
                     {!pinLoading && display.secondary && (
                       <span className={`num mt-1 block text-[11px] ${tone.sub}`}>{display.secondary}</span>

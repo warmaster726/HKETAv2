@@ -78,3 +78,61 @@ export function sortArrivals(list: readonly Arrival[]): Arrival[] {
     return a.etaSeq - b.etaSeq;
   });
 }
+
+
+/**
+ * Is this departure a *special* one rather than the plain all-day service?
+ *
+ * Two things make a departure special, and both are the operator's own words:
+ *
+ *  - KMB publishes a `service_type` other than 1 for short-workings and special
+ *    departures, and the app merges those rows with the regular service by terminus, so
+ *    without this flag a short-working is indistinguishable from a normal bus;
+ *  - a remark such as "only operates on Mondays to Fridays", "departs from …" or
+ *    "special departure" marks a bus that runs to a different pattern.
+ *
+ * A timetable-derived ("scheduled") time is *not* special: the two are independent, and
+ * the UI shows them as such.
+ */
+export function isSpecialDeparture(arrival: {
+  service: ServiceRef;
+  remark?: { en: string; tc: string; sc: string | null } | null;
+}): boolean {
+  if (arrival.service.kind === "kmb" && arrival.service.serviceType !== 1) return true;
+  const remark = arrival.remark?.en ?? "";
+  return /special|additional departure|departs? from|only operates|final|last bus|school|peak-only/i.test(
+    remark,
+  );
+}
+
+
+/**
+ * The departures that are genuinely special, in the sense a rider cares about.
+ *
+ * KMB publishes some routes twice: once under `service_type` 1 and once under 2, with the
+ * identical times, because the route itself is a short-working variant of a longer one. The
+ * same bus therefore arrives twice in the feed, and flagging it "special" would put a badge
+ * on a bus that is in fact the only bus there is.
+ *
+ * So a special departure counts only when no normal departure of the same route is
+ * published at the same moment — which is exactly the case where the bus a rider is about
+ * to catch is the special one.
+ */
+export function specialDepartures<T extends {
+  service: ServiceRef;
+  etaIso: string | null;
+  remark?: { en: string; tc: string; sc: string | null } | null;
+}>(arrivals: readonly T[]): T[] {
+  const normalTimes = new Set(
+    arrivals
+      .filter((a) => a.etaIso && !isSpecialDeparture(a))
+      .map((a) => `${a.service.kind === "gmb" ? a.service.routeCode : a.service.route}|${a.etaIso}`),
+  );
+
+  return arrivals.filter((a) => {
+    if (!isSpecialDeparture(a)) return false;
+    if (!a.etaIso) return true;
+    const key = `${a.service.kind === "gmb" ? a.service.routeCode : a.service.route}|${a.etaIso}`;
+    return !normalTimes.has(key);
+  });
+}

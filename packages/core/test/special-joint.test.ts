@@ -1,0 +1,324 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  isJointGroup,
+  specialDepartures,
+  isJointRoute,
+  isSpecialDeparture,
+  jointGroups,
+  jointOperatorsForRoute,
+  operatedByRemark,
+  sameJointLine,
+  terminusCompatible,
+  type LocalizedNames,
+  type ServiceRef,
+} from "../src/index.js";
+
+const names = (en: string): LocalizedNames => ({ en, tc: en, sc: null });
+
+const kmb = (route: string, direction: "I" | "O" = "O", serviceType = 1): ServiceRef => ({
+  kind: "kmb",
+  operator: "KMB",
+  route,
+  direction,
+  serviceType,
+});
+
+const ctb = (route: string, direction: "I" | "O" = "O"): ServiceRef => ({
+  kind: "ctb",
+  operator: "CTB",
+  route,
+  direction,
+});
+
+/** LWB rides on the KMB feed, so its service kind is "kmb" with the LWB operator. */
+const lwb = (route: string, direction: "I" | "O" = "O"): ServiceRef => ({
+  kind: "kmb",
+  operator: "LWB",
+  route,
+  direction,
+  serviceType: 1,
+});
+
+const gmb = (routeCode: string, routeId: number, routeSeq: number): ServiceRef => ({
+  kind: "gmb",
+  operator: "GMB",
+  region: "HKI",
+  routeCode,
+  routeId,
+  routeSeq,
+});
+
+describe("isSpecialDeparture", () => {
+  it("flags KMB short-workings through service_type", () => {
+    assert.equal(isSpecialDeparture({ service: kmb("5C", "O", 2) }), true);
+    assert.equal(isSpecialDeparture({ service: kmb("5C", "O", 1) }), false);
+    assert.equal(isSpecialDeparture({ service: kmb("5C") }), false);
+  });
+
+  it("does not treat Citybus or minibus rows as special by default", () => {
+    assert.equal(isSpecialDeparture({ service: ctb("102") }), false);
+    assert.equal(isSpecialDeparture({ service: gmb("54", 2001234, 1) }), false);
+  });
+
+  it("flags the operator's own special remarks, including the final bus", () => {
+    assert.equal(isSpecialDeparture({ service: kmb("N21"), remark: names("Final Bus") }), true);
+    assert.equal(isSpecialDeparture({ service: kmb("N21"), remark: names("Last Bus") }), true);
+    assert.equal(isSpecialDeparture({ service: kmb("70"), remark: names("Special Departure") }), true);
+    assert.equal(
+      isSpecialDeparture({ service: ctb("25A"), remark: names("Only operates on Mondays to Fridays") }),
+      true,
+    );
+    assert.equal(
+      isSpecialDeparture({ service: ctb("25A"), remark: names("Departs from Central (Exchange Square)") }),
+      true,
+    );
+  });
+
+  it("leaves ordinary remarks and empty remarks alone", () => {
+    assert.equal(isSpecialDeparture({ service: kmb("1A"), remark: names("Scheduled Bus") }), false);
+    assert.equal(isSpecialDeparture({ service: kmb("1A"), remark: names("") }), false);
+    assert.equal(isSpecialDeparture({ service: kmb("1A"), remark: null }), false);
+    assert.equal(isSpecialDeparture({ service: kmb("1A") }), false);
+  });
+
+  it("is independent of whether the time is live or from the timetable", () => {
+    // The two questions are separate: a special departure can be predicted or timetabled,
+    // and a normal departure can be either too.
+    const special = { service: kmb("5C", "O", 2) };
+    const normal = { service: kmb("5C", "O", 1) };
+    assert.equal(isSpecialDeparture(special), true);
+    assert.equal(isSpecialDeparture(normal), false);
+  });
+});
+
+describe("specialDepartures", () => {
+  const at = (iso: string, serviceType: number, remark = "") => ({
+    service: kmb("5C", "O", serviceType),
+    etaIso: iso,
+    remark: remark ? names(remark) : null,
+  });
+
+  it("does not flag the same bus re-published under a variant code", () => {
+    // 5C is published twice with identical times at this stop: once as the normal service
+    // and once as service_type 2. There is only one bus, so nothing is special.
+    const rows = [at("2026-11-02T09:29:54+08:00", 1), at("2026-11-02T09:29:54+08:00", 2)];
+    assert.deepEqual(specialDepartures(rows), []);
+  });
+
+  it("flags a special departure that has no normal counterpart", () => {
+    const rows = [
+      at("2026-11-02T09:29:54+08:00", 1),
+      at("2026-11-02T10:07:50+08:00", 2),
+      at("2026-11-02T11:00:00+08:00", 2),
+    ];
+    assert.deepEqual(
+      specialDepartures(rows).map((r) => r.etaIso),
+      ["2026-11-02T10:07:50+08:00", "2026-11-02T11:00:00+08:00"],
+    );
+  });
+
+  it("keeps a final bus marked even when it has no time yet", () => {
+    const rows = [{ service: kmb("N21"), etaIso: null, remark: names("Final Bus") }];
+    assert.equal(specialDepartures(rows).length, 1);
+  });
+
+  it("does not compare across operators, so a partner's bus does not clear a flag", () => {
+    // The two companies' rows are separate services even on a joint route; only the same
+    // route code is compared, and only to suppress a duplicate of the same bus.
+    const rows = [
+      { service: ctb("102"), etaIso: "2026-11-02T09:30:00+08:00", remark: names("KMB Cycle") },
+      at("2026-11-02T09:30:00+08:00", 1),
+    ];
+    assert.deepEqual(specialDepartures(rows), []);
+  });
+});
+
+describe("terminusCompatible", () => {
+  it("matches the same terminus written the same way, ignoring case", () => {
+    assert.equal(terminusCompatible(names("Mei Foo"), names("MEI FOO")), true);
+  });
+
+  it("matches across the operators' abbreviations", () => {
+    // Real pairs from the two catalogues.
+    assert.equal(terminusCompatible(names("Sham Shui Po (Yen Chow St)"), names("Sham Shui Po (Yen Chow Street)")), true);
+    assert.equal(terminusCompatible(names("Kennedy Town (Belcher Bay)"), names("KENNEDY TOWN (BELCHER BAY)")), true);
+  });
+
+  it("matches when one name nests the other inside a district", () => {
+    assert.equal(terminusCompatible(names("Sham Shui Po (Pak Tin Estate)"), names("Pak Tin Estate")), true);
+    assert.equal(terminusCompatible(names("Cheung Sha Wan (So Uk Estate)"), names("So Uk Estate")), true);
+    assert.equal(terminusCompatible(names("Kowloon City Ferry"), names("Kowloon City Ferry Pier")), true);
+  });
+
+  it("matches a bare district against a named point in it, as containment", () => {
+    // Citybus writes "Wan Chai" for routes KMB calls "WAN CHAI (FLEMING ROAD)", so this has
+    // to be tolerated here — but `sameJointLine` only trusts it for routes already known to
+    // be jointly operated.
+    assert.equal(terminusCompatible(names("Wan Chai (Fleming Road)"), names("Wan Chai")), true);
+    assert.equal(terminusCompatible(names("Central (Exchange Square)"), names("Central")), true);
+  });
+
+  it("never matches different places, or a missing name", () => {
+    assert.equal(terminusCompatible(names("Mei Foo"), names("Shau Kei Wan")), false);
+    assert.equal(terminusCompatible(names("Mei Foo"), null), false);
+    assert.equal(terminusCompatible(null, names("Mei Foo")), false);
+  });
+});
+
+describe("sameJointLine", () => {
+  it("joins the same number and terminus across companies", () => {
+    assert.equal(
+      sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("102"), destination: names("Mei Foo") }),
+      true,
+    );
+  });
+
+  it("joins across the companies' independent bound codes", () => {
+    // KMB and Citybus number the two directions of a joint route differently, so the
+    // same physical bus can be "outbound" for one and "inbound" for the other.
+    assert.equal(
+      sameJointLine(
+        { service: kmb("102", "O"), destination: names("Mei Foo") },
+        { service: ctb("102", "I"), destination: names("Mei Foo") },
+      ),
+      true,
+    );
+  });
+
+  it("keeps different numbers and different termini apart", () => {
+    assert.equal(
+      sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("112"), destination: names("Mei Foo") }),
+      false,
+    );
+    assert.equal(
+      sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("102"), destination: names("Kennedy Town") }),
+      false,
+    );
+  });
+
+  it("does not trust containment for a route it does not know to be joint", () => {
+    // Route "8" is not in the joint table, so a bare district name is not enough to marry
+    // two different services together.
+    assert.equal(
+      sameJointLine(
+        { service: kmb("8"), destination: names("Central (Exchange Square)") },
+        { service: ctb("8"), destination: names("Central") },
+      ),
+      false,
+    );
+  });
+
+  it("still joins a known joint route across the operators' spellings", () => {
+    assert.equal(
+      sameJointLine(
+        { service: kmb("104"), destination: names("Sham Shui Po (Pak Tin Estate)") },
+        { service: ctb("104"), destination: names("Pak Tin Estate") },
+      ),
+      true,
+    );
+  });
+
+  it("never joins two rows from the same company, or anything with a minibus", () => {
+    assert.equal(
+      sameJointLine({ service: kmb("5C"), destination: names("Star Ferry") }, { service: kmb("5C"), destination: names("Star Ferry") }),
+      false,
+    );
+    assert.equal(
+      sameJointLine({ service: gmb("54", 2001234, 1), destination: names("Kwun Tong") }, { service: kmb("54"), destination: names("Kwun Tong") }),
+      false,
+    );
+  });
+});
+
+describe("jointOperatorsForRoute", () => {
+  it("knows the routes both companies publish", () => {
+    for (const code of ["102", "104", "112", "118", "904", "N171"]) {
+      assert.equal(isJointRoute(code), true, code);
+      assert.deepEqual(jointOperatorsForRoute(code), ["KMB", "CTB"]);
+    }
+  });
+
+  it("leaves single-company routes, minibuses and nonsense alone", () => {
+    assert.deepEqual(jointOperatorsForRoute("5C"), []);
+    assert.deepEqual(jointOperatorsForRoute("A21"), []);
+    assert.deepEqual(jointOperatorsForRoute(""), []);
+    assert.deepEqual(jointOperatorsForRoute(null), []);
+  });
+});
+
+describe("operatedByRemark", () => {
+  it("reads the company out of a joint line's remark", () => {
+    assert.equal(operatedByRemark(names("KMB Cycle")), "KMB");
+    assert.equal(operatedByRemark(names("CTB Cycle")), "CTB");
+    assert.equal(operatedByRemark(names("Citybus journey")), "CTB");
+  });
+
+  it("says nothing for ordinary remarks", () => {
+    assert.equal(operatedByRemark(names("Final Bus")), null);
+    assert.equal(operatedByRemark(names("")), null);
+    assert.equal(operatedByRemark(null), null);
+  });
+});
+
+describe("jointGroups", () => {
+  type Row = { id: string; service: ServiceRef; destination: LocalizedNames | null };
+
+  const row = (id: string, service: ServiceRef, dest: string | null): Row => ({
+    id,
+    service,
+    destination: dest === null ? null : names(dest),
+  });
+
+  it("groups the two companies of a cross-harbour route and reports it as joint", () => {
+    const rows = [
+      row("a", kmb("102", "I"), "Shau Kei Wan"),
+      row("b", ctb("102", "I"), "Shau Kei Wan"),
+    ];
+    const groups = jointGroups(rows);
+    assert.equal(groups.length, 1);
+    assert.equal(groups[0]!.length, 2);
+    assert.equal(isJointGroup(groups[0]!), true);
+  });
+
+  it("does not call two rows from the same company joint", () => {
+    const rows = [
+      row("a", kmb("5C", "O", 1), "Star Ferry"),
+      row("b", kmb("5C", "O", 2), "Star Ferry"),
+    ];
+    const groups = jointGroups(rows);
+    assert.equal(groups.length, 2);
+    assert.ok(groups.every((g) => !isJointGroup(g)));
+  });
+
+  it("keeps unrelated rows as singletons and preserves order", () => {
+    const rows = [
+      row("a", kmb("102"), "Shau Kei Wan"),
+      row("b", ctb("102"), "Shau Kei Wan"),
+      row("c", kmb("8"), "Wan Chai"),
+    ];
+    const groups = jointGroups(rows);
+    assert.deepEqual(
+      groups.map((g) => g.map((r) => r.id)),
+      [["a", "b"], ["c"]],
+    );
+  });
+
+  it("keeps joint KMB–LWB pairs together", () => {
+    const rows = [row("a", kmb("B1"), "Shenzhen Bay"), row("b", lwb("B1"), "Shenzhen Bay")];
+    const groups = jointGroups(rows);
+    assert.equal(groups.length, 1);
+    assert.equal(isJointGroup(groups[0]!), true);
+  });
+
+  it("leaves minibus rows out of pairing entirely", () => {
+    const rows = [
+      row("a", gmb("54", 2001234, 1), "Kwun Tong"),
+      row("b", gmb("54", 2001234, 2), "Kwun Tong"),
+      row("c", kmb("54"), "Kwun Tong"),
+    ];
+    const groups = jointGroups(rows);
+    assert.equal(groups.length, 3);
+    assert.ok(groups.every((g) => g.length === 1 && !isJointGroup(g)));
+  });
+});
