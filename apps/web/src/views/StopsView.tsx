@@ -7,6 +7,7 @@ import {
   etaDescription,
   etaDisplay,
   LiveSignal,
+  runnerOf,
   OperatorBadge,
   RouteBadge,
   routeLabel,
@@ -141,8 +142,13 @@ export function StopsView({
                     <span className="w-16 shrink-0" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[14px] font-semibold">
-                      {line ? displayName(line.destination?.en || line.destination?.tc) : "—"}
+                    <p className="flex items-center gap-1.5 text-[14px] font-semibold">
+                      <span className="min-w-0 truncate">
+                        {line ? displayName(line.destination?.en || line.destination?.tc) : "—"}
+                      </span>
+                      {line && line.operators.length > 1 && line.arrivals[0] && (
+                        <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
+                      )}
                     </p>
                     <p className="truncate text-xs text-faint">{displayName(stopName)}</p>
                   </div>

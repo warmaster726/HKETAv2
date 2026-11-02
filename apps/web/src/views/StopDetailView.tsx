@@ -13,9 +13,9 @@ import {
   etaDisplay,
   arrivalServiceType,
   arrivalServiceTypes,
+  runnerOf,
   specialDepartures,
   LiveSignal,
-  operatedByRemark,
   operatorNames,
   SpecialTag,
   OperatorBadge,
@@ -238,6 +238,8 @@ function LineRow({
           <div className="min-w-0 flex-1">
             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
               <span className="min-w-0 truncate">{displayName(line.destination?.en || line.destination?.tc)}</span>
+              {/* On a joint route the rider needs to know whose bus the next one is. */}
+              {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
               {special && <SpecialTag text={specialText} />}
             </p>
             <p className="mt-0.5 truncate text-[11px] text-faint">
@@ -432,8 +434,10 @@ function DepartureRow({
   const tone = toneClasses(display.tone);
   const ordinal = ["Next", "Then", "3rd", "4th", "5th"][index] ?? `${index + 1}th`;
   const scheduled = arrival.state === "scheduled";
-  const runner = operatedByRemark(arrival.remark);
-  const partner = runner && lineOperator && runner !== lineOperator ? runner : null;
+  // On a jointly operated route every departure names its own company, because the row
+  // above it names two.
+  const runner = runnerOf(arrival);
+  const showRunner = lineOperator !== null;
 
   return (
     <li className="flex items-center gap-3 text-[13px]">
@@ -447,7 +451,7 @@ function DepartureRow({
         </span>
         <span className="sr-only">{etaDescription(display)}</span>
         {special && <SpecialTag text={sentenceCase(remarkTag(arrival))} />}
-        {partner && <OperatorBadge operator={partner} compact />}
+        {showRunner && <OperatorBadge operator={runner} compact />}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
         {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}

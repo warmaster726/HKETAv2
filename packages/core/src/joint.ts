@@ -143,6 +143,21 @@ export function operatedByRemark(remark: LocalizedNames | null | undefined): Ope
   return null;
 }
 
+/**
+ * Which company actually runs this departure.
+ *
+ * A row in a jointly operated route's list comes from one company's feed, but the feed
+ * knows when the bus itself belongs to the partner — Citybus marks KMB's buses
+ * "KMB Cycle". Where that remark exists it wins; otherwise the feed's own operator is the
+ * operator of the bus, because each company publishes its own vehicles.
+ */
+export function runnerOf(arrival: {
+  service: { operator: Operator };
+  remark?: LocalizedNames | null;
+}): Operator {
+  return operatedByRemark(arrival.remark) ?? arrival.service.operator;
+}
+
 /** Operators in the order their first arrival appears, for labelling a joint row. */
 export function orderedOperators(operators: readonly Operator[]): Operator[] {
   return [...new Set(operators)];

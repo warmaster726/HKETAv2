@@ -45,6 +45,7 @@ export {
   normalizeTerminus,
   operatedByRemark,
   orderedOperators,
+  runnerOf,
   sameJointLine,
   terminusCompatible,
 } from "./joint.js";

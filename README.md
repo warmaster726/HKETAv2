@@ -110,9 +110,14 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
   **yellow, a clock time, and never counted down**. There is no label, no legend copy and no
   word anywhere that separates them — the glyph and the colour are the whole message. (Screen
   readers still get the distinction in the accessible name.)
-- **Jointly operated lines say so.** Cross-harbour numbers are run by KMB and Citybus
-  together, and each company publishes its own row; the app merges them into **one row with
-  both names** (`Citybus + KMB`) and a two-colour stripe on the route badge. 75 routes are
+- **Jointly operated lines say so — per bus.** Cross-harbour numbers are run by KMB and
+  Citybus together, and each company publishes its own row; the app merges them into **one
+  row with both names** (`KMB + CTB`) and a two-colour stripe on the route badge. Because
+  the two companies run alternating buses, the row carries a compact badge for **the
+  company running the next bus**, and every departure in the expanded list names its own
+  operator (Sunway Gardens: KMB 14:21, Citybus 14:22, 14:30, 14:38 — exactly the two feeds'
+  rows). Where Citybus labels a bus as KMB's (`KMB Cycle` remark), the KMB badge follows
+  the bus rather than the feed. 75 routes are
   known to be joint from the operators' own catalogues, so the label is right even at a pole
   where only one company picks up.
 - **Special departures are marked.** Short-workings and added departures (KMB
@@ -142,6 +147,7 @@ header, with PNG icons for apple-touch and the web app manifest.
 | Theme = CSS variables only | Zero `dark:` variants in components; new components are theme-correct by default, and the same tokens can be handed to a native widget later. |
 | Scheduled times shown, never disguised | The feeds mix GPS-derived predictions with timetable-derived times (KMB 原定班次, GMB 未開出). Hiding them made a stop look emptier than it is, so they are always listed — as `state: "scheduled"`, in yellow, with a clock time and no countdown. |
 | Time state is a glyph and a colour, not a word | Green + signal glyph = a live prediction; yellow = the timetable. Both were labelled before, which put "Scheduled" on half the rows and read as an excuse. One legend row now *demonstrates* the pair (`⚡ 5 min` / `12:45`) instead of describing it, and `etaDescription()` keeps the words for assistive tech, where colour cannot carry anything. |
+| A departure's company comes from the bus, not the row | A joint row is built from two feeds; each arrival already carries its own operator, and Citybus's "KMB Cycle" remark says when the bus is the partner's. The badge is therefore derived per departure (`runnerOf`), never copied down from the row — which is how the expanded list can show KMB 14:21 above three Citybus times at the same stop. |
 | Joint routes merge, but only on evidence | KMB and Citybus publish cross-harbour numbers separately, so they looked like two different buses at the same minute. Rows merge only when the number matches and the termini are the same place — compared through the operators' own spellings (`SHAM SHUI PO (PAK TIN ESTATE)` = `Pak Tin Estate`), never by distance. Fuzzy containment is trusted only for the 75 routes the catalogues agree on; elsewhere it must match word for word, so route 8 to "Central" and route 8 to "Central (Exchange Square)" stay apart. That table is generated, not typed: `node_modules/.bin/tsx scripts/joint-routes.mts` reads both catalogues and writes `packages/core/src/data/jointRoutes.ts`. |
 | A joint route's bound is not part of its identity | The two companies number directions independently — KMB's outbound 102 runs to Mei Foo, Citybus's runs to Shau Kei Wan — so keying on the bound split exactly the pairs worth joining. The terminus already encodes the direction. |
 | The line view's switches are controls, not links | They were a text button ("Switch to outbound") and conditional chips, which read as decoration. Both are now segmented toggles with `aria-pressed`, present on every bus route — a control you can only find on 51 of 2,970 routes is a control nobody finds. |
