@@ -26,6 +26,8 @@ import { gmbResolver, type StopIndex } from "./stopIndex.js";
 export interface LineGroup {
   key: string;
   service: ServiceRef;
+  /** GMB only: the operator's name for this variant ("Busy Hour"), when it has one. */
+  description: LocalizedNames | null;
   operator: Operator;
   /**
    * The exact pole this line was published at. At a busy kerb one operator runs several
@@ -83,6 +85,7 @@ function groupArrivals(arrivals: Arrival[]): LineGroup[] {
       operator: first.service.operator,
       stop: first.stop,
       destination: first.destination.en || first.destination.tc ? first.destination : null,
+      description: first.routeDescription ?? null,
       arrivals: sorted,
       state: bestState(sorted),
       operators: [first.service.operator],
@@ -101,7 +104,12 @@ function mergeKeyOf(line: LineGroup): string {
   const direction = "direction" in line.service ? line.service.direction : String(line.service.routeSeq);
   const route = line.service.kind === "gmb" ? (line.service.routeCode ?? "") : line.service.route;
   const dest = (line.destination?.en || line.destination?.tc || "").toUpperCase();
-  return `${line.operator}|${route}|${direction}|${dest}`;
+  // A minibus number can belong to several operators' routes with the *same* terminus — 54
+  // runs Central–Queen Mary Hospital as a normal service, a busy-hour service and a night
+  // service, each under its own route id. Collapsing them because the terminus now reads
+  // the same would hide which one is which, so the route id stays part of the identity.
+  const variant = line.service.kind === "gmb" ? line.service.routeId : "";
+  return `${line.operator}|${route}|${direction}|${dest}|${variant}`;
 }
 
 function mergeDuplicateLines(lines: readonly LineGroup[]): LineGroup[] {
@@ -284,6 +292,7 @@ async function fetchStopLines(
             operator: "CTB" as const,
             stop: { operator: "CTB", stopId: stop.stopId },
             destination: end ? names(end[0], end[1], end[2] || null) : null,
+            description: null,
             arrivals: [],
             state: "no-signal" as const,
             operators: ["CTB" as const],

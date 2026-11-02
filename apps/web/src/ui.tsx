@@ -132,6 +132,21 @@ export function SpecialTag({ text }: { text?: string | null }) {
 }
 
 /**
+ * The operator's own name for a service variant ("Busy Hour", "Special Service").
+ *
+ * Deliberately quiet: it is not a warning and not a departure remark, it is the difference
+ * between two rows that would otherwise read identically — 54 runs Central to Queen Mary
+ * Hospital as a normal service, a busy-hour service and a night service.
+ */
+export function VariantTag({ text }: { text: string }) {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+      {text}
+    </span>
+  );
+}
+
+/**
  * Route codes are printed in capitals on every pole in Hong Kong ("5C", "N21A"), but
  * the minibus feed sometimes emits them in lower case — normalise so the badge column
  * reads as data, not as prose.

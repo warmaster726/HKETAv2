@@ -1,7 +1,7 @@
 import {
+  assembleRouteRows,
   ctbUrls,
   gmbUrls,
-  haversineMeters,
   kmbUrls,
   parseCtbRouteStop,
   parseCtbStopEta,
@@ -9,6 +9,8 @@ import {
   parseGmbStopEta,
   parseKmbRouteEta,
   parseKmbRouteStop,
+  type AssembledRouteRow,
+  type PublishedRouteStop,
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
@@ -17,11 +19,7 @@ import { gmbResolver } from "./stopIndex.js";
 import type { StopIndex } from "./stopIndex.js";
 
 /** One stop on a route, in the order the bus calls there. */
-export interface RouteStopRow {
-  seq: number;
-  stop: StopInfo;
-  distanceM: number;
-}
+export type RouteStopRow = AssembledRouteRow;
 
 /**
  * Resolve a route's stop sequence.
@@ -45,7 +43,7 @@ export async function fetchRouteStops(
 ): Promise<RouteStopsResult> {
   const dir = entry.direction === "O" ? "outbound" : "inbound";
 
-  let rows: Array<{ stopId: string; seq: number }>;
+  let rows: PublishedRouteStop[];
 
   switch (entry.operator) {
     case "KMB":
@@ -73,24 +71,19 @@ export async function fetchRouteStops(
       // feed cannot be queried for them at all — that is a "no data", not an error.
       if (entry.routeId == null || entry.routeSeq == null) return { rows: [], published: 0 };
       const payload = await getJson(gmbUrls.routeStop(entry.routeId, entry.routeSeq), signal);
-      rows = parseGmbRouteStop(payload).map((r) => ({ stopId: String(r.stopId), seq: r.seq }));
+      // The minibus feed names every call, which is the only handle on a stop the local
+      // directory does not know about.
+      rows = parseGmbRouteStop(payload).map((r) => ({
+        stopId: String(r.stopId),
+        seq: r.seq,
+        name: r.name,
+      }));
       break;
     }
   }
 
   const published = rows.length;
-  const seen = new Set<string>();
-  const out: RouteStopRow[] = [];
-  for (const row of rows.sort((a, b) => a.seq - b.seq)) {
-    const key = `${entry.operator}:${row.stopId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const stop = index.byKey.get(key);
-    // A stop id the directory has never seen (new stop since the last index build)
-    // is skipped rather than rendered as a blank row.
-    if (!stop) continue;
-    out.push({ seq: row.seq, stop, distanceM: haversineMeters(origin, stop) });
-  }
+  const out = assembleRouteRows(entry.operator, rows, (key) => index.byKey.get(key), origin);
   return { rows: out, published };
 }
 

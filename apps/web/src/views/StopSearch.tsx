@@ -365,7 +365,15 @@ function RouteRow({
         */}
         <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
           {entry.operator === "GMB"
-            ? ["Minibus", `from ${displayName(entry.origin.en || entry.origin.tc) || "—"}`].join(" · ")
+            ? [
+                "Minibus",
+                // The operator's own name for the variant, when it is not a normal run:
+                // 54's busy-hour and night services end at the same place as its ordinary one.
+                entry.description ? displayName(entry.description.en || entry.description.tc) : "",
+                `from ${displayName(entry.origin.en || entry.origin.tc) || "—"}`,
+              ]
+                .filter(Boolean)
+                .join(" · ")
             : [OPERATOR_NAME[entry.operator], directionLabel(entry)].filter(Boolean).join(" · ")}
         </p>
       </div>
