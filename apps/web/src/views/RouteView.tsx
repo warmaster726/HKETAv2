@@ -1,8 +1,16 @@
+import { Fragment } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { isCurrentEntry, isSpecialVariant, variantLabel, type RouteEntry, type StopInfo } from "@hkbus/core";
+import {
+  isCurrentEntry,
+  isSpecialVariant,
+  traceDeparture,
+  variantLabel,
+  type RouteEntry,
+  type StopInfo,
+} from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import { displayName, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
-import { fetchRouteStops } from "../data/routes.js";
+import { clockOf, displayName, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
+import { fetchRouteStops, fetchRouteTimeline } from "../data/routes.js";
 import type { StopIndex } from "../data/stopIndex.js";
 
 /** One group of switches: a segmented control drawn with theme tokens. */
@@ -70,16 +78,30 @@ function entryCode(entry: RouteEntry): string {
  * lists the actual stop sequence with how far each stop is from you — the way you would
  * read the route map on the pole, but filtered to what is walkable.
  */
+/** The departure a rider tapped at a stop, carried into the line view. */
+export interface DepartureAnchor {
+  /** `OPERATOR:stopId` of the stop it was tapped at. */
+  stopKey: string;
+  /** Its position on the route, when the feed gave one. */
+  seq: number | null;
+  /** The departure's own time, epoch milliseconds. */
+  atMs: number;
+  /** Which bus of the three at that stop it was, for the label ("2nd"). */
+  ordinal: string;
+}
+
 export function RouteView({
   entry,
   index,
   origin,
   variants,
   directions,
+  anchor,
   onBack,
   onSwitchDirection,
   onSwitchVariant,
   onOpenStop,
+  onClearAnchor,
 }: {
   entry: RouteEntry;
   index: StopIndex;
@@ -92,6 +114,9 @@ export function RouteView({
   onSwitchDirection: (next: RouteEntry) => void;
   onSwitchVariant: (next: RouteEntry) => void;
   onOpenStop: (stop: StopInfo) => void;
+  /** Present when the view was opened by tapping one departure at a stop. */
+  anchor?: DepartureAnchor | null;
+  onClearAnchor?: () => void;
 }) {
   const key = [
     entry.operator,
@@ -108,6 +133,67 @@ export function RouteView({
   });
   const rows = data?.rows ?? [];
   const published = data?.published ?? 0;
+
+  /*
+   * Following one bus down the route.
+   *
+   * The rider tapped a departure; what they want to know is when that same bus reaches the
+   * rest of the stops. No operator publishes a vehicle id, so this asks every stop for its
+   * own predictions (one call for KMB, one per stop for the others, cached) and lets
+   * `traceDeparture` pick the one that fits the chain — see packages/core/src/timeline.ts.
+   */
+  /*
+   * Which stop of *this* list the tap was at.
+   *
+   * The stop it tapped is the authority, not the number the feed sent with the arrival: the
+   * ETA feed and the route-stop list number a route differently when a stop is missing from
+   * the directory (Citybus 7 at Central Ferry: ETA says seq 1, the list says 2), and on a
+   * jointly operated route the two companies number their own directions in opposite ways.
+   * The tapped stop's key is the one identifier both sides agree on.
+   */
+  const anchorSeq = anchor
+    ? (rows.find((row) => `${row.stop.operator}:${row.stop.stopId}` === anchor.stopKey)?.seq ?? anchor.seq)
+    : null;
+
+  const timeline = useQuery({
+    queryKey: ["route-timeline", key, anchorSeq],
+    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal),
+    enabled: Boolean(anchor) && rows.length > 0,
+    staleTime: 15_000,
+    // The bus is moving; a rider watching this screen should see the chain move with it.
+    refetchInterval: 25_000,
+  });
+
+  const traced = new Map<number, { atMs: number | null; state: string }>();
+  if (anchor && anchorSeq !== null && timeline.data) {
+    const predictions = rows.map((row) => ({
+      seq: row.seq,
+      times: timeline.data.byStop.get(`${row.stop.operator}:${row.stop.stopId}`) ?? [],
+    }));
+    for (const stop of traceDeparture(predictions, anchorSeq, anchor.atMs)) {
+      traced.set(stop.seq, { atMs: stop.atMs, state: stop.state });
+    }
+  }
+  /*
+   * Where the operator stops predicting.
+   *
+   * The feeds list only the next two or three buses per stop, which for a long route is about
+   * twenty-five minutes of insight. Past that the bus is simply beyond what anyone has
+   * published yet, so those rows get a single dividing line instead of twenty dashes.
+   */
+  const tracedSeqs = rows.filter((row) => traced.get(row.seq)?.atMs != null).map((row) => row.seq);
+  const firstTraced = tracedSeqs.length > 0 ? Math.min(...tracedSeqs) : null;
+  const lastTraced = tracedSeqs.length > 0 ? Math.max(...tracedSeqs) : null;
+  const earlierUnknown = anchor && firstTraced !== null && (rows[0]?.seq ?? 0) < firstTraced;
+
+  /** Past the ends of what the operator publishes, where the divider speaks instead of a dash. */
+  const beyondPrediction = (seq: number) =>
+    (lastTraced !== null && seq > lastTraced) || (firstTraced !== null && seq < firstTraced);
+
+  const anchorLabel = anchor ? clockOf(new Date(anchor.atMs).toISOString()) : "";
+  const anchorName = anchor
+    ? (rows.find((row) => `${row.stop.operator}:${row.stop.stopId}` === anchor.stopKey)?.stop.name ?? null)
+    : null;
 
   return (
     <div className="space-y-4">
@@ -188,10 +274,43 @@ export function RouteView({
         </div>
       </Card>
 
+      {anchor && (
+        <Card>
+          <div className="flex items-start gap-3 p-4">
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-semibold">
+                Following the <span className="num">{anchorLabel}</span> departure
+                {anchorName ? ` from ${stopLabel(anchorName)}` : ""}
+              </p>
+              <p className="mt-1 text-[11px] leading-snug text-muted">
+                Each stop shows when <em>this bus</em> is predicted to reach it, from the
+                operator’s own predictions. A dash means no time is listed for it there — it is
+                not a guess.
+              </p>
+            </div>
+            {onClearAnchor && (
+              <button
+                type="button"
+                onClick={onClearAnchor}
+                className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-accent hover:bg-sunken"
+              >
+                Stop
+              </button>
+            )}
+          </div>
+        </Card>
+      )}
+
       <Card>
         <SectionHeader
           title="Stops on this route"
-          hint={isLoading ? "Loading…" : `${rows.length} stops`}
+          hint={
+            isLoading
+              ? "Loading…"
+              : anchor && timeline.isLoading
+                ? "Tracing…"
+                : `${rows.length} stops`
+          }
         />
 
         {isError && (
@@ -211,23 +330,57 @@ export function RouteView({
         )}
 
         <ul className="divide-y divide-border">
-          {rows.map((row) => (
-            <li key={`${row.stop.operator}:${row.stop.stopId}`}>
+          {earlierUnknown && (
+            <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
+              {OPERATOR_NAME[entry.operator]} lists no time for this bus at the stops before here —
+              open a stop to see the buses it lists now.
+            </li>
+          )}
+          {rows.map((row, position) => (
+            <Fragment key={`${row.stop.operator}:${row.stop.stopId}`}>
+            {anchor &&
+              lastTraced !== null &&
+              row.seq > lastTraced &&
+              (position === 0 || (rows[position - 1]?.seq ?? 0) <= lastTraced) && (
+                <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
+                  {OPERATOR_NAME[entry.operator]} lists no time for this bus at the stops after here
+                  — open a stop to see the buses it lists now.
+                </li>
+              )}
+            <li>
               <button
                 type="button"
                 onClick={() => onOpenStop(row.stop)}
-                className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken"
+                className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken ${
+                  `${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey ? "bg-accent-soft" : ""
+                }`}
               >
                 <span className="num w-6 shrink-0 text-right text-[11px] text-faint">{row.seq}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] font-semibold leading-tight">
                     {stopLabel(row.stop.name)}
                   </p>
-                  <p className="num mt-0.5 text-[11px] text-faint">{distanceLabel(row.distanceM)} away</p>
+                  <p className="num mt-0.5 text-[11px] text-faint">
+                    {`${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey
+                      ? "You tapped this stop"
+                      : `${distanceLabel(row.distanceM)} away`}
+                  </p>
                 </div>
+                {anchor && (
+                  <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
+                    {beyondPrediction(row.seq)
+                      ? "" // the divider above already said why
+                      : traced.get(row.seq)?.atMs != null
+                        ? clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())
+                        : timeline.isLoading
+                          ? ""
+                          : "—"}
+                  </span>
+                )}
                 <Chevron />
               </button>
             </li>
+            </Fragment>
           ))}
         </ul>
       </Card>
