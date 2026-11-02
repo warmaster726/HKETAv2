@@ -30,6 +30,7 @@ export {
   arrivalServiceTypes,
   directionChoices,
   isCurrentEntry,
+  dropShadowVariants,
   isSpecialVariant,
   oppositeDirection,
   routeVariants,
