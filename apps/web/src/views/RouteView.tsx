@@ -1,17 +1,62 @@
 import { useQuery } from "@tanstack/react-query";
 import { isCurrentEntry, isSpecialVariant, variantLabel, type RouteEntry, type StopInfo } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import {
-  directionLabel,
-  displayName,
-  distanceLabel,
-  OPERATOR_NAME,
-  RouteBadge,
-  SpecialTag,
-  stopLabel,
-} from "../ui.js";
+import { displayName, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
 import { fetchRouteStops } from "../data/routes.js";
 import type { StopIndex } from "../data/stopIndex.js";
+
+/** One group of switches: a segmented control drawn with theme tokens. */
+function ToggleGroup({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex w-fit items-center gap-0.5 rounded-full border border-border bg-raised p-0.5"
+    >
+      {children}
+    </div>
+  );
+}
+
+/** One switch inside a group. Disabled means "this operator does not run it that way". */
+function TogglePill({
+  active,
+  special = false,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  special?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      disabled={disabled}
+      onClick={onClick}
+      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+        active
+          ? special
+            ? "bg-special-soft text-special"
+            : "bg-accent-soft text-accent"
+          : disabled
+            ? "text-faint/50"
+            : "text-muted hover:bg-sunken"
+      }`}
+    >
+      {special && (
+        <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
+          <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+        </svg>
+      )}
+      {children}
+    </button>
+  );
+}
 
 /** A catalogue row's badge text — route codes are always printed in capitals. */
 function entryCode(entry: RouteEntry): string {
@@ -29,8 +74,8 @@ export function RouteView({
   entry,
   index,
   origin,
-  alternate,
   variants,
+  directions,
   onBack,
   onSwitchDirection,
   onSwitchVariant,
@@ -39,9 +84,10 @@ export function RouteView({
   entry: RouteEntry;
   index: StopIndex;
   origin: { lat: number; lng: number };
-  alternate: RouteEntry | null;
   /** Every published variant of this line, ordinary service first. */
   variants: RouteEntry[];
+  /** The same line in each direction, for the direction switch. */
+  directions: { O: RouteEntry | null; I: RouteEntry | null };
   onBack: () => void;
   onSwitchDirection: (next: RouteEntry) => void;
   onSwitchVariant: (next: RouteEntry) => void;
@@ -62,8 +108,6 @@ export function RouteView({
   });
   const rows = data?.rows ?? [];
   const published = data?.published ?? 0;
-
-  const directionWord = directionLabel(entry);
 
   return (
     <div className="space-y-4">
@@ -95,54 +139,54 @@ export function RouteView({
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-border bg-raised px-2.5 py-1 text-[11px] font-semibold text-muted">
-              {[OPERATOR_NAME[entry.operator], directionWord].filter(Boolean).join(" · ")}
-            </span>
-            {isSpecialVariant(entry) && <SpecialTag text={variantLabel(entry)} />}
-            {alternate && directionWord && (
-              <button
-                type="button"
-                onClick={() => onSwitchDirection(alternate)}
-                className="rounded-full border border-border bg-raised px-2.5 py-1 text-[11px] font-semibold text-accent hover:bg-sunken"
-              >
-                Switch to {alternate.direction === "O" ? "outbound" : "inbound"}
-              </button>
-            )}
-          </div>
+          <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-faint">
+            {[OPERATOR_NAME[entry.operator], isSpecialVariant(entry) ? variantLabel(entry) : ""]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
 
           {/*
-            KMB publishes some numbers under more than one service_type, each with its own
-            stop sequence. They are the same line to a rider, so they belong here as a
-            switch rather than as several unrelated rows in the search list.
+            Two switches, both always present on the line view: which way the bus runs, and
+            which service variant it is. Operators that split a number by service_type get
+            the second one; every operator gets the first.
           */}
-          {variants.length > 1 && (
-            <div className="mt-2 flex flex-wrap items-center gap-1.5" role="group" aria-label="Service variant">
-              {variants.map((variant) => {
-                const current = isCurrentEntry(variant, entry);
-                return (
-                  <button
+          <div className="mt-2 space-y-2">
+            {entry.operator !== "GMB" && (
+              <ToggleGroup label="Direction">
+                <TogglePill
+                  active={entry.direction === "O"}
+                  disabled={!directions.O}
+                  onClick={() => directions.O && onSwitchDirection(directions.O)}
+                >
+                  Outbound
+                </TogglePill>
+                <TogglePill
+                  active={entry.direction === "I"}
+                  disabled={!directions.I}
+                  onClick={() => directions.I && onSwitchDirection(directions.I)}
+                >
+                  Inbound
+                </TogglePill>
+              </ToggleGroup>
+            )}
+
+            {variants.length > 1 && (
+              <ToggleGroup label="Service variant">
+                {variants.map((variant) => (
+                  <TogglePill
                     key={`${variant.serviceType ?? 0}:${variant.routeSeq ?? 0}`}
-                    type="button"
-                    aria-pressed={current}
-                    onClick={() => !current && onSwitchVariant(variant)}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      current
-                        ? "border-special bg-special-soft text-special"
-                        : "border-border bg-raised text-muted hover:bg-sunken"
-                    }`}
+                    active={isCurrentEntry(variant, entry)}
+                    special={isSpecialVariant(variant)}
+                    onClick={() =>
+                      !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
+                    }
                   >
-                    {isSpecialVariant(variant) && (
-                      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
-                        <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
-                      </svg>
-                    )}
                     {variantLabel(variant)}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                  </TogglePill>
+                ))}
+              </ToggleGroup>
+            )}
+          </div>
         </div>
       </Card>
 

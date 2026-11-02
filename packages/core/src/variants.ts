@@ -115,3 +115,48 @@ export function arrivalServiceType(arrival: { service: { kind: string; serviceTy
 export function arrivalServiceTypes(arrivals: readonly { service: { kind: string; serviceType?: number } }[]): number[] {
   return [...new Set(arrivals.map(arrivalServiceType))].sort((a, b) => a - b);
 }
+
+/**
+ * One representative entry per service type published for this line.
+ *
+ * The route screen offers a Standard/Special switch for the *line*, not for one direction
+ * of it, so the switch stays put when the direction changes. Where a variant exists in only
+ * one direction, its representative is the row from that direction — choosing it is what
+ * takes you there.
+ */
+export function variantChoices(routes: readonly RouteEntry[], entry: RouteEntry): RouteEntry[] {
+  const sameLine = routes.filter(
+    (r) =>
+      r.operator === entry.operator &&
+      r.code === entry.code &&
+      (r.routeSeq ?? 0) === (entry.routeSeq ?? 0),
+  );
+  const types = [...new Set(sameLine.map((r) => r.serviceType ?? 1))].sort((a, b) => a - b);
+
+  return types
+    .map(
+      (type) =>
+        sameLine.find((r) => (r.serviceType ?? 1) === type && r.direction === entry.direction) ??
+        sameLine.find((r) => (r.serviceType ?? 1) === type) ??
+        null,
+    )
+    .filter((r): r is RouteEntry => r !== null);
+}
+
+/**
+ * The entries for both directions of the variant on screen.
+ *
+ * A direction that was never published for this variant falls back to the ordinary service
+ * of that direction, so the Outbound/Inbound switch is never a dead end while a bus still
+ * runs that way. A null means the operator runs this line one way only.
+ */
+export function directionChoices(
+  routes: readonly RouteEntry[],
+  entry: RouteEntry,
+): { O: RouteEntry | null; I: RouteEntry | null } {
+  const other = oppositeDirection(routes, entry);
+  const pick = (direction: "O" | "I"): RouteEntry | null =>
+    entry.direction === direction ? entry : other?.direction === direction ? other : null;
+
+  return { O: pick("O"), I: pick("I") };
+}
