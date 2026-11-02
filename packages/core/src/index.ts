@@ -1,3 +1,5 @@
+export { isStale, shortVersion } from "./version.js";
+
 export type {
   Arrival,
   ArrivalState,

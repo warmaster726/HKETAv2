@@ -26,6 +26,7 @@ import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
 import { stopLabel } from "./ui.js";
 import { useNavigationStack } from "./navigation.js";
+import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
@@ -59,10 +60,44 @@ export default function App() {
     pinToFallback,
   } = useAutoLocation(DEFAULT_LOCATION);
   const navigation = useNavigationStack<View>(ROOT);
-  const { view, push, replace, back, canGoBack, previous } = navigation;
+  const { view, push, replace, back, home, canGoBack, previous } = navigation;
   const [query, setQuery] = useState("");
   /** Whether the results panel is showing. The typed text outlives it, on purpose. */
   const [searchOpen, setSearchOpen] = useState(false);
+
+  /*
+   * Is this page still the build the server is serving?
+   *
+   * Checked once on load and again whenever the app comes back into view — the case that
+   * started this: an installed copy or a long-lived tab kept running an old bundle, so a
+   * shipped change simply never appeared. `/version.json` is fetched with `cache: no-store`,
+   * so the answer cannot itself be a stale copy.
+   */
+  const [newVersion, setNewVersion] = useState<string | null>(null);
+  useEffect(() => {
+    const running = runningVersion();
+    let cancelled = false;
+    let lastCheck = 0;
+    const check = async () => {
+      lastCheck = Date.now();
+      const published = await publishedVersion();
+      if (cancelled || !published) return;
+      if (isStale(running, published)) setNewVersion(published);
+    };
+    void check();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastCheck < 60_000) return;
+      void check();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, []);
 
   // One ticker drives every countdown so all visible numbers agree.
   const [now, setNow] = useState(() => Date.now());
@@ -296,6 +331,21 @@ export default function App() {
     back();
   }, [searchOpen, back]);
 
+  /**
+   * Home: the nearby list, with the box emptied.
+   *
+   * Different from back, which walks the reader through every screen they passed and keeps
+   * the search they typed. Tapping the title is the "start over" gesture, so it does both at
+   * once — and closing the panel here is deliberate: the results belong to a search that no
+   * longer exists.
+   */
+  const goHome = useCallback(() => {
+    setQuery("");
+    setSearchOpen(false);
+    home();
+    window.scrollTo({ top: 0 });
+  }, [home]);
+
   const swipe = useSwipeBack(canGoBack || searchOpen, goBack);
 
   // Coming back to the list with a search still in the box puts the results back in front of
@@ -336,13 +386,19 @@ export default function App() {
       style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
     >
       <header className="flex items-start justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+        {/* The title is the way home: tap it to drop every screen and the search text. */}
+        <button
+          type="button"
+          onClick={goHome}
+          aria-label="Back to nearby stops and clear the search"
+          className="-m-1 flex items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        >
           <LogoMark size={30} />
           <div>
             <h1 className="text-[22px] font-semibold leading-tight tracking-tight">HK Bus ETA</h1>
             <p className="mt-0.5 text-[13px] text-muted">Real-time arrivals at nearby stops</p>
           </div>
-        </div>
+        </button>
         <ThemeSwitch value={pref} onChange={setPref} />
       </header>
 
@@ -420,11 +476,40 @@ export default function App() {
         />
       )}
 
+      {/* Pinned to the bottom: a prompt below the footer of a long stop list is a prompt
+          nobody sees. */}
+      {newVersion && (
+        <div className="fixed inset-x-0 bottom-3 z-40 mx-auto flex w-[min(34rem,calc(100%-1.5rem))] items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] shadow-lg">
+          <span className="min-w-0 flex-1 leading-snug">
+            A newer version of the app is ready.
+          </span>
+          <button
+            type="button"
+            onClick={() => void reloadOntoLatest()}
+            className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-[12px] font-semibold text-white"
+          >
+            Reload
+          </button>
+          <button
+            type="button"
+            onClick={() => setNewVersion(null)}
+            aria-label="Dismiss"
+            className="shrink-0 rounded-lg px-1.5 py-1 text-muted hover:text-text"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
         <p>
           Data from DATA.GOV.HK (KMB, LWB, Citybus, Green Minibus). Unofficial client — arrivals
           are indicative; always check the operator&apos;s own display.
         </p>
+        {/* The build on screen, so "did the update land?" has an answer without devtools. */}
+        {shortVersion(runningVersion()) && (
+          <p className="text-[10px] text-faint">Build {shortVersion(runningVersion())}</p>
+        )}
       </footer>
     </div>
   );

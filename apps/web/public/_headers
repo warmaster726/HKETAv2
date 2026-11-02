@@ -15,6 +15,12 @@
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
+# Which build the server is serving. The app compares this with the bundle it is running to
+# spot a stale installed copy, so it must never be answered from a cache.
+/version.json
+  Cache-Control: no-store
+  Content-Type: application/json; charset=utf-8
+
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
