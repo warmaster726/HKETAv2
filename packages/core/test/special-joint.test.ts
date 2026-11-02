@@ -7,6 +7,7 @@ import {
   isSpecialVariant,
   oppositeDirection,
   routeVariants,
+  runnerOf,
   searchRoutes,
   specialDepartures,
   variantChoices,
@@ -437,5 +438,29 @@ describe("route screen switches", () => {
   it("shows a single switch for a line with no variants", () => {
     const routes = [row("1A", "O"), row("1A", "I")];
     assert.equal(variantChoices(routes, row("1A", "O")).length, 1);
+  });
+});
+
+describe("runnerOf", () => {
+  const arrival = (operator: ServiceRef, remark: string | null = null) => ({
+    service: operator,
+    remark: remark === null ? null : names(remark),
+  });
+
+  it("credits a bus to the company its own feed belongs to", () => {
+    assert.equal(runnerOf(arrival(kmb("102"))), "KMB");
+    assert.equal(runnerOf(arrival(ctb("102"))), "CTB");
+    assert.equal(runnerOf(arrival(lwb("X1"))), "LWB");
+  });
+
+  it("trusts the remark when the feed credits the partner", () => {
+    // Citybus lists KMB's buses on a joint route with this remark.
+    assert.equal(runnerOf(arrival(ctb("102"), "KMB Cycle")), "KMB");
+    assert.equal(runnerOf(arrival(kmb("102"), "CTB Cycle")), "CTB");
+  });
+
+  it("falls back to the feed operator for ordinary remarks", () => {
+    assert.equal(runnerOf(arrival(ctb("102"), "Final Bus")), "CTB");
+    assert.equal(runnerOf(arrival(kmb("102"), "Scheduled Bus")), "KMB");
   });
 });
