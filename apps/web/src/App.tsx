@@ -9,6 +9,7 @@ import {
   searchStops,
   serviceKey,
   warmSearchIndex,
+  type Arrival,
   type RouteEntry,
   type StopCluster,
   type StopInfo,
@@ -21,7 +22,7 @@ import { fetchClusterLines, fetchLineAtStop, type LineGroup } from "./data/lines
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
-import { RouteView } from "./views/RouteView.js";
+import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
@@ -36,7 +37,7 @@ const POLL_MS = 30_000;
 type View =
   | { kind: "stops" }
   | { kind: "stop"; cluster: StopCluster }
-  | { kind: "route"; entry: RouteEntry };
+  | { kind: "route"; entry: RouteEntry; anchor?: DepartureAnchor | null };
 
 export default function App() {
   const { pref, setPref } = useTheme();
@@ -118,6 +119,63 @@ export default function App() {
       loading: pinQueries[i]?.isLoading ?? false,
     };
   });
+
+  /**
+   * Open the line view for a departure the rider tapped at a stop.
+   *
+   * The tapped row already knows which operator runs that bus, which direction it is going
+   * and which service variant it belongs to, so the catalogue entry is looked up rather than
+   * guessed — on a jointly operated route the KMB 20:14 and the Citybus 20:16 are different
+   * buses on different routes, and following the wrong one would send the rider to the wrong
+   * side of the harbour.
+   */
+  const traceDeparture = useCallback(
+    (line: LineGroup, arrival: Arrival, ordinal: string) => {
+      if (!arrival.etaIso) return;
+      const atMs = Date.parse(arrival.etaIso);
+      if (!Number.isFinite(atMs)) return;
+
+      const service = arrival.service;
+      const operator = service.operator;
+      const code = service.kind === "gmb" ? (service.routeCode ?? "") : service.route;
+      const direction = "direction" in service ? service.direction : null;
+
+      const fromCatalogue =
+        routeCatalogue.find(
+          (entry) =>
+            entry.operator === operator &&
+            entry.code.toUpperCase() === code.toUpperCase() &&
+            (direction === null || entry.direction === direction) &&
+            (service.kind === "gmb"
+              ? entry.routeId === service.routeId
+              : entry.serviceType === (service.kind === "kmb" ? service.serviceType : entry.serviceType)),
+        ) ?? null;
+
+      const entry: RouteEntry =
+        fromCatalogue ??
+        {
+          operator,
+          code,
+          direction: (direction ?? "O") as "O" | "I",
+          origin: line.destination ?? { en: "", tc: "", sc: null },
+          destination: arrival.destination,
+          ...(service.kind === "kmb" ? { serviceType: service.serviceType } : {}),
+          ...(service.kind === "gmb" ? { routeId: service.routeId, routeSeq: service.routeSeq } : {}),
+        };
+
+      setView({
+        kind: "route",
+        entry,
+        anchor: {
+          stopKey: `${arrival.stop.operator}:${arrival.stop.stopId}`,
+          seq: arrival.seq,
+          atMs,
+          ordinal,
+        },
+      });
+    },
+    [routeCatalogue],
+  );
 
   /* -------------------------------------------------------------------- search -- */
 
@@ -265,9 +323,16 @@ export default function App() {
           variants={routeVariantList}
           directions={routeDirections}
           onBack={() => setView({ kind: "stops" })}
+          /*
+           * Switching direction or variant drops the traced departure: the bus the rider
+           * tapped runs one way on one service, and reusing its time on another direction
+           * would trace a bus that does not exist.
+           */
           onSwitchDirection={(next) => setView({ kind: "route", entry: next })}
           onSwitchVariant={(next) => setView({ kind: "route", entry: next })}
           onOpenStop={openStopAt}
+          anchor={view.anchor ?? null}
+          onClearAnchor={() => setView({ kind: "route", entry: view.entry, anchor: null })}
         />
       ) : view.kind === "stop" && index ? (
         <StopDetailView
@@ -278,6 +343,7 @@ export default function App() {
           hasPin={(id) => hasPin(id)}
           pinIdFor={(line) => pinIdFor(line, view.cluster)}
           onTogglePin={(line) => void togglePin(line, view.cluster)}
+          onTraceDeparture={traceDeparture}
         />
       ) : (
         <StopsView

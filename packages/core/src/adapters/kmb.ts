@@ -43,6 +43,34 @@ export function parseKmbStopEta(payload: unknown, stopId: string): Arrival[] {
   });
 }
 
+/**
+ * Every stop's predictions for one route, in a single call.
+ *
+ * This is the endpoint that makes "follow this bus down the route" cheap for KMB: rather than
+ * asking each of forty stops in turn, `route-eta/{route}/{service_type}` answers the whole
+ * route — both directions, up to three buses per stop, with `seq` telling you where each
+ * stop sits in the sequence. The rows are the same shape as `stop-eta`, so they parse with
+ * the same schema.
+ */
+export function parseKmbRouteEta(payload: unknown): Array<{
+  direction: "O" | "I";
+  serviceType: number;
+  seq: number;
+  etaIso: string;
+  state: Arrival["state"];
+}> {
+  const parsed = kmbStopEta.parse(payload);
+  return parsed.data
+    .filter((row) => row.eta != null && row.seq != null)
+    .map((row) => ({
+      direction: row.dir,
+      serviceType: row.service_type,
+      seq: row.seq!,
+      etaIso: row.eta!,
+      state: stateFor(row.eta, row.rmk_en),
+    }));
+}
+
 /** Bulk stop directory (~6.8k stops, ~1.2 MB, CORS-enabled). */
 export function parseKmbStops(payload: unknown): StopInfo[] {
   const parsed = kmbStopList.parse(payload);
@@ -75,4 +103,7 @@ export const kmbUrls = {
     `${KMB_BASE}/route-stop/${route}/${dir}/${serviceType}`,
   eta: (stop: string, route: string, serviceType: number) =>
     `${KMB_BASE}/eta/${stop}/${route}/${serviceType}`,
+  /** Whole route in one call: every stop's predictions, both directions. */
+  routeEta: (route: string, serviceType: number) =>
+    `${KMB_BASE}/route-eta/${route}/${serviceType}`,
 };

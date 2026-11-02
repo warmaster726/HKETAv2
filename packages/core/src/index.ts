@@ -75,6 +75,8 @@ export {
   type StopSearchHit,
 } from "./search.js";
 
+export { TRACE_HORIZON_MS, traceDeparture, type StopPredictions, type TracedStop, type TraceState } from "./timeline.js";
+
 export {
   ctbUrls,
   parseCtbRouteStop,
@@ -84,6 +86,7 @@ export {
 export {
   KMB_BASE,
   kmbUrls,
+  parseKmbRouteEta,
   parseKmbRouteStop,
   parseKmbStops,
   parseKmbStopEta,
