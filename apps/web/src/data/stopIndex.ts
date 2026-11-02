@@ -1,6 +1,7 @@
 import {
   names,
   selectNearbyStops,
+  type FareBook,
   type GmbRegion,
   type Operator,
   type RouteEntry,
@@ -227,7 +228,23 @@ const ROUTES_PATH = "/data/routes.index.json";
 
 interface RawRoutes {
   version: number;
+  /** Per (operator, code, direction) boarding fares; see `packages/core/src/fares.ts`. */
+  stopFares?: FareBook;
   routes: RawRoute[];
+}
+
+/**
+ * The fare book, once the catalogue has been read.
+ *
+ * The line view and the stop view both need it, and both already hold the operator, the
+ * number, the direction and the stop id — but they sit on different screens, so it is kept
+ * here rather than threaded through every call site. Empty until the catalogue loads, which
+ * means "no fare to show yet", never "free".
+ */
+let fareBook: FareBook = {};
+
+export function stopFareBook(): FareBook {
+  return fareBook;
 }
 
 /**
@@ -240,8 +257,9 @@ interface RawRoutes {
 export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]> {
   const url = () => `${ROUTES_PATH}?v=${__ROUTES_TAG__}`;
 
-  const expand = (raw: RawRoutes): RouteEntry[] =>
-    raw.routes.map((r) => ({
+  const expand = (raw: RawRoutes): RouteEntry[] => {
+    fareBook = raw.stopFares ?? {};
+    return raw.routes.map((r) => ({
       operator: r.o,
       code: r.code,
       direction: r.dir,
@@ -254,6 +272,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       ...(typeof r.fare === "number" ? { fare: r.fare } : {}),
       ...(r.patterns && r.patterns.length > 0 ? { patterns: r.patterns } : {}),
     }));
+  };
 
   const usable = (raw: RawRoutes | undefined | null): boolean =>
     Boolean(raw && raw.version === ROUTES_VERSION && Array.isArray(raw.routes) && raw.routes.length > 0);
