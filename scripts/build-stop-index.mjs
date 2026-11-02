@@ -363,18 +363,19 @@ async function buildRouteCatalogue() {
 }
 
 /**
- * Collapse variants that read identically in a search result.
+ * Collapse variants that would read identically in a search result.
  *
- * KMB publishes some routes twice (service_type 1 and 2) with the same termini, and GMB
- * lists the same code under several routeSeq values. In a dropdown those rows are
- * indistinguishable duplicates, so only the plain variant (service_type 1, lowest
- * routeSeq) is kept. Keyed on operator + code + direction + destination, so a genuine
- * short-working with a different terminus still gets its own row.
+ * KMB splits some numbers by `service_type` (1 = ordinary, 2+ = short-workings and special
+ * departures) and publishes the special ones with the same terminus. Those are *not*
+ * duplicates: the app labels them and lets a rider pick between them, and each has its own
+ * stop sequence, so every service type is kept. What is still collapsed is a genuine
+ * repeat of the same service: the minibus feed lists one code under several routeSeq
+ * values whose names are identical, and those stay one row (the lowest routeSeq wins).
  */
 function dedupeRoutes(routes) {
   const seen = new Map();
   for (const r of routes) {
-    const key = [r.o, r.code, r.dir, r.dest[0] ?? ""].join("\u0000");
+    const key = [r.o, r.code, r.dir, r.st ?? "", r.dest[0] ?? ""].join("\u0000");
     const prev = seen.get(key);
     if (!prev) {
       seen.set(key, r);
