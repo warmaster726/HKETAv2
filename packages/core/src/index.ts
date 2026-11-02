@@ -28,10 +28,12 @@ export {
 export {
   arrivalServiceType,
   arrivalServiceTypes,
+  directionChoices,
   isCurrentEntry,
   isSpecialVariant,
   oppositeDirection,
   routeVariants,
+  variantChoices,
   variantLabel,
 } from "./variants.js";
 

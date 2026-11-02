@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  directionChoices,
   isCurrentEntry,
   isJointGroup,
   isSpecialVariant,
@@ -8,6 +9,7 @@ import {
   routeVariants,
   searchRoutes,
   specialDepartures,
+  variantChoices,
   variantLabel,
   isJointRoute,
   isSpecialDeparture,
@@ -392,5 +394,48 @@ describe("route variants", () => {
       hits.map((h) => h.entry.serviceType),
       [1, 2],
     );
+  });
+});
+
+describe("route screen switches", () => {
+  const row = (code: string, direction: "O" | "I", serviceType?: number): RouteEntry => ({
+    operator: "KMB",
+    code,
+    direction,
+    origin: names(`origin ${direction}`),
+    destination: names(`dest ${direction}`),
+    serviceType,
+  });
+
+  it("offers both directions of an ordinary line", () => {
+    const routes = [row("1A", "O"), row("1A", "I")];
+    const dirs = directionChoices(routes, row("1A", "O"));
+    assert.equal(dirs.O?.direction, "O");
+    assert.equal(dirs.I?.direction, "I");
+  });
+
+  it("says a direction does not exist rather than inventing one", () => {
+    const dirs = directionChoices([row("HK1", "O", 1)], row("HK1", "O", 1));
+    assert.equal(dirs.O?.direction, "O");
+    assert.equal(dirs.I, null);
+  });
+
+  it("keeps the variant when changing direction, and falls back when it is not published", () => {
+    const routes = [row("3D", "I", 1), row("3D", "I", 2), row("3D", "O", 1)];
+    assert.equal(directionChoices(routes, row("3D", "I", 2)).O?.serviceType, 1);
+    assert.equal(directionChoices(routes, row("3D", "I", 1)).O?.direction, "O");
+  });
+
+  it("lists one switch per variant of the line, current direction first", () => {
+    const routes = [row("3D", "I", 1), row("3D", "I", 2), row("3D", "O", 1)];
+    const choices = variantChoices(routes, row("3D", "I", 1));
+    assert.deepEqual(choices.map((c) => c.serviceType), [1, 2]);
+    // 3D outbound has no special, so the special switch points at the inbound row.
+    assert.equal(variantChoices(routes, row("3D", "O", 1))[1]?.direction, "I");
+  });
+
+  it("shows a single switch for a line with no variants", () => {
+    const routes = [row("1A", "O"), row("1A", "I")];
+    assert.equal(variantChoices(routes, row("1A", "O")).length, 1);
   });
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   clusterNearbyStops,
-  oppositeDirection,
+  directionChoices,
   pinKey,
   routeVariants,
   searchRoutes,
@@ -190,17 +190,17 @@ export default function App() {
     [index],
   );
 
-  // The opposite direction of the same line, preferring the variant being viewed.
-  const alternateDirection = useMemo(() => {
-    if (view.kind !== "route") return null;
-    return oppositeDirection(routeCatalogue, view.entry);
-  }, [view, routeCatalogue]);
-
   // Every published variant of the line on screen — the special departures are selectable
   // here, not only visible as a chip somewhere else.
   const routeVariantList = useMemo(() => {
     if (view.kind !== "route") return [];
     return routeVariants(routeCatalogue, view.entry);
+  }, [view, routeCatalogue]);
+
+  // Both directions of the line, for the direction switch.
+  const routeDirections = useMemo(() => {
+    if (view.kind !== "route") return { O: null, I: null };
+    return directionChoices(routeCatalogue, view.entry);
   }, [view, routeCatalogue]);
 
   const retryIndex = useCallback(() => {
@@ -251,8 +251,8 @@ export default function App() {
           entry={view.entry}
           index={index}
           origin={position}
-          alternate={alternateDirection}
           variants={routeVariantList}
+          directions={routeDirections}
           onBack={() => setView({ kind: "stops" })}
           onSwitchDirection={(next) => setView({ kind: "route", entry: next })}
           onSwitchVariant={(next) => setView({ kind: "route", entry: next })}
