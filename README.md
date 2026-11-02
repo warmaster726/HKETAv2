@@ -74,9 +74,18 @@ npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
   typed. Typing a **place** (`tsim sha tsui`) puts the stops first and the routes to there
   below, so neither answer buries the other. Full keyboard support (↑ ↓ Enter Esc) and
   pointer/touch, with a scrim so the panel reads as a layer.
+- **Every special variant is in the app, and audited.** KMB publishes **288 special
+  departures across 182 route numbers** (`service_type` 2–9: short-workings, racecourse
+  specials, overnight variants), each with its own terminus and stop sequence — 101 outbound
+  alone has four (Kennedy Town, Des Voeux Road Central, Belcher's Street, and a 25-stop
+  short-working that starts at Mok Cheong Street). `npm run audit:variants` compares the
+  shipped catalogue against the live KMB route list and fails the build check if a single
+  variant is missing; the current run reports 0 missing, 0 unreachable, 0 without a
+  published stop list, and writes [docs/variant-audit.md](docs/variant-audit.md).
 - **The line view has two switches, always.** Every franchised-bus route opens with an
   **Outbound / Inbound** toggle, and any route the operator splits by `service_type` adds a
-  **Standard / Special** toggle beneath it: choosing the special variant loads *that*
+  **Standard / Special** toggle beneath it (wrapping to a second row when a number has four
+  variants): choosing the special variant loads *that*
   variant's stop sequence (HK1: 12 stops against the standard 17, 3D: 13 against 17). A
   direction the operator does not run is shown disabled rather than hidden, so "no inbound
   service" is visible information; the variant survives a direction change, and a special
@@ -136,6 +145,8 @@ header, with PNG icons for apple-touch and the web app manifest.
 | Joint routes merge, but only on evidence | KMB and Citybus publish cross-harbour numbers separately, so they looked like two different buses at the same minute. Rows merge only when the number matches and the termini are the same place — compared through the operators' own spellings (`SHAM SHUI PO (PAK TIN ESTATE)` = `Pak Tin Estate`), never by distance. Fuzzy containment is trusted only for the 75 routes the catalogues agree on; elsewhere it must match word for word, so route 8 to "Central" and route 8 to "Central (Exchange Square)" stay apart. That table is generated, not typed: `node_modules/.bin/tsx scripts/joint-routes.mts` reads both catalogues and writes `packages/core/src/data/jointRoutes.ts`. |
 | A joint route's bound is not part of its identity | The two companies number directions independently — KMB's outbound 102 runs to Mei Foo, Citybus's runs to Shau Kei Wan — so keying on the bound split exactly the pairs worth joining. The terminus already encodes the direction. |
 | The line view's switches are controls, not links | They were a text button ("Switch to outbound") and conditional chips, which read as decoration. Both are now segmented toggles with `aria-pressed`, present on every bus route — a control you can only find on 51 of 2,970 routes is a control nobody finds. |
+| The catalogue keeps every service type | The build used to fold rows that matched on operator + code + direction + terminus, which is how 226 of the 288 special departures disappeared before they ever reached the app — 5C's short-working among them. They are not duplicates: each has its own terminus and stop list, and the search and route screens can now tell them apart, so the fold only collapses a genuine repeat (the minibus feed's same-name `routeSeq` variants). |
+| The route catalogue has its own cache tag | Both data files were served under a hash of the *stop* directory, so rebuilding the catalogue changed nothing in the URL and a device kept a 12-hour-old copy — precisely the stale-data failure the tag exists to prevent. `routes.index.json` now hashes itself (`__ROUTES_TAG__`), so a catalogue rebuild is a new URL without re-downloading 3 MB of stops. |
 | A variant is a switch on the line, not a second line | KMB publishes some numbers twice, once per `service_type`, with genuinely different stop sequences (HK1 runs 12 stops as a special departure and 17 as the ordinary service). They are the same number to a rider, so they live behind one Standard/Special switch on the route screen — while the search list still shows each variant, because that is where you *choose* one. |
 | "Special" means the bus is special, not the code | KMB republishes some short-working routes under `service_type` 2 with identical times, so a naive flag badges a bus that is simply the service. A departure is marked only when no normal departure runs at the same minute. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |

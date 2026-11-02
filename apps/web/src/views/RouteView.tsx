@@ -11,7 +11,7 @@ function ToggleGroup({ label, children }: { label: string; children: React.React
     <div
       role="group"
       aria-label={label}
-      className="flex w-fit items-center gap-0.5 rounded-full border border-border bg-raised p-0.5"
+      className="flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-full border border-border bg-raised p-0.5"
     >
       {children}
     </div>
