@@ -84,6 +84,8 @@ export interface RouteEntry {
   /** GMB numeric ids — the only handle its ETA and route-stop APIs accept. */
   routeId?: number;
   routeSeq?: number;
+  /** GMB only: the operator's description of this variant, when it is not the normal run. */
+  description?: LocalizedNames;
 }
 
 export type ArrivalState =
@@ -103,6 +105,12 @@ export interface Arrival {
   etaSeq: number;
   /** Absolute ISO-8601 with +08:00, or null when there is no prediction. */
   etaIso: string | null;
+  /**
+   * The operator's own name for this service variant ("Busy Hour", "Special Service"), when
+   * one was published. Two minibus rows can share a number, a direction and a terminus and
+   * differ only here, so a screen that drops it shows two identical lines.
+   */
+  routeDescription?: LocalizedNames | null;
   destination: LocalizedNames;
   remark: LocalizedNames | null;
   state: ArrivalState;

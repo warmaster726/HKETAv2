@@ -255,6 +255,16 @@ function LineRow({
               <span className={joint ? "font-medium text-muted" : undefined}>
                 {operatorNames(line.operators, joint)}
               </span>
+              {/* Two minibus variants of one number can end at the same place; the
+                  operator's own word for the variant is what tells them apart. It goes on
+                  the second line because on a phone a long one ("Special Service (Omit Yat
+                  Chee Villas)") leaves no room for the destination beside it. */}
+              {line.description && (
+                <span className="font-medium text-special">
+                  {" · "}
+                  {displayName(line.description.en || line.description.tc)}
+                </span>
+              )}
               {firstRemark && (
                 <span className="font-medium text-special"> · {ellipsize(firstRemark)}</span>
               )}

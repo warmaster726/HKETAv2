@@ -7,6 +7,8 @@ export const GMB_BASE = "https://data.etagmb.gov.hk";
 export interface GmbRouteIdentity {
   routeCode: string | null;
   destination: ReturnType<typeof names> | null;
+  /** The operator's own word for this variant, e.g. "Busy Hour". */
+  description?: ReturnType<typeof names> | null;
   region: GmbRegion | null;
 }
 
@@ -43,6 +45,7 @@ export function parseGmbStopEta(
         etaSeq: 1,
         etaIso: null,
         destination: identity?.destination ?? names(null, null, null),
+        routeDescription: identity?.description ?? null,
         remark: null,
         state: "suspended",
         seq: row.stop_seq ?? null,
@@ -61,6 +64,7 @@ export function parseGmbStopEta(
         etaSeq: 1,
         etaIso: null,
         destination: identity?.destination ?? names(null, null, null),
+        routeDescription: identity?.description ?? null,
         remark: null,
         state: "no-signal",
         seq: row.stop_seq ?? null,
@@ -78,6 +82,7 @@ export function parseGmbStopEta(
         etaSeq: e.eta_seq,
         etaIso: e.timestamp ?? null,
         destination: identity?.destination ?? names(null, null, null),
+        routeDescription: identity?.description ?? null,
         remark:
           e.remarks_en || e.remarks_tc
             ? names(e.remarks_en, e.remarks_tc, e.remarks_sc)

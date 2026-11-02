@@ -9,7 +9,7 @@ import {
   type StopInfo,
 } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import { clockOf, displayName, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
+import { clockOf, displayName, VariantTag, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
 import { fetchRouteStops, fetchRouteTimeline } from "../data/routes.js";
 import type { StopIndex } from "../data/stopIndex.js";
 
@@ -228,10 +228,14 @@ export function RouteView({
             </div>
           </div>
 
-          <p className="mt-3 text-[11px] font-semibold uppercase tracking-wider text-faint">
-            {[OPERATOR_NAME[entry.operator], isSpecialVariant(entry) ? variantLabel(entry) : ""]
-              .filter(Boolean)
-              .join(" · ")}
+          <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
+            <span>{OPERATOR_NAME[entry.operator]}</span>
+            {isSpecialVariant(entry) && <span>· {variantLabel(entry)}</span>}
+            {entry.description && (
+              <span className="normal-case tracking-normal">
+                <VariantTag text={displayName(entry.description.en || entry.description.tc)} />
+              </span>
+            )}
           </p>
 
           {/*
@@ -366,7 +370,9 @@ export function RouteView({
                   <p className="num mt-0.5 text-[11px] text-faint">
                     {`${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey
                       ? "You tapped this stop"
-                      : `${distanceLabel(row.distanceM)} away`}
+                      : Number.isFinite(row.distanceM)
+                        ? `${distanceLabel(row.distanceM)} away`
+                        : "distance unavailable"}
                   </p>
                 </div>
                 {anchor && (
