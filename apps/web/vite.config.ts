@@ -200,8 +200,35 @@ const INDEX_TAG = hashOf(DATA_FILE);
  */
 const ROUTES_TAG = hashOf(ROUTES_FILE);
 
+/**
+ * `version.json` — which bundle this deployment is serving.
+ *
+ * Written beside the assets with the entry chunk's own file name. The running page compares
+ * it with the script it is executing, which is how an installed copy or a tab left open for
+ * a day finds out that a newer build exists (see `src/version.ts`).
+ */
+function buildVersionPlugin(): Plugin {
+  let entryFile = "";
+  return {
+    name: "hkbus-build-version",
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type === "chunk" && chunk.isEntry) entryFile = chunk.fileName;
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: JSON.stringify({
+          version: entryFile ? `/${entryFile}` : null,
+          builtAt: new Date().toISOString(),
+        }),
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), stopIndexPlugin(), devRelayPlugin()],
+  plugins: [react(), tailwindcss(), stopIndexPlugin(), buildVersionPlugin(), devRelayPlugin()],
   define: {
     __INDEX_TAG__: JSON.stringify(INDEX_TAG),
     __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),

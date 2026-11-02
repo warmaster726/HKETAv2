@@ -26,6 +26,14 @@ export interface NavigationStack<T> {
   /** Swap the current screen without adding an entry (a toggle, a cleared trace). */
   replace: (view: T) => void;
   back: () => void;
+  /**
+   * Throw the stack away and return to the root screen.
+   *
+   * Different from pressing back several times: back visits every screen on the way, and
+   * leaves the browser's history just as deep, so a later back press would replay them.
+   * This unwinds history too, which is what "home" has to mean.
+   */
+  home: () => void;
 }
 
 export function useNavigationStack<T>(root: T): NavigationStack<T> {
@@ -87,6 +95,24 @@ export function useNavigationStack<T>(root: T): NavigationStack<T> {
     }, 250);
   }, [popOnce]);
 
+  /**
+   * `history.go(-n)` fires one `popstate` per step, and each of those would pop this stack a
+   * second time. Ignore them while a reset is unwinding.
+   */
+  const resettingUntil = useRef(0);
+
+  const home = useCallback(() => {
+    const depth = depthRef.current;
+    setEntries((prev) => [{ view: prev[0]!.view, scrollY: 0 }]);
+    if (depth <= 1) return;
+    resettingUntil.current = Date.now() + 750;
+    try {
+      window.history.go(-(depth - 1));
+    } catch {
+      /* opaque origin — the in-app stack is the only history there is */
+    }
+  }, []);
+
   // Mirror the depth into history so the OS back gesture arrives here, and so a back press
   // that the browser already handled does not pop our stack a second time.
   useEffect(() => {
@@ -105,6 +131,7 @@ export function useNavigationStack<T>(root: T): NavigationStack<T> {
 
   useEffect(() => {
     const onPop = () => {
+      if (Date.now() < resettingUntil.current) return;
       popOnce();
     };
     window.addEventListener("popstate", onPop);
@@ -144,5 +171,6 @@ export function useNavigationStack<T>(root: T): NavigationStack<T> {
     push,
     replace,
     back,
+    home,
   };
 }
