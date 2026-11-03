@@ -10,6 +10,8 @@ export {
 
 export { isStale, shortVersion } from "./version.js";
 
+export { diffPatternStops, patternAtStop } from "./patterns.js";
+
 export type {
   Arrival,
   ArrivalState,

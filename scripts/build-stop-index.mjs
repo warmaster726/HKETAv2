@@ -657,6 +657,58 @@ function citybusVariantRows(rows) {
   }
   const nameOf = (id) => stopName.get(`CTB:${id}`) ?? ["", "", ""];
 
+  /**
+   * How a pattern differs from the ordinary one, in one clause per language.
+   *
+   * Two Citybus patterns of one number often share both termini — 6 runs Central to Stanley
+   * whichever way it goes — and differ only in the middle, where the destination cannot help
+   * and the switcher would otherwise offer two identical pills. The stop that only one of
+   * them calls at is the difference, and it is the same fact the app later uses to decide
+   * which pattern a bus is on, so it is worth printing: "via Tai Hang Road" / "經大坑道".
+   *
+   * Only the first differing stop is named, with a count when there are more. The full
+   * sequences are on the screen already; this is a label, not a stop list.
+   */
+  const patternNote = (primaryIds, ids) => {
+    const inPrimary = new Set(primaryIds);
+    const inVariant = new Set(ids);
+    const extra = ids.filter((id) => !inPrimary.has(id));
+    const missing = primaryIds.filter((id) => !inVariant.has(id));
+    if (extra.length === 0 && missing.length === 0) return null;
+    // A stop name is written for a pole — "Chung Hom Kok Road, Stanley Gap Road" — and half
+    // of it is the street it stands on. The part before the first comma is the part that
+    // names the place, and a leading house number is not a place name either.
+    const name = (id, language) => {
+      const raw = nameOf(id)[language] || nameOf(id)[0] || "";
+      return raw.split(",")[0].replace(/^\d+\s+/, "").trim();
+    };
+    // Naming a place on both sides of the clause would read as a contradiction — 6's two
+    // outbound patterns each add and drop a different pole on Chung Hom Kok Road — so the
+    // first *unshared* name is used, and counts are used when no name is unshared.
+    // A named stop only: an id with no entry in the directory would print "via " and say
+    // nothing at all, which is worse than falling back to a count.
+    const pick = (candidates, avoid, language) =>
+      candidates.find((id) => {
+        const label = name(id, language);
+        return label !== "" && !avoid.has(label);
+      }) ?? null;
+    const clause = (list, other, language, prefix, verb) => {
+      if (list.length === 0) return "";
+      const avoid = new Set(other.map((id) => name(id, language)));
+      const chosen = pick(list, avoid, language);
+      if (chosen) return `${prefix}${name(chosen, language)}`;
+      return `${verb[language]}${list.length} ${["stop", "個站", "个站"][language]}${list.length === 1 ? "" : ["s", "", ""][language]}`;
+    };
+    const text = (language) => {
+      const via = clause(extra, missing, language, ["via ", "經", "经"][language], ["via ", "經", "经"]);
+      const not = clause(missing, extra, language, ["not via ", "不經", "不经"][language], ["skips ", "", ""]);
+      const joiner = [" · ", "，", "，"][language];
+      return [via, not].filter(Boolean).join(joiner);
+    };
+    const note = [text(0), text(1), text(2)];
+    return note[0] ? note : null;
+  };
+
   const primaryByKey = new Map();
   for (const row of rows) {
     if (row.o !== "CTB") continue;
@@ -668,12 +720,32 @@ function citybusVariantRows(rows) {
     const primary = primaryByKey.get(key);
     if (!primary || list.length < 2) continue;
     const [code, dir] = key.split("|");
+    const primaryIds = list[0].ids;
+
+    /*
+     * The kerbs that belong to exactly one of this number's patterns.
+     *
+     * Not "stops the ordinary service skips": 6's two outbound patterns add the same seven
+     * stops around Stanley Gap Road and differ in what they leave out, so against the ordinary
+     * service they look identical. Against each other — and against every other published
+     * pattern of the number — each has kerbs the others do not call at, and one of those is
+     * proof of which journey a bus seen there is running.
+     */
+    const callers = new Map();
+    for (const section of list) {
+      for (const id of new Set(section.ids)) callers.set(id, (callers.get(id) ?? 0) + 1);
+    }
 
     list.slice(1).forEach((section, index) => {
       const first = section.ids[0];
       const last = section.ids[section.ids.length - 1];
       if (!first || !last) return;
+      // The page sometimes prints the same table twice. Two rows with one stop list are one
+      // journey, and a pill that leads nowhere is worse than no pill.
+      if (list.slice(0, index + 1).some((other) => other.ids.join() === section.ids.join())) return;
       const fares = section.f.filter((fare) => Number.isFinite(fare) && fare > 0);
+      const note = patternNote(primaryIds, section.ids);
+      const onlyStops = section.ids.filter((id) => callers.get(id) === 1);
       extra.push({
         o: "CTB",
         code,
@@ -684,6 +756,10 @@ function citybusVariantRows(rows) {
         dest: nameOf(last),
         v: index + 1,
         stops: section.ids,
+        // The kerbs that make this a different journey, kept as evidence rather than as
+        // something to display: a departure answering for one of them is on this pattern.
+        ...(onlyStops.length > 0 ? { onlyStops } : {}),
+        ...(note ? { desc: note } : {}),
         ...(fares.length > 0 ? { fare: Math.max(...fares) } : {}),
       });
     });

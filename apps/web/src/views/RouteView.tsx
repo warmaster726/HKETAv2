@@ -345,6 +345,20 @@ export function RouteView({
           </p>
 
           {/*
+            What this pattern is, in the operator's terms.
+            
+            Two Citybus patterns of one number can share both termini and differ only in the
+            middle, which no destination and no pill can express. The build names the stop
+            where they part company, so the rider who picked the second pill can see what it
+            bought: "via Wilson Trail · not via Chung Hom Kok Fire Station".
+          */}
+          {entry.operator === "CTB" && entry.variant !== undefined && entry.description && (
+            <p className="mt-1.5 text-[11.5px] leading-snug text-faint">
+              This pattern: {displayName(entry.description.en || entry.description.tc)}
+            </p>
+          )}
+
+          {/*
             Two switches, both always present on the line view: which way the bus runs, and
             which service variant it is. Operators that split a number by service_type get
             the second one; every operator gets the first.
