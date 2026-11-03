@@ -1,9 +1,11 @@
 import {
+  expandRouteRow,
   names,
   selectNearbyStops,
   type FareBook,
   type GmbRegion,
   type Operator,
+  type RawRouteRow,
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
@@ -35,31 +37,12 @@ export interface GmbRouteVariant {
   desc?: [string, string, string];
 }
 
-/** One catalogue row: (operator, code, direction), as stored in routes.index.json. */
-interface RawRoute {
-  o: Operator;
-  code: string;
-  dir: "O" | "I";
-  orig: [string, string, string];
-  dest: [string, string, string];
-  /** KMB service_type. */
-  st?: number;
-  /** GMB numeric ids. */
-  rid?: number;
-  rseq?: number;
-  /** GMB only: the operator's description of a non-normal variant. */
-  desc?: [string, string, string];
-  /** The published full fare in HKD, when there is one. */
-  fare?: number;
-  /** Citybus only: which published stop list this row is, when a number runs more than one. */
-  v?: number;
-  /** Citybus only: the baked stop sequence for a variant, in call order. */
-  stops?: string[];
-  /** Citybus: the kerbs only this pattern of the number calls at. */
-  onlyStops?: string[];
-  /** Citybus only: the operator's description of each pattern run in this direction. */
-  patterns?: Array<{ note: string; fare?: number }>;
-}
+/*
+ * One catalogue row — (operator, code, direction) — is described by `RawRouteRow` in
+ * `@hkbus/core`, next to the table that translates it. It used to be described here too, in
+ * a second copy that had to be kept in step with a third hand-written object literal, which
+ * is where `onlyStops` went missing.
+ */
 
 export interface CtbRoute {
   code: string;
@@ -236,7 +219,7 @@ interface RawRoutes {
   version: number;
   /** Per (operator, code, direction) boarding fares; see `packages/core/src/fares.ts`. */
   stopFares?: FareBook;
-  routes: RawRoute[];
+  routes: RawRouteRow[];
 }
 
 /**
@@ -265,24 +248,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
 
   const expand = (raw: RawRoutes): RouteEntry[] => {
     fareBook = raw.stopFares ?? {};
-    return raw.routes.map((r) => ({
-      operator: r.o,
-      code: r.code,
-      direction: r.dir,
-      origin: names(r.orig[0], r.orig[1], r.orig[2] || null),
-      destination: names(r.dest[0], r.dest[1], r.dest[2] || null),
-      serviceType: r.st,
-      routeId: r.rid,
-      routeSeq: r.rseq,
-      ...(r.desc ? { description: names(r.desc[0], r.desc[1], r.desc[2] || null) } : {}),
-      ...(typeof r.fare === "number" ? { fare: r.fare } : {}),
-      ...(r.patterns && r.patterns.length > 0 ? { patterns: r.patterns } : {}),
-      ...(r.v ? { variant: r.v } : {}),
-      ...(r.stops && r.stops.length > 0 ? { stops: r.stops } : {}),
-      // The kerbs that make this pattern distinct. Without carrying it the app can show a
-      // pattern but never recognise one, which is how "Alternate route" stayed unselectable.
-      ...(r.onlyStops && r.onlyStops.length > 0 ? { onlyStops: r.onlyStops } : {}),
-    }));
+    return raw.routes.map(expandRouteRow);
   };
 
   const usable = (raw: RawRoutes | undefined | null): boolean =>
