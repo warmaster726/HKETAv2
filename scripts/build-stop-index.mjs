@@ -711,6 +711,47 @@ function operatorVariantSections(sections, feed = {}) {
   return merged;
 }
 
+/* -------------------------------------- the operator's ordinary journeys -- */
+
+/**
+ * The ordinary run of each number, exactly as the operator publishes it.
+ *
+ * The stop list the app shows for a Citybus standard route comes from `rt.data.gov.hk`, and
+ * checked against the operator's own site it is a *superset*: for 112 number-directions the
+ * government list holds 0 stops the operator's does not, and 45 of them hold stops the
+ * operator's ordinary run never calls at — 41A outbound lists 45 where the operator lists 35,
+ * 690 inbound 38 against 28. Those extra kerbs belong to some other pattern of the number, so
+ * a rider reading the standard row is shown stops the standard bus does not serve. Three
+ * directions (12 inbound, 48 inbound, 15C outbound) are published by the operator and absent
+ * from the feed entirely, so those rows had no stop list at all.
+ *
+ * Where the census has the 正常路線 journey for a number and direction, that journey's stops
+ * are therefore written onto the ordinary row, and its per-stop adult fares into the fare
+ * book, so the standard route follows the operator. Numbers without a census row keep the
+ * feed's list: nothing is invented for them.
+ *
+ * Refresh with `npm run variants:ctb -- --all`; `npm run audit:ctb-standard` is the check.
+ */
+function operatorStandardTables() {
+  const out = new Map();
+  if (!existsSync(CTB_VARIANTS_FILE)) return out;
+  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
+  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
+    if (!Array.isArray(journeys)) continue;
+    for (const journey of journeys) {
+      if (journey.dir !== "I" && journey.dir !== "O") continue;
+      if (!/正常/.test(journey.name ?? "")) continue;
+      const ids = journey.stops.map((stop) => stop[0]);
+      if (new Set(ids).size < 2) continue;
+      out.set(`${code}|${journey.dir}`, {
+        ids,
+        f: journey.stops.map((stop) => (Number.isFinite(stop[1]) ? stop[1] : 0)),
+      });
+    }
+  }
+  return out;
+}
+
 /* --------------------------------------------------------- Citybus variants -- */
 
 const FARE_STOPS_FILE_FOR_VARIANTS = join(ROOT, "data", "fare-stops.json");
@@ -807,6 +848,21 @@ function citybusVariantRows(rows) {
   }
 
   const feedTables = raw.ctb ?? {};
+  const standards = operatorStandardTables();
+
+  /*
+   * Attach the operator's ordinary journey before anything else, and not only for the
+   * directions that have variants: a number with no alternate at all — 15C outbound — has no
+   * entry in `sections` either, and reading the census only from there left exactly those
+   * rows without the stop list the operator publishes for them.
+   */
+  for (const [key, table] of standards) {
+    const primary = primaryByKey.get(key);
+    if (primary && !(Array.isArray(primary.stops) && primary.stops.length > 0)) {
+      primary.stops = table.ids;
+    }
+  }
+
   const extra = [];
   for (const [key, list] of Object.entries(sections)) {
     const primary = primaryByKey.get(key);
@@ -818,8 +874,8 @@ function citybusVariantRows(rows) {
      * table at all, and reading `list[0]` as "the ordinary one" then silently deleted the very
      * journey the census was fetched for.
      */
-    const feedIds = feedTables[key]?.ids ?? list[0].ids;
-    const primaryIds = feedIds;
+    const standard = standards.get(key);
+    const primaryIds = standard?.ids ?? feedTables[key]?.ids ?? list[0].ids;
 
     /*
      * The kerbs that belong to exactly one of this number's patterns.
@@ -830,9 +886,18 @@ function citybusVariantRows(rows) {
      * pattern of the number — each has kerbs the others do not call at, and one of those is
      * proof of which journey a bus seen there is running.
      */
+    /*
+     * The ordinary run counts too, and it is counted once even when it is also one of the
+     * tables here: a kerb the ordinary bus calls at is not evidence of any variant, and
+     * leaving the standard list out of this tally would mark such a kerb as belonging to
+     * whichever pattern happened to list it.
+     */
+    const everyPublished = [primaryIds, ...list.map((section) => section.ids)];
+    const patterns = new Map();
+    for (const ids of everyPublished) patterns.set(ids.join(), ids);
     const callers = new Map();
-    for (const section of list) {
-      for (const id of new Set(section.ids)) callers.set(id, (callers.get(id) ?? 0) + 1);
+    for (const ids of patterns.values()) {
+      for (const id of new Set(ids)) callers.set(id, (callers.get(id) ?? 0) + 1);
     }
 
     const primarySet = new Set(primaryIds);
@@ -873,6 +938,9 @@ function citybusVariantRows(rows) {
         o: "CTB",
         code,
         dir,
+        // The operator's own sentence for this journey, kept verbatim and printed in full on
+        // the line screen; `desc` above is the shortened, derived version a pill can hold.
+        ...(section.name ? { note: ["", section.name, ""] } : {}),
         // The variant's own endpoints: a short-working ends where it ends, not where the
         // ordinary service does.
         orig: nameOf(first),
@@ -1039,7 +1107,13 @@ function buildStopFares(routes) {
   // matches: a variant runs stops the ordinary service skips, and those need fares too.
   const sections = operatorVariantSections(raw.ctbSections ?? {});
 
-  for (const source of [raw.kmb ?? {}, raw.ctb ?? {}]) {
+  // The operator's ordinary journeys join the fare tables under the same keys, where they
+  // replace the feed's list for that direction: the prices a rider sees belong to the stops
+  // the row shows, and both now come from the operator.
+  const ctbTables = { ...(raw.ctb ?? {}) };
+  for (const [key, table] of operatorStandardTables()) ctbTables[key] = table;
+
+  for (const source of [raw.kmb ?? {}, ctbTables]) {
     for (const [key, table] of Object.entries(source)) {
       const row = rowByKey.get(key);
       if (!row) continue;
