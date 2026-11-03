@@ -64,3 +64,13 @@ which is the right move after a fare change.
 `npm run audit:ctb-patterns` re-reads every Citybus route page the fare scrape advertised and
 reports the stop tables the catalogue does not carry. It writes nothing; the number at the end
 is the point. See [citybus-patterns.md](citybus-patterns.md) for what it found and why.
+
+Citybus rate-limits unkindly, and a refused page renders empty — which reads exactly like a
+route with nothing to report. The audit therefore counts the pages it could not read, prints
+them, and exits 2 when they are more than a quarter of the total. If you get a suspiciously low
+number, wait and run it again.
+
+The page list it audits is the one the build uses: `ctbPatternPages()` asks
+`routesearch.aspx?routenumber=<code>` for every `(routetype, company)` pair the operator
+advertises, rather than guessing a few. Guessing was the larger loss — 187 of 378 numbers had
+no `routetype` recorded, so their `M|`/`P|`/`S|` tables were never requested.

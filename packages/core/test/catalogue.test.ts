@@ -73,7 +73,7 @@ test("every field the build writes arrives on the entry", { skip }, () => {
   // out of fourteen, and an object that is 92% right reads exactly like an object that is.
   let checked = 0;
   for (const row of rows) {
-    const entry = expandRouteRow(row) as Record<string, unknown>;
+    const entry = expandRouteRow(row) as unknown as Record<string, unknown>;
     for (const [rawKey, entryKey] of Object.entries(FIELD_OF)) {
       const value = row[rawKey];
       if (value === undefined || value === null) continue;
