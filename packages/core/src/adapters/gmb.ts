@@ -1,5 +1,5 @@
 import { gmbStopEta, gmbRouteStop, gmbStop } from "../schemas.js";
-import { names } from "../normalize.js";
+import { arrivalState, names } from "../normalize.js";
 import type { Arrival, GmbRegion, ServiceRef, StopInfo } from "../types.js";
 
 export const GMB_BASE = "https://data.etagmb.gov.hk";
@@ -74,8 +74,6 @@ export function parseGmbStopEta(
     }
 
     for (const e of etas) {
-      // GMB remark "未開出" / "Scheduled" = has not departed yet => timetable based.
-      const scheduled = !!e.remarks_en && /scheduled/i.test(e.remarks_en);
       out.push({
         service,
         stop: { operator: "GMB", stopId },
@@ -87,7 +85,7 @@ export function parseGmbStopEta(
           e.remarks_en || e.remarks_tc
             ? names(e.remarks_en, e.remarks_tc, e.remarks_sc)
             : null,
-        state: e.timestamp ? (scheduled ? "scheduled" : "live") : "no-signal",
+        state: arrivalState(e.timestamp, e.remarks_en),
         seq: row.stop_seq ?? null,
         dataTimestamp: null,
       });

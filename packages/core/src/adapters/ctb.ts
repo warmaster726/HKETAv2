@@ -1,14 +1,8 @@
 import { ctbStopEta, ctbStop, ctbRouteStop } from "../schemas.js";
-import { names } from "../normalize.js";
+import { arrivalState, names } from "../normalize.js";
 import type { Arrival, ServiceRef, StopInfo } from "../types.js";
 
 export const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
-
-function stateFor(eta: string | null | undefined, rmkEn: string | null | undefined): Arrival["state"] {
-  if (!eta) return "no-signal";
-  if (rmkEn && /scheduled/i.test(rmkEn)) return "scheduled";
-  return "live";
-}
 
 /**
  * Citybus ETA is per (stop, route) — there is no bulk "everything at this stop"
@@ -31,7 +25,7 @@ export function parseCtbStopEta(payload: unknown, stopId: string, route: string)
       etaIso: row.eta ?? null,
       destination: names(row.dest_en, row.dest_tc, row.dest_sc),
       remark: row.rmk_en || row.rmk_tc ? names(row.rmk_en, row.rmk_tc, row.rmk_sc) : null,
-      state: stateFor(row.eta, row.rmk_en),
+      state: arrivalState(row.eta, row.rmk_en),
       seq: row.seq ?? null,
       dataTimestamp: row.data_timestamp ?? null,
     };

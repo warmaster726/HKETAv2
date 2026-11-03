@@ -20,7 +20,7 @@ import { gmbResolver } from "./stopIndex.js";
 import type { StopIndex } from "./stopIndex.js";
 
 /** One stop on a route, in the order the bus calls there. */
-export type RouteStopRow = AssembledRouteRow;
+type RouteStopRow = AssembledRouteRow;
 
 /**
  * Resolve a route's stop sequence.
@@ -30,7 +30,7 @@ export type RouteStopRow = AssembledRouteRow;
  * this is where the catalogue entry meets the right adapter. Citybus must go through the
  * relay: its API sends no CORS header.
  */
-export interface RouteStopsResult {
+interface RouteStopsResult {
   rows: RouteStopRow[];
   /** How many stops the operator published, before matching against the directory. */
   published: number;
@@ -98,7 +98,7 @@ export async function fetchRouteStops(
 /* ------------------------------------------------------- following one departure -- */
 
 /** Every prediction the operator publishes for a route, keyed by the stop it belongs to. */
-export interface RouteTimeline {
+interface RouteTimeline {
   /** `OPERATOR:stopId` → predicted arrivals at that stop, in epoch milliseconds. */
   byStop: Map<string, number[]>;
 }

@@ -5,7 +5,6 @@ import {
   poleCodeOf,
   stopNameBase,
   type Arrival,
-  type LocalizedNames,
   type Operator,
 } from "@hkbus/core";
 
@@ -222,6 +221,16 @@ export function VariantTag({ text, maxWidth = "max-w-full" }: { text: string; ma
  * the minibus feed sometimes emits them in lower case — normalise so the badge column
  * reads as data, not as prose.
  */
+/** A catalogue row's badge text — route codes are always printed in capitals. */
+export function entryCode(entry: { code?: string | null }): string {
+  return (entry.code || "").toUpperCase();
+}
+
+/** "$9.3" — every fare in the app is one decimal place and a leading dollar sign. */
+export function money(amount: number): string {
+  return `$${amount.toFixed(1)}`;
+}
+
 export function routeLabel(service: { kind: string; route?: string; routeCode?: string | null }): string {
   const raw = service.kind === "gmb" ? service.routeCode : service.route;
   return raw ? raw.toUpperCase() : "—";
@@ -262,11 +271,6 @@ export function sentenceCase(text: string | null | undefined): string {
 
   const lowered = value.toLowerCase();
   return lowered.charAt(0).toUpperCase() + lowered.slice(1);
-}
-
-export function englishName(n: LocalizedNames | null | undefined): string {
-  if (!n) return "—";
-  return n.en || n.tc || "—";
 }
 
 /**
@@ -406,7 +410,7 @@ export function clockOf(iso: string): string {
   return Number.isNaN(t) ? "—" : hkClock.format(t);
 }
 
-export interface EtaDisplay {
+interface EtaDisplay {
   /** "4 min", "Due", "No prediction", "23:45" (scheduled), "Suspended" */
   primary: string;
   /** Optional supporting line, e.g. the clock time. */
@@ -473,7 +477,7 @@ export function LiveSignal({ className = "" }: { className?: string }) {
 
 /* --------------------------------------------------------------------- tones --- */
 
-export interface ToneClasses {
+interface ToneClasses {
   /** Countdown / primary number. */
   text: string;
   /** Supporting line under it. */
@@ -488,7 +492,7 @@ export interface ToneClasses {
  * no wording. Shape carries the live case so the pair is not colour-only; screen readers
  * get the word through `aria-label` in the components that render these.
  */
-export const TONE_CLASSES: Record<EtaDisplay["tone"], ToneClasses> = {
+const TONE_CLASSES: Record<EtaDisplay["tone"], ToneClasses> = {
   live: { text: "text-live", sub: "text-faint" },
   scheduled: { text: "text-warn", sub: "text-warn" },
   muted: { text: "text-faint", sub: "text-faint" },

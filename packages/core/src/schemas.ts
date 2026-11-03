@@ -21,7 +21,7 @@ const coordinate = z.coerce.number();
 
 /* ------------------------------------------------------------------ KMB / LWB */
 
-export const kmbEnvelope = z
+const kmbEnvelope = z
   .object({
     type: z.string(),
     version: z.string(),
@@ -193,6 +193,3 @@ export const gmbStop = kmbEnvelope.extend({
     .passthrough(),
 });
 
-export type KmbStopEtaPayload = z.infer<typeof kmbStopEta>;
-export type CtbStopEtaPayload = z.infer<typeof ctbStopEta>;
-export type GmbStopEtaPayload = z.infer<typeof gmbStopEta>;

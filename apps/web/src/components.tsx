@@ -88,42 +88,37 @@ export function Chevron({ open = false }: { open?: boolean }) {
   );
 }
 
-export function StarButton({
-  active,
-  onClick,
-  label,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      aria-pressed={active}
-      aria-label={label}
-      title={label}
-      className={`shrink-0 rounded-lg px-1.5 py-1 text-[17px] leading-none transition-colors ${
-        active ? "text-warn" : "text-faint hover:text-text"
-      }`}
-    >
-      {active ? "★" : "☆"}
-    </button>
-  );
-}
-
 /**
- * The one remaining state note. There is deliberately no note for the live/timetable split:
- * that is carried by colour and by the signal glyph, not by words.
+ * The bar above a detail view: one way back, and the place you came from named in full.
+ *
+ * Both detail screens open the same way, so the bar is written once — the two copies had
+ * already drifted apart in padding before this.
  */
-export function StateNote({ state }: { state: string }) {
-  if (state === "no-signal") return <span className="text-faint">No prediction</span>;
-  if (state === "suspended") return <span className="text-danger">Suspended</span>;
-  return null;
+export function BackBar({ label, onBack }: { label: string; onBack: () => void }) {
+  return (
+    <div className="flex items-start gap-2 p-4 pb-0">
+      <button
+        type="button"
+        onClick={onBack}
+        aria-label={`Back to ${label}`}
+        className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
+      >
+        <svg
+          viewBox="0 0 20 20"
+          aria-hidden="true"
+          className="h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M12.5 4.5 7 10l5.5 5.5" />
+        </svg>
+        <span className="max-w-[9.5rem] truncate">{label}</span>
+      </button>
+    </div>
+  );
 }
 
 /**

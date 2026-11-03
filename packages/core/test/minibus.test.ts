@@ -61,7 +61,6 @@ test("a minibus route pairs its directions by routeId, not by sequence number", 
 });
 
 test("switching direction never jumps to another route that shares the number", () => {
-  const outbound = catalogue[0]!;
   const other = catalogue[2]!;
   assert.equal(oppositeDirection(catalogue, other), null, "not a direction of anything we ship");
   assert.equal(oppositeDirection(catalogue, other)?.routeId, undefined);
