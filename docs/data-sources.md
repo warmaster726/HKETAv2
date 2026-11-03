@@ -67,7 +67,9 @@ per number, and the direction comes with the data instead of being inferred.
 `node scripts/probe-ctb-mobile.mjs 6 12 --stops` prints what it finds for given numbers and
 writes nothing. `npm run variants:ctb -- --all` caches the full census under
 `.cache/ctb-mobile/`, and `npm run variants:plan` turns it into a shipping decision — how many
-rows, how many gzipped bytes, and whether that fits the budget — exiting 1 if it does not. See [citybus-mobile-api.md](citybus-mobile-api.md) for the endpoints, the token
+rows, how many gzipped bytes, and whether that fits the budget — exiting 1 if it does not. It
+prices the fare side too: the per-variant tables, and how many stops in them disagree with the
+one-table-per-direction in `data/fare-stops.json`. See [citybus-mobile-api.md](citybus-mobile-api.md) for the endpoints, the token
 format, the measured census and the caveats.
 
 ## Audits

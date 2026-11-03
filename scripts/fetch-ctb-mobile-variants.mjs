@@ -90,17 +90,43 @@ async function variantsOf(lid, code) {
   return [...seen.values()];
 }
 
+/**
+ * The stops of one variant, with what each costs to board there.
+ *
+ * Every row carries its fares in its title: 「1-赤柱監獄, 東頭灣道成人 11.4 小童 5.7 長者 5.7」.
+ * They arrive with the stop list, so a variant's price is not a second request — which is the
+ * whole reason fares are worth thinking about here at all.
+ */
 async function stopsOf(token) {
   const html = await get(`getstopinroute.php?l=0&info=${encodeURIComponent(token)}&cur=0`);
-  const ids = [...html.matchAll(/stopclick1\('(\d{6})'/g)].map((m) => m[1]);
-  return ids.filter((id, i) => i === 0 || id !== ids[i - 1]);
+  const rows = [];
+  for (const match of html.matchAll(/<tr id="slist(\d{6})-(\d+)" title="([^"]*)"/g)) {
+    const title = match[3];
+    const tariff = (label) => {
+      const value = Number(new RegExp(`${label}\\s*([\\d.]+)`).exec(title)?.[1] ?? NaN);
+      return Number.isFinite(value) ? value : null;
+    };
+    rows.push({
+      id: match[1],
+      seq: Number(match[2]),
+      adult: tariff("成人"),
+      child: tariff("小童"),
+      elderly: tariff("長者"),
+    });
+  }
+  return rows;
 }
 
 async function fetchNumber(code) {
   const rows = [];
   for (const lid of await directions(code)) {
     for (const variant of await variantsOf(lid, code)) {
-      rows.push({ key: variant.key, name: variant.name, dir: variant.dir, ids: await stopsOf(variant.token) });
+      rows.push({
+        key: variant.key,
+        name: variant.name,
+        dir: variant.dir,
+        stops: await stopsOf(variant.token),
+      });
     }
   }
   return rows;
