@@ -143,6 +143,63 @@ export function SpecialTag({
 }
 
 /**
+ * A violet sparkle standing in for a label that is already printed in full nearby.
+ *
+ * Inside an open line, the remark is written out as a message above the departure list. The
+ * departure rows below have about 90 px beside the clock, so repeating the sentence there can
+ * only truncate it — "Special Departure via Kowloon Bay Business Area" arrived as "+ Sp" —
+ * and on a joint route the residue printed straight over the operator badge. The mark says
+ * "this departure, not the one above" and keeps the words for anything that reads the name
+ * rather than the screen.
+ */
+export function SpecialMark({ text }: { text?: string | null }) {
+  const label = text || "Special departure";
+  return (
+    <span className="shrink-0 text-special" title={label}>
+      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-3 w-3" fill="currentColor">
+        <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+      </svg>
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+/**
+ * The violet labels of a line, as a row of messages.
+ *
+ * A collapsed row has one pill and about a hundred pixels to spend on it, so an operator
+ * remark arrives cut — "Special trip", "This route only operates on Mon…". Opening the row is
+ * where the whole sentence has to be readable, and a row of separate messages says it better
+ * than one run-on violet paragraph: two remarks are two things, and the boundary between
+ * them should not be a middot.
+ *
+ * Each message wraps rather than truncates. That is the whole point of the panel.
+ */
+export function RemarkMessages({ labels }: { labels: readonly string[] }) {
+  if (labels.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap items-start gap-1.5">
+      {labels.map((label, i) => (
+        <li
+          key={`${i}:${label}`}
+          className="flex max-w-full items-start gap-1 rounded-md bg-special-soft px-1.5 py-1 text-[11px] font-semibold leading-snug text-special"
+        >
+          <svg
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+            className="mt-[3px] h-2.5 w-2.5 shrink-0"
+            fill="currentColor"
+          >
+            <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+          </svg>
+          <span className="min-w-0 break-words">{label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
  * The operator's own name for a service variant ("Busy Hour", "Special Service").
  *
  * Deliberately quiet: it is not a warning and not a departure remark, it is the difference
