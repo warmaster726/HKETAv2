@@ -814,6 +814,15 @@ function buildStopFares(routes) {
 
   /** `${operator}:${code}:${dir}` -> Map(stopId -> fare) */
   const union = new Map();
+  /**
+   * `${operator}:${code}:${dir}` -> Set(stopId) the operator lists but does not price.
+   *
+   * Citybus route pages print a row for every stop, and the ones nobody boards at — the
+   * drop-off-only tail of a route, a stop that only exists for alighting — carry no fare.
+   * Left out of the table they read as "costs the full fare", which is the one thing they
+   * are not, so they are written down separately and the app shows no price there.
+   */
+  const unpriced = new Map();
   let conflicts = 0;
 
   // Every stop list Citybus publishes for a number and direction, not just the one the feed
@@ -839,6 +848,7 @@ function buildStopFares(routes) {
         // First answer wins, which is the lowest service type — the ordinary service.
       });
       union.set(tableKey, stops);
+      if (row.o === "CTB") noteDropOff(tableKey, table);
     }
   }
 
@@ -847,6 +857,7 @@ function buildStopFares(routes) {
     const tableKey = `CTB:${code}:${dir}`;
     const stops = union.get(tableKey) ?? new Map();
     for (const section of sections) {
+      noteDropOff(tableKey, section);
       section.ids.forEach((id, i) => {
         const fare = section.f[i];
         if (!Number.isFinite(fare) || fare <= 0) return;
@@ -858,9 +869,31 @@ function buildStopFares(routes) {
     union.set(tableKey, stops);
   }
 
+  /**
+   * Record the stops at the end of a run that carry no fare.
+   *
+   * Citybus prints a row for every stop of a run and prices the ones you can board at, so
+   * the unpriced stop at the end is the drop-off-only tail: the terminus, sometimes the last
+   * few stops. Only that trailing run counts. A gap at the *start* of the list means the
+   * price list is incomplete, not that the route refuses passengers there — 702 inbound had
+   * eight unpriced stops at its origin — and hiding those would replace a real fare with
+   * nothing, which is the mistake being fixed here.
+   */
+  function noteDropOff(tableKey, list) {
+    let end = list.ids.length - 1;
+    while (end >= 0 && !(Number.isFinite(list.f[end]) && list.f[end] > 0)) end -= 1;
+    if (end >= list.ids.length - 1) return;
+    const zeroes = unpriced.get(tableKey) ?? new Set();
+    for (let i = Math.max(end + 1, 1); i < list.ids.length; i += 1) {
+      if (list.f[i] === 0) zeroes.add(list.ids[i]);
+    }
+    if (zeroes.size > 0) unpriced.set(tableKey, zeroes);
+  }
+
   const out = {};
   let cheap = 0;
   let entries = 0;
+  let noboarded = 0;
   for (const [key, stops] of union) {
     if (stops.size === 0) continue;
     const fares = [...stops.values()];
@@ -871,12 +904,20 @@ function buildStopFares(routes) {
     }
     entries += stops.size;
     cheap += Object.keys(discounted).length;
-    out[key] =
-      Object.keys(discounted).length > 0 ? { full, cheap: discounted } : { full };
+    // Only the stops that ended up with no price at all: one that another pattern of the
+    // same number does price has a real fare and keeps it.
+    const noboard = [...(unpriced.get(key) ?? [])].filter((id) => !stops.has(id)).sort();
+    if (noboard.length > 0) noboarded += noboard.length;
+    out[key] = {
+      full,
+      ...(Object.keys(discounted).length > 0 ? { cheap: discounted } : {}),
+      ...(noboard.length > 0 ? { noboard } : {}),
+    };
   }
   console.log(
     `Stop fares: ${Object.keys(out).length} route directions, ${entries} stops, ` +
-      `${cheap} below the full fare, ${conflicts} disagreements between service types`,
+      `${cheap} below the full fare, ${noboarded} where nobody boards, ` +
+      `${conflicts} disagreements between service types`,
   );
   return out;
 }
