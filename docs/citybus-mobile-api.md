@@ -94,11 +94,11 @@ A variant can be paid for in two currencies, and the exchange rate is worth writ
   a day, 50 subrequests per invocation and 10 ms of CPU. And it puts an undocumented PHP host
   into the request path.
 
-Measured on the 72 numbers that actually have more than one journey, one materialised variant
+Measured on a subset of the numbers that actually have more than one journey, one materialised variant
 row costs about **29 bytes gzipped**:
 
 ```
-census: 72 numbers, 139 number-directions
+census: 381 numbers, 946 journeys, 22,743 stop entries (583 kB, 60.6 kB gzipped)
 admitted: 148 variants (96 new, 52 already carried at 80% overlap; 139 normal, 11 duplicates)
 split: 126 service variants, 22 temporary diversions
 cost if materialised: 38840 B raw, 4230 B gzip = 2.02% of the 209584 B gzip catalogue (budget 5%)
