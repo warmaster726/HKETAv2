@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { boardingFare, type FareBook } from "../src/fares.js";
+
 /**
  * The fare and pattern columns of the route catalogue.
  *
@@ -29,7 +31,7 @@ interface CatalogueRow {
 }
 
 let routes: CatalogueRow[] | null = null;
-let stopFares: Record<string, { full: number; cheap?: Record<string, number> }> = {};
+let stopFares: FareBook = {};
 try {
   const raw = JSON.parse(readFileSync(file, "utf8"));
   routes = raw.routes as CatalogueRow[];
@@ -145,6 +147,37 @@ test("the fare book holds no fare for nothing", { skip }, () => {
     for (const [stopId, fare] of Object.entries(table.cheap ?? {})) {
       assert.ok(Number.isFinite(fare) && fare > 0, `${key} prices ${stopId} at ${fare}`);
       assert.ok(fare < table.full, `${key} lists ${stopId} as a discount at the full fare`);
+    }
+  }
+});
+
+test("a stop nobody boards at has no fare, not the full one", () => {
+  // Citybus prints every stop of a run and prices the ones you can board at, so the last
+  // stop of 1 at Central arrives in the catalogue unpriced. Quoting the full fare there is
+  // a price the rider cannot pay: the bus is dropping off, not picking up.
+  assert.equal(
+    boardingFare({ "CTB:1:O": { full: 4.8, cheap: { A: 3.1 }, noboard: ["Z"] } }, "CTB", "1", "O", "Z"),
+    null,
+  );
+});
+
+test("a stop priced by another pattern of the same number keeps its fare", () => {
+  // 11 outbound runs more than one pattern; a stop the ordinary run skips is still sold to
+  // on the school-day run, and the table is the union of both.
+  const book = { "CTB:11:O": { full: 5.6, cheap: { B: 4.2 }, noboard: ["Z"] } };
+  assert.equal(boardingFare(book, "CTB", "11", "O", "B"), 4.2);
+  assert.equal(boardingFare(book, "CTB", "11", "O", "C"), 5.6, "an unlisted stop costs the full fare");
+});
+
+test("the drop-off list is always at the end of a run", { skip }, () => {
+  // A gap at the start of a list means the price list is incomplete, not that the route
+  // refuses passengers, so only a trailing run is recorded — and only Citybus's, since the
+  // KMB price list names every boarding stop it has.
+  for (const [key, table] of Object.entries(stopFares)) {
+    if (!table.noboard) continue;
+    assert.ok(key.startsWith("CTB:"), `${key} records drop-off stops`);
+    for (const stopId of table.noboard) {
+      assert.equal(table.cheap?.[stopId], undefined, `${key} both prices and refuses ${stopId}`);
     }
   }
 });
