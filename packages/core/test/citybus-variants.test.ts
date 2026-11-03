@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
  * journey, so the build turns each of those into a catalogue row with its stop sequence baked
  * in — the line screen's switch then changes the stops, as it does for KMB.
  */
-import { isCurrentEntry, routeVariants, variantLabel } from "../src/variants.js";
+import { isCurrentEntry, isSpecialVariant, routeVariants, variantLabel } from "../src/variants.js";
 import type { RouteEntry } from "../src/types.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -28,6 +28,7 @@ interface Row {
   v?: number;
   stops?: string[];
   fare?: number;
+  serviceType?: number;
 }
 
 let rows: Row[] | null = null;
@@ -104,6 +105,29 @@ test("no variant repeats its number's own stop list", { skip }, () => {
     if (!primary?.stops) continue; // the ordinary row reads its stops from the feed
     assert.notDeepEqual(primary.stops, variant.stops, `${variant.code} ${variant.dir} is a copy`);
   }
+});
+
+test("a Citybus alternate is marked special the way a KMB special trip is", { skip }, () => {
+  const ctb = all.filter((r) => r.o === "CTB");
+  const alternates = ctb.filter((r) => r.v !== undefined);
+  assert.ok(alternates.length > 20, `expected the alternates, found ${alternates.length}`);
+  for (const row of alternates) {
+    // The same violet sparkle the app puts on a KMB special departure, from the same
+    // predicate: the operator says this bus is not the plain all-day journey, whichever word
+    // it uses for that — KMB's service_type or Citybus's second stop list.
+    assert.equal(isSpecialVariant(entry(row)), true, `${row.code} ${row.dir} v${row.v} is not marked`);
+    assert.equal(variantLabel(entry(row), [entry(row)]), "Alternate route");
+  }
+  for (const row of ctb.filter((r) => r.v === undefined)) {
+    assert.equal(isSpecialVariant(entry(row)), false, `${row.code} ${row.dir} should be the ordinary row`);
+  }
+  // Two alternates of one direction keep their numbers, so no two violet pills read alike.
+  const fifteen = ctb.filter((r) => r.code === "15" && r.dir === "O" && r.v !== undefined);
+  const siblings = fifteen.map(entry);
+  assert.deepEqual(
+    fifteen.map((row) => variantLabel(entry(row), siblings)),
+    fifteen.map((row) => `Alternate ${row.v}`),
+  );
 });
 
 test("a variant carries a fare, and its stops are priced", { skip }, () => {
