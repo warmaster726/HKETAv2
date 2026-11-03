@@ -30,7 +30,6 @@ interface Row {
   fare?: number;
   serviceType?: number;
   desc?: [string, string, string];
-  note?: [string, string, string];
 }
 
 let rows: Row[] | null = null;
@@ -163,21 +162,32 @@ test("the standard row is the operator's own ordinary journey", { skip: skip || 
   assert.ok(checked >= 100, `expected the published standard journeys, checked ${checked}`);
 });
 
-test("an alternate carries the operator's own note, in full", { skip: skip || censusSkip }, () => {
-  const noted = all.filter((r) => r.o === "CTB" && r.v !== undefined && r.note?.[1]);
-  assert.ok(noted.length >= 100, `expected the operator's notes on the alternates, found ${noted.length}`);
+test("the pattern note is English, and names every stop it can", { skip }, () => {
+  const noted = all.filter((r) => r.o === "CTB" && r.v !== undefined && r.desc?.[0]);
+  assert.ok(noted.length > 100, `expected the pattern notes, found ${noted.length}`);
   for (const row of noted) {
-    const note = row.note?.[1] ?? "";
-    // Verbatim, not a summary: the operator's sentence is what the line screen prints, and a
-    // truncated one is the defect this field exists to fix.
-    assert.ok(note.length >= 2, `${row.code} ${row.dir} v${row.v} carries an empty note`);
-    assert.ok(!note.endsWith("…") && !note.endsWith("..."), `${row.code} v${row.v} note is truncated`);
+    // The label a rider reads for a Citybus pattern is English: the row, the pill and this
+    // note. Citybus publishes its own wording for these journeys in Chinese only, and it is
+    // not shown — an English row that ends in a Chinese clause tells most readers nothing.
+    const slots = [row.desc?.[0] ?? "", row.desc?.[1] ?? "", row.desc?.[2] ?? ""];
+    assert.ok(
+      !slots.some((text) => /[\u3400-\u9fff]/.test(text)),
+      `${row.code} ${row.dir} v${row.v} still carries Chinese in its note`,
+    );
   }
-  // The derived description can only name a stop. The operator's sentence says *when* — and a
-  // rider standing at the pole on a Saturday is asking exactly that, so the notes must be
-  // carrying it. Comparing character counts across scripts would prove nothing.
-  const timed = noted.filter((row) => /星期|班次|假日|繁忙|清晨|深夜|每日|循環/.test(row.note?.[1] ?? ""));
-  assert.ok(timed.length >= 30, `the notes carry no timing, only stop names (${timed.length})`);
+  // A pattern that moves several stops names several of them: naming one and stopping was the
+  // defect, because a rider could not tell whether their stop was among the rest.
+  const several = noted.filter((row) => / and /.test(row.desc![0]));
+  assert.ok(several.length >= 20, `expected notes naming several stops, found ${several.length}`);
+  // …and says how many it is not naming, so a long note is never mistaken for the whole list.
+  const capped = noted.filter((row) => /, plus \d+ more stops?/.test(row.desc![0]));
+  assert.ok(capped.length >= 5, `expected notes that declare their remainder, found ${capped.length}`);
+  // 788 outbound's morning pattern skips three stops, and all three are named.
+  const seven88 = noted.find((row) => row.code === "788" && row.dir === "O" && row.v === 4);
+  assert.equal(
+    seven88?.desc?.[0],
+    "not via Fullview Garden, Hiu Tsui Street and International Organization for Mediation",
+  );
 });
 
 test("a variant carries a fare, and its stops are priced", { skip }, () => {

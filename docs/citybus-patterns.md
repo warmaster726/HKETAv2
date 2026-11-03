@@ -104,7 +104,18 @@ that is what the operator's second stop list means.
 |---|---|---|
 | Search row | violet `Special trip` tag | violet `Alternate 1` / `Alternate route` tag — the pill label moved off the grey line, so it is said once |
 | Line screen, variant switch | violet pill with sparkle | violet pill with sparkle |
-| Line screen, pattern note | the operator's remark, violet | `This pattern: not via …`, violet and wrapping rather than truncated |
+| Line screen, pattern note | the operator's remark, violet | `This pattern: not via …, plus N more stops`, violet and wrapping rather than truncated |
+
+The note is **English only**, and it names as many of the differing stops as a note can hold
+— three — and then says how many it is not naming. Both halves of that were arrived at by
+trying the alternatives. Naming one stop and stopping was the original defect: 788's morning
+pattern skips Fullview Garden, Hiu Tsui Street *and* the International Organization for
+Mediation, and a rider bound for the third was told about the first. Naming all of them was
+the next attempt, and it produced thirty-eight-stop sentences for 104's second inbound
+pattern — the note became the route. Three, plus a count, is the most a note can carry. The
+operator's own sentence for each journey, which says *when* the pattern runs as well as where,
+is Chinese only; it was carried and shown for one round and is deliberately not shown, so the
+label a rider reads is in the language of the row it sits in.
 
 The one place the marking stops is the stop screen. KMB labels each departure with its
 `service_type`, so a bus at the pole can be shown as the special one; Citybus labels nothing,

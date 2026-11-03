@@ -814,31 +814,68 @@ function citybusVariantRows(rows) {
       const raw = nameOf(id)[language] || nameOf(id)[0] || "";
       return raw.split(",")[0].replace(/^\d+\s+/, "").trim();
     };
-    // Naming a place on both sides of the clause would read as a contradiction — 6's two
-    // outbound patterns each add and drop a different pole on Chung Hom Kok Road — so the
-    // first *unshared* name is used, and counts are used when no name is unshared.
-    // A named stop only: an id with no entry in the directory would print "via " and say
-    // nothing at all, which is worse than falling back to a count.
-    const pick = (candidates, avoid, language) =>
-      candidates.find((id) => {
-        const label = name(id, language);
-        return label !== "" && !avoid.has(label);
-      }) ?? null;
-    const clause = (list, other, language, prefix, verb) => {
+    /*
+     * Every stop that differs, not the first one.
+     *
+     * The note used to name one stop and fall back to a count ("via 1 stop"), on the grounds
+     * that a pill has no room for more. It has room: the line screen prints this as a message
+     * that wraps, and a pattern that adds eight stops around Chi Fu was being described by
+     * the first of them — the rider could not tell whether their stop was among the others.
+     * Naming all of them also means the note says the same thing the stop list below shows.
+     *
+     * A stop with no entry in the directory is named by nothing, so it is left out rather
+     * than printed as an empty clause; if that leaves no name at all, the count speaks
+     * instead, because "via " says nothing.
+     */
+    /*
+     * A note has to stay a note, so it names at most this many stops and then says how many
+     * it is not naming. Naming all of them looked reasonable until it was tried: 104's second
+     * inbound pattern differs at thirty-eight stops, and the note became the route.
+     */
+    const NAMED = 3;
+    const clause = (list, language, prefix) => {
       if (list.length === 0) return "";
-      const avoid = new Set(other.map((id) => name(id, language)));
-      const chosen = pick(list, avoid, language);
-      if (chosen) return `${prefix}${name(chosen, language)}`;
-      return `${verb[language]}${list.length} ${["stop", "個站", "个站"][language]}${list.length === 1 ? "" : ["s", "", ""][language]}`;
+      const labels = [];
+      for (const id of list) {
+        const label = name(id, language);
+        if (label && !labels.includes(label)) labels.push(label);
+      }
+      // A stop with no entry in the directory cannot be named, so it is counted instead:
+      // "via " on its own says nothing.
+      const shown = labels.slice(0, NAMED);
+      const hidden = Math.max(list.length - shown.length, 0);
+      const more =
+        hidden === 0
+          ? ""
+          : language === 0
+            ? `, plus ${hidden} more stop${hidden === 1 ? "" : "s"}`
+            : `等${hidden}${language === 1 ? "個站" : "个站"}`;
+      if (shown.length === 0) {
+        return `${prefix[language]}${list.length} ${["stop", "個站", "个站"][language]}${
+          list.length === 1 ? "" : ["s", "", ""][language]
+        }`;
+      }
+      const last = shown[shown.length - 1];
+      const joined =
+        shown.length === 1
+          ? last
+          : `${shown.slice(0, -1).join(language === 0 ? ", " : "、")}${language === 0 ? " and " : "及"}${last}`;
+      return `${prefix[language]}${joined}${more}`;
     };
     const text = (language) => {
-      const via = clause(extra, missing, language, ["via ", "經", "经"][language], ["via ", "經", "经"]);
-      const not = clause(missing, extra, language, ["not via ", "不經", "不经"][language], ["skips ", "", ""]);
+      const via = clause(extra, language, ["via ", "經", "经"]);
+      const not = clause(missing, language, ["not via ", "不經", "不经"]);
       const joiner = [" · ", "，", "，"][language];
       return [via, not].filter(Boolean).join(joiner);
     };
-    const note = [text(0), text(1), text(2)];
-    return note[0] ? note : null;
+    /*
+     * English only. The label a rider reads for a Citybus pattern is English — the row, the
+     * pill and the note all are — and the only Chinese this note ever carried was a
+     * translation of the derived wording, not the operator's own sentence. Written as an
+     * empty string in the other two slots rather than dropped, because the catalogue's shape
+     * for a localized field is fixed, and "not translated" is what empty means here.
+     */
+    return text(0) ? [text(0), "", ""] : null;
   };
 
   const primaryByKey = new Map();
@@ -938,9 +975,6 @@ function citybusVariantRows(rows) {
         o: "CTB",
         code,
         dir,
-        // The operator's own sentence for this journey, kept verbatim and printed in full on
-        // the line screen; `desc` above is the shortened, derived version a pill can hold.
-        ...(section.name ? { note: ["", section.name, ""] } : {}),
         // The variant's own endpoints: a short-working ends where it ends, not where the
         // ordinary service does.
         orig: nameOf(first),
