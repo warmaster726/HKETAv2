@@ -12,6 +12,13 @@ export { isStale, shortVersion } from "./version.js";
 
 export { diffPatternStops, patternAtStop } from "./patterns.js";
 
+export {
+  expandRouteRow,
+  unmappedRouteKeys,
+  type RawRouteKey,
+  type RawRouteRow,
+} from "./catalogue.js";
+
 export type {
   Arrival,
   ArrivalState,
