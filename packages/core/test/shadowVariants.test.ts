@@ -92,3 +92,34 @@ test("buses that only look alike at a neighbouring pole stay separate", () => {
   ]);
   assert.equal(kept.length, 2);
 });
+
+test("a duplicate that is seconds out is still the same bus", () => {
+  // Measured live on 2F: service_type 1 answered 21:35:00 while service_type 2 answered
+  // 21:35:08 for the same vehicle. Comparing the strings kept both rows, so the copy was
+  // drawn as a separate "Special" bus.
+  const kept = dropShadowVariants([
+    arrival(1, "2026-11-02T21:35:00+08:00"),
+    arrival(1, "2026-11-02T22:05:00+08:00"),
+    arrival(2, "2026-11-02T21:35:08+08:00"),
+    arrival(2, "2026-11-02T22:05:07+08:00"),
+  ]);
+  assert.equal(kept.length, 2, "the variant was the ordinary service twice");
+});
+
+test("a duplicate whose two rows disagree about state is still the same bus", () => {
+  const kept = dropShadowVariants([
+    arrival(1, "2026-11-02T21:35:00+08:00", { state: "live" }),
+    arrival(2, "2026-11-02T21:35:00+08:00", { state: "scheduled" }),
+  ]);
+  assert.equal(kept.length, 1);
+});
+
+test("a variant running minutes apart from the ordinary service is kept", () => {
+  // 2F's service_type 3 answered 21:37:44 against type 1's 21:35:00 — that is a different
+  // bus on a different pattern, and folding it in would hide a real departure.
+  const kept = dropShadowVariants([
+    arrival(1, "2026-11-02T21:35:00+08:00"),
+    arrival(3, "2026-11-02T21:37:44+08:00"),
+  ]);
+  assert.equal(kept.length, 2);
+});

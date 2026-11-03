@@ -29,14 +29,22 @@ export {
   names,
   headingOf,
   isEmptyNames,
-  isSpecialDeparture,
-  specialDepartures,
   pinKey,
   byRouteDirection,
   serviceKey,
   sortArrivals,
   stopKey,
 } from "./normalize.js";
+
+export {
+  isSpecialDeparture,
+  remarkKind,
+  runningServiceTypes,
+  sameDepartures,
+  SAME_BUS_WINDOW_MS,
+  specialDepartures,
+  type RemarkKind,
+} from "./specials.js";
 
 export {
   arrivalServiceType,
