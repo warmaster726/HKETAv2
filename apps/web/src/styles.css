@@ -42,8 +42,6 @@
   --special-soft: #f1eafe;
   --shadow: 0 1px 2px rgb(16 21 29 / 0.06), 0 8px 24px -12px rgb(16 21 29 / 0.18);
   --shadow-dropdown: 0 1px 2px rgb(16 21 29 / 0.08), 0 14px 36px -10px rgb(16 21 29 / 0.3);
-  /* Behind an open dropdown: enough to separate the layer, not a modal. */
-  --scrim: rgb(16 21 29 / 0.14);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -71,7 +69,6 @@
     --special-soft: #241a3d;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
     --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
-    --scrim: rgb(0 0 0 / 0.55);
   }
 }
 
@@ -99,7 +96,6 @@
   --special-soft: #241a3d;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
   --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
-  --scrim: rgb(0 0 0 / 0.55);
 }
 
 /* Expose the tokens to Tailwind utilities: bg-surface, text-muted, border-border… */
@@ -206,9 +202,6 @@
   /* A dropdown must read as a layer above the page, not as part of it. */
   .dropdown-shadow {
     box-shadow: var(--shadow-dropdown);
-  }
-  .scrim {
-    background-color: var(--scrim);
   }
 
   /* The browser's own clear button would sit on top of the deliberate one. */
