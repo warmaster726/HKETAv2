@@ -27,7 +27,8 @@
     "worker:deploy": "wrangler deploy",
     "push": "bash scripts/push.sh",
     "deploy": "npm run build && wrangler deploy",
-    "audit:variants": "tsx scripts/audit-variants.mts --stops"
+    "audit:variants": "tsx scripts/audit-variants.mts --stops",
+    "audit:ctb-patterns": "node scripts/audit-ctb-patterns.mjs"
   },
   "devDependencies": {
     "tsx": "^4.19.2",
