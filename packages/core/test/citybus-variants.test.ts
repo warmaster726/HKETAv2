@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,6 +29,8 @@ interface Row {
   stops?: string[];
   fare?: number;
   serviceType?: number;
+  desc?: [string, string, string];
+  note?: [string, string, string];
 }
 
 let rows: Row[] | null = null;
@@ -128,6 +130,54 @@ test("a Citybus alternate is marked special the way a KMB special trip is", { sk
     fifteen.map((row) => variantLabel(entry(row), siblings)),
     fifteen.map((row) => `Alternate ${row.v}`),
   );
+});
+
+/**
+ * The census is a build input, so the shipped catalogue can be checked against it: the rows
+ * the app shows are meant to be the operator's own journeys, not our recollection of them.
+ */
+const CENSUS = join(ROOT, "data", "ctb-variants.json");
+const census: Record<string, Array<{ dir: "O" | "I"; name: string; stops: Array<[string, number]> }>> =
+  existsSync(CENSUS) ? JSON.parse(readFileSync(CENSUS, "utf8")).numbers ?? {} : {};
+const censusSkip = Object.keys(census).length === 0 ? "data/ctb-variants.json is missing" : false;
+
+test("the standard row is the operator's own ordinary journey", { skip: skip || censusSkip }, () => {
+  let checked = 0;
+  for (const [code, journeys] of Object.entries(census)) {
+    for (const journey of journeys) {
+      if (!/正常/.test(journey.name)) continue;
+      const row = all.find(
+        (r) => r.o === "CTB" && r.code === code && r.dir === journey.dir && r.v === undefined,
+      );
+      if (!row) continue;
+      checked += 1;
+      assert.deepEqual(
+        row.stops,
+        journey.stops.map((stop) => stop[0]),
+        `${code} ${journey.dir}: the standard row does not carry the operator's ordinary run`,
+      );
+    }
+  }
+  // 115 number-directions as of November 2026; the floor guards against an empty comparison
+  // passing as agreement.
+  assert.ok(checked >= 100, `expected the published standard journeys, checked ${checked}`);
+});
+
+test("an alternate carries the operator's own note, in full", { skip: skip || censusSkip }, () => {
+  const noted = all.filter((r) => r.o === "CTB" && r.v !== undefined && r.note?.[1]);
+  assert.ok(noted.length >= 100, `expected the operator's notes on the alternates, found ${noted.length}`);
+  for (const row of noted) {
+    const note = row.note?.[1] ?? "";
+    // Verbatim, not a summary: the operator's sentence is what the line screen prints, and a
+    // truncated one is the defect this field exists to fix.
+    assert.ok(note.length >= 2, `${row.code} ${row.dir} v${row.v} carries an empty note`);
+    assert.ok(!note.endsWith("…") && !note.endsWith("..."), `${row.code} v${row.v} note is truncated`);
+  }
+  // The derived description can only name a stop. The operator's sentence says *when* — and a
+  // rider standing at the pole on a Saturday is asking exactly that, so the notes must be
+  // carrying it. Comparing character counts across scripts would prove nothing.
+  const timed = noted.filter((row) => /星期|班次|假日|繁忙|清晨|深夜|每日|循環/.test(row.note?.[1] ?? ""));
+  assert.ok(timed.length >= 30, `the notes carry no timing, only stop names (${timed.length})`);
 });
 
 test("a variant carries a fare, and its stops are priced", { skip }, () => {
