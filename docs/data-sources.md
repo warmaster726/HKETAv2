@@ -59,6 +59,15 @@ which is the right move after a fare change.
 - The GMB audit needs a cold cache: delete `.cache/td/JSON_GMB.json` before running
   `npm run audit:variants`, because the cache is not age-checked.
 
+## Citybus variants from the operator's mobile site
+
+`mobile.citybus.com.hk/nwp3/` exposes route variants as three XHR fragments — the route search,
+a variant list per direction, and each variant's ordered stop ids. No captcha, three requests
+per number, and the direction comes with the data instead of being inferred.
+`node scripts/probe-ctb-mobile.mjs 6 12 --stops` prints what it finds for given numbers and
+writes nothing. See [citybus-mobile-api.md](citybus-mobile-api.md) for the endpoints, the token
+format, the measured census and the caveats.
+
 ## Audits
 
 `npm run audit:ctb-patterns` re-reads every Citybus route page the fare scrape advertised and
