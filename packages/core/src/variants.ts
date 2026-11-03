@@ -38,8 +38,24 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
   // Citybus publishes no service types; what it does publish is a second stop list for a
   // number, which the build turns into a second row. Calling it a "special trip" would claim
   // a reason the data does not give — all that is known is that the stops differ, so that is
-  // what the label says.
-  if (entry.variant !== undefined) return "Alternate route";
+  // what the label says, and the build names the stop that differs when it can. Two patterns
+  // of one number that call at the *same* termini differ only in the middle, so "Alternate
+  // route" twice over would leave a rider with two identical pills and no way to tell which
+  // one passes their stop: the number stays as a fallback.
+  if (entry.variant !== undefined) {
+    const alternates = siblings.filter(
+      (r) =>
+        r.operator === entry.operator &&
+        r.code === entry.code &&
+        r.direction === entry.direction &&
+        r.variant !== undefined,
+    );
+    // Two patterns of one number can differ in ways a pill cannot hold — 6 outbound runs
+    // Central to Stanley either way, and its two alternates diverge on both sides of the
+    // island. Numbering them keeps the switcher usable; `description` says what the number
+    // means, and the line screen prints it once the pattern is chosen.
+    return alternates.length > 1 ? `Alternate ${entry.variant}` : "Alternate route";
+  }
 
   const type = entry.serviceType ?? 1;
   if (type === 1) return "Standard";
