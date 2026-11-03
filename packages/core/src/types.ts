@@ -111,18 +111,6 @@ export interface RouteEntry {
    */
   variant?: number;
   /**
-   * Citybus only: the operator's own name for this journey, exactly as published.
-   *
-   * The derived `description` names the first stop where a pattern parts company with the
-   * ordinary run, which is as much as a pill can say. It is not the whole note: "星期一至五早上
-   * 班次 (不經金鐘、柏道)" carries the days, the hour and two named roads, and a rider who is
-   * standing at the pole on a Saturday needs the days. So the operator's sentence is carried
-   * through verbatim and printed in full on the line screen, in the operator's own script —
-   * Citybus publishes this in Traditional Chinese only, and translating it here would be
-   * inventing a name the operator never wrote.
-   */
-  operatorNote?: LocalizedNames;
-  /**
    * Citybus only: the kerbs that only this pattern of the number calls at.
    *
    * Compared against every pattern the operator publishes for the number and direction, not
