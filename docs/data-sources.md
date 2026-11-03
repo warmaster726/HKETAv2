@@ -58,3 +58,9 @@ which is the right move after a fare change.
   and must not be used to query the Citybus ETA API.
 - The GMB audit needs a cold cache: delete `.cache/td/JSON_GMB.json` before running
   `npm run audit:variants`, because the cache is not age-checked.
+
+## Audits
+
+`npm run audit:ctb-patterns` re-reads every Citybus route page the fare scrape advertised and
+reports the stop tables the catalogue does not carry. It writes nothing; the number at the end
+is the point. See [citybus-patterns.md](citybus-patterns.md) for what it found and why.
