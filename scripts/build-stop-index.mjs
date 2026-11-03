@@ -620,6 +620,97 @@ function gmbCatalogue(gmbRoutes) {
   }));
 }
 
+/* ------------------------------------------------- Citybus variants (operator) -- */
+
+const CTB_VARIANTS_FILE = join(ROOT, "data", "ctb-variants.json");
+
+/**
+ * The operator's own list of journeys, from `data/ctb-variants.json`.
+ *
+ * The desktop route pages gave us variant tables one page at a time, and this file is what the
+ * operator's mobile site says directly: every journey of every number, its stops in order, and
+ * the fare to board at each. It is a build input rather than a scrape, so a rebuild is
+ * reproducible without hitting the network — refresh it with `npm run variants:ctb -- --all`.
+ *
+ * What it is used for is narrow on purpose: the extra journeys of a number the catalogue
+ * already knows, returned in the same `{ ids, f }` shape `ctbSections` uses, so the rows and
+ * the fares below take them without a second code path.
+ *
+ * Three things are deliberately dropped on the way in:
+ *
+ *   the journey named 正常路線   the ordinary run is the row the catalogue already has; a
+ *                               second copy of it, labelled "Alternate", is noise
+ *   臨時交通安排 diversions       a temporary diversion expires faster than a build, and the
+ *                               device keeps the catalogue until the next one
+ *   an exact copy               the same stop sequence we already hold, from either source.
+ *                               Comparisons are by sequence, not by overlap: a run that skips
+ *                               one kerb in twelve is a journey a rider needs told about, and
+ *                               measuring how much road two journeys share would delete it.
+ */
+function operatorVariantSections(sections, feed = {}) {
+  if (!existsSync(CTB_VARIANTS_FILE)) return sections;
+
+  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
+  const added = new Map();
+  let dropped = { normal: 0, temporary: 0, duplicate: 0 };
+  const temporary = /臨時|改路|改道/;
+
+  /**
+   * The same journey, or a different one?
+   *
+   * Exact sequence, not overlap. An earlier version of this compared stop *sets* at 80% and
+   * threw away almost everything the operator publishes: a morning run that skips one kerb on
+   * a twelve-stop route is 92% the same and is exactly the thing a rider needs told about.
+   * Overlap answers "is this the same road", never "is this the same journey".
+   */
+  const sameJourney = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+
+  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
+    if (!Array.isArray(journeys)) continue;
+    for (const journey of journeys) {
+      if (journey.dir !== "I" && journey.dir !== "O") continue;
+      const ids = journey.stops.map((stop) => stop[0]);
+      const f = journey.stops.map((stop) => (Number.isFinite(stop[1]) ? stop[1] : 0));
+      if (ids.length < 2) continue;
+      if (/正常/.test(journey.name)) {
+        dropped.normal += 1;
+        continue;
+      }
+      if (temporary.test(journey.name)) {
+        dropped.temporary += 1;
+        continue;
+      }
+      const key = `${code}|${journey.dir}`;
+      const feedList = feed[key]?.ids;
+      const existing = [
+        ...(sections[key] ?? []),
+        ...(added.get(key) ?? []),
+        ...(feedList ? [{ ids: feedList }] : []),
+      ];
+      if (existing.some((section) => sameJourney(section.ids, ids))) {
+        dropped.duplicate += 1;
+        continue;
+      }
+      const list = added.get(key) ?? [];
+      list.push({ ids, f, name: journey.name, key: journey.key });
+      added.set(key, list);
+    }
+  }
+
+  const merged = { ...sections };
+  for (const [key, list] of added) {
+    // Deterministic order, so a rebuild numbers the variants the same way.
+    list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    merged[key] = [...(merged[key] ?? []), ...list];
+  }
+  const rows = [...added.values()].reduce((sum, list) => sum + list.length, 0);
+  console.log(
+    `Operator variants: +${rows} journeys across ${added.size} number-directions ` +
+      `(dropped ${dropped.normal} ordinary, ${dropped.temporary} temporary, ${dropped.duplicate} already held)`,
+  );
+  return merged;
+}
+
 /* --------------------------------------------------------- Citybus variants -- */
 
 const FARE_STOPS_FILE_FOR_VARIANTS = join(ROOT, "data", "fare-stops.json");
@@ -643,7 +734,7 @@ function citybusVariantRows(rows) {
     return [];
   }
   const raw = JSON.parse(readFileSync(FARE_STOPS_FILE_FOR_VARIANTS, "utf8"));
-  const sections = raw.ctbSections ?? {};
+  const sections = operatorVariantSections(raw.ctbSections ?? {});
   if (Object.keys(sections).length === 0) return [];
 
   // Stop names come from the directory, so a baked sequence can be titled the way the rest
@@ -715,12 +806,20 @@ function citybusVariantRows(rows) {
     primaryByKey.set(`${row.code}|${row.dir}`, row);
   }
 
+  const feedTables = raw.ctb ?? {};
   const extra = [];
   for (const [key, list] of Object.entries(sections)) {
     const primary = primaryByKey.get(key);
-    if (!primary || list.length < 2) continue;
+    if (!primary || list.length === 0) continue;
     const [code, dir] = key.split("|");
-    const primaryIds = list[0].ids;
+    /*
+     * The ordinary run is the feed's own stop list, not whichever table happens to sit first
+     * in this array. A direction that only the operator's census describes has no page-derived
+     * table at all, and reading `list[0]` as "the ordinary one" then silently deleted the very
+     * journey the census was fetched for.
+     */
+    const feedIds = feedTables[key]?.ids ?? list[0].ids;
+    const primaryIds = feedIds;
 
     /*
      * The kerbs that belong to exactly one of this number's patterns.
@@ -736,13 +835,37 @@ function citybusVariantRows(rows) {
       for (const id of new Set(section.ids)) callers.set(id, (callers.get(id) ?? 0) + 1);
     }
 
-    list.slice(1).forEach((section, index) => {
+    const primarySet = new Set(primaryIds);
+    const sameSet = (ids) => ids.length === primarySet.size && ids.every((id) => primarySet.has(id));
+    const seenLists = [primaryIds.join()];
+    let number = 0;
+    for (const section of list) {
       const first = section.ids[0];
       const last = section.ids[section.ids.length - 1];
-      if (!first || !last) return;
-      // The page sometimes prints the same table twice. Two rows with one stop list are one
-      // journey, and a pill that leads nowhere is worse than no pill.
-      if (list.slice(0, index + 1).some((other) => other.ids.join() === section.ids.join())) return;
+      if (!first || !last) continue;
+      /*
+       * A row has to be worth a rider's tap. Three things disqualify one:
+       *
+       *  - fewer than two distinct stops, or fewer than three when the table came from the
+       *    desktop scrape rather than the operator's own list: the page prints 88R's race-day
+       *    table as one pole and again as two, and neither is a journey anyone can ride. The
+       *    operator does publish genuine two-pole trips (B3A's Lingnan University school-day
+       *    run), so the stricter floor applies only to the page;
+       *  - the same *set* of stops as the ordinary run: the routeing differs but the rider
+       *    boards the same kerbs, so there is nothing to say and nothing to choose between;
+       *  - a stop we have no name for: the difference could not be described, and a pill
+       *    labelled "Alternate 2" that leads to a stop list we cannot name is a guess.
+       */
+      if (new Set(section.ids).size < (section.key ? 2 : 3)) continue;
+      if (sameSet(section.ids)) continue;
+      if (section.ids.some((id) => !nameOf(id)[0])) continue;
+      // The page sometimes prints the same table twice, and the census repeats a journey the
+      // feed already carries. Two rows with one stop list are one journey, and a pill that
+      // leads nowhere is worse than no pill.
+      const signature = section.ids.join();
+      if (seenLists.includes(signature)) continue;
+      seenLists.push(signature);
+      number += 1;
       const fares = section.f.filter((fare) => Number.isFinite(fare) && fare > 0);
       const note = patternNote(primaryIds, section.ids);
       const onlyStops = section.ids.filter((id) => callers.get(id) === 1);
@@ -754,7 +877,7 @@ function citybusVariantRows(rows) {
         // ordinary service does.
         orig: nameOf(first),
         dest: nameOf(last),
-        v: index + 1,
+        v: number,
         stops: section.ids,
         // The kerbs that make this a different journey, kept as evidence rather than as
         // something to display: a departure answering for one of them is on this pattern.
@@ -762,12 +885,23 @@ function citybusVariantRows(rows) {
         ...(note ? { desc: note } : {}),
         ...(fares.length > 0 ? { fare: Math.max(...fares) } : {}),
       });
-    });
+    }
   }
-  console.log(
-    `Citybus variants: ${extra.length} extra rows across ` +
-      `${new Set(extra.map((r) => `${r.code}|${r.dir}`)).size} number-directions`,
-  );
+  if (process.env.DEBUG_VARIANTS) {
+    // Which numbers gained rows, and how many: the census is a big file and a silent merge is
+    // how the last round's "no variants appear" happened. `DEBUG_VARIANTS=1` says so out loud.
+    const byNumber = new Map();
+    for (const row of extra) {
+      const key = `${row.code}|${row.dir}`;
+      byNumber.set(key, (byNumber.get(key) ?? 0) + 1);
+    }
+    const widest = [...byNumber].sort((a, b) => b[1] - a[1]).slice(0, 12);
+    console.log(
+      `  debug: ${byNumber.size} number-directions carry alternates; widest ${widest
+        .map(([key, count]) => `${key}×${count}`)
+        .join(", ")}`,
+    );
+  }
   return extra;
 }
 
@@ -903,10 +1037,7 @@ function buildStopFares(routes) {
 
   // Every stop list Citybus publishes for a number and direction, not just the one the feed
   // matches: a variant runs stops the ordinary service skips, and those need fares too.
-  const sectionTables = [];
-  for (const sections of Object.values(raw.ctbSections ?? {})) {
-    for (const section of sections) sectionTables.push(section);
-  }
+  const sections = operatorVariantSections(raw.ctbSections ?? {});
 
   for (const source of [raw.kmb ?? {}, raw.ctb ?? {}]) {
     for (const [key, table] of Object.entries(source)) {
@@ -928,11 +1059,11 @@ function buildStopFares(routes) {
     }
   }
 
-  for (const [key, sections] of Object.entries(raw.ctbSections ?? {})) {
+  for (const [key, list] of Object.entries(sections)) {
     const [code, dir] = key.split("|");
     const tableKey = `CTB:${code}:${dir}`;
     const stops = union.get(tableKey) ?? new Map();
-    for (const section of sections) {
+    for (const section of list) {
       noteDropOff(tableKey, section);
       section.ids.forEach((id, i) => {
         const fare = section.f[i];
