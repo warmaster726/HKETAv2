@@ -11,7 +11,10 @@
  * the build uses to decide which direction a table belongs to.
  *
  * Usage:
- *   node scripts/audit-ctb-patterns.mjs            (≈ 90 requests, about a minute)
+ *   node scripts/audit-ctb-patterns.mjs            (≈ 90 requests, about two minutes)
+ *
+ * The operator rate-limits: run it twice before believing a low number, because a throttled
+ * page renders empty and an empty page looks exactly like a route with nothing to report.
  *   node scripts/audit-ctb-patterns.mjs --json     machine-readable
  *
  * It writes nothing. The point is the number at the end.
@@ -74,12 +77,37 @@ function sections(html) {
 
 const fares = JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")).ctb ?? {};
 const raw = JSON.parse(readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8"));
-const known = new Set();
-for (const table of Object.values(raw.ctb ?? {})) {
-  known.add([...table.ids].sort().join(","));
+
+/**
+ * Every stop table the catalogue already holds, keyed `code|dir`.
+ *
+ * Both sources matter: `raw.ctb` carries the table the app actually uses per direction (which
+ * is the feed's own stop list, priced from hkbus), and `raw.ctbSections` carries the extra
+ * patterns. A page table counts as present when it *is* one of those — compared as a set with
+ * a tolerance, because the build drops rows with no fare (a drop-off-only stop) and a table
+ * differing by one kerb is still the same journey.
+ */
+const held = new Map();
+const remember = (code, dir, ids) => {
+  const key = `${code}|${dir}`;
+  held.set(key, [...(held.get(key) ?? []), new Set(ids)]);
+};
+for (const [key, table] of Object.entries(raw.ctb ?? {})) {
+  const [code, dir] = key.split("|");
+  remember(code, dir, table.ids);
 }
-for (const list of Object.values(raw.ctbSections ?? {})) {
-  for (const section of list) known.add([...section.ids].sort().join(","));
+for (const [key, list] of Object.entries(raw.ctbSections ?? {})) {
+  const [code, dir] = key.split("|");
+  for (const section of list) remember(code, dir, section.ids);
+}
+
+/** The same shape the build uses: is this table already one of the ones we hold? */
+function alreadyHeld(code, dir, ids) {
+  const tables = held.get(`${code}|${dir}`) ?? [];
+  return tables.some((table) => {
+    const shared = ids.filter((id) => table.has(id)).length;
+    return shared / Math.max(ids.length, table.size) >= 0.8;
+  });
 }
 
 const multiPage = Object.entries(fares)
@@ -113,6 +141,9 @@ async function feedList(code, direction) {
 const missing = [];
 const queue = [...multiPage];
 let done = 0;
+/** Pages the operator would not serve. A zero with these in it is not a zero. */
+let unread = 0;
+let read = 0;
 
 async function worker() {
   while (queue.length > 0) {
@@ -121,45 +152,65 @@ async function worker() {
       const html = await get(
         `${INFO}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(code)}&route=${encodeURIComponent(code)}&routetype=${routetype}&company=${company}`,
       );
-      if (!html || html.length < 20_000) continue;
+      if (!html || html.length < 20_000) {
+        unread += 1;
+        continue;
+      }
+      read += 1;
       for (const section of sections(html)) {
         const signature = [...section.ids].sort().join(",");
-        if (known.has(signature)) continue;
         if (missing.some((entry) => entry.code === code && entry.signature === signature)) continue;
         const [o, i] = await Promise.all([feedList(code, "O"), feedList(code, "I")]);
         const overlapO = section.ids.filter((id) => o.has(id)).length / section.ids.length;
         const overlapI = section.ids.filter((id) => i.has(id)).length / section.ids.length;
+        const dir = overlapO >= overlapI ? "O" : "I";
+        if (alreadyHeld(code, dir, section.ids)) continue;
         missing.push({
           code,
           page: `${routetype}|${company}`,
           from: section.from,
           stops: section.ids.length,
+          dir,
           best: Math.max(overlapO, overlapI),
-          gate: Math.max(overlapO, overlapI) >= 0.8 && section.ids.length >= 4,
+          gate: Math.max(overlapO, overlapI) >= 0.5,
           signature,
         });
       }
-      await sleep(350);
+      await sleep(600);
     }
     done += 1;
     if (!asJson && done % 10 === 0) process.stderr.write(`  ${done}/${multiPage.length}\n`);
   }
 }
 
-await Promise.all([worker(), worker(), worker()]);
+await Promise.all([worker(), worker()]);
 
 const blocked = missing.filter((entry) => !entry.gate);
 const rest = missing.filter((entry) => entry.gate);
 
+const throttled = read + unread > 0 && unread / (read + unread) >= 0.25;
+
 if (asJson) {
-  console.log(JSON.stringify({ multiPage: multiPage.length, missing, blocked: blocked.length }, null, 1));
+  console.log(
+    JSON.stringify({ multiPage: multiPage.length, read, unread, missing, blocked: blocked.length }, null, 1),
+  );
 } else {
   console.log(`numbers advertising more than one route page: ${multiPage.length}`);
   console.log(`stop tables on those pages the catalogue does not carry: ${missing.length}`);
-  console.log(`  rejected by the 80% direction rule: ${blocked.length}`);
-  console.log(`  clear the rule, absent for another reason: ${rest.length}`);
+  console.log(`  at least half their stops on the direction they were filed under: ${rest.length}`);
+  console.log(`  little or no overlap with either direction: ${blocked.length}`);
+  if (unread > 0) {
+    console.log(`\n${unread} page(s) could not be read (${read} read).`);
+    if (throttled) {
+      console.log(
+        "The operator is refusing most requests right now, so the counts above are a lower\n" +
+          "bound: an unread page reports nothing, which is indistinguishable from a page with\n" +
+          "nothing to report. Wait and run it again before believing a number.",
+      );
+    }
+  }
   if (blocked.length > 0) {
-    console.log("\nrejected tables (best overlap against either direction):");
+    console.log("\ntables with little overlap against either direction:");
     for (const entry of blocked.sort((a, b) => a.best - b.best)) {
       console.log(
         `  ${entry.code.padEnd(6)} ${entry.page.padEnd(5)} "${entry.from}" ${entry.stops} stops, ${(entry.best * 100).toFixed(0)}%`,
@@ -167,3 +218,5 @@ if (asJson) {
     }
   }
 }
+
+process.exit(throttled ? 2 : 0);
