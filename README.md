@@ -277,8 +277,17 @@ there is no cross-origin request and no relay URL to configure.
 | `/api/stop-eta?stop=&routes=` | one Citybus stop, every route, batched server-side |
 | everything else | static assets with SPA fallback |
 
+Both routes are defined once, in `packages/core/src/relay.ts`: the allowlist, the timeout,
+the `/api/stop-eta` query rules and the fan-out pool. The Worker imports it and adds only
+what an edge runtime offers — the cache and `ctx.waitUntil`; the Vite dev middleware in
+`apps/web/vite.config.ts` imports the same module and adds only a Node transport. Before
+that, each side carried its own copy of all of it, and the allowlist existed in three
+places that had to be edited together or not at all.
+
 CI runs tests/typecheck on every push; `.github/workflows/deploy.yml` is a manual
-alternative for deploying from GitHub Actions instead.
+alternative for deploying from GitHub Actions instead. Typecheck also sets
+`noUnusedLocals`/`noUnusedParameters`, because a stale import is how a removed feature
+stays half-alive.
 
 ## Roadmap
 

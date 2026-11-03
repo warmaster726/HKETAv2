@@ -55,23 +55,32 @@ export class UpstreamError extends Error {
   }
 }
 
-async function request<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const target = RELAY_URL ? `${RELAY_URL}/?url=${encodeURIComponent(url)}` : url;
+/**
+ * One JSON fetch, two ways to reach the wire.
+ *
+ * `always` forces the relay (Citybus, whose successful responses carry no CORS header);
+ * otherwise the request goes direct unless VITE_RELAY_URL is set, in which case everything
+ * is proxied through the configured Worker. Same code path either way, so a relay-only
+ * failure is a relay question rather than a second implementation's bug.
+ */
+async function fetchJson<T>(
+  url: string,
+  { signal, relay = "auto" }: { signal?: AbortSignal; relay?: "auto" | "always" } = {},
+): Promise<T> {
+  const target =
+    relay === "always"
+      ? `${RELAY_URL ?? SAME_ORIGIN_RELAY_URL}?url=${encodeURIComponent(url)}`
+      : RELAY_URL
+        ? `${RELAY_URL}/?url=${encodeURIComponent(url)}`
+        : url;
   const res = await fetch(target, { signal, headers: { accept: "application/json" } });
   if (!res.ok) throw new UpstreamError(res.status, url);
   return (await res.json()) as T;
 }
 
-/**
- * Fetch through the relay. Required for Citybus; usable for anything.
- * In production set VITE_RELAY_URL to the deployed Worker.
- */
-export async function getRelayedJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const base = RELAY_URL ?? SAME_ORIGIN_RELAY_URL;
-  const target = `${base}?url=${encodeURIComponent(url)}`;
-  const res = await fetch(target, { signal, headers: { accept: "application/json" } });
-  if (!res.ok) throw new UpstreamError(res.status, url);
-  return (await res.json()) as T;
+/** Fetch through the same-origin relay. Required for Citybus; usable for anything. */
+export function getRelayedJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  return fetchJson<T>(url, { signal, relay: "always" });
 }
 
 /**
@@ -141,7 +150,10 @@ export async function cachedJson<T>(
 
 /* -------------------------------------------------------------- endpoints ---- */
 
-export { request as getJson };
+/** Fetch a feed directly (or normally, when VITE_RELAY_URL is set). */
+export function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+  return fetchJson<T>(url, { signal });
+}
 
 /**
  * Fetch a static JSON file with an error message worth reading.

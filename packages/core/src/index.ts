@@ -34,6 +34,7 @@ export type {
 } from "./types.js";
 
 export {
+  arrivalState,
   minutesUntil,
   names,
   headingOf,
@@ -137,9 +138,25 @@ export {
   type GmbRouteIdentity,
 } from "./adapters/gmb.js";
 
-/** Base URLs, in one place, so the Worker relay can allowlist exactly these. */
-export const UPSTREAM_HOSTS = [
-  "data.etabus.gov.hk",
-  "rt.data.gov.hk",
-  "data.etagmb.gov.hk",
-] as const;
+/**
+ * The relay contract: allowlisted hosts, limits, query parsing and the fan-out pool.
+ *
+ * It lives in its own module because the Worker and the dev middleware both import it
+ * directly rather than through this barrel — a barrel would drag the rest of the adapters
+ * into both.
+ */
+export {
+  CTB_BATCH_CONCURRENCY,
+  CTB_MAX_ROUTES,
+  EDGE_TTL_SECONDS,
+  UPSTREAM_HOSTS,
+  UPSTREAM_TIMEOUT_MS,
+  ctbEtaUrl,
+  ctbStopEtaQuery,
+  pool,
+  relayTarget,
+  type CtbQueryError,
+  type CtbStopEtaQuery,
+  type RelayTarget,
+  type RelayTargetError,
+} from "./relay.js";

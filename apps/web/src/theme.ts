@@ -39,24 +39,3 @@ export function useTheme() {
 
   return { pref, setPref, cycle };
 }
-
-/** Reports the theme actually in effect, for debugging / native shell sync. */
-export function useResolvedTheme(): "light" | "dark" {
-  const query = "(prefers-color-scheme: dark)";
-  const [dark, setDark] = useState(
-    () => typeof matchMedia === "function" && matchMedia(query).matches,
-  );
-
-  useEffect(() => {
-    if (typeof matchMedia !== "function") return;
-    const mql = matchMedia(query);
-    const onChange = (e: MediaQueryListEvent) => setDark(e.matches);
-    mql.addEventListener("change", onChange);
-    return () => mql.removeEventListener("change", onChange);
-  }, []);
-
-  const forced = document.documentElement.dataset.theme;
-  if (forced === "dark") return "dark";
-  if (forced === "light") return "light";
-  return dark ? "dark" : "light";
-}

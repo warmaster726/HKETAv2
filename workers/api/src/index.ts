@@ -14,18 +14,23 @@
  * no header forwarding, hard timeout, and an edge cache.
  */
 
+/**
+ * The relay rules — allowlist, limits, query parsing — come from `@hkbus/core`'s relay module,
+ * which the dev middleware reads too. Only the transport is written here: the edge cache and
+ * `ctx.waitUntil` are things a Vite dev server does not have.
+ */
+import {
+  CTB_BATCH_CONCURRENCY,
+  EDGE_TTL_SECONDS,
+  UPSTREAM_TIMEOUT_MS,
+  ctbEtaUrl,
+  ctbStopEtaQuery,
+  pool,
+  relayTarget,
+} from "../../../packages/core/src/relay.js";
+
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
-
-const ALLOWED_HOSTS = new Set([
-  "data.etabus.gov.hk",
-  "rt.data.gov.hk",
-  "data.etagmb.gov.hk",
-]);
-
-/** Upstream ETA data refreshes about once a minute; cache a little under that. */
-const EDGE_TTL_SECONDS = 20;
-const UPSTREAM_TIMEOUT_MS = 8_000;
 
 interface Env {
   /** Static assets binding from wrangler.jsonc. */
@@ -64,18 +69,12 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, cors);
 
-  const target = url.searchParams.get("url");
-  if (!target) return json({ error: "missing_url" }, 400, cors);
-
-  let upstream: URL;
-  try {
-    upstream = new URL(target);
-  } catch {
-    return json({ error: "invalid_url" }, 400, cors);
+  const target = relayTarget(url.searchParams.get("url"));
+  if ("error" in target) {
+    const status = target.error === "host_not_allowed" ? 403 : 400;
+    return json({ error: target.error }, status, cors);
   }
-  if (upstream.protocol !== "https:" || !ALLOWED_HOSTS.has(upstream.hostname)) {
-    return json({ error: "host_not_allowed", host: upstream.hostname }, 403, cors);
-  }
+  const { upstream } = target;
 
   const cache = caches.default;
   const cacheKey = new Request(upstream.toString(), { method: "GET" });
@@ -122,11 +121,6 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
   }
 }
 
-const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
-/** Citybus ETA is one request per (stop, route); never cap how many we serve. */
-const CTB_BATCH_CONCURRENCY = 6;
-const CTB_MAX_ROUTES = 60;
-
 /**
  * `/api/stop-eta?stop=001145&routes=1,11,511,…`
  *
@@ -137,15 +131,9 @@ const CTB_MAX_ROUTES = 60;
  */
 async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
-  const stop = url.searchParams.get("stop");
-  const routes = (url.searchParams.get("routes") ?? "")
-    .split(",")
-    .map((r) => r.trim())
-    .filter(Boolean)
-    .slice(0, CTB_MAX_ROUTES);
-
-  if (!stop || !/^\d{6}$/.test(stop)) return json({ error: "bad_stop" }, 400);
-  if (routes.length === 0) return json({ error: "no_routes" }, 400);
+  const query = ctbStopEtaQuery(url.searchParams);
+  if ("error" in query) return json({ error: query.error }, 400);
+  const { stop, routes } = query;
 
   const cache = caches.default;
   const cacheKey = new Request(url.toString(), { method: "GET" });
@@ -158,36 +146,29 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
 
   const rows: unknown[] = [];
   const failures: string[] = [];
-  let count = 0;
 
-  const runner = async () => {
-    for (;;) {
-      const route = routes[count++];
-      if (!route) return;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-      try {
-        const res = await fetch(`${CTB_BASE}/eta/CTB/${stop}/${encodeURIComponent(route)}`, {
-          signal: controller.signal,
-          headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
-          cf: { cacheTtl: EDGE_TTL_SECONDS, cacheEverything: true },
-        });
-        if (res.ok) {
-          const payload = (await res.json()) as { data?: unknown[] };
-          // One dead route must not blank the stop, but we report how many failed.
-          if (Array.isArray(payload.data)) rows.push(...payload.data);
-        } else if (res.status !== 404) {
-          failures.push(`${route}:${res.status}`);
-        }
-      } catch {
-        failures.push(`${route}:timeout`);
-      } finally {
-        clearTimeout(timer);
+  await pool(routes, CTB_BATCH_CONCURRENCY, async (route) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    try {
+      const res = await fetch(ctbEtaUrl(stop, route), {
+        signal: controller.signal,
+        headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
+        cf: { cacheTtl: EDGE_TTL_SECONDS, cacheEverything: true },
+      });
+      if (res.ok) {
+        const payload = (await res.json()) as { data?: unknown[] };
+        // One dead route must not blank the stop, but we report how many failed.
+        if (Array.isArray(payload.data)) rows.push(...payload.data);
+      } else if (res.status !== 404) {
+        failures.push(`${route}:${res.status}`);
       }
+    } catch {
+      failures.push(`${route}:timeout`);
+    } finally {
+      clearTimeout(timer);
     }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(CTB_BATCH_CONCURRENCY, routes.length) }, runner));
+  });
 
   const body = JSON.stringify({
     stop,

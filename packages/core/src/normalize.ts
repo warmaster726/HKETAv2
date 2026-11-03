@@ -104,3 +104,20 @@ export function sortArrivals(list: readonly Arrival[]): Arrival[] {
     return a.etaSeq - b.etaSeq;
   });
 }
+
+/**
+ * What an arrival's time means, from the two fields every feed provides.
+ *
+ * `no-signal` when there is no time at all; `scheduled` when the operator says the figure is
+ * a timetable rather than a prediction; `live` otherwise. Written once because all three
+ * adapters had their own copy of this rule and they had already drifted — Citybus checked the
+ * remark, minibus checked the timestamp.
+ */
+export function arrivalState(
+  time: string | null | undefined,
+  remarkEn: string | null | undefined,
+): Arrival["state"] {
+  if (!time) return "no-signal";
+  if (remarkEn && /scheduled/i.test(remarkEn)) return "scheduled";
+  return "live";
+}

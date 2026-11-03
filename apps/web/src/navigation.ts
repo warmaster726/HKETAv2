@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
  */
 type Entry<T> = { view: T; scrollY: number };
 
-export interface NavigationStack<T> {
+interface NavigationStack<T> {
   /** The screen on top. */
   view: T;
   /** How many screens deep we are; 0 at the root. */

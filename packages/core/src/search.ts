@@ -1,4 +1,4 @@
-import { clusterNearbyStops, gridOf, haversineMeters, stopNameBase, stopsWithin } from "./geo.js";
+import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
 import type { RouteEntry, StopInfo } from "./types.js";
 

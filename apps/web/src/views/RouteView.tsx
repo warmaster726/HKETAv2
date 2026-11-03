@@ -11,8 +11,19 @@ import {
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
-import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
-import { clockOf, displayName, useIsClipped, VariantTag, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
+import { BackBar, Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
+import {
+  clockOf,
+  displayName,
+  distanceLabel,
+  entryCode,
+  money,
+  OPERATOR_NAME,
+  RouteBadge,
+  stopLabel,
+  useIsClipped,
+  VariantTag,
+} from "../ui.js";
 import { fetchRouteStops, fetchRouteTimeline, fetchRunningVariants } from "../data/routes.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
@@ -67,11 +78,6 @@ function TogglePill({
       {children}
     </button>
   );
-}
-
-/** A catalogue row's badge text — route codes are always printed in capitals. */
-function entryCode(entry: RouteEntry): string {
-  return (entry.code || "").toUpperCase();
 }
 
 /**
@@ -263,19 +269,7 @@ export function RouteView({
   return (
     <div className="space-y-4">
       <Card>
-        <div className="flex items-start gap-2 p-4 pb-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label={`Back to ${backLabel}`}
-            className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12.5 4.5 7 10l5.5 5.5" />
-            </svg>
-            <span className="max-w-[9.5rem] truncate">{backLabel}</span>
-          </button>
-        </div>
+        <BackBar label={backLabel} onBack={onBack} />
 
         <div className="px-4 pb-4 pt-1">
           <div className="flex items-center gap-3">
@@ -336,10 +330,10 @@ export function RouteView({
               // than this. Adults only — Citybus also publishes child and senior fares, but
               // the one figure a row can carry without a label is the full adult fare.
               <span className="normal-case tracking-normal">
-                · Full fare ${entry.fare.toFixed(1)}
+                · Full fare {money(entry.fare)}
                 {/* A mid-route kerb pays the section fare, not this one. Saying so in the
                     header is the difference between a price and the price you pay. */}
-                {cheapest !== null && ` · from $${cheapest.toFixed(1)}`}
+                {cheapest !== null && ` · from ${money(cheapest)}`}
               </span>
             )}
           </p>
@@ -429,7 +423,7 @@ export function RouteView({
                   <li key={pattern.note}>
                     {pattern.note}
                     {typeof pattern.fare === "number" && pattern.fare !== entry.fare && (
-                      <span className="text-faint"> · ${pattern.fare.toFixed(1)}</span>
+                      <span className="text-faint"> · {money(pattern.fare)}</span>
                     )}
                   </li>
                 ))}
@@ -538,7 +532,7 @@ export function RouteView({
                     className="num shrink-0 text-right text-[12px] font-semibold text-muted"
                     title="Fare when boarding here"
                   >
-                    ${(fareAt(row.stop.stopId) as number).toFixed(1)}
+                    {money(fareAt(row.stop.stopId) as number)}
                   </span>
                 )}
                 {anchor && (

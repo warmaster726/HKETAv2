@@ -40,7 +40,6 @@ export function StopsView({
   onLocate,
   onUseDefault,
   locateError,
-  waitingForFix,
   pinRows,
   savedCount,
   onRemovePin,
@@ -57,7 +56,6 @@ export function StopsView({
   onLocate: () => void;
   onUseDefault: () => void;
   locateError: string | null;
-  waitingForFix: boolean;
   pinRows: PinRow[];
   savedCount: number;
   onRemovePin: (pinId: string) => void;
