@@ -62,12 +62,14 @@ export {
   directionChoices,
   isCurrentEntry,
   dropShadowVariants,
+  alternateIndex,
   entryKey,
   isSpecialVariant,
   oppositeDirection,
   routeVariants,
   variantChoices,
   variantLabel,
+  type StopAlternate,
 } from "./variants.js";
 
 export {

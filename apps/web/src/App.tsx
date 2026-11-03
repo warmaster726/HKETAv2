@@ -461,6 +461,7 @@ export default function App() {
         <StopDetailView
           cluster={view.cluster}
           index={index}
+          routes={routeCatalogue}
           now={now}
           backLabel={backLabel}
           onBack={goBack}
