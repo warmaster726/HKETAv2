@@ -23,19 +23,22 @@ scripts/build-fare-stops.mjs ← per-stop fare tables, joined to operator stop i
 ```bash
 npm install
 npm run dev             # http://localhost:5173 — the committed index is ready to use
-npm test                # 146 adapter/geo/search/catalogue/fare tests against real captured payloads
+npm test                # 169 adapter/geo/search/catalogue/fare/specials tests against real captured payloads
 npm run typecheck
 ```
 
-Only needed after a data refresh (see below):
+Only needed after a data refresh — and the whole procedure, including where each number
+comes from and how to tell it is stale, is [docs/data-sources.md](docs/data-sources.md):
 
 ```bash
+npm run data:check      # age of every data file; fails if one has no refresh path
+npm run fares:ctb       # Citybus fare list, ~1 s (one 8 MB download, cached)
+npm run fares:index     # operator fares + Citybus patterns (~2,000 pages, ~5 min, cached)
+npm run fares:stops     # per-stop fare tables (~2,300 pages, ~10 min, cached)
 npm run index:stops     # KMB + GMB, ~5 s (also rewrites data/routes.index.json)
-node scripts/build-ctb-fares.mjs               # Citybus fare list, ~1 s (one 8 MB download, cached)
-node scripts/build-fares.mjs                   # operator fares + Citybus patterns (~2,000 pages, ~5 min, cached)
-node scripts/build-fare-stops.mjs              # per-stop fare tables (~2,300 pages, ~10 min, cached)
-node scripts/build-stop-index.mjs --gmb-only   # minibus only, keeps KMB/Citybus stops
+npm run index:stops -- --gmb-only              # minibus only, keeps KMB/Citybus stops
 npm run refresh:data    # + Citybus enumeration (~3,500 requests, ~30 min)
+npm run data:refresh    # the four steps above, in the order they have to run
 ```
 
 ## What works today

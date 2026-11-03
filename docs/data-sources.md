@@ -1,0 +1,60 @@
+# Where the data comes from, and how to refresh it
+
+Every number this app shows is a build artefact under `data/`. None of them is fetched at
+runtime except the arrival boards themselves, so a figure can be wrong for months without
+anything failing — the app cannot tell a stale file from a fresh one. This page is the
+answer to "can we update this?": one row per file, the upstream it is derived from, the
+command that rebuilds it, and how you can tell it is out of date.
+
+Run `npm run data:check` to see the age of each file and whether something is missing.
+`npm run data:refresh` runs the whole chain below in order; it takes about twenty minutes
+and needs the network. Both are documented, runnable and tested — `packages/core/test/dataSources.test.ts`
+fails if a file under `data/` appears in no row of this table, or if a command named here
+is not a script in `package.json`.
+
+## The chain
+
+The steps are ordered, not interchangeable. Each one reads the file written before it, so
+running step 3 alone rebuilds yesterday's prices into today's catalogue.
+
+| # | Command | Writes | Reads |
+|---|---|---|---|
+| 1 | `npm run fares:ctb` | `data/ctb-fares.json` | hkbus + the operator's own route pages |
+| 2 | `npm run fares:index` | `data/fares.json` | `data/ctb-fares.json`, KMB's route pages |
+| 3 | `npm run fares:stops` | `data/fare-stops.json` | `data/fares.json`, both operators' stop lists |
+| 4 | `npm run index:stops` | `data/routes.index.json`, `data/stops.index.json` | `data/fare-stops.json`, TD's directory |
+| 5 | `npm test` | — | the rebuilt files |
+
+`npm run data:refresh` is steps 1–4 in one command. `--routes-only` on step 4 rebuilds the
+catalogue and the fare book in about fifteen seconds without touching the stop directory,
+which is the right move after a fare change.
+
+## The files
+
+| File | What it holds | Upstream | Rebuild with | Staleness |
+|---|---|---|---|---|
+| `data/ctb-fares.json` | Every Citybus number the operator currently sells, with its pattern notes and prices | `https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json`, cross-checked against citybus.com.hk route pages | `npm run fares:ctb` (`--refresh` to ignore the on-disk copy) | `generatedAt` in the file; prices change when the operator announces a fare revision, a few times a year |
+| `data/fares.json` | The end-to-end fare and the service patterns for all 1,605 KMB/LWB rows and 864 Citybus rows | search.kmb.hk stop list, citybus.com.hk route pages, `data/ctb-fares.json` | `npm run fares:index` (`--kmb-only`, `--ctb-only`, `--refresh`) | as above; a Citybus row without a current price is written as `fare: null` on purpose, never carried over |
+| `data/fare-stops.json` | What boarding costs at each stop, per (operator, number, direction) and per Citybus pattern | the same two operator pages, joined by stop id | `npm run fares:stops` (`--kmb-only`, `--ctb-only`, `--refresh`) | rebuild after any fare change; a row the current list does not price is written as `0`, not filled from the page |
+| `data/stops.index.json` | The stop directory: 14,128 stops, Citybus stop→route relations, GMB patterns and names | TD `JSON_BUS.json`, KMB `route-list`, Citybus `route-list`, TD `JSON_GMB.json` / GMB GeoJSON | `npm run index:stops` (`--include-ctb` for stop names, `--routes-only` to skip stops) | TD publishes a new directory most months; `tdBuiltAt` records the one that was used |
+| `data/routes.index.json` | The searchable catalogue: 3,630 route entries, per-row fares and pattern notes, plus the per-stop fare book the views read | the two operator route lists, `data/fares.json`, `data/fare-stops.json` | `npm run index:stops -- --routes-only` | rebuild whenever any of the three is rebuilt; the app loads it in the background after first paint |
+| `packages/core/src/data/jointRoutes.ts` | The 40-odd cross-harbour numbers that KMB and Citybus both operate, so a row can say so instead of guessing | operation of the franchised network | edit by hand | changes when a joint number is introduced or withdrawn; `packages/core/test/special-joint.test.ts` pins the list |
+
+## Things that are deliberately not data files
+
+- **Arrivals** — fetched from `data.etabus.gov.hk`, `rt.data.gov.hk` and
+  `data.etagmb.gov.hk` at request time through the relay, never stored.
+- **Fare figures from the retired Citybus HTML pages** — pre-2025 numbers. The pages are
+  still scraped for *patterns* (which hours, which stops) and never for prices.
+- **Stop order from the hkbus feed** — the catalogue's order is what the app shows; hkbus
+  supplied prices only, matched by stop id.
+
+## Known gaps
+
+- 42 Citybus numbers have no current price, so their rows show no fare: `101R 102R 104R
+  118R 20R 22R 347 388 389 38S 43R 50R 61R 629M 73S 796R 88R 971R 976S 989 9C A25S B13S B7X
+  H0 H20 NB3 NT3 ONPA R11 R22 SP10 SP11 SP12 SP2 SP2A SP5B SP9 TCD4 X1 X55 X797`.
+- Citybus stop ids are the operator's own; TD's `JSON_BUS.json` uses a different id space
+  and must not be used to query the Citybus ETA API.
+- The GMB audit needs a cold cache: delete `.cache/td/JSON_GMB.json` before running
+  `npm run audit:variants`, because the cache is not age-checked.

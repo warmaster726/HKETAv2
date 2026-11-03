@@ -1,0 +1,70 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/**
+ * Every data file has to be refreshenable, and this is the test that keeps it true.
+ *
+ * The app cannot tell a stale fare table from a fresh one, so the only thing standing between
+ * "the prices are old" and "the prices are still correct" is a documented, runnable rebuild
+ * path. A file added without one is data nobody can update — which is exactly how the Citybus
+ * fares drifted two years out of date. So: every file under `data/` must be named in
+ * docs/data-sources.md, every `npm run …` that page promises must exist in package.json, and
+ * every script those commands point at must be on disk.
+ */
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const DOC = join(ROOT, "docs", "data-sources.md");
+const DATA = join(ROOT, "data");
+const doc = existsSync(DOC) ? readFileSync(DOC, "utf8") : "";
+const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+  scripts: Record<string, string>;
+};
+
+test("the data page exists and names every file we ship", () => {
+  assert.ok(doc.length > 500, "docs/data-sources.md is missing or empty");
+  const files = existsSync(DATA) ? readdirSync(DATA).filter((name) => name.endsWith(".json")) : [];
+  assert.ok(files.length >= 5, `expected the data files, found ${files.length}`);
+  for (const file of files) {
+    assert.ok(
+      doc.includes(`data/${file}`),
+      `data/${file} has no row in docs/data-sources.md — nothing documents how to rebuild it`,
+    );
+  }
+});
+
+test("every command the data page promises is a real script", () => {
+  const commands = [...doc.matchAll(/npm run ([a-z:-]+)/g)]
+    .map((m) => m[1])
+    .filter((name): name is string => typeof name === "string");
+  assert.ok(commands.length >= 8, `expected the refresh chain, found ${commands.length} commands`);
+  for (const command of new Set(commands)) {
+    assert.ok(pkg.scripts[command], `docs/data-sources.md names \`npm run ${command}\`, which does not exist`);
+  }
+});
+
+test("every script the commands point at is on disk", () => {
+  for (const [name, command] of Object.entries(pkg.scripts)) {
+    const match = command.match(/node (scripts\/[\w.-]+\.mjs)/);
+    const script = match?.[1];
+    if (!script) continue;
+    assert.ok(existsSync(join(ROOT, script)), `npm run ${name} runs ${script}, which is not there`);
+  }
+});
+
+test("the refresh chain runs in order", () => {
+  // Each step reads the artefact written before it. Out of order, step 3 rebuilds yesterday's
+  // prices into today's catalogue and nothing complains.
+  const chain = pkg.scripts["data:refresh"] ?? "";
+  const order = ["fares:ctb", "fares:index", "fares:stops", "index:stops"].map((name) =>
+    chain.indexOf(`npm run ${name}`),
+  );
+  assert.ok(chain.includes("data:refresh") === false, "the chain should not call itself");
+  for (let i = 1; i < order.length; i += 1) {
+    const previous = order[i - 1] ?? -1;
+    const current = order[i] ?? -1;
+    assert.ok(previous !== -1 && current > previous, `data:refresh runs step ${i + 1} too early`);
+  }
+});
