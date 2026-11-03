@@ -90,3 +90,25 @@ termini.
    table census above, not a guess at how many Citybus "should" have.
 4. An unread page is not a zero. The audit counts refusals and exits non-zero when they
    dominate.
+
+## 6. How an alternate is marked, and where it is not
+
+A KMB number split by `service_type` is marked in three places: a violet sparkle tag on the
+search row, a violet variant pill on the line screen, and a violet message inside an opened
+departure row. A Citybus alternate gets the same treatment from the same predicate —
+`isSpecialVariant` in `packages/core/src/variants.ts` now answers "not the plain all-day
+journey" for a numbered `variant` row as well as for a `service_type` other than 1, because
+that is what the operator's second stop list means.
+
+| Place | KMB special trip | Citybus alternate |
+|---|---|---|
+| Search row | violet `Special trip` tag | violet `Alternate 1` / `Alternate route` tag — the pill label moved off the grey line, so it is said once |
+| Line screen, variant switch | violet pill with sparkle | violet pill with sparkle |
+| Line screen, pattern note | the operator's remark, violet | `This pattern: not via …`, violet and wrapping rather than truncated |
+
+The one place the marking stops is the stop screen. KMB labels each departure with its
+`service_type`, so a bus at the pole can be shown as the special one; Citybus labels nothing,
+and the only per-departure field it publishes is the destination. Where two patterns end at the
+same place — 14 outbound has three of them — the destination does not identify the pattern, so
+marking a departure there would be a guess dressed as a badge. Rule 1 of round 19 stands:
+direction- and pattern-strict, and blank beats a guess.

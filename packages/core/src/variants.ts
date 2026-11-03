@@ -15,8 +15,24 @@ import type { RouteEntry, ServiceRef } from "./types.js";
  * when the operator publishes that pairing.
  */
 
-/** service_type 1 (or absent) is the ordinary service; anything else is a variant of it. */
+/**
+ * Is this row the ordinary all-day journey, or an exception to it?
+ *
+ * Two operators say "not the ordinary one" in different languages. KMB splits a number with
+ * `service_type`, where 1 is the all-day service and 2 onwards are the short-workings and
+ * racecourse runs. Citybus publishes no service type at all: what it publishes is more than
+ * one stop list under the same number, which the build turns into numbered rows. Both are the
+ * operator telling a rider that this bus does not run the plain pattern, so both are special
+ * here, and the app marks them the same way — the violet sparkle on the search row and on the
+ * variant pill, and the violet message on the line screen.
+ *
+ * The distinction still matters to the *feed* side: only KMB and LWB label departures with a
+ * service type, so only they can be told which bus is on which variant. Marking the catalogue
+ * row is a statement about the pattern; marking a departure would be a statement about a bus,
+ * and Citybus does not publish enough to make it.
+ */
 export function isSpecialVariant(entry: RouteEntry): boolean {
+  if (entry.variant !== undefined) return true;
   return (entry.serviceType ?? 1) !== 1;
 }
 

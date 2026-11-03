@@ -381,10 +381,10 @@ function RouteRow({
             : [
                 OPERATOR_NAME[entry.operator],
                 directionLabel(entry),
-                // Citybus has no service types, so a number like 1P is the only hint that a
-                // pattern exists; the operator's own words for when it runs belong on the row
-                // a rider is choosing between, not only on the screen behind it.
-                entry.operator === "CTB" ? variantLabel(entry, siblings) : null,
+                // Citybus has no service types, so the operator's own words for when the
+                // pattern runs belong on the row a rider is choosing between, not only on the
+                // screen behind it. Which pattern it is — "Alternate 1" — is the violet tag
+                // below, the same one KMB's special trips carry, so it is not repeated here.
                 entry.operator === "CTB" ? entry.patterns?.[0]?.note : null,
               ]
                 .filter(Boolean)

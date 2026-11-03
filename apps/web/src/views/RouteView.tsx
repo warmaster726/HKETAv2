@@ -19,6 +19,7 @@ import {
   entryCode,
   money,
   OPERATOR_NAME,
+  RemarkMessages,
   RouteBadge,
   stopLabel,
   useIsClipped,
@@ -310,9 +311,7 @@ export function RouteView({
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <span>{OPERATOR_NAME[entry.operator]}</span>
-            {(isSpecialVariant(entry) || entry.variant !== undefined) && (
-              <span>· {variantLabel(entry, variants)}</span>
-            )}
+            {isSpecialVariant(entry) && <span>· {variantLabel(entry, variants)}</span>}
             {entry.operator === "GMB" && (
               <span className="normal-case tracking-normal">
                 <VariantTag
@@ -347,9 +346,14 @@ export function RouteView({
             bought: "via Wilson Trail · not via Chung Hom Kok Fire Station".
           */}
           {entry.operator === "CTB" && entry.variant !== undefined && entry.description && (
-            <p className="mt-1.5 text-[11.5px] leading-snug text-faint">
-              This pattern: {displayName(entry.description.en || entry.description.tc)}
-            </p>
+            // The same violet a KMB special departure's remark gets, because it is the same
+            // kind of statement: this bus is not the plain all-day one, and here is how.
+            // Wrapped rather than truncated — the note is the whole reason for the choice.
+            <div className="mt-2">
+              <RemarkMessages
+                labels={[`This pattern: ${displayName(entry.description.en || entry.description.tc)}`]}
+              />
+            </div>
           )}
 
           {/*
