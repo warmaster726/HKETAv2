@@ -1,15 +1,8 @@
 import { kmbStopEta, kmbStopList, kmbRouteStop } from "../schemas.js";
-import { names } from "../normalize.js";
+import { arrivalState, names } from "../normalize.js";
 import type { Arrival, ServiceRef, StopInfo } from "../types.js";
 
 export const KMB_BASE = "https://data.etabus.gov.hk/v1/transport/kmb";
-
-/** A KMB remark of "Scheduled Bus" / "原定班次" means timetable, not live GPS. */
-function stateFor(eta: string | null | undefined, rmkEn: string | null | undefined): Arrival["state"] {
-  if (!eta) return "no-signal";
-  if (rmkEn && /scheduled/i.test(rmkEn)) return "scheduled";
-  return "live";
-}
 
 /**
  * `stop-eta/{stopId}` returns EVERY route serving that stop — this is the single
@@ -36,7 +29,7 @@ export function parseKmbStopEta(payload: unknown, stopId: string): Arrival[] {
         row.rmk_en || row.rmk_tc
           ? names(row.rmk_en, row.rmk_tc, row.rmk_sc)
           : null,
-      state: stateFor(row.eta, row.rmk_en),
+      state: arrivalState(row.eta, row.rmk_en),
       seq: row.seq ?? null,
       dataTimestamp: row.data_timestamp ?? null,
     };
@@ -67,7 +60,7 @@ export function parseKmbRouteEta(payload: unknown): Array<{
       serviceType: row.service_type,
       seq: row.seq!,
       etaIso: row.eta!,
-      state: stateFor(row.eta, row.rmk_en),
+      state: arrivalState(row.eta, row.rmk_en),
     }));
 }
 

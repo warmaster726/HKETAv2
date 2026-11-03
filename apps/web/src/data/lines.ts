@@ -1,5 +1,4 @@
 import {
-  ctbUrls,
   dropShadowVariants,
   gmbUrls,
   kmbUrls,
@@ -353,17 +352,6 @@ export async function fetchPoleLines(
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
   return fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[]);
-}
-
-export async function fetchClusterLines(
-  cluster: StopCluster,
-  index: StopIndex,
-  signal?: AbortSignal,
-): Promise<LineGroup[]> {
-  const perMember = await Promise.all(
-    clusterPoles(cluster).map((pole) => fetchPoleLines(pole, index, signal)),
-  );
-  return mergePoleLines(perMember);
 }
 
 /** Fold per-pole line lists into one list for the kerb. */

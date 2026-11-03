@@ -11,22 +11,17 @@ import {
 } from "@hkbus/core";
 import { LoadErrorCard, SkeletonRows } from "../components.js";
 import {
-  directionLabel,
   clusterTitle,
+  directionLabel,
   displayName,
   distanceLabel,
+  entryCode,
   duplicatedNames,
   OPERATOR_NAME,
   OperatorBadge,
   RouteBadge,
   SpecialTag,
-  stopLabel,
 } from "../ui.js";
-
-/** A catalogue row's badge text — route codes are always printed in capitals. */
-function entryCode(entry: RouteEntry): string {
-  return (entry.code || "").toUpperCase();
-}
 
 /**
  * One search field for two kinds of answer.

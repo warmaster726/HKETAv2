@@ -4,6 +4,16 @@ import tailwindcss from "@tailwindcss/vite";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+// The relay's rules are shared with the Worker that serves production; only the transport
+// below is dev-specific. See packages/core/src/relay.ts.
+import {
+  CTB_BATCH_CONCURRENCY,
+  UPSTREAM_TIMEOUT_MS,
+  ctbEtaUrl,
+  ctbStopEtaQuery,
+  pool,
+  relayTarget,
+} from "../../packages/core/src/relay.js";
 
 /**
  * Serve `data/stops.index.json` from the repo root in dev, and emit it into the
@@ -20,7 +30,7 @@ const ROUTES_FILE = fileURLToPath(new URL("../../data/routes.index.json", import
 const ROUTES_URL = "/data/routes.index.json";
 
 function stopIndexPlugin(): Plugin {
-  const serve = (url: string, file: string, missing: string) => {
+  const serve = (file: string, missing: string) => {
     return (_req: unknown, res: any) => {
       if (!existsSync(file)) {
         res.statusCode = 404;
@@ -40,8 +50,8 @@ function stopIndexPlugin(): Plugin {
   return {
     name: "hkbus-stop-index",
     configureServer(server) {
-      server.middlewares.use(DATA_URL, serve(DATA_URL, DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
-      server.middlewares.use(ROUTES_URL, serve(ROUTES_URL, ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));
+      server.middlewares.use(DATA_URL, serve(DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
+      server.middlewares.use(ROUTES_URL, serve(ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));
     },
     generateBundle() {
       if (!existsSync(DATA_FILE)) {
@@ -65,90 +75,65 @@ function stopIndexPlugin(): Plugin {
 }
 
 /**
- * Dev-only relay: the same allowlisted proxy the Cloudflare Worker provides in
- * production, so `getRelayedJson` works identically in both. Needed because
- * Citybus does not send CORS headers on successful responses.
+ * Dev-only relay: the same rules the Cloudflare Worker applies in production, so
+ * `getRelayedJson` and `/api/stop-eta` behave identically in both. Needed because Citybus
+ * does not send CORS headers on successful responses.
+ *
+ * The rules themselves (allowlist, limits, query parsing, the fan-out pool) live in
+ * `packages/core/src/relay.ts` and are imported above — this function is only the Node
+ * transport: no edge cache, no `ctx.waitUntil`, and a `Buffer` copy of the body.
  */
 function devRelayPlugin(): Plugin {
-  const ALLOWED_HOSTS = new Set(["data.etabus.gov.hk", "rt.data.gov.hk", "data.etagmb.gov.hk"]);
-  const TIMEOUT_MS = 8_000;
-
   return {
     name: "hkbus-dev-relay",
     configureServer(server) {
+      const send = (res: any, status: number, body: unknown) => {
+        res.statusCode = status;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(body));
+      };
+
       // Batched Citybus stop lookup: mirrors the Worker's /api/stop-eta so the
       // stop-detail view behaves identically in dev and production.
       server.middlewares.use("/api/stop-eta", (req, res) => {
         void (async () => {
           const parsed = new URL(req.url ?? "", "http://localhost");
-          const stop = parsed.searchParams.get("stop");
-          const routes = (parsed.searchParams.get("routes") ?? "")
-            .split(",")
-            .map((r) => r.trim())
-            .filter(Boolean)
-            .slice(0, 60);
-          const fail = (status: number, error: string) => {
-            res.statusCode = status;
-            res.setHeader("content-type", "application/json");
-            res.end(JSON.stringify({ error }));
-          };
-          if (!stop || !/^\d{6}$/.test(stop)) return fail(400, "bad_stop");
-          if (routes.length === 0) return fail(400, "no_routes");
+          const query = ctbStopEtaQuery(parsed.searchParams);
+          if ("error" in query) return send(res, 400, { error: query.error });
+          const { stop, routes } = query;
 
           const rows: unknown[] = [];
           const failures: string[] = [];
-          let i = 0;
-          const runner = async () => {
-            for (;;) {
-              const route = routes[i++];
-              if (!route) return;
-              try {
-                const r = await fetch(
-                  `https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/${stop}/${encodeURIComponent(route)}`,
-                  { headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev)" } },
-                );
-                if (r.ok) {
-                  const payload = (await r.json()) as { data?: unknown[] };
-                  if (Array.isArray(payload.data)) rows.push(...payload.data);
-                } else if (r.status !== 404) failures.push(`${route}:${r.status}`);
-              } catch {
-                failures.push(`${route}:timeout`);
+          await pool(routes, CTB_BATCH_CONCURRENCY, async (route) => {
+            try {
+              const r = await fetch(ctbEtaUrl(stop, route), {
+                headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev)" },
+              });
+              if (r.ok) {
+                const payload = (await r.json()) as { data?: unknown[] };
+                if (Array.isArray(payload.data)) rows.push(...payload.data);
+              } else if (r.status !== 404) {
+                failures.push(`${route}:${r.status}`);
               }
+            } catch {
+              failures.push(`${route}:timeout`);
             }
-          };
-          await Promise.all(Array.from({ length: Math.min(6, routes.length) }, runner));
-          res.statusCode = 200;
-          res.setHeader("content-type", "application/json");
-          res.end(JSON.stringify({ stop, requested: routes.length, failures, data: rows }));
+          });
+
+          send(res, 200, { stop, requested: routes.length, failures, data: rows });
         })();
       });
 
       server.middlewares.use("/__relay", (req, res) => {
         void (async () => {
           const parsed = new URL(req.url ?? "", "http://localhost");
-          const target = parsed.searchParams.get("url");
-          const fail = (status: number, error: string) => {
-            res.statusCode = status;
-            res.setHeader("content-type", "application/json");
-            res.end(JSON.stringify({ error }));
-          };
-
-          if (!target) return fail(400, "missing_url");
-
-          let upstream: URL;
-          try {
-            upstream = new URL(target);
-          } catch {
-            return fail(400, "invalid_url");
-          }
-          if (upstream.protocol !== "https:" || !ALLOWED_HOSTS.has(upstream.hostname)) {
-            return fail(403, "host_not_allowed");
-          }
+          const target = relayTarget(parsed.searchParams.get("url"));
+          if ("error" in target) return send(res, target.error === "host_not_allowed" ? 403 : 400, { error: target.error });
 
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+          const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
           try {
-            const r = await fetch(upstream, {
+            const r = await fetch(target.upstream, {
               signal: controller.signal,
               headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev relay)" },
             });
@@ -158,7 +143,9 @@ function devRelayPlugin(): Plugin {
             res.setHeader("x-dev-relay", "1");
             res.end(body);
           } catch (err) {
-            fail(err instanceof Error && err.name === "AbortError" ? 504 : 502, "upstream_unreachable");
+            send(res, err instanceof Error && err.name === "AbortError" ? 504 : 502, {
+              error: "upstream_unreachable",
+            });
           } finally {
             clearTimeout(timer);
           }

@@ -192,7 +192,7 @@ export const CLUSTER_DEFAULTS = {
  *
  * Built once per stop array (the directory is immutable while loaded) and cached by identity.
  */
-export interface StopGrid {
+interface StopGrid {
   cellDeg: number;
   buckets: Map<string, StopInfo[]>;
 }

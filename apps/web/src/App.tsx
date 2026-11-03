@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   clusterNearbyStops,
@@ -19,7 +19,7 @@ import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, ThemeSwitch, TopProgress } from "./components.js";
 import { clearStopIndexCache, loadRouteIndex, loadStopIndex } from "./data/stopIndex.js";
-import { fetchClusterLines, fetchLineAtStop, type LineGroup } from "./data/lines.js";
+import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
@@ -479,7 +479,6 @@ export default function App() {
           onLocate={locate}
           onUseDefault={pinToFallback}
           locateError={locationError}
-          waitingForFix={waitingForFix}
           pinRows={pinRows}
           savedCount={pins.length}
           onRemovePin={(id) => void removePin(id)}

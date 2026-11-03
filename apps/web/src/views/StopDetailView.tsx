@@ -3,7 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import { serviceBoardingFare, type Arrival, type Operator, type StopCluster } from "@hkbus/core";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
-import { Card, Chevron, SkeletonRows } from "../components.js";
+import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
   displayName,
@@ -16,6 +16,7 @@ import {
   runnerOf,
   specialDepartures,
   LiveSignal,
+  money,
   operatorNames,
   RemarkMessages,
   SpecialMark,
@@ -102,19 +103,7 @@ export function StopDetailView({
   return (
     <div className="space-y-4">
       <Card>
-        <div className="flex items-start gap-2 p-4 pb-0">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label={`Back to ${backLabel}`}
-            className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
-          >
-            <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12.5 4.5 7 10l5.5 5.5" />
-            </svg>
-            <span className="max-w-[9.5rem] truncate">{backLabel}</span>
-          </button>
-        </div>
+        <BackBar label={backLabel} onBack={onBack} />
 
         <div className="px-4 pb-4 pt-1">
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
@@ -290,7 +279,7 @@ function LineRow({
                 at North Point and $5.7 after the harbour crossing — so this is the number a
                 rider standing at the pole actually pays, not the end-to-end fare.
               */}
-              {fare !== null && <span className="num font-medium text-muted"> · ${fare.toFixed(1)}</span>}
+              {fare !== null && <span className="num font-medium text-muted"> · {money(fare)}</span>}
               {/* Every minibus run says which service it is, in one neutral voice: the
                   operator's own word for a variant ("Busy Hour", "Express Service"), or
                   "Normal" for the ordinary run. Red is kept for the departures the feed
@@ -396,7 +385,7 @@ function LineRow({
             <p>
               {operatorNames(line.operators, joint)}
               {fare !== null && (
-                <span className="num font-medium text-muted"> · ${fare.toFixed(1)} boarding here</span>
+                <span className="num font-medium text-muted"> · {money(fare)} boarding here</span>
               )}
               {line.service.kind === "gmb" && (
                 <>

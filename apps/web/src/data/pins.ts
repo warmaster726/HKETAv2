@@ -33,7 +33,7 @@ export function makePin(
   };
 }
 
-export async function listPins(): Promise<Pin[]> {
+async function listPins(): Promise<Pin[]> {
   try {
     return await db.pins.orderBy("createdAt").toArray();
   } catch {
@@ -41,11 +41,11 @@ export async function listPins(): Promise<Pin[]> {
   }
 }
 
-export async function putPin(pin: Pin): Promise<void> {
+async function putPin(pin: Pin): Promise<void> {
   await db.pins.put(pin);
 }
 
-export async function deletePin(id: string): Promise<void> {
+async function deletePin(id: string): Promise<void> {
   await db.pins.delete(id);
 }
 

@@ -1,7 +1,6 @@
 import {
   expandRouteRow,
   names,
-  selectNearbyStops,
   type FareBook,
   type GmbRegion,
   type Operator,
@@ -27,7 +26,7 @@ interface RawStop {
   lng: number;
 }
 
-export interface GmbRouteVariant {
+interface GmbRouteVariant {
   routeId: number;
   routeSeq: number;
   region: GmbRegion;
@@ -44,7 +43,7 @@ export interface GmbRouteVariant {
  * is where `onlyStops` went missing.
  */
 
-export interface CtbRoute {
+interface CtbRoute {
   code: string;
   orig: [string, string, string];
   dest: [string, string, string];
@@ -196,15 +195,6 @@ export function gmbResolver(index: StopIndex) {
       description: v.desc ? names(v.desc[0], v.desc[1], v.desc[2] || null) : null,
     };
   };
-}
-
-/** Kept for callers that only need the flat nearest list. */
-export function selectQueryStops(
-  index: StopIndex,
-  point: { lat: number; lng: number },
-  opts: { maxMeters?: number; maxStops?: number } = {},
-) {
-  return selectNearbyStops(index.stops, point, opts);
 }
 
 

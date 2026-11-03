@@ -17,7 +17,7 @@ const COMMIT_PX = 80;
 const FLICK_VELOCITY = 0.5; // px per ms
 const SETTLE_MS = 180;
 
-export interface SwipeBack {
+interface SwipeBack {
   /** How far the current screen is dragged to the right, in px. */
   offset: number;
   /** True while the drag is animating, so the transition is not applied mid-finger. */
