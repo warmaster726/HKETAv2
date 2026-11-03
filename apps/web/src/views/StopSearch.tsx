@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  entryKey,
   isSpecialVariant,
   stopKind,
   stopNameBase,
@@ -176,29 +177,40 @@ export function SearchBox({
           <path d="m13 13 3.5 3.5" />
         </svg>
       </span>
-      <input
-        id="stop-search"
-        type="search"
-        inputMode="search"
-        autoComplete="off"
-        spellCheck={false}
-        value={query}
-        placeholder="Search a stop or route — Central Ferry, HKUST, 5C"
-        role="combobox"
-        aria-expanded={open}
-        aria-controls="search-results"
-        aria-autocomplete="list"
-        aria-activedescendant={open && items.length > 0 ? `search-item-${active}` : undefined}
-        onChange={(e) => {
-          onQueryChange(e.target.value);
-          onOpenChange(true);
-        }}
-        onFocus={() => {
-          if (hasQuery) onOpenChange(true);
-        }}
-        onKeyDown={onKeyDown}
-        className="h-11 w-full rounded-xl border border-border bg-raised pl-9 pr-10 text-[15px] text-text placeholder:text-faint focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
-      />
+      {/*
+       * The field sits in the same layer as the list it opens: while the panel is showing, the
+       * bar carries the panel's own drop shadow, so the two read as one floating surface
+       * instead of a flat input with a card that happens to appear beneath it. The shadow goes
+       * on a wrapper rather than the input, because the focus ring is a box-shadow too and the
+       * focused input is exactly the state this needs to look right in.
+       */}
+      <div className={`rounded-xl transition-shadow ${open ? "dropdown-shadow" : ""}`}>
+        <input
+          id="stop-search"
+          type="search"
+          inputMode="search"
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          placeholder="Search a stop or route — Central Ferry, HKUST, 5C"
+          role="combobox"
+          aria-expanded={open}
+          aria-controls="search-results"
+          aria-autocomplete="list"
+          aria-activedescendant={open && items.length > 0 ? `search-item-${active}` : undefined}
+          onChange={(e) => {
+            onQueryChange(e.target.value);
+            onOpenChange(true);
+          }}
+          onFocus={() => {
+            if (hasQuery) onOpenChange(true);
+          }}
+          onKeyDown={onKeyDown}
+          className={`h-11 w-full rounded-xl border bg-raised pl-9 pr-10 text-[15px] text-text placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent/25 ${
+            open ? "border-accent/40 focus:border-accent" : "border-border focus:border-accent"
+          }`}
+        />
+      </div>
       {query ? (
         <button
           type="button"
@@ -245,7 +257,7 @@ export function SearchBox({
               {codeMatches.length > 0 && <GroupLabel>Routes</GroupLabel>}
               {codeMatches.map((hit, i) => (
                 <RouteRow
-                  key={`${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeId ?? ""}:${hit.entry.routeSeq ?? ""}`}
+                  key={entryKey(hit.entry)}
                   entry={hit.entry}
                   siblings={codeMatches.map((m) => m.entry)}
                   active={active === i}
@@ -292,7 +304,7 @@ export function SearchBox({
                 const index = nameOffset + i;
                 return (
                   <RouteRow
-                    key={`name:${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? ""}:${hit.entry.routeId ?? ""}:${hit.entry.routeSeq ?? ""}`}
+                    key={`name:${entryKey(hit.entry)}`}
                     entry={hit.entry}
                     siblings={nameMatches.map((m) => m.entry)}
                     active={active === index}

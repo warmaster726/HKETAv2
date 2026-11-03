@@ -62,6 +62,7 @@ export {
   directionChoices,
   isCurrentEntry,
   dropShadowVariants,
+  entryKey,
   isSpecialVariant,
   oppositeDirection,
   routeVariants,

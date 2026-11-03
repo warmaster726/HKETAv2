@@ -13,14 +13,24 @@ import { fileURLToPath } from "node:url";
  * journey, so the build turns each of those into a catalogue row with its stop sequence baked
  * in — the line screen's switch then changes the stops, as it does for KMB.
  */
-import { isCurrentEntry, isSpecialVariant, routeVariants, variantLabel } from "../src/variants.js";
+import { expandRouteRow } from "../src/catalogue.js";
+import {
+  entryKey,
+  isCurrentEntry,
+  isSpecialVariant,
+  routeVariants,
+  variantLabel,
+} from "../src/variants.js";
 import type { RouteEntry } from "../src/types.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const file = join(ROOT, "data", "routes.index.json");
 
 interface Row {
-  o: string;
+  o: "KMB" | "LWB" | "CTB" | "GMB";
+  st?: number;
+  rid?: number;
+  rseq?: number;
   code: string;
   dir: "O" | "I";
   orig: [string, string, string];
@@ -188,6 +198,23 @@ test("the pattern note is English, and names every stop it can", { skip }, () =>
     seven88?.desc?.[0],
     "not via Fullview Garden, Hiu Tsui Street and International Organization for Mediation",
   );
+});
+
+test("every catalogue row has its own identity key", { skip }, () => {
+  // The search panel keys its rows on this. A Citybus number whose patterns differ only by
+  // `variant` used to produce rows with the same key — 7 inbound alone has three — and React,
+  // reconciling by key, left the stale ones on screen: typing "78" still showed 7 above the
+  // results. Anything that distinguishes two rows has to be in the key.
+  const seen = new Map<string, string>();
+  for (const row of all) {
+    // Through the real loader, so the key is tested against what the app actually builds.
+    const key = entryKey(expandRouteRow(row as unknown as Parameters<typeof expandRouteRow>[0]));
+    const label = `${row.o} ${row.code} ${row.dir}${row.v === undefined ? "" : ` v${row.v}`}${row.st === undefined ? "" : ` st${row.st}`}`;
+    const previous = seen.get(key);
+    assert.equal(previous, undefined, `${label} shares its key with ${previous}`);
+    seen.set(key, label);
+  }
+  assert.ok(seen.size > 3000, `expected the whole catalogue, keyed ${seen.size} rows`);
 });
 
 test("a variant carries a fare, and its stops are priced", { skip }, () => {
