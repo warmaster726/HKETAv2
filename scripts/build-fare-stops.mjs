@@ -48,6 +48,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KMB_EP = "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx";
 const ETABUS = "https://data.etabus.gov.hk/v1/transport/kmb";
 const CTB_INFO = "https://www.citybus.com.hk/routes/routeinfo.aspx";
+const CTB_SEARCH = "https://www.citybus.com.hk/routes/routesearch.aspx";
 const CTB_FARES_FILE = join(ROOT, "data", "ctb-fares.json");
 
 const cacheFile = (key) => join(CACHE, `${key.replace(/[^a-z0-9]+/gi, "_").slice(0, 180)}.txt`);
@@ -239,23 +240,57 @@ function ctbSectionsFromPage(html) {
   return out;
 }
 
-/** Every (routetype, company) page that a number search advertised, plus `D/5` as a guess. */
+/**
+ * Every (routetype, company) page the operator has for one number.
+ *
+ * This is the discovery half of the pattern problem and it used to be the weakest link: the
+ * pages tried were the ones `data/fares.json` recorded plus four guesses (`D|5`, `D|7`, `M|5`,
+ * `P|5`, `S|5`), so a number whose extra tables sit under `M|7`, `P|7` or `T|7` was never asked
+ * for them — and 187 of the 378 numbers have no routetype recorded at all, because their fare
+ * entry came from the detail page rather than the results list. Guessing also stops being a
+ * guess once you can look: the operator's own number search lists a row per page, so it is
+ * asked, cached, and its (routetype, company) pairs are what get fetched.
+ */
 async function ctbPatternPages(code, patterns) {
   const seen = new Set();
   const candidates = [];
-  for (const pattern of patterns ?? []) {
-    if (!pattern.routetype) continue;
-    const key = `${pattern.routetype}|${pattern.company || "5"}`;
-    if (seen.has(key)) continue;
+  const add = (routetype, company) => {
+    if (!routetype) return;
+    const key = `${routetype}|${company}`;
+    if (seen.has(key)) return;
     seen.add(key);
-    candidates.push({ routetype: pattern.routetype, company: pattern.company || "5" });
-  }
-  for (const fallback of ["D|5", "D|7", "M|5", "P|5", "S|5"]) {
-    if (candidates.length >= 4) break;
-    if (seen.has(fallback)) continue;
-    seen.add(fallback);
-    const [routetype, company] = fallback.split("|");
     candidates.push({ routetype, company });
+  };
+
+  for (const pattern of patterns ?? []) add(pattern.routetype, pattern.company || "5");
+
+  const search = await fetchText(
+    `${CTB_SEARCH}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(code)}`,
+    `ctb-search-${code}`,
+  );
+  for (const match of search.matchAll(
+    /routenumber=([^&'"]+)[^'"]*?routetype=([A-Z])[^'"]*?company=(\d)/gi,
+  )) {
+    if (match[1].toUpperCase() !== code.toUpperCase()) continue;
+    add(match[2].toUpperCase(), match[3]);
+  }
+
+  // Last resort, for a number whose search page renders nothing: the routetypes Citybus uses.
+  for (const fallback of [
+    "D|5",
+    "D|7",
+    "M|5",
+    "M|7",
+    "P|5",
+    "P|7",
+    "S|5",
+    "S|7",
+    "T|7",
+    "E|5",
+  ]) {
+    if (candidates.length >= 10) break;
+    const [routetype, company] = fallback.split("|");
+    add(routetype, company);
   }
   return candidates;
 }
@@ -295,6 +330,54 @@ function assignDirection(section, perDirection) {
     if (!best || score > best.score) best = { dir, score, hits };
   }
   return best && best.score >= 0.8 && best.hits >= 4 ? best : null;
+}
+
+/**
+ * Which direction of the number a published stop table belongs to, and how sure we are.
+ *
+ * This used to be one test — 80% of the table's stops had to appear in one of the feed's two
+ * stop lists — which did two jobs badly. Filing a table under a direction is a question about
+ * *where the table starts and ends*; whether its stops look like the feed's is a question about
+ * how much the pattern differs. Using the second to answer the first threw away exactly the
+ * tables that differ most: an express or peak-only run legitimately shares 25% of its stops
+ * with the all-day service, so it was refused as "not this direction" and silently discarded,
+ * taking its fares and its variant row with it. Measured on the 42 multi-page numbers: 18 of
+ * 50 absent tables were refused this way (H1's "The Peninsula" at 8%).
+ *
+ * So the order is now evidence-then-similarity:
+ *   1. The operator's own heading — `From X` matching an origin, or a destination (which means
+ *      the other direction) — settles it outright.
+ *   2. Otherwise the stops decide, but only when one direction genuinely fits better: a
+ *      majority of the table, or a clear margin over the other direction.
+ *   3. Anything still ambiguous is refused by `null` and named in the build log, because a
+ *      table nobody can place is not the same thing as a table that is not there.
+ */
+function attributeDirection(section, wanted, perDirection) {
+  const byOrigin = wanted.find((row) => samePlace(row.orig?.[0], section.from));
+  if (byOrigin) return { dir: byOrigin.dir, why: "heading matches the origin", score: 1 };
+
+  const byDest = wanted.find((row) => samePlace(row.dest?.[0], section.from));
+  if (byDest) {
+    const dir = byDest.dir === "O" ? "I" : "O";
+    return { dir, why: "heading matches the destination", score: 1 };
+  }
+
+  const ranked = [...perDirection]
+    .filter(([, ids]) => ids.length > 0)
+    .map(([dir, ids]) => {
+      const set = new Set(ids);
+      const hits = section.ids.filter((id) => set.has(id)).length;
+      return { dir, hits, score: hits / section.ids.length };
+    })
+    .sort((a, b) => b.score - a.score || b.hits - a.hits);
+
+  const [best, next] = ranked;
+  if (!best || best.hits < 4) return null;
+  const lead = best.score - (next?.score ?? 0);
+  if (best.score >= 0.5 || (best.score >= 0.25 && lead >= 0.2)) {
+    return { dir: best.dir, why: `${(best.score * 100).toFixed(0)}% of its stops are on this direction`, score: best.score };
+  }
+  return null;
 }
 
 function loadCtbFares() {
@@ -350,6 +433,8 @@ async function buildCtb(codes, rowsByCode) {
   );
   const out = {};
   const sectionsOut = {};
+  /** Tables that could not be placed in a direction, named rather than dropped in silence. */
+  const refused = [];
   let done = 0;
   await pool(codes, 3, async ({ code, patterns }) => {
     const wanted = rowsByCode.get(code) ?? [];
@@ -371,19 +456,19 @@ async function buildCtb(codes, rowsByCode) {
       const body = await fetchText(url);
       if (!body || body.length < 20000) continue;
       for (const section of ctbSectionsFromPage(body)) {
-        // A section is one direction of the number. The heading is tried first because it
-        // is what the operator prints; the stop ids settle it when the names differ.
-        const byName = wanted.find((r) => samePlace(r.orig?.[0], section.from));
-        const byStops = assignDirection(section, perDirection);
-        const dir = byName?.dir ?? byStops?.dir;
-        if (!dir) continue;
-        const score = byStops?.dir === dir ? byStops.score : 1;
-        const list = found.get(dir) ?? [];
+        // A section is one direction of the number; see `attributeDirection` for how it is
+        // placed, and note that a refusal is recorded rather than swallowed.
+        const placed = attributeDirection(section, wanted, perDirection);
+        if (!placed) {
+          refused.push({ code, page: `${routetype}|${company}`, from: section.from, stops: section.ids.length });
+          continue;
+        }
+        const list = found.get(placed.dir) ?? [];
         const signature = section.ids.join(",");
         if (!list.some((entry) => entry.signature === signature)) {
-          list.push({ score, section, signature });
+          list.push({ score: placed.score, section, signature, why: placed.why });
         }
-        found.set(dir, list);
+        found.set(placed.dir, list);
       }
       await sleep(120);
     }
@@ -424,6 +509,16 @@ async function buildCtb(codes, rowsByCode) {
     `  stop tables for ${Object.keys(out).length} Citybus directions, ` +
       `${Object.keys(sectionsOut).length} of them running more than one pattern`,
   );
+  if (refused.length > 0) {
+    console.log(
+      `  refused ${refused.length} stop tables that could not be placed in a direction: ` +
+        refused
+          .slice(0, 8)
+          .map((entry) => `${entry.code} "${entry.from}" (${entry.stops})`)
+          .join(", ") +
+        (refused.length > 8 ? ", …" : ""),
+    );
+  }
   return { out, sectionsOut };
 }
 
