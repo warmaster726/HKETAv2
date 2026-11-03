@@ -55,6 +55,8 @@ interface RawRoute {
   v?: number;
   /** Citybus only: the baked stop sequence for a variant, in call order. */
   stops?: string[];
+  /** Citybus: the kerbs only this pattern of the number calls at. */
+  onlyStops?: string[];
   /** Citybus only: the operator's description of each pattern run in this direction. */
   patterns?: Array<{ note: string; fare?: number }>;
 }
@@ -277,6 +279,9 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       ...(r.patterns && r.patterns.length > 0 ? { patterns: r.patterns } : {}),
       ...(r.v ? { variant: r.v } : {}),
       ...(r.stops && r.stops.length > 0 ? { stops: r.stops } : {}),
+      // The kerbs that make this pattern distinct. Without carrying it the app can show a
+      // pattern but never recognise one, which is how "Alternate route" stayed unselectable.
+      ...(r.onlyStops && r.onlyStops.length > 0 ? { onlyStops: r.onlyStops } : {}),
     }));
   };
 

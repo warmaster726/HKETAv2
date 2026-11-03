@@ -111,6 +111,17 @@ export interface RouteEntry {
    */
   variant?: number;
   /**
+   * Citybus only: the kerbs that only this pattern of the number calls at.
+   *
+   * Compared against every pattern the operator publishes for the number and direction, not
+   * just the ordinary one: 6 runs two outbound patterns that add the same seven stops and
+   * differ in what they leave out, so "not on the ordinary service" says nothing about which
+   * of the two is which. The app never shows this list — `stops` is the list — it is the
+   * evidence used to decide which pattern a departure belongs to.
+   */
+  onlyStops?: string[];
+
+  /**
    * Citybus only: the stop sequence for a variant, in call order.
    *
    * Baked at build time from the operator's own stop table. The feed has one sequence per

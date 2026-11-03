@@ -5,6 +5,7 @@ import {
   directionChoices,
   pinKey,
   routeVariants,
+  patternAtStop,
   searchRoutes,
   searchStops,
   serviceKey,
@@ -184,16 +185,29 @@ export default function App() {
       const code = service.kind === "gmb" ? (service.routeCode ?? "") : service.route;
       const direction = "direction" in service ? service.direction : null;
 
+      const candidates = routeCatalogue.filter(
+        (entry) =>
+          entry.operator === operator &&
+          entry.code.toUpperCase() === code.toUpperCase() &&
+          (direction === null || entry.direction === direction) &&
+          (service.kind === "gmb"
+            ? entry.routeId === service.routeId
+            : entry.serviceType === (service.kind === "kmb" ? service.serviceType : entry.serviceType)),
+      );
+
+      /*
+       * Which of a Citybus number's published patterns this bus is on.
+       *
+       * Citybus publishes no variant field, and two of its patterns often share both termini —
+       * 6 runs Central to Stanley either way — so neither the destination nor the feed can say
+       * which stop list applies. The kerb can: this departure was answering for the stop the
+       * rider tapped, and if only one published pattern calls there, the bus is on it. Where
+       * two patterns both call there, nothing is claimed and the ordinary one is shown.
+       */
       const fromCatalogue =
-        routeCatalogue.find(
-          (entry) =>
-            entry.operator === operator &&
-            entry.code.toUpperCase() === code.toUpperCase() &&
-            (direction === null || entry.direction === direction) &&
-            (service.kind === "gmb"
-              ? entry.routeId === service.routeId
-              : entry.serviceType === (service.kind === "kmb" ? service.serviceType : entry.serviceType)),
-        ) ?? null;
+        (operator === "CTB" ? patternAtStop(candidates, arrival.stop.stopId) : null) ??
+        candidates[0] ??
+        null;
 
       const entry: RouteEntry =
         fromCatalogue ??
