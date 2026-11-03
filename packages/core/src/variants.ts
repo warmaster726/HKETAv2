@@ -134,6 +134,70 @@ function sameService(a: RouteEntry, b: RouteEntry): boolean {
   );
 }
 
+/** What a kerb says about the pattern a bus of that number is running. */
+export interface StopAlternate {
+  /** The pattern row: operator, number, direction and `variant`. */
+  entry: RouteEntry;
+  /** Every row of that number and direction, ordinary first — for the label. */
+  siblings: RouteEntry[];
+}
+
+/**
+ * Which pattern of a Citybus number this kerb belongs to, if the kerb itself says.
+ *
+ * The stop screen asks a question the line screen does not: standing here, which buses of
+ * this number can arrive? Citybus answers it for stops but not for departures — every
+ * departure of a number carries the *direction's* destination, so 7 outbound reports
+ * "Central (Ferry Piers)" whether the bus terminates at the ferry piers or at the bus terminus
+ * two hundred metres away, and 6 inbound reports one destination across four patterns. The
+ * destination is therefore no evidence at all, and neither is the operator's remark field,
+ * which on Citybus only ever names a joint operator ("KMB Cycle").
+ *
+ * What is evidence is the kerb. The build works out, per number and direction, the stops only
+ * one pattern calls at (`onlyStops`); a bus of that number standing at one of them can only be
+ * that pattern. So this index is keyed on the stop, and it answers for the whole line at that
+ * kerb rather than for a departure — which is what is actually known. Everywhere else it
+ * answers nothing, and the row carries no badge: a violet label that might be the ordinary
+ * service is worse than no label, which is the rule the KMB side settled in round 24.
+ *
+ * KMB and the minibuses are absent on purpose: their variants are per departure, and the stop
+ * screen marks them from the feed's own `service_type`.
+ */
+export function alternateIndex(routes: readonly RouteEntry[]): (line: {
+  operator?: string;
+  route?: string;
+  routeCode?: string | null;
+  direction?: string;
+}, stopId: string) => StopAlternate | null {
+  const byLine = new Map<string, RouteEntry[]>();
+  for (const entry of routes) {
+    if (entry.variant === undefined) continue;
+    const key = `${entry.operator}:${entry.code}:${entry.direction}`;
+    byLine.set(key, [...(byLine.get(key) ?? []), entry]);
+  }
+  const at = new Map<string, StopAlternate>();
+  for (const [key, variants] of byLine) {
+    const [operator, code, direction] = key.split(":");
+    const siblings = routes.filter(
+      (row) => row.operator === operator && row.code === code && row.direction === direction,
+    );
+    for (const entry of variants) {
+      for (const stopId of entry.onlyStops ?? []) {
+        const stopKey = `${key}:${stopId}`;
+        // Two patterns of one number cannot both be the only caller at a kerb; if the data
+        // ever said so, the kerb would stop being evidence and neither would be marked.
+        if (at.has(stopKey)) at.set(stopKey, null as unknown as StopAlternate);
+        else at.set(stopKey, { entry, siblings });
+      }
+    }
+  }
+  return (line, stopId) => {
+    if (line.operator !== "CTB" || !line.route) return null;
+    const found = at.get(`CTB:${line.route}:${line.direction}:${stopId}`);
+    return found ?? null;
+  };
+}
+
 /**
  * Every published variant of `entry` — same operator, same number, same direction.
  *
