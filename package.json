@@ -31,6 +31,7 @@
     "audit:ctb-patterns": "node scripts/audit-ctb-patterns.mjs",
     "audit:ctb-standard": "node scripts/audit-ctb-standard.mjs",
     "variants:ctb": "node scripts/fetch-ctb-mobile-variants.mjs",
+    "variants:build": "node scripts/build-ctb-variants.mjs",
     "variants:plan": "node scripts/plan-ctb-variants.mjs"
   },
   "devDependencies": {

@@ -33,12 +33,14 @@ Step 4 also reads `data/ctb-variants.json`, for two different jobs. It gives a C
 its extra rows, and — the newer one — it puts the operator's own **ordinary** journey on the
 standard row. The list the app would otherwise read for a Citybus direction comes from
 `rt.data.gov.hk`, and checked against the operator's site that list is a superset: of the 115
-number-directions the operator publishes a `正常路線` for, 50 differ, carrying 154 stops the
-ordinary bus never calls at, and three directions are absent from the feed altogether. So the
+number-directions the operator publishes a `正常路線` for, 155 differ, carrying 252 stops the
+ordinary bus never calls at, and a handful are absent from the feed altogether. So the
 `正常路線` stop sequence is written onto the ordinary row (and into the fare book, so the prices
 belong to the stops shown). Numbers with no journey in the census keep the feed's list — 705
 ordinary rows as of November 2026. `npm run audit:ctb-standard` is the check; `--live` also
-re-fetches the government feed to show what the overlay is correcting.
+re-fetches the government feed to show what the overlay is correcting. As of the full census
+that is 607 number-directions matched row for row, with 213 ordinary rows still reading from
+the feed because the operator publishes no journey for them.
 
 ## The files
 
@@ -48,8 +50,8 @@ re-fetches the government feed to show what the overlay is correcting.
 | `data/fares.json` | The end-to-end fare and the service patterns for all 1,605 KMB/LWB rows and 864 Citybus rows | search.kmb.hk stop list, citybus.com.hk route pages, `data/ctb-fares.json` | `npm run fares:index` (`--kmb-only`, `--ctb-only`, `--refresh`) | as above; a Citybus row without a current price is written as `fare: null` on purpose, never carried over |
 | `data/fare-stops.json` | What boarding costs at each stop, per (operator, number, direction) and per Citybus pattern | the same two operator pages, joined by stop id | `npm run fares:stops` (`--kmb-only`, `--ctb-only`, `--refresh`) | rebuild after any fare change; a row the current list does not price is written as `0`, not filled from the page |
 | `data/stops.index.json` | The stop directory: 14,128 stops, Citybus stop→route relations, GMB patterns and names | TD `JSON_BUS.json`, KMB `route-list`, Citybus `route-list`, TD `JSON_GMB.json` / GMB GeoJSON | `npm run index:stops` (`--include-ctb` for stop names, `--routes-only` to skip stops) | TD publishes a new directory most months; `tdBuiltAt` records the one that was used |
-| `data/ctb-variants.json` | The operator's own journey list: 72 Citybus numbers, every journey each one runs, with its stop sequence and per-stop adult/child/elderly fares (194 kB, 18.9 kB gzipped) | `https://mobile.citybus.com.hk/nwp3/` — `routesearch.php`, `getvariance.php`, `getstopinroute.php` | `npm run variants:ctb -- --all` (`--refresh`, or `--numbers 15,76,788` for a handful) | built from the same session-based endpoints as `data/ctb-fares.json`; `generatedAt` in the file. It is a **build input, not shipped to the browser** — `npm run index:stops` folds it into the catalogue's extra rows |
-| `data/routes.index.json` | The searchable catalogue: 3,795 route entries, per-row fares and pattern notes, plus the per-stop fare book the views read | the two operator route lists, `data/fares.json`, `data/fare-stops.json` | `npm run index:stops -- --routes-only` | rebuild whenever any of the three is rebuilt; the app loads it in the background after first paint |
+| `data/ctb-variants.json` | The operator's own journey list: every Citybus number the operator answers for, every journey each one runs, with its stop sequence and per-stop adult/child/elderly fares | `https://mobile.citybus.com.hk/nwp3/` — `routesearch.php`, `getvariance.php`, `getstopinroute.php` | `npm run variants:ctb -- --all` fills `.cache/ctb-mobile/variants.json`; `npm run variants:build` turns that into this file (`--check` reports without writing) | built from the same session-based endpoints as `data/ctb-fares.json`; `generatedAt` in the file. It is a **build input, not shipped to the browser** — `npm run index:stops` folds it into the catalogue's extra rows |
+| `data/routes.index.json` | The searchable catalogue: 3,904 route entries, per-row fares and pattern notes, plus the per-stop fare book the views read | the two operator route lists, `data/fares.json`, `data/fare-stops.json` | `npm run index:stops -- --routes-only` | rebuild whenever any of the three is rebuilt; the app loads it in the background after first paint |
 | `packages/core/src/data/jointRoutes.ts` | The 40-odd cross-harbour numbers that KMB and Citybus both operate, so a row can say so instead of guessing | operation of the franchised network | edit by hand | changes when a joint number is introduced or withdrawn; `packages/core/test/special-joint.test.ts` pins the list |
 
 ## Things that are deliberately not data files

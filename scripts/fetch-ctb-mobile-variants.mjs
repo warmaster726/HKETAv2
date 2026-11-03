@@ -132,8 +132,42 @@ async function fetchNumber(code) {
   return rows;
 }
 
+/**
+ * Every Citybus number we know of, from every list we keep.
+ *
+ * `data/fares.json` alone was the source, and it holds only the numbers with a current price
+ * — 378 of the 410 in the catalogue, the rest being the 42 the operator no longer sells or
+ * prices where we cannot read. A number with no fare can still run two patterns, so the
+ * census has to start from the union: the price list, the catalogue, and the operator's own
+ * fare scrape.
+ */
+function allCitybusNumbers() {
+  const codes = new Set();
+  const add = (list) => {
+    for (const code of list ?? []) if (code) codes.add(String(code));
+  };
+  const read = (name) => {
+    const file = join(ROOT, "data", name);
+    if (!existsSync(file)) return null;
+    try {
+      return JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  add(Object.keys(read("fares.json")?.ctb ?? {}));
+  add(Object.keys(read("ctb-fares.json") ?? {}));
+  add((read("routes.index.json")?.routes ?? []).filter((row) => row.o === "CTB").map((row) => row.code));
+  return [...codes].sort((a, b) => {
+    const na = Number.parseInt(a, 10);
+    const nb = Number.parseInt(b, 10);
+    if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
 const codes = values.all
-  ? Object.keys(JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")).ctb).sort()
+  ? allCitybusNumbers()
   : positionals.filter((arg) => !arg.startsWith("--"));
 if (codes.length === 0) {
   console.error("usage: node scripts/fetch-ctb-mobile-variants.mjs <number>... | --all [--refresh]");
