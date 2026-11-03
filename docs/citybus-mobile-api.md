@@ -140,6 +140,68 @@ existing audit (`npm run audit:ctb-patterns`) then compares what we ship against
 sources say, which is how "52 of the 148 are already carried" became a measurement rather than
 a hope.
 
+## Fares come with the stop list
+
+The stop list page carries the price to board at every stop, in the row's own `title`
+attribute: 「1-赤柱監獄, 東頭灣道 成人 11.4 小童 5.7 長者 5.7」. There is no separate fare request —
+the same `getstopinroute.php` call that gives a variant its stops gives its prices, which is why
+fares belong in this document rather than in one of their own.
+
+### It corroborates the source we use now
+
+Comparing the 289 fare tables this app holds for these numbers against the mobile site, stop by
+stop:
+
+| | |
+|---|---|
+| Stops compared | 6,896 |
+| Same fare | **6,651 (96.4%)** |
+| Different | 245 |
+| Stops the mobile site lists that our table does not | 0 |
+| Headline "full fare" (`data/fares.json`) agreeing with the origin fare | **71 of 71 numbers** |
+
+So the hkbus fare feed is not the problem. The disagreements are concentrated in variants, and
+they are the interesting part.
+
+### The one table per direction is the thing that is wrong
+
+`fareTableKey(operator, number, direction)` stores one price per stop per direction, on the
+assumption that every journey of that direction charges the same. On a short-working it does
+not:
+
+```
+4|O 「星期一至六晨早班次，田灣開出」
+   港澳碼頭, 干諾道中      ours 4.9  →  mobile 7.1
+   中環 (林士街)           ours 4.9  →  mobile 7.1
+   恒生銀行總行大廈        ours 0    →  mobile 7.1   (a fare we hide altogether)
+```
+
+The `0` is the direction table saying "drop-off only, no boarding here", which is true of the
+all-day journey and false of the morning one. Across the 126 durable variants: **93 stops price
+differently, 62 of them a fare the app currently hides**, spread over 18 variants. That is a
+rider standing at the kerb being shown nothing where the operator charges $7.1.
+
+### What it costs
+
+| | Bytes | Share of `fare-stops.json` |
+|---|---|---|
+| 126 per-variant tables, adult only | 5,812 B gzip | 2.58% |
+| …with child and elderly as well | 5,892 B gzip | 2.62% |
+
+The three tariffs cost 80 bytes more than one, because they move together — so if the UI ever
+shows child or elderly fares, the data is already there. Until then the app keeps one number
+per stop, which is what it shows.
+
+Either way it is the same exchange as the variants: 4.6 kB of stored table against a Worker
+invocation and three upstream requests for every rider who opens a variant. The budget rule is
+unchanged — 5% per file, both files are at 2.6%, and `plan-ctb-variants.mjs` prices the fare
+side alongside the catalogue side and exits 1 if either breaks its budget.
+
+The model change this implies is small and additive: a fare table keyed by
+`(operator, number, direction, variant)`, falling back to the direction table for stops the
+variant table does not list. Nothing about the current rows changes; the variant table only
+answers where the shared one was wrong.
+
 ## Caveats
 
 - **Undocumented.** These are the app's private endpoints, not a published API. Nothing promises

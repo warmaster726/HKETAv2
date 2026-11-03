@@ -99,7 +99,7 @@ for (const [code, rows] of Object.entries(census.numbers)) {
     const normal = list.find((row) => isNormal(row.name)) ?? list[0];
     const seen = new Set();
     for (const row of list) {
-      const signature = row.ids.join(",");
+      const signature = row.stops.map((stop) => stop.id).join(",");
       if (seen.has(signature)) {
         skipped.duplicate += 1;
         continue; // the same stops twice: a timetable difference, not a route (round 19 rule)
@@ -109,23 +109,25 @@ for (const [code, rows] of Object.entries(census.numbers)) {
         skipped.normal += 1;
         continue;
       }
-      if (signature === normal.ids.join(",")) {
+      if (signature === normal.stops.map((stop) => stop.id).join(",")) {
         skipped.duplicate += 1;
         continue;
       }
+      const ids = row.stops.map((stop) => stop.id);
       planned.push({
         code,
         dir,
         variant: row.key,
         name: row.name,
-        stops: row.ids,
+        stops: ids,
+        fares: row.stops,
         temporary: isTemporary(row.name),
         alreadyCarried: carried.some(
           (existing) =>
             existing.code === code &&
             existing.dir === dir &&
             Array.isArray(existing.stops) &&
-            similarity(existing.stops, row.ids) >= 0.8,
+            similarity(existing.stops, ids) >= 0.8,
         ),
       });
     }
@@ -140,6 +142,52 @@ const durable = planned.filter((row) => !row.temporary);
 const temporary = planned.filter((row) => row.temporary);
 
 const catalogueGzip = gzipSync(catalogueRaw).length;
+/* -------------------------------------------------------------------- fares ---- */
+
+/**
+ * What the fares cost, measured against the file that holds them today.
+ *
+ * The stop list already carries the adult/child/elderly tariff for every stop, so a variant's
+ * prices are free to fetch — the question is only whether to store them. Today the fare table
+ * is keyed by (operator, number, direction), one per direction, which cannot express that the
+ * 06:40 short-working from Stanley Prison charges 12.1 from a kerb the all-day service charges
+ * 4.7 for. So the comparison below is not "is the data the same" but "where does one table per
+ * direction give the wrong answer".
+ */
+const fareStopsPath = join(ROOT, "data", "fare-stops.json");
+const fareStopsRaw = existsSync(fareStopsPath) ? readFileSync(fareStopsPath) : null;
+const fareBook = fareStopsRaw ? JSON.parse(fareStopsRaw.toString("utf8")).ctb ?? {} : {};
+
+const priceOf = (row) => {
+  const table = fareBook[`${row.code}|${row.dir}`];
+  let compared = 0;
+  let different = 0;
+  let hiddenNow = 0;
+  if (!table) return { compared, different, hiddenNow };
+  for (const stop of row.fares) {
+    const at = table.ids.indexOf(stop.id);
+    if (at < 0 || typeof stop.adult !== "number") continue;
+    compared += 1;
+    const ours = table.f[at];
+    if (Math.abs(ours - stop.adult) <= 0.05) continue;
+    different += 1;
+    if (ours === 0 && stop.adult > 0) hiddenNow += 1;
+  }
+  return { compared, different, hiddenNow };
+};
+
+const priced = planned.map((row) => ({ row, ...priceOf(row) }));
+const fareTableFor = (rows) =>
+  Buffer.from(
+    JSON.stringify(
+      rows.map(({ code, dir, variant, stops, fares }) => ({
+        k: `${code}|${dir}|${variant}`,
+        ids: stops,
+        f: fares.map((stop) => stop.adult),
+      })),
+    ),
+  );
+
 const budgetBytes = (catalogueGzip * BUDGET) / 100;
 const gzipOf = (rows) => gzipSync(Buffer.from(JSON.stringify(rows.map((row) => row.stops)))).length;
 const cost = {
@@ -157,6 +205,26 @@ const shipping = INCLUDE_TEMPORARY ? planned : durable;
 const shippingGzip = INCLUDE_TEMPORARY ? cost.allGzip : cost.durableGzip;
 const fits = shippingGzip <= budgetBytes;
 const decision = !fits ? "resolve-all" : INCLUDE_TEMPORARY ? "materialise-all" : "materialise-durable";
+
+const fareBudgetBytes = fareStopsRaw ? (gzipSync(fareStopsRaw).length * BUDGET) / 100 : 0;
+const fareCost = {
+  gzip: gzipSync(fareTableFor(shipping)).length,
+  raw: fareTableFor(shipping).length,
+  share: fareStopsRaw
+    ? (100 * gzipSync(fareTableFor(shipping)).length) / gzipSync(fareStopsRaw).length
+    : 0,
+  corrections: priced.filter((row) => shipping.includes(row.row) && row.different > 0).length,
+  correctionStops: priced
+    .filter((row) => shipping.includes(row.row))
+    .reduce((sum, row) => sum + row.different, 0),
+  hiddenNow: priced
+    .filter((row) => shipping.includes(row.row))
+    .reduce((sum, row) => sum + row.hiddenNow, 0),
+  compared: priced
+    .filter((row) => shipping.includes(row.row))
+    .reduce((sum, row) => sum + row.compared, 0),
+};
+const fareFits = fareCost.gzip <= fareBudgetBytes;
 
 const renderDecision = () => {
   if (decision === "materialise-all") {
@@ -198,13 +266,24 @@ if (values.json) {
         durableGzipBytes: cost.durableGzip,
         shipping: shipping.length,
         shippingGzipBytes: shippingGzip,
+        fares: fareStopsRaw
+          ? {
+              tables: shipping.length,
+              comparedStops: fareCost.compared,
+              differingStops: fareCost.correctionStops,
+              currentlyHidden: fareCost.hiddenNow,
+              gzipBytes: fareCost.gzip,
+              sharePercent: Number(fareCost.share.toFixed(2)),
+              overBudget: !fareFits,
+            }
+          : null,
         decision,
       },
       null,
       1,
     ),
   );
-  process.exit(fits ? 0 : 1);
+  process.exit(fits && fareFits ? 0 : 1);
 }
 
 console.log(`census: ${numbersSeen} numbers, ${directionsSeen} number-directions`);
@@ -226,6 +305,18 @@ console.log(
   `cost if resolved on demand: 0 B, but 1 Worker request + 3 upstream requests per open, ` +
     `at 10 ms CPU and 50 subrequests per invocation on the free plan`,
 );
+if (fareStopsRaw) {
+  console.log(
+    `\nfares: ${shipping.length} per-variant tables, ${fareCost.compared} stops compared — ` +
+      `${fareCost.correctionStops} price differently from today's one-table-per-direction ` +
+      `(${fareCost.hiddenNow} of them a fare we currently hide), across ${fareCost.corrections} variants`,
+  );
+  console.log(
+    `cost: ${fareCost.raw} B raw, ${fareCost.gzip} B gzip = ${fareCost.share.toFixed(2)}% of ` +
+      `fare-stops.json (budget ${BUDGET}%)${fareFits ? "" : "  OVER BUDGET"}`,
+  );
+}
+
 console.log(`\ndecision: ${renderDecision()}`);
 
-process.exit(fits ? 0 : 1);
+process.exit(fits && fareFits ? 0 : 1);
