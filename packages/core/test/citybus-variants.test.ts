@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
  */
 import { expandRouteRow } from "../src/catalogue.js";
 import {
+  alternateIndex,
   entryKey,
   isCurrentEntry,
   isSpecialVariant,
@@ -215,6 +216,54 @@ test("every catalogue row has its own identity key", { skip }, () => {
     seen.set(key, label);
   }
   assert.ok(seen.size > 3000, `expected the whole catalogue, keyed ${seen.size} rows`);
+});
+
+test("a kerb only one Citybus pattern calls at names that pattern", { skip }, () => {
+  const entries = all.map((row) => expandRouteRow(row as unknown as Parameters<typeof expandRouteRow>[0]));
+  const at = alternateIndex(entries);
+  let marked = 0;
+  for (const entry of entries) {
+    if (entry.operator !== "CTB" || entry.variant === undefined) continue;
+    for (const stopId of entry.onlyStops ?? []) {
+      const found = at({ operator: "CTB", route: entry.code, direction: entry.direction }, stopId);
+      assert.equal(found?.entry.variant, entry.variant, `${entry.code} ${entry.direction} at ${stopId}`);
+      marked += 1;
+    }
+  }
+  assert.ok(marked > 50, `expected the exclusive kerbs, marked ${marked}`);
+
+  // A kerb every pattern of the number calls at is not evidence, and must say nothing —
+  // that is the whole difference between this and a badge that guesses.
+  const shared = entries.find(
+    (entry) =>
+      entry.operator === "CTB" &&
+      entry.variant === undefined &&
+      (entry.stops?.length ?? 0) > 5 &&
+      entries.some(
+        (other) =>
+          other.operator === "CTB" &&
+          other.code === entry.code &&
+          other.direction === entry.direction &&
+          other.variant !== undefined,
+      ),
+  );
+  assert.ok(shared, "expected a Citybus number that also runs patterns");
+  const firstStop = shared.stops![0]!;
+  assert.equal(
+    at({ operator: "CTB", route: shared.code, direction: shared.direction }, firstStop),
+    null,
+    `${shared.code} ${shared.direction} claimed a pattern for its own first stop`,
+  );
+
+  // KMB's variants are per departure and its rows never carry onlyStops, so the index must
+  // not speak for them at all.
+  const kmb = entries.find((entry) => entry.operator === "KMB" && entry.variant !== undefined);
+  if (kmb?.onlyStops?.[0]) {
+    assert.equal(
+      at({ operator: "KMB", route: kmb.code, direction: kmb.direction }, kmb.onlyStops[0]),
+      null,
+    );
+  }
 });
 
 test("a variant carries a fare, and its stops are priced", { skip }, () => {

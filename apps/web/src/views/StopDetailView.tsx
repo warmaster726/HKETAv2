@@ -1,6 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { serviceBoardingFare, type Arrival, type Operator, type StopCluster } from "@hkbus/core";
+import {
+  alternateIndex,
+  serviceBoardingFare,
+  variantLabel,
+  type Arrival,
+  type Operator,
+  type RouteEntry,
+  type StopAlternate,
+  type StopCluster,
+} from "@hkbus/core";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
@@ -37,6 +46,7 @@ const MAX_LISTED_DEPARTURES = 5;
 export function StopDetailView({
   cluster,
   index,
+  routes,
   now,
   backLabel,
   onBack,
@@ -47,6 +57,8 @@ export function StopDetailView({
 }: {
   cluster: StopCluster;
   index: StopIndex;
+  /** The catalogue, for the one thing a Citybus kerb can tell us about a pattern. */
+  routes: readonly RouteEntry[];
   now: number;
   /** What the back button returns to — the stop, line or list you came from. */
   backLabel: string;
@@ -82,6 +94,25 @@ export function StopDetailView({
   const isLoading = answered.length === 0;
   const isError = poleQueries.length > 0 && poleQueries.every((q) => q.isError);
   const dataUpdatedAt = answered.reduce((latest, q) => Math.max(latest, q.dataUpdatedAt || 0), 0);
+
+  /*
+   * Whether the kerb itself identifies a Citybus pattern (see `alternateIndex` in core). Built
+   * from the catalogue, which arrives in the background: until it does, nothing is marked,
+   * because "not loaded" and "this kerb says nothing" must not look the same on screen.
+   */
+  const alternateAt = useMemo(() => alternateIndex(routes), [routes]);
+  const alternateOf = useCallback(
+    (line: LineGroup): StopAlternate | null =>
+      alternateAt(
+        {
+          operator: line.service.operator,
+          route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
+          direction: "direction" in line.service ? line.service.direction : undefined,
+        },
+        line.stop.stopId,
+      ),
+    [alternateAt],
+  );
 
   const toggle = useCallback((key: string) => {
     setExpanded((prev) => {
@@ -158,6 +189,7 @@ export function StopDetailView({
                 expanded={expanded.has(line.key)}
                 onToggle={() => toggle(line.key)}
                 pinned={hasPin(pinIdFor(line))}
+                alternate={alternateOf(line)}
                 onPin={() => onTogglePin(line)}
                 onTraceDeparture={onTraceDeparture}
               />
@@ -177,6 +209,7 @@ function LineRow({
   expanded,
   onToggle,
   pinned,
+  alternate,
   onPin,
   onTraceDeparture,
 }: {
@@ -185,6 +218,8 @@ function LineRow({
   expanded: boolean;
   onToggle: () => void;
   pinned: boolean;
+  /** Set when this kerb is called at by one Citybus pattern only. */
+  alternate: StopAlternate | null;
   onPin: () => void;
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
@@ -223,7 +258,21 @@ function LineRow({
    * type, not the trip — and in the collapsed row that is the pill reading "Special trip".
    * The open panel has to say the same thing, or opening the row would lose it.
    */
-  const labels = special && !specialText ? ["Special trip", ...remarks] : remarks;
+  /*
+   * A Citybus pattern the kerb identifies adds its own violet label — and, opened, its own
+   * message. It is a statement about the whole line here rather than about one bus, which is
+   * all the stop can honestly support (see `alternateIndex`).
+   */
+  const alternateLabel = alternate ? variantLabel(alternate.entry, alternate.siblings) : null;
+  const alternateNote =
+    alternate?.entry.description && (alternate.entry.description.en || alternate.entry.description.tc)
+      ? `This pattern: ${displayName(alternate.entry.description.en || alternate.entry.description.tc)}`
+      : alternateLabel;
+  const labels = [
+    ...(special && !specialText ? ["Special trip"] : []),
+    ...remarks,
+    ...(alternateNote ? [alternateNote] : []),
+  ];
   const joint = line.operators.length > 1;
   const fare = serviceBoardingFare(stopFareBook(), line.service, line.stop.stopId);
 
@@ -265,7 +314,9 @@ function LineRow({
               {/* The pill is the collapsed row's whole answer to "why is this one violet":
                   one line, cut to fit. Open, the panel prints those labels in full, so the
                   pill would be a second, worse copy of the same sentence. */}
-              {special && !expanded && <SpecialTag text={specialText} maxWidth="max-w-full" />}
+              {(special || alternate) && !expanded && (
+                <SpecialTag text={special ? specialText : alternateLabel} maxWidth="max-w-full" />
+              )}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
