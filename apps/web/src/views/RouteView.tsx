@@ -345,13 +345,28 @@ export function RouteView({
             where they part company, so the rider who picked the second pill can see what it
             bought: "via Wilson Trail · not via Chung Hom Kok Fire Station".
           */}
-          {entry.operator === "CTB" && entry.variant !== undefined && entry.description && (
+          {entry.operator === "CTB" && entry.variant !== undefined && (
             // The same violet a KMB special departure's remark gets, because it is the same
             // kind of statement: this bus is not the plain all-day one, and here is how.
             // Wrapped rather than truncated — the note is the whole reason for the choice.
-            <div className="mt-2">
+            //
+            // Two notes, and the second is the operator's own sentence. The derived one names
+            // the first stop where this pattern parts company with the ordinary run, which is
+            // as much as a pill can hold; it is not the whole note. "星期一至五早上班次 (不經金鐘、
+            // 柏道)" carries the days, the hour and two roads, and a rider deciding whether the
+            // 09:40 is their bus needs all of it. Printed verbatim, in the operator's script:
+            // Citybus publishes no English for these, so rendering one would be inventing a
+            // name the operator never wrote.
+            <div className="mt-2 space-y-1.5">
               <RemarkMessages
-                labels={[`This pattern: ${displayName(entry.description.en || entry.description.tc)}`]}
+                labels={[
+                  ...(entry.description
+                    ? [`This pattern: ${displayName(entry.description.en || entry.description.tc)}`]
+                    : []),
+                  ...(entry.operatorNote && (entry.operatorNote.tc || entry.operatorNote.en)
+                    ? [displayName(entry.operatorNote.tc || entry.operatorNote.en)]
+                    : []),
+                ]}
               />
             </div>
           )}
