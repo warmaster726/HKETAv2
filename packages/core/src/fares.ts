@@ -19,6 +19,15 @@ export interface FareTable {
   full: number;
   /** Stops where boarding costs less than `full`, keyed by operator stop id. */
   cheap?: Record<string, number>;
+  /**
+   * Stops the operator lists on the route but does not price, because nobody boards there.
+   *
+   * Citybus prints every stop of a run, and a drop-off-only stop — the tail of a route, a
+   * kerb that exists for alighting — carries no fare. Such a stop is not "the full fare":
+   * there is no fare at all, and the row says nothing rather than quoting a number the rider
+   * cannot pay.
+   */
+  noboard?: readonly string[];
 }
 
 /** Fare tables for the whole network, keyed by {@link fareTableKey}. */
@@ -46,6 +55,9 @@ export function boardingFare(
   if (!table) return null;
   const cheap = table.cheap?.[stopId];
   if (typeof cheap === "number") return cheap;
+  // Priced anywhere in the table wins over "not priced at all": a stop another pattern of
+  // the same number does sell tickets at is a boarding point.
+  if (table.noboard?.includes(stopId)) return null;
   return table.full;
 }
 
