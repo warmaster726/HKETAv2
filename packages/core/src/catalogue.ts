@@ -31,8 +31,6 @@ export interface RawRouteRow {
   stops?: string[];
   /** Citybus only: the kerbs that only this pattern calls at. */
   onlyStops?: string[];
-  /** Citybus only: the operator's own name for this journey, verbatim. */
-  note?: [string, string, string];
   /** Citybus only: the operator's description of each pattern run in this direction. */
   patterns?: RoutePattern[];
   /** Anything the build learns to write after this table was last touched. */
@@ -56,7 +54,6 @@ const FIELDS = {
   rid: "routeId",
   rseq: "routeSeq",
   desc: "description",
-  note: "operatorNote",
   fare: "fare",
   patterns: "patterns",
   v: "variant",
@@ -67,7 +64,7 @@ const FIELDS = {
 export type RawRouteKey = keyof typeof FIELDS;
 
 /** The keys whose value is stored as `[en, tc, sc]` and read back as `LocalizedNames`. */
-const LOCALIZED: ReadonlySet<string> = new Set<RawRouteKey>(["orig", "dest", "desc", "note"]);
+const LOCALIZED: ReadonlySet<string> = new Set<RawRouteKey>(["orig", "dest", "desc"]);
 
 function toNames(value: unknown): LocalizedNames {
   const list = Array.isArray(value) ? value : [];
