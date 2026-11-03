@@ -28,7 +28,9 @@
     "push": "bash scripts/push.sh",
     "deploy": "npm run build && wrangler deploy",
     "audit:variants": "tsx scripts/audit-variants.mts --stops",
-    "audit:ctb-patterns": "node scripts/audit-ctb-patterns.mjs"
+    "audit:ctb-patterns": "node scripts/audit-ctb-patterns.mjs",
+    "variants:ctb": "node scripts/fetch-ctb-mobile-variants.mjs",
+    "variants:plan": "node scripts/plan-ctb-variants.mjs"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

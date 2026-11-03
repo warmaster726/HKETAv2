@@ -1,0 +1,140 @@
+#!/usr/bin/env node
+/**
+ * Fetch the operator's own variant list for Citybus numbers, into `.cache/ctb-mobile/`.
+ *
+ * The endpoints and their token format are documented in `docs/citybus-mobile-api.md`. This
+ * script only fetches and stores: what to do with the result is `plan-ctb-variants.mjs`'s
+ * question, so the two can be argued about separately.
+ *
+ * Sequential on purpose. The route search is stored in the session, so `lid` means "row N of
+ * the last search this session ran" — running workers against one cookie silently returns
+ * another number's variants, which is how a first census under-reported by a third.
+ *
+ *   node scripts/fetch-ctb-mobile-variants.mjs 6 12 796X     # named numbers
+ *   node scripts/fetch-ctb-mobile-variants.mjs --all          # every Citybus number we carry
+ *   node scripts/fetch-ctb-mobile-variants.mjs --all --refresh
+ *
+ * Resumable: numbers already in the cache are skipped unless `--refresh` is given.
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseArgs } from "node:util";
+
+const ROOT = join(dirname(new URL(import.meta.url).pathname), "..");
+const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
+const BASE = "https://mobile.citybus.com.hk/nwp3/";
+const UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+  "Version/17.0 Mobile/15E148 Safari/604.1";
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    all: { type: "boolean", default: false },
+    refresh: { type: "boolean", default: false },
+    delay: { type: "string", default: "300" },
+  },
+});
+const DELAY_MS = Number(values.delay);
+
+let cookie = "";
+let requests = 0;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function get(path) {
+  requests += 1;
+  const res = await fetch(BASE + path, {
+    headers: {
+      "user-agent": UA,
+      accept: "*/*",
+      "x-requested-with": "XMLHttpRequest",
+      referer: `${BASE}index.php?mp=i5`,
+      ...(cookie ? { cookie } : {}),
+    },
+  });
+  for (const raw of res.headers.getSetCookie?.() ?? []) {
+    const pair = raw.split(";")[0];
+    const name = pair.split("=")[0];
+    cookie = cookie
+      .split("; ")
+      .filter((p) => p && p.split("=")[0] !== name)
+      .concat(pair)
+      .join("; ");
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${path}`);
+  await sleep(DELAY_MS);
+  return res.text();
+}
+
+/** Rows of the search result whose own number is exactly `code` — the search is a prefix match. */
+async function directions(code) {
+  const html = await get(`routesearch.php?rtype=&skey=${encodeURIComponent(code)}&l=0&savecookie=`);
+  const lids = [];
+  for (const chunk of html.split('id="stopname_').slice(1)) {
+    const lid = chunk.split('"')[0];
+    if (/color: black;">([^<]+)</.exec(chunk)?.[1]?.trim() === code) lids.push(lid);
+  }
+  return [...new Set(lids)];
+}
+
+async function variantsOf(lid, code) {
+  const html = await get(`getvariance.php?lid=${lid}&l=0&cur=0&rdv=&bound=`);
+  const seen = new Map();
+  for (const match of html.matchAll(/showroute1\('([^']+)'/g)) {
+    const fields = match[1].split("||");
+    const key = fields[2] ?? "";
+    if (key.split("-")[0] !== code || seen.has(key)) continue;
+    const meta = (fields[4] ?? "").split("***");
+    seen.set(key, { key, name: fields[3] ?? "", dir: meta[meta.length - 1] ?? "", token: match[1] });
+  }
+  return [...seen.values()];
+}
+
+async function stopsOf(token) {
+  const html = await get(`getstopinroute.php?l=0&info=${encodeURIComponent(token)}&cur=0`);
+  const ids = [...html.matchAll(/stopclick1\('(\d{6})'/g)].map((m) => m[1]);
+  return ids.filter((id, i) => i === 0 || id !== ids[i - 1]);
+}
+
+async function fetchNumber(code) {
+  const rows = [];
+  for (const lid of await directions(code)) {
+    for (const variant of await variantsOf(lid, code)) {
+      rows.push({ key: variant.key, name: variant.name, dir: variant.dir, ids: await stopsOf(variant.token) });
+    }
+  }
+  return rows;
+}
+
+const codes = values.all
+  ? Object.keys(JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")).ctb).sort()
+  : positionals.filter((arg) => !arg.startsWith("--"));
+if (codes.length === 0) {
+  console.error("usage: node scripts/fetch-ctb-mobile-variants.mjs <number>... | --all [--refresh]");
+  process.exit(2);
+}
+
+const previous = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) : { numbers: {} };
+const numbers = values.refresh ? {} : { ...previous.numbers };
+const todo = codes.filter((code) => !numbers[code]);
+
+console.error(`${codes.length} number(s), ${todo.length} to fetch${values.refresh ? " (refresh)" : ""}`);
+let done = 0;
+for (const code of todo) {
+  try {
+    numbers[code] = await fetchNumber(code);
+  } catch (err) {
+    console.error(`\n  ${code}: ${err instanceof Error ? err.message : String(err)}`);
+    numbers[code] = { error: String(err) };
+  }
+  done += 1;
+  if (done % 10 === 0) console.error(`  ${done}/${todo.length} (${requests} requests)`);
+}
+
+mkdirSync(dirname(CACHE), { recursive: true });
+writeFileSync(
+  CACHE,
+  JSON.stringify({ fetchedAt: new Date().toISOString(), requests, numbers }, null, 1),
+);
+const failed = Object.values(numbers).filter((row) => !Array.isArray(row)).length;
+console.error(`wrote ${CACHE}: ${Object.keys(numbers).length} numbers, ${requests} requests, ${failed} failed`);
