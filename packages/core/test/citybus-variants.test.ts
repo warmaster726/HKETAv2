@@ -49,24 +49,42 @@ const entry = (row: Row): RouteEntry => ({
   ...(row.stops ? { stops: row.stops } : {}),
 });
 
-test("a Citybus number with a second journey is listed twice", { skip }, () => {
-  const fifteen = all.filter((r) => r.o === "CTB" && r.code === "15" && r.dir === "O");
-  assert.equal(fifteen.length, 2, "15 outbound should have a standard and an alternate row");
+test("a Citybus number with extra journeys is listed once per journey", { skip }, () => {
+  const fifteen = all
+    .filter((r) => r.o === "CTB" && r.code === "15" && r.dir === "O")
+    .sort((a, b) => (a.v ?? 0) - (b.v ?? 0));
+  // The operator publishes the ordinary run plus five dated/routeing variants of it outbound.
+  assert.ok(fifteen.length >= 2, "15 outbound should have a standard row and its alternates");
 
-  const [standard, alternate] = fifteen.sort((a, b) => (a.v ?? 0) - (b.v ?? 0));
-  assert.equal(standard?.v, undefined);
-  assert.ok(alternate?.stops && alternate.stops.length > 0, "the alternate needs its stops");
-  // The two journeys really are different: 31 calls against 27, from different first stops.
-  assert.notEqual(standard?.stops, alternate?.stops);
-  assert.ok(alternate.stops.length > 10);
+  const [standard, ...alternates] = fifteen;
+  assert.equal(standard?.v, undefined, "the ordinary journey is the row without a variant number");
+  assert.deepEqual(
+    alternates.map((row) => row.v),
+    alternates.map((_, index) => index + 1),
+    "the alternates are numbered from one, with no gaps",
+  );
+  for (const alternate of alternates) {
+    // Every row is a journey: two distinct stops at least. (The ordinary row carries no stop
+    // list of its own — it reads the feed's — so "not a copy of the ordinary run" is pinned by
+    // the set comparison in citybusPatterns.test.ts, which rebuilds the primary's sequence.)
+    assert.ok(alternate.stops && new Set(alternate.stops).size > 1, `${alternate.code} ${alternate.v} has no stops`);
+  }
+  const sequences = alternates.map((row) => row.stops!.join());
+  assert.equal(new Set(sequences).size, sequences.length, "two rows for 15 carry the same run");
+  // They really are different journeys: 31 calls against 27, from different first stops.
+  assert.ok(alternates.some((row) => row.stops!.length > 10));
 });
 
-test("the variant switch offers both, ordinary first", { skip }, () => {
-  const fifteen = all.filter((r) => r.o === "CTB" && r.code === "15" && r.dir === "O");
+test("the variant switch offers every journey, ordinary first", { skip }, () => {
+  const fifteen = all
+    .filter((r) => r.o === "CTB" && r.code === "15" && r.dir === "O")
+    .sort((a, b) => (a.v ?? 0) - (b.v ?? 0));
   const variants = routeVariants(fifteen.map(entry), entry(fifteen[0]!));
-  assert.equal(variants.length, 2);
+  assert.equal(variants.length, fifteen.length, "every catalogue row for 15 reaches the switch");
   assert.equal(variants[0]?.variant, undefined, "the ordinary journey leads");
-  assert.equal(variantLabel(variants[1]!), "Alternate route");
+  // Whatever the rows are called on screen, no two of them read the same.
+  const labels = variants.slice(1).map((row) => variantLabel(row, variants));
+  assert.equal(new Set(labels).size, labels.length, `two journeys share a label: ${labels.join(" / ")}`);
 });
 
 test("the two rows are different services to the app", { skip }, () => {
