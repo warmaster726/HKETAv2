@@ -1,3 +1,4 @@
+import { SAME_BUS_WINDOW_MS, sameDepartures } from "./specials.js";
 import type { RouteEntry, ServiceRef } from "./types.js";
 
 /**
@@ -216,9 +217,12 @@ export function directionChoices(
 
 /* ------------------------------------------------------ shadow service types -- */
 
-/** The identity of a departure for "is this the same bus?" purposes. */
-function departureKey(etaIso: string | null, state: string): string | null {
-  return etaIso ? `${etaIso}|${state}` : null;
+/** When each departure of one service type is due, as a sorted list of instants. */
+function instantsOf<T extends { etaIso: string | null }>(rows: readonly T[]): number[] {
+  return rows
+    .map((row) => (row.etaIso ? Date.parse(row.etaIso) : Number.NaN))
+    .filter((at) => Number.isFinite(at))
+    .sort((a, b) => a - b);
 }
 
 /**
@@ -232,9 +236,12 @@ function departureKey(etaIso: string | null, state: string): string | null {
  * screen showed one bus twice, once badged "Special".
  *
  * A live snapshot of all 288 special KMB variants found **60** that publish the same
- * departures at every shared stop (docs/kmb-duplicates.md). Those are the ones this drops,
- * and the rule is deliberately exact: a single extra or missing time means the variant is
- * a real separate journey and it stays, badge and all.
+ * departures at every shared stop (docs/kmb-duplicates.md). Those are the ones this drops.
+ * "The same departure" is not the same string: the operator's own two publishes of one bus
+ * differ by seconds and sometimes disagree about whether the prediction is live or from the
+ * timetable, so a pair of times matches when they land within 90 s of each other and the
+ * lists pair up one-to-one — a single extra or missing time still means a real separate
+ * journey, and it stays, badge and all.
  *
  * Stops with no prediction at all are left alone — two empty lists are not evidence of
  * anything.
@@ -257,23 +264,15 @@ export function dropShadowVariants<
   const dropped = new Set<T>();
   for (const list of groups.values()) {
     const timesOf = (type: number) =>
-      new Set(
-        list
-          .filter((a) => arrivalServiceType(a) === type)
-          .map((a) => departureKey(a.etaIso, a.state))
-          .filter((k): k is string => k !== null),
-      );
+      instantsOf(list.filter((a) => arrivalServiceType(a) === type));
 
     const standard = timesOf(1);
-    if (standard.size === 0) continue;
+    if (standard.length === 0) continue;
 
     const types = [...new Set(list.map(arrivalServiceType))].filter((t) => t !== 1);
     for (const type of types) {
-      const variant = timesOf(type);
-      if (variant.size !== standard.size) continue;
-      if ([...variant].every((k) => standard.has(k))) {
-        for (const a of list) if (arrivalServiceType(a) === type) dropped.add(a);
-      }
+      if (!sameDepartures(timesOf(type), standard, SAME_BUS_WINDOW_MS)) continue;
+      for (const a of list) if (arrivalServiceType(a) === type) dropped.add(a);
     }
   }
 

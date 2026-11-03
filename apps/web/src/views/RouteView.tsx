@@ -13,7 +13,7 @@ import {
 } from "@hkbus/core";
 import { Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
 import { clockOf, displayName, useIsClipped, VariantTag, distanceLabel, OPERATOR_NAME, RouteBadge, stopLabel } from "../ui.js";
-import { fetchRouteStops, fetchRouteTimeline } from "../data/routes.js";
+import { fetchRouteStops, fetchRouteTimeline, fetchRunningVariants } from "../data/routes.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
 /** One group of switches: a segmented control drawn with theme tokens. */
@@ -181,6 +181,22 @@ export function RouteView({
     refetchInterval: 25_000,
   });
 
+  /*
+   * Which variants are actually out there.
+   *
+   * A stop list can only say what is coming to that kerb. Whether the special service is
+   * running at all today is a route-level question, and KMB answers it per service type —
+   * one call each, so this is asked once per route the rider opens, not per stop.
+   */
+  const variantTypes = [...new Set(variants.map((variant) => variant.serviceType ?? 1))];
+  const running = useQuery({
+    queryKey: ["route-running", entry.operator, entry.code, entry.direction, variantTypes.join(",")],
+    queryFn: ({ signal }) => fetchRunningVariants(entry, variantTypes, signal),
+    enabled: variantTypes.length > 1 && (entry.operator === "KMB" || entry.operator === "LWB"),
+    staleTime: 30_000,
+    refetchInterval: 45_000,
+  });
+
   const traced = new Map<number, { atMs: number | null; state: string }>();
   if (anchor && anchorSeq !== null && timeline.data) {
     const predictions = rows.map((row) => ({
@@ -211,6 +227,24 @@ export function RouteView({
   const anchorName = anchor
     ? (rows.find((row) => `${row.stop.operator}:${row.stop.stopId}` === anchor.stopKey)?.stop.name ?? null)
     : null;
+
+  /**
+   * One sentence saying which service variants have buses on the road now.
+   *
+   * Only KMB and LWB publish service types per arrival, so only they get this; the others
+   * fall through to null and the line is not drawn at all.
+   */
+  const runningTypes = running.data ?? [];
+  const runningLine = (() => {
+    if (variantTypes.length < 2 || runningTypes.length === 0) return null;
+    const standard = runningTypes.includes(1);
+    const specials = runningTypes.filter((type) => type !== 1);
+    if (specials.length > 0 && standard) {
+      return `Running now: the standard service and ${specials.length === 1 ? "one special" : `${specials.length} special`} variant${specials.length === 1 ? "" : "s"}.`;
+    }
+    if (specials.length > 0) return "Running now: the special service only — no standard bus is out.";
+    return "Running now: the standard service only — no special bus is out.";
+  })();
 
   /**
    * The route's own two names, which are the only text on this screen that can be longer
@@ -348,6 +382,19 @@ export function RouteView({
                   </TogglePill>
                 ))}
               </ToggleGroup>
+            )}
+
+            {/*
+              Which variants are on the road, not which are on the timetable.
+
+              The switch above lists what the operator publishes; this says what it is
+              running today. Without it a rider could see a Special pill and have no way to
+              tell whether it means "this bus" or "this service, some days". Nothing is
+              claimed when no variant answered, because "no data" and "no special today" are
+              different statements.
+            */}
+            {runningLine && (
+              <p className="text-[11.5px] leading-snug text-faint">{runningLine}</p>
             )}
           </div>
           {/*

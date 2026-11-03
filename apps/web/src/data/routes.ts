@@ -1,5 +1,6 @@
 import {
   assembleRouteRows,
+  runningServiceTypes,
   ctbUrls,
   gmbUrls,
   kmbUrls,
@@ -118,6 +119,34 @@ export interface RouteTimeline {
  * A stop that fails is left out rather than failing the whole trace: the reachable stops are
  * still worth showing.
  */
+/**
+ * Which of a number's service variants actually have a bus on the road right now.
+ *
+ * A stop can only answer for its own kerb, and only for the next twenty minutes; whether the
+ * special variant is running at all is a route-level question, and KMB answers it in one
+ * call per service type. Answers come back empty rather than throwing: a variant with no
+ * buses and a variant the operator did not answer for are both "nothing to report", and the
+ * screen says nothing rather than guessing which it was.
+ */
+export async function fetchRunningVariants(
+  entry: RouteEntry,
+  serviceTypes: readonly number[],
+  signal?: AbortSignal,
+): Promise<number[]> {
+  if (entry.operator !== "KMB" && entry.operator !== "LWB") return [];
+  const answers = await Promise.all(
+    serviceTypes.map(async (type) => {
+      try {
+        const payload = await getJson(kmbUrls.routeEta(entry.code, type), signal);
+        return parseKmbRouteEta(payload);
+      } catch {
+        return [];
+      }
+    }),
+  );
+  return runningServiceTypes(answers.flat(), entry.direction);
+}
+
 export async function fetchRouteTimeline(
   entry: RouteEntry,
   rows: readonly RouteStopRow[],
