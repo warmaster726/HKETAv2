@@ -161,9 +161,10 @@ export function SearchBox({
   const nameOffset = minibusOffset + minibusHits.length;
 
   return (
-    // `z-30` keeps the field itself above the scrim: the scrim is a fixed, full-viewport
-    // layer, and without this the box you are typing into is the one thing on the screen
-    // that gets dimmed — the clear button and the caret included.
+    // `z-30` keeps the field and its panel above the page: the results sit over the nearby
+    // stops, which stay legible instead of being dimmed behind a scrim. Tapping outside still
+    // closes the panel — the document-level pointer handler below does that — so nothing was
+    // lost when the darkening went.
     <div className="relative z-30" ref={boxRef} role="search">
       <label htmlFor="stop-search" className="sr-only">
         Search stops or route numbers
@@ -226,15 +227,6 @@ export function SearchBox({
           </svg>
         </button>
       ) : null}
-
-      {/* A faint scrim is what makes the panel read as a layer instead of a wider card. */}
-      {open && (
-        <div
-          aria-hidden="true"
-          onClick={() => onOpenChange(false)}
-          className="scrim fixed inset-0 z-20"
-        />
-      )}
 
       {open && (
         <div
