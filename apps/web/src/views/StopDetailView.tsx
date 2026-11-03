@@ -17,6 +17,8 @@ import {
   specialDepartures,
   LiveSignal,
   operatorNames,
+  RemarkMessages,
+  SpecialMark,
   SpecialTag,
   VariantTag,
   OperatorBadge,
@@ -224,6 +226,15 @@ function LineRow({
         .filter((remark): remark is string => Boolean(remark)),
     ),
   ];
+  /*
+   * What the violet labels say, once there is room to say it.
+   *
+   * `remarks` already holds every remark the operator attaches to this line at this stop. A
+   * departure can be special without carrying any remark at all — the feed marks the service
+   * type, not the trip — and in the collapsed row that is the pill reading "Special trip".
+   * The open panel has to say the same thing, or opening the row would lose it.
+   */
+  const labels = special && !specialText ? ["Special trip", ...remarks] : remarks;
   const joint = line.operators.length > 1;
   const fare = serviceBoardingFare(stopFareBook(), line.service, line.stop.stopId);
 
@@ -262,7 +273,10 @@ function LineRow({
               <span className="min-w-0 truncate">{displayName(line.destination?.en || line.destination?.tc)}</span>
               {/* On a joint route the rider needs to know whose bus the next one is. */}
               {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
-              {special && <SpecialTag text={specialText} maxWidth="max-w-full" />}
+              {/* The pill is the collapsed row's whole answer to "why is this one violet":
+                  one line, cut to fit. Open, the panel prints those labels in full, so the
+                  pill would be a second, worse copy of the same sentence. */}
+              {special && !expanded && <SpecialTag text={specialText} maxWidth="max-w-full" />}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
@@ -295,7 +309,9 @@ function LineRow({
                   {" "}
                 </>
               )}
-              {firstRemark && (
+              {/* The open panel carries this remark in full as its own message, so the
+                  truncated copy goes with the pill: one sentence, printed once. */}
+              {firstRemark && !expanded && (
                 <span className="font-medium text-special"> · {ellipsize(firstRemark)}</span>
               )}
               {later.length > 0 && (
@@ -365,12 +381,19 @@ function LineRow({
             kerb, the operator's own name for the service, and every remark in full, wrapped
             at the panel's full width instead of a 125 px column.
           */}
-          <div className="mb-2 space-y-1 text-[11.5px] leading-snug text-faint">
-            <p className="break-words">
-              <span className="font-semibold text-text">
-                {displayName(line.destination?.en || line.destination?.tc) || "—"}
-              </span>
-              {" · "}
+          <div className="mb-2 space-y-1.5 text-[11.5px] leading-snug text-faint">
+            {/*
+              The destination, in full, first and on its own line. The collapsed row gives it
+              one line beside a badge, and "Happy Valley (Upper)" fits where "Kowloon Bay
+              (Zero Carbon Building)" does not — so the open panel prints the whole thing at
+              the panel's width instead of relying on the row to have shown enough of it.
+            */}
+            <p className="break-words text-[13px] font-semibold leading-snug text-text">
+              {displayName(line.destination?.en || line.destination?.tc) || "—"}
+            </p>
+            {/* Every remark the operator makes about this line here, each its own message. */}
+            <RemarkMessages labels={labels} />
+            <p>
               {operatorNames(line.operators, joint)}
               {fare !== null && (
                 <span className="num font-medium text-muted"> · ${fare.toFixed(1)} boarding here</span>
@@ -388,9 +411,6 @@ function LineRow({
                 </>
               )}
             </p>
-            {remarks.length > 0 && (
-              <p className="break-words font-medium text-special">{remarks.join(" · ")}</p>
-            )}
           </div>
 
           {types.length > 1 && (
@@ -538,14 +558,15 @@ function DepartureRow({
           {display.primary}
         </span>
         <span className="sr-only">{etaDescription(display)}</span>
-        {special && <SpecialTag text={sentenceCase(remarkTag(arrival))} />}
+        {/* The label itself is printed in full in the message row above this list; a
+            departure only needs to say that it is the special one. */}
+        {(special || remarkTag(arrival)) && (
+          <SpecialMark text={sentenceCase(remarkTag(arrival))} />
+        )}
         {showRunner && <OperatorBadge operator={runner} compact />}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
         {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}
-        {!special && remarkTag(arrival) && (
-          <span className="ml-1.5 font-medium text-special">{sentenceCase(remarkTag(arrival))}</span>
-        )}
       </span>
       {onTrace && (
         <span aria-hidden="true" className="shrink-0 text-[13px] text-faint">
