@@ -97,6 +97,31 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
   return clash ? `Special trip ${type}` : "Special trip";
 }
 
+/**
+ * The identity of one published service, as a string.
+ *
+ * Everything that distinguishes two catalogue rows goes in: operator, number, direction, and
+ * then whichever of KMB's `service_type`, the minibuses' numeric ids or Citybus's pattern
+ * number the row uses. It is the value two rows must share to be the same service, and it is
+ * what the app uses as a list key.
+ *
+ * It exists because the key was built by hand in two places and one of them left `variant`
+ * out. A Citybus number with several patterns therefore produced several rows with the *same*
+ * React key — 7 inbound alone has three — and React, reconciling by key, left the old rows in
+ * the search panel when the query changed. Typing "78" showed 7 above the results.
+ */
+export function entryKey(entry: RouteEntry): string {
+  return [
+    entry.operator,
+    entry.code,
+    entry.direction,
+    entry.serviceType ?? "",
+    entry.routeId ?? "",
+    entry.routeSeq ?? "",
+    entry.variant ?? "",
+  ].join(":");
+}
+
 /** The same service identity: operator, code, direction and variant. */
 function sameService(a: RouteEntry, b: RouteEntry): boolean {
   return (

@@ -2,6 +2,7 @@ import { Fragment, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
+  entryKey,
   fareTableKey,
   isCurrentEntry,
   isSpecialVariant,
@@ -383,7 +384,7 @@ export function RouteView({
               <ToggleGroup label="Service variant">
                 {variants.map((variant) => (
                   <TogglePill
-                    key={`${variant.serviceType ?? 0}:${variant.routeSeq ?? 0}`}
+                    key={entryKey(variant)}
                     active={isCurrentEntry(variant, entry)}
                     special={isSpecialVariant(variant)}
                     onClick={() =>
