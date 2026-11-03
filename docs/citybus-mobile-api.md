@@ -82,20 +82,63 @@ stop list for route 6 **is** the prison-departure variant (44 stops, first `0023
 42-stop normal route. The feed carries one of the operator's variants, and which one is not
 labelled — which is exactly the ambiguity `attributeDirection()` has been papering over.
 
-## Two ways to use it
+## The split we landed on: bytes for the durable, requests for nothing transient
 
-**A. Adopt it as the variant source.** One pass per number gives every variant with a name, a
-direction, and an ordered stop list; the build then writes one row per `(code, direction,
-variant)` instead of inferring extras from page-to-page differences. Fares and stop order come
-from the same page, so the two sources agree by construction rather than by audit.
+A variant can be paid for in two currencies, and the exchange rate is worth writing down:
 
-**B. Keep the desktop scrape and use this as the oracle.** Cheaper to justify, since nothing
-rider-facing changes: run both, and the mobile site says what is real, which direction it
-belongs to, and which of our rows are phantoms. The 19 stop tables the pattern audit still
-reports as missing are exactly the question this answers.
+- **materialised** — bytes in `data/routes.index.json`. Paid once per build, downloaded in the
+  background, cached per device by content hash. The Worker never sees the request, because the
+  row is already in the file.
+- **resolved** — zero bytes up front, then one Worker invocation plus three upstream requests
+  per open (route search, variant list, stop list), on a free plan that allows 100,000 requests
+  a day, 50 subrequests per invocation and 10 ms of CPU. And it puts an undocumented PHP host
+  into the request path.
 
-Either way the audit (`npm run audit:ctb-patterns`) stays the gate: measure before, measure
-after, and do not loosen a threshold quietly.
+Measured on the 72 numbers that actually have more than one journey, one materialised variant
+row costs about **29 bytes gzipped**:
+
+```
+census: 72 numbers, 139 number-directions
+admitted: 148 variants (96 new, 52 already carried at 80% overlap; 139 normal, 11 duplicates)
+split: 126 service variants, 22 temporary diversions
+cost if materialised: 38840 B raw, 4230 B gzip = 2.02% of the 209584 B gzip catalogue (budget 5%)
+decision: MATERIALISE 126 SERVICE VARIANTS (+3625 B gzip, 1.73%) and hold back the 22 temporary
+          diversions (+1141 B) — they expire faster than a build, and a diversion that ended is
+          worse than no row
+```
+
+`node scripts/plan-ctb-variants.mjs` prints that and exits 1 if the plan breaks the budget, so a
+build notices rather than a reviewer noticing later. The rule it applies, in order:
+
+1. **Service variants are materialised.** A named variant — a night routing, a short-working, a
+   Sunday alignment — is timetable, and timetable belongs in the table. 96 of the 148 are not
+   in the catalogue today; carrying them takes the file from 209,584 to about 213,200 bytes
+   gzip, which is one account of a file already fetched in the background.
+2. **Temporary diversions are not.** 「臨時交通安排」 is news, not timetable: the device cache
+   holds the catalogue until the next build, so baking in a diversion is how the app ends up
+   showing a route that stopped running on Tuesday. That is the same rule as stale fares —
+   when it is not current, remove it rather than show it.
+3. **If the durable set alone breaks the budget, nothing ships** and the plan exits 1. The
+   budget is 5% of the catalogue's gzip size; at 1.73% today there is room for roughly three
+   more rounds of this before the question has to be reopened.
+
+### Why the crawl is not a Worker job
+
+Even in the "resolved" case the Worker would only ever fetch one variant. The census itself —
+378 numbers, about 1,100 requests — cannot run there at all: 50 subrequests per invocation
+against the free plan, a 10 ms CPU budget against 70 kB HTML fragments, and a `lid` that only
+means anything inside the session that ran the search. It runs in the build, in CI, where none
+of those limits apply and the result can be cached in `.cache/ctb-mobile/`.
+
+### Where B still earns its place
+
+The mobile site is one source; the desktop route pages are another, and the two disagree in
+ways worth seeing. The admission rules stay as they were — a table that cannot be placed in a
+direction is reported, not filed; a duplicate stop list earns no row (the 11 time-only variants
+above); a number the fetcher could not read is named rather than counted as "no variants". The
+existing audit (`npm run audit:ctb-patterns`) then compares what we ship against what both
+sources say, which is how "52 of the 148 are already carried" became a measurement rather than
+a hope.
 
 ## Caveats
 
