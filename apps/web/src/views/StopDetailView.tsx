@@ -264,10 +264,12 @@ function LineRow({
    * all the stop can honestly support (see `alternateIndex`).
    */
   const alternateLabel = alternate ? variantLabel(alternate.entry, alternate.siblings) : null;
+  // The operator's own sentence for the pattern, or nothing: the pill already says which
+  // alternate this is, and a message that repeats "Alternate 2" tells a rider nothing twice.
   const alternateNote =
     alternate?.entry.description && (alternate.entry.description.en || alternate.entry.description.tc)
       ? `This pattern: ${displayName(alternate.entry.description.en || alternate.entry.description.tc)}`
-      : alternateLabel;
+      : null;
   const labels = [
     ...(special && !specialText ? ["Special trip"] : []),
     ...remarks,

@@ -692,7 +692,16 @@ function operatorVariantSections(sections, feed = {}) {
         continue;
       }
       const list = added.get(key) ?? [];
-      list.push({ ids, f, name: journey.name, key: journey.key });
+      list.push({
+        ids,
+        f,
+        name: journey.name,
+        // The operator's own English sentence for this journey ("Departure via Chi Fu Fa
+        // Yuen"), carried through so the catalogue can print it instead of a sentence this
+        // build wrote about the stop difference.
+        nameEn: typeof journey.nameEn === "string" && journey.nameEn.trim() ? journey.nameEn.trim() : null,
+        key: journey.key,
+      });
       added.set(key, list);
     }
   }
@@ -702,6 +711,29 @@ function operatorVariantSections(sections, feed = {}) {
     // Deterministic order, so a rebuild numbers the variants the same way.
     list.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     merged[key] = [...(merged[key] ?? []), ...list];
+  }
+
+  /*
+   * Give the sections that came from the operator's page the name the operator uses for them.
+   *
+   * `data/fare-stops.json` keeps the desktop page's stop tables, which say which stops a
+   * pattern calls at and nothing about what to call it. Half of those tables are the same
+   * journeys the mobile list names, so they are matched here by their exact stop sequence —
+   * the one comparison that means "this is that journey" — and take its English name. A table
+   * with no twin keeps no name, and the build falls back to describing the difference.
+   */
+  for (const [key, list] of Object.entries(merged)) {
+    const named = new Map();
+    for (const journey of census.numbers?.[key.split("|")[0]] ?? []) {
+      if (!Array.isArray(journey.stops) || journey.dir !== key.split("|")[1]) continue;
+      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) {
+        named.set(journey.stops.map((stop) => stop[0]).join(), journey.nameEn.trim());
+      }
+    }
+    if (named.size === 0) continue;
+    merged[key] = list.map((section) =>
+      section.nameEn ? section : { ...section, nameEn: named.get(section.ids.join()) ?? null },
+    );
   }
   const rows = [...added.values()].reduce((sum, list) => sum + list.length, 0);
   console.log(
@@ -789,94 +821,16 @@ function citybusVariantRows(rows) {
   }
   const nameOf = (id) => stopName.get(`CTB:${id}`) ?? ["", "", ""];
 
-  /**
-   * How a pattern differs from the ordinary one, in one clause per language.
+  /*
+   * The note on a pattern row is the operator's own sentence for it.
    *
-   * Two Citybus patterns of one number often share both termini — 6 runs Central to Stanley
-   * whichever way it goes — and differ only in the middle, where the destination cannot help
-   * and the switcher would otherwise offer two identical pills. The stop that only one of
-   * them calls at is the difference, and it is the same fact the app later uses to decide
-   * which pattern a bus is on, so it is worth printing: "via Tai Hang Road" / "經大坑道".
-   *
-   * Only the first differing stop is named, with a count when there are more. The full
-   * sequences are on the screen already; this is a label, not a stop list.
+   * It used to be this build's account of the difference from the ordinary run — "via Chi Fu
+   * Close, Block 1- 7 Chi Fu Fa Yuen and Chi Fu Landmark, plus 1 more stop" — which is a
+   * description of a diff, not of a journey: it changes when a stop moves, it has to count,
+   * and no rider has ever seen it on a timetable. The operator names every journey it runs
+   * (「繞經置富花園班次」, "Departure via Chi Fu Fa Yuen"), so that name is what the row
+   * carries, and a pattern the operator has not named carries nothing at all.
    */
-  const patternNote = (primaryIds, ids) => {
-    const inPrimary = new Set(primaryIds);
-    const inVariant = new Set(ids);
-    const extra = ids.filter((id) => !inPrimary.has(id));
-    const missing = primaryIds.filter((id) => !inVariant.has(id));
-    if (extra.length === 0 && missing.length === 0) return null;
-    // A stop name is written for a pole — "Chung Hom Kok Road, Stanley Gap Road" — and half
-    // of it is the street it stands on. The part before the first comma is the part that
-    // names the place, and a leading house number is not a place name either.
-    const name = (id, language) => {
-      const raw = nameOf(id)[language] || nameOf(id)[0] || "";
-      return raw.split(",")[0].replace(/^\d+\s+/, "").trim();
-    };
-    /*
-     * Every stop that differs, not the first one.
-     *
-     * The note used to name one stop and fall back to a count ("via 1 stop"), on the grounds
-     * that a pill has no room for more. It has room: the line screen prints this as a message
-     * that wraps, and a pattern that adds eight stops around Chi Fu was being described by
-     * the first of them — the rider could not tell whether their stop was among the others.
-     * Naming all of them also means the note says the same thing the stop list below shows.
-     *
-     * A stop with no entry in the directory is named by nothing, so it is left out rather
-     * than printed as an empty clause; if that leaves no name at all, the count speaks
-     * instead, because "via " says nothing.
-     */
-    /*
-     * A note has to stay a note, so it names at most this many stops and then says how many
-     * it is not naming. Naming all of them looked reasonable until it was tried: 104's second
-     * inbound pattern differs at thirty-eight stops, and the note became the route.
-     */
-    const NAMED = 3;
-    const clause = (list, language, prefix) => {
-      if (list.length === 0) return "";
-      const labels = [];
-      for (const id of list) {
-        const label = name(id, language);
-        if (label && !labels.includes(label)) labels.push(label);
-      }
-      // A stop with no entry in the directory cannot be named, so it is counted instead:
-      // "via " on its own says nothing.
-      const shown = labels.slice(0, NAMED);
-      const hidden = Math.max(list.length - shown.length, 0);
-      const more =
-        hidden === 0
-          ? ""
-          : language === 0
-            ? `, plus ${hidden} more stop${hidden === 1 ? "" : "s"}`
-            : `等${hidden}${language === 1 ? "個站" : "个站"}`;
-      if (shown.length === 0) {
-        return `${prefix[language]}${list.length} ${["stop", "個站", "个站"][language]}${
-          list.length === 1 ? "" : ["s", "", ""][language]
-        }`;
-      }
-      const last = shown[shown.length - 1];
-      const joined =
-        shown.length === 1
-          ? last
-          : `${shown.slice(0, -1).join(language === 0 ? ", " : "、")}${language === 0 ? " and " : "及"}${last}`;
-      return `${prefix[language]}${joined}${more}`;
-    };
-    const text = (language) => {
-      const via = clause(extra, language, ["via ", "經", "经"]);
-      const not = clause(missing, language, ["not via ", "不經", "不经"]);
-      const joiner = [" · ", "，", "，"][language];
-      return [via, not].filter(Boolean).join(joiner);
-    };
-    /*
-     * English only. The label a rider reads for a Citybus pattern is English — the row, the
-     * pill and the note all are — and the only Chinese this note ever carried was a
-     * translation of the derived wording, not the operator's own sentence. Written as an
-     * empty string in the other two slots rather than dropped, because the catalogue's shape
-     * for a localized field is fixed, and "not translated" is what empty means here.
-     */
-    return text(0) ? [text(0), "", ""] : null;
-  };
 
   const primaryByKey = new Map();
   for (const row of rows) {
@@ -969,7 +923,32 @@ function citybusVariantRows(rows) {
       seenLists.push(signature);
       number += 1;
       const fares = section.f.filter((fare) => Number.isFinite(fare) && fare > 0);
-      const note = patternNote(primaryIds, section.ids);
+      /*
+       * The operator's own sentence for the pattern, when the operator wrote one.
+       *
+       * The note used to be this build's account of the difference — "via Chi Fu Close, Block
+       * 1- 7 Chi Fu Fa Yuen and Chi Fu Landmark, plus 1 more stop" — which is a description of
+       * what changed, not of what the journey is. The operator publishes the latter, in
+       * English, on the variant list: 7's outbound second pattern is 「繞經置富花園班次」,
+       * "Departure via Chi Fu Fa Yuen". That is the sentence a rider recognises from the
+       * timetable, it never needs counting, and it cannot drift from the operator's own naming
+       * the way a derived sentence can.
+       *
+       * Two exceptions, both deliberate:
+       *
+       *   no published name         a variant that came from a source which does not name its
+       *                             patterns keeps the derived note: something true beats blank
+       *                             here, because the note is a stop difference the rider can
+       *                             check against the list below it.
+       *   "Normal Routeing"         the operator's way of saying this journey *is* the plain
+       *                             one. Printing it under a violet "Alternate" pill would
+       *                             argue with the pill, so nothing is printed.
+       */
+      const official = typeof section.nameEn === "string" ? section.nameEn.trim() : "";
+      // Nothing is printed for a journey the operator calls "Normal Routeing": the row is
+      // marked "Alternate" because its stops differ, and the operator's word for the run
+      // argues with the marker rather than explaining it.
+      const note = official && !/^normal/i.test(official) ? [official, "", ""] : null;
       const onlyStops = section.ids.filter((id) => callers.get(id) === 1);
       extra.push({
         o: "CTB",
