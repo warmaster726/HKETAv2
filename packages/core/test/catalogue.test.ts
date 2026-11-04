@@ -91,13 +91,21 @@ test("every field the build writes arrives on the entry", { skip }, () => {
 
 test("a Citybus pattern arrives with everything that identifies it", { skip }, () => {
   // The exact shape that broke: a row whose whole reason to exist is `stops` and `onlyStops`.
-  const pattern = rows.find((row) => row.o === "CTB" && row.v !== undefined && row.onlyStops?.length);
+  const pattern = rows.find(
+    (row) => row.o === "CTB" && row.v !== undefined && row.onlyStops?.length && row.desc?.[0],
+  );
   assert.ok(pattern, "expected a Citybus pattern with distinguishing kerbs");
   const entry = expandRouteRow(pattern);
   assert.equal(entry.variant, pattern.v);
   assert.deepEqual(entry.stops, pattern.stops);
   assert.deepEqual(entry.onlyStops, pattern.onlyStops);
-  assert.ok(entry.description?.en, "expected the pattern note to arrive too");
+  // The note is the operator's own name for the journey, and it arrives with the row.
+  assert.equal(entry.description?.en, pattern.desc?.[0]);
+  // A pattern the operator has not named arrives without one rather than with a made-up one.
+  const silent = rows.find(
+    (row) => row.o === "CTB" && row.v !== undefined && row.desc === undefined && row.stops?.length,
+  );
+  if (silent) assert.equal(expandRouteRow(silent).description, undefined);
 });
 
 test("a field added to the build is reported before it is silently dropped", () => {

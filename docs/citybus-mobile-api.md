@@ -31,6 +31,27 @@ The token is the interesting part:
 So the operator's own data model is `(route key, variant number, direction)` — the same three
 dimensions the app needs, given to us instead of inferred.
 
+## The operator names its own patterns, in both languages
+
+`getvariance.php` takes the same `l` parameter as the rest of the site: `l=0` Chinese, `l=1`
+English, `l=2` simplified Chinese. The journey names come back translated, the keys do not:
+
+```
+7-CEF-3   l=0 繞經置富花園班次         l=1 Departure via Chi Fu Fa Yuen
+7-CEF-2   l=0 清晨繞經華富班次         l=1 Early morning departure via Wah Fu
+6-EXS-2   l=0 赤柱監獄開出             l=1 from Stanley Prison
+962-LUM-2 l=0 經掃管笏班次             l=1 Departure via So Kwun Wat
+```
+
+That sentence is the **official description of the pattern** — the thing a rider reads on the
+operator's own timetable — so the catalogue prints it verbatim instead of the note it used to
+derive by comparing stop lists ("via Chi Fu Close, Block 1- 7 Chi Fu Fa Yuen and Chi Fu
+Landmark, plus 1 more stop"). A derived note describes a difference and needs counting; the
+operator's name describes the journey. `npm run variants:names -- --all` refreshes them: a
+search plus a variant call per number, no stop lists, about 1,200 requests. Two journey names
+are deliberately not printed by the app: `正常路線` / `Normal Routeing`, the operator's word for
+"this is the plain run", which would contradict the violet "Alternate" pill it sits beside.
+
 ## Why this is cheap
 
 - **No captcha.** The captcha on this site guards the ETA call only (`checkCall.php?type=eta`).

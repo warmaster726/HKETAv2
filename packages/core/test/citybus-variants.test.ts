@@ -173,32 +173,57 @@ test("the standard row is the operator's own ordinary journey", { skip: skip || 
   assert.ok(checked >= 100, `expected the published standard journeys, checked ${checked}`);
 });
 
-test("the pattern note is English, and names every stop it can", { skip }, () => {
+test("the pattern note is the operator's own sentence", { skip }, () => {
+  /*
+   * The note under a violet "Alternate" pill used to be this build's description of the
+   * difference — "via Chi Fu Close, Block 1- 7 Chi Fu Fa Yuen and Chi Fu Landmark, plus 1 more
+   * stop". It was true and it was useless: nobody has seen that sentence on a timetable, and it
+   * changes whenever a stop moves. The operator names its own journeys ("Departure via Chi Fu
+   * Fa Yuen") on the variant list, so the catalogue now carries that name verbatim, and a
+   * journey the operator has not named carries nothing.
+   */
+  const censusFile = join(ROOT, "data", "ctb-variants.json");
+  if (!existsSync(censusFile)) return;
+  const census = JSON.parse(readFileSync(censusFile, "utf8")) as {
+    numbers: Record<string, Array<{ nameEn?: string | null }>>;
+  };
+  const published = new Set<string>();
+  for (const journeys of Object.values(census.numbers)) {
+    for (const journey of journeys ?? []) {
+      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) published.add(journey.nameEn.trim());
+    }
+  }
+  assert.ok(published.size > 200, `expected the operator's journey names, found ${published.size}`);
+
   const noted = all.filter((r) => r.o === "CTB" && r.v !== undefined && r.desc?.[0]);
-  assert.ok(noted.length > 100, `expected the pattern notes, found ${noted.length}`);
+  assert.ok(noted.length > 200, `expected the pattern notes, found ${noted.length}`);
   for (const row of noted) {
-    // The label a rider reads for a Citybus pattern is English: the row, the pill and this
-    // note. Citybus publishes its own wording for these journeys in Chinese only, and it is
-    // not shown — an English row that ends in a Chinese clause tells most readers nothing.
+    const note = row.desc![0];
+    assert.ok(published.has(note), `${row.code} ${row.dir} v${row.v} does not print the operator's name: ${note}`);
+    // English only: an English row that ends in a Chinese clause tells most readers nothing.
     const slots = [row.desc?.[0] ?? "", row.desc?.[1] ?? "", row.desc?.[2] ?? ""];
     assert.ok(
       !slots.some((text) => /[\u3400-\u9fff]/.test(text)),
       `${row.code} ${row.dir} v${row.v} still carries Chinese in its note`,
     );
+    // No counting: the derived wording is gone, not merely deprioritised. ("via HSR West
+    // Kowloon Station" is the operator's own name for a journey, so only the count is a tell.)
+    assert.ok(
+      !/, plus \d+ more stops?/.test(note),
+      `${row.code} ${row.dir} v${row.v} still describes the difference: ${note}`,
+    );
   }
-  // A pattern that moves several stops names several of them: naming one and stopping was the
-  // defect, because a rider could not tell whether their stop was among the rest.
-  const several = noted.filter((row) => / and /.test(row.desc![0]));
-  assert.ok(several.length >= 20, `expected notes naming several stops, found ${several.length}`);
-  // …and says how many it is not naming, so a long note is never mistaken for the whole list.
-  const capped = noted.filter((row) => /, plus \d+ more stops?/.test(row.desc![0]));
-  assert.ok(capped.length >= 5, `expected notes that declare their remainder, found ${capped.length}`);
-  // 788 outbound's morning pattern skips three stops, and all three are named.
-  const seven88 = noted.find((row) => row.code === "788" && row.dir === "O" && row.v === 4);
-  assert.equal(
-    seven88?.desc?.[0],
-    "not via Fullview Garden, Hiu Tsui Street and International Organization for Mediation",
+  // The names are the operator's, so they keep its own words and its own encoding undone.
+  assert.ok(
+    noted.some((row) => /\bSun & (PH|Public Holiday)\b/.test(row.desc![0])),
+    "expected the operator's & wording to survive",
   );
+  for (const row of noted) {
+    assert.ok(!row.desc![0].includes("~"), `${row.code} ${row.dir} v${row.v} still carries site markup`);
+  }
+  // 7's outbound second pattern is the case this round was about.
+  const seven = noted.find((row) => row.code === "7" && row.dir === "O" && row.v === 2);
+  assert.equal(seven?.desc?.[0], "Departure via Chi Fu Fa Yuen");
 });
 
 test("every catalogue row has its own identity key", { skip }, () => {

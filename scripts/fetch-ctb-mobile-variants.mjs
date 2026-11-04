@@ -13,8 +13,15 @@
  *   node scripts/fetch-ctb-mobile-variants.mjs 6 12 796X     # named numbers
  *   node scripts/fetch-ctb-mobile-variants.mjs --all          # every Citybus number we carry
  *   node scripts/fetch-ctb-mobile-variants.mjs --all --refresh
+ *   node scripts/fetch-ctb-mobile-variants.mjs --all --names  # the operator's English names only
  *
  * Resumable: numbers already in the cache are skipped unless `--refresh` is given.
+ *
+ * `--names` is the cheap pass. The operator publishes each journey's own name in `getvariance`,
+ * in Chinese at `l=0` and in English at `l=1` ("Departure via Chi Fu Fa Yuen"), and that name is
+ * the only description of a pattern the operator actually writes. Fetching it costs one search
+ * plus one variant call per number — no stop lists — so it can be refreshed on its own, and the
+ * journeys already in the cache keep everything else they hold.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -32,6 +39,7 @@ const { values, positionals } = parseArgs({
   options: {
     all: { type: "boolean", default: false },
     refresh: { type: "boolean", default: false },
+    names: { type: "boolean", default: false },
     delay: { type: "string", default: "300" },
   },
 });
@@ -66,9 +74,14 @@ async function get(path) {
   return res.text();
 }
 
-/** Rows of the search result whose own number is exactly `code` — the search is a prefix match. */
-async function directions(code) {
-  const html = await get(`routesearch.php?rtype=&skey=${encodeURIComponent(code)}&l=0&savecookie=`);
+/**
+ * Rows of the search result whose own number is exactly `code` — the search is a prefix match.
+ *
+ * `l` is the response language: 0 Chinese, 1 English, 2 simplified Chinese. The row's number is
+ * the same in all three, which is why the same `lid` indexes the same direction either way.
+ */
+async function directions(code, l = 0) {
+  const html = await get(`routesearch.php?rtype=&skey=${encodeURIComponent(code)}&l=${l}&savecookie=`);
   const lids = [];
   for (const chunk of html.split('id="stopname_').slice(1)) {
     const lid = chunk.split('"')[0];
@@ -77,8 +90,8 @@ async function directions(code) {
   return [...new Set(lids)];
 }
 
-async function variantsOf(lid, code) {
-  const html = await get(`getvariance.php?lid=${lid}&l=0&cur=0&rdv=&bound=`);
+async function variantsOf(lid, code, l = 0) {
+  const html = await get(`getvariance.php?lid=${lid}&l=${l}&cur=0&rdv=&bound=`);
   const seen = new Map();
   for (const match of html.matchAll(/showroute1\('([^']+)'/g)) {
     const fields = match[1].split("||");
@@ -117,19 +130,65 @@ async function stopsOf(token) {
   return rows;
 }
 
+/**
+ * The operator's English name for each journey of one number-direction.
+ *
+ * Same call as the Chinese list, one language over. Kept as a separate lookup rather than a
+ * second cache because the key is identical either way — `7-CEF-3` is `7-CEF-3` in both — so the
+ * two languages can be joined later without guessing which variant a name belongs to.
+ */
+async function englishNames(lid, code) {
+  const names = new Map();
+  for (const variant of await variantsOf(lid, code, 1)) names.set(variant.key, variant.name);
+  return names;
+}
+
 async function fetchNumber(code) {
   const rows = [];
   for (const lid of await directions(code)) {
+    const english = await englishNames(lid, code);
     for (const variant of await variantsOf(lid, code)) {
       rows.push({
         key: variant.key,
         name: variant.name,
+        nameEn: english.get(variant.key) ?? null,
         dir: variant.dir,
         stops: await stopsOf(variant.token),
       });
     }
   }
   return rows;
+}
+
+/**
+ * Attach the English names to journeys already in the cache, fetching nothing else.
+ *
+ * A journey the English list does not mention keeps a null rather than its Chinese name in the
+ * English slot: the app prints the operator's own sentence or nothing, and a Chinese name
+ * repeated into an English field is how a mixed-language label got shipped last time.
+ */
+async function attachEnglishNames(numbers, codes) {
+  let named = 0;
+  let unnamed = 0;
+  for (const code of codes) {
+    const rows = numbers[code];
+    if (!Array.isArray(rows)) continue;
+    const english = new Map();
+    for (const lid of await directions(code, 1)) {
+      for (const [key, name] of await englishNames(lid, code)) english.set(key, name);
+    }
+    for (const row of rows) {
+      const name = english.get(row.key);
+      if (typeof name === "string" && name.trim()) {
+        row.nameEn = name.trim();
+        named += 1;
+      } else {
+        row.nameEn = null;
+        unnamed += 1;
+      }
+    }
+  }
+  return { named, unnamed };
 }
 
 /**
@@ -176,6 +235,31 @@ if (codes.length === 0) {
 
 const previous = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) : { numbers: {} };
 const numbers = values.refresh ? {} : { ...previous.numbers };
+
+if (values.names) {
+  const known = codes.filter((code) => Array.isArray(numbers[code]));
+  console.error(`${known.length} number(s) in the cache to name`);
+  const { named, unnamed } = await attachEnglishNames(numbers, known);
+  mkdirSync(dirname(CACHE), { recursive: true });
+  writeFileSync(
+    CACHE,
+    JSON.stringify(
+      {
+        fetchedAt: previous.fetchedAt ?? new Date().toISOString(),
+        namesAt: new Date().toISOString(),
+        requests,
+        numbers,
+      },
+      null,
+      1,
+    ),
+  );
+  console.error(
+    `wrote ${CACHE}: ${named} journey(s) named in English, ${unnamed} without a name, ${requests} requests`,
+  );
+  process.exit(0);
+}
+
 const todo = codes.filter((code) => !numbers[code]);
 
 console.error(`${codes.length} number(s), ${todo.length} to fetch${values.refresh ? " (refresh)" : ""}`);

@@ -59,7 +59,16 @@ for (const code of Object.keys(cache.numbers ?? {}).sort(byBusNumber)) {
       return [id, adult, child, elderly];
     });
     if (stopsOf.length === 0) continue;
-    list.push({ key: journey.key, name: journey.name, dir: journey.dir, stops: stopsOf });
+    list.push({
+      key: journey.key,
+      name: journey.name,
+      // The operator's name for this journey in English, which is the only description of a
+      // pattern the operator writes. Null when the English list did not mention the journey —
+      // the build then says nothing about it rather than translating the Chinese one itself.
+      nameEn: cleanName(journey.nameEn),
+      dir: journey.dir,
+      stops: stopsOf,
+    });
   }
   if (list.length === 0) continue;
   // Stable order, so a rebuild of the same cache writes the same file byte for byte.
@@ -75,8 +84,9 @@ const out = {
   source:
     "https://mobile.citybus.com.hk/nwp3/ — routesearch.php → getvariance.php → getstopinroute.php",
   note:
-    "Every journey the operator publishes for a Citybus number, with its stops and the " +
-    "adult/child/elderly fare to board at each: stops are [id, adult, child, elderly]. " +
+    "Every journey the operator publishes for a Citybus number, with its stops, the " +
+    "adult/child/elderly fare to board at each, and the operator's own name for the journey " +
+    "in each language: stops are [id, adult, child, elderly]. " +
     "Built by `npm run variants:build` from `.cache/ctb-mobile/variants.json`, which " +
     "`npm run variants:ctb -- --all` fills. See docs/citybus-mobile-api.md.",
   numbers,
@@ -98,6 +108,27 @@ function byBusNumber(a, b) {
     if (na !== nb) return na - nb;
   }
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * The operator's English sentence, tidied to what it means.
+ *
+ * Two tokens in these strings are the site's encoding rather than the operator's wording:
+ * `~AND~` for "&" and `~SQ~` for an apostrophe. The fragment is pasted into HTML attributes,
+ * so neither character can travel as itself, and both are all over the journey names —
+ * "Sun~AND~PH Routeing", "Cape D~SQ~Aguilar", 64 of the 946 names between them. They are
+ * undone here and nowhere else: everything else is printed verbatim, including the
+ * operator's own spelling, its abbreviations and its capitalisation. A double space where a
+ * run of markup used to be is collapsed, because it is an artefact of the encoding too.
+ */
+function cleanName(value) {
+  if (typeof value !== "string") return null;
+  const text = value
+    .replace(/~AND~/g, " & ")
+    .replace(/~SQ~/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text || null;
 }
 
 function num(value) {

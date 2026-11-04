@@ -46,9 +46,31 @@ test("every Citybus variant carries its own stop sequence", { skip }, () => {
 });
 
 test("patterns sharing both termini are told apart in words", { skip }, () => {
-  // 6 runs Central to Stanley on both of its outbound patterns; nothing but the middle stops
-  // differs, so a row that says nothing would leave two identical entries on the line screen.
+  /*
+   * 6 runs Central to Stanley on both of its outbound patterns; nothing but the middle stops
+   * differs, so the row has to say something or the line screen offers two identical entries.
+   *
+   * What it says is now the operator's own sentence for the journey, not a sentence this build
+   * wrote about the stop difference. Not every same-terminus sibling has one — the tables from
+   * the desktop page come without names — so the pill's number is what guarantees two rows
+   * never read the same: this asserts that, and that a note, when there is one, is the
+   * operator's.
+   */
+  const censusFile = join(ROOT, "data", "ctb-variants.json");
+  const published = new Set<string>();
+  if (existsSync(censusFile)) {
+    const census = JSON.parse(readFileSync(censusFile, "utf8")) as {
+      numbers: Record<string, Array<{ nameEn?: string | null }>>;
+    };
+    for (const journeys of Object.values(census.numbers)) {
+      for (const journey of journeys ?? []) {
+        if (typeof journey.nameEn === "string" && journey.nameEn.trim()) published.add(journey.nameEn.trim());
+      }
+    }
+  }
+
   let compared = 0;
+  let named = 0;
   for (const row of ctb) {
     if (row.v === undefined) continue;
     const same = ctb.filter(
@@ -60,11 +82,22 @@ test("patterns sharing both termini are told apart in words", { skip }, () => {
     );
     if (same.length < 2) continue;
     compared += 1;
-    assert.ok(row.desc?.[0], `${row.code} ${row.dir} v${row.v} shares its termini with another pattern and says nothing`);
+    // Two pills with the same words would leave a rider guessing: the numbers keep them apart.
+    const labels = same.map((other) => variantLabel(asEntry(other), same.map(asEntry)));
+    assert.equal(new Set(labels).size, labels.length, `${row.code} ${row.dir} repeats a pill: ${labels.join(" / ")}`);
+    if (row.desc?.[0]) {
+      named += 1;
+      assert.ok(
+        published.size === 0 || published.has(row.desc[0]),
+        `${row.code} ${row.dir} v${row.v} explains itself with something the operator did not write`,
+      );
+    }
   }
   // Four of the operator's extra patterns share both termini with a sibling; the rest differ
   // at one end, where the destination already says which is which.
   assert.ok(compared >= 4, `expected the same-terminus patterns, compared ${compared}`);
+  // And the ones this round was about — 6, 7, 962 — do carry the operator's words.
+  assert.ok(named >= 2, `expected named same-terminus patterns, found ${named}`);
 });
 
 test("no line offers two pills with the same words", { skip }, () => {
