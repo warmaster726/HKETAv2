@@ -1,4 +1,4 @@
-import type { Operator, ServiceRef } from "./types.js";
+import type { Operator, RouteEntry, ServiceRef } from "./types.js";
 
 /**
  * What boarding costs, stop by stop.
@@ -91,6 +91,62 @@ export function serviceBoardingFare(
 ): number | null {
   if (service.kind === "gmb") return null;
   return boardingFare(book, service.operator, service.route, service.direction, stopId);
+}
+
+/** What a saved line costs, and which question the number answers. */
+export interface LineFare {
+  /** HKD, adult. */
+  amount: number;
+  /**
+   * `boarding` — the section fare at this kerb, straight off the operator's table.
+   * `route`    — the published package price for the whole journey, the only fare a green
+   *              minibus has: TD prices a minibus route with one number and no sections.
+   */
+  basis: "boarding" | "route";
+}
+
+/**
+ * What boarding this line at this stop costs — for a saved line, where only the service and the
+ * kerb are known.
+ *
+ * Two operators answer two different questions, and the saved-lines board has to carry both
+ * without pretending they are the same number:
+ *
+ *   KMB, LWB, Citybus   a fare *table*. The same bus costs less halfway along, so what the row
+ *                       shows is the section fare at that kerb (`boardingFare`). When the
+ *                       operator publishes no table for the number, or a table that does not
+ *                       mention the stop, the answer is nothing — quoting the end-to-end fare
+ *                       there would overcharge on paper, which is why this does not fall back
+ *                       to `RouteEntry.fare` for a bus.
+ *   green minibus       one price for the route, published on the route itself, with no
+ *                       sections to look up. That price is what the rider pays, so it is
+ *                       shown, and `basis` says it came from the route rather than the kerb.
+ *
+ * The catalogue is passed in rather than read here: it is only needed for the minibus case, and
+ * the board already holds it.
+ */
+export function serviceFareAtStop(
+  book: FareBook | undefined,
+  routes: readonly RouteEntry[],
+  service: ServiceRef,
+  stopId: string,
+): LineFare | null {
+  const boarding = serviceBoardingFare(book, service, stopId);
+  if (boarding !== null) return { amount: boarding, basis: "boarding" };
+  if (service.kind !== "gmb") return null;
+  // A minibus number can belong to more than one operator's route, so the numeric ids decide
+  // which row this is — the code alone ("69") is shared across regions.
+  const entry = routes.find(
+    (row) =>
+      row.operator === service.operator &&
+      row.routeId === service.routeId &&
+      row.routeSeq === service.routeSeq &&
+      (service.routeCode === null || row.code.toUpperCase() === service.routeCode.toUpperCase()),
+  );
+  if (entry && typeof entry.fare === "number" && entry.fare > 0) {
+    return { amount: entry.fare, basis: "route" };
+  }
+  return null;
 }
 
 /** The cheapest boarding fare a table offers, when some stops cost less than the full one. */
