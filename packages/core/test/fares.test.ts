@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { boardingFare, type FareBook } from "../src/fares.js";
+import { boardingFare, boardingFareStatus, type FareBook } from "../src/fares.js";
 
 /**
  * The fare and pattern columns of the route catalogue.
@@ -28,6 +28,14 @@ interface CatalogueRow {
   dir: string;
   fare?: number;
   patterns?: Array<{ note: string; fare?: number }>;
+}
+
+/** `code|direction|serviceType` -> the stop ids and their per-stop fares, in run order. */
+let aligned: Record<string, { ids: string[]; f: Array<number | null> }> = {};
+try {
+  aligned = JSON.parse(readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8")).kmb ?? {};
+} catch {
+  aligned = {};
 }
 
 let routes: CatalogueRow[] | null = null;
@@ -169,15 +177,114 @@ test("a stop priced by another pattern of the same number keeps its fare", () =>
   assert.equal(boardingFare(book, "CTB", "11", "O", "C"), 5.6, "an unlisted stop costs the full fare");
 });
 
-test("the drop-off list is always at the end of a run", { skip }, () => {
-  // A gap at the start of a list means the price list is incomplete, not that the route
-  // refuses passengers, so only a trailing run is recorded — and only Citybus's, since the
-  // KMB price list names every boarding stop it has.
+test("nobody-boards stops are recorded for both operators, and never priced", { skip }, () => {
+  /*
+   * Both operators list stops they sell no ticket at: Citybus prints the drop-off tail of a
+   * run, and KMB answers `AirFare 0` for its tunnel bus-bus interchanges and for the stop
+   * where the run ends. Neither may be quoted a fare — the first version of this only believed
+   * Citybus, so a KMB interchange showed the full fare to a rider who cannot board there.
+   *
+   * A stop also may not be both: the table is the union across service types, and the fold
+   * only keeps a stop as no-boarding when no variant of the number prices it.
+   */
+  let kmb = 0;
+  let ctb = 0;
   for (const [key, table] of Object.entries(stopFares)) {
-    if (!table.noboard) continue;
-    assert.ok(key.startsWith("CTB:"), `${key} records drop-off stops`);
-    for (const stopId of table.noboard) {
+    for (const stopId of table.noboard ?? []) {
+      if (key.startsWith("KMB:")) kmb += 1;
+      else if (key.startsWith("CTB:")) ctb += 1;
       assert.equal(table.cheap?.[stopId], undefined, `${key} both prices and refuses ${stopId}`);
     }
   }
+  assert.ok(kmb > 0, "KMB records the stops it sells no ticket at");
+  assert.ok(ctb > 0, "Citybus records the drop-off tail of a run");
+});
+
+test("a blank fare says which kind of blank it is", () => {
+  /*
+   * Two things make a fare column empty and they are not the same sentence: a kerb the
+   * operator lists but sells no ticket at — KMB's tunnel interchanges, every line's
+   * terminating stop, Citybus's drop-off tail — and a journey with no price list at all.
+   * KMB publishes AirFare 0 for the first, and dropping those rows made the lookup fall back
+   * to the full fare, so the app quoted $14.30 at a bus-bus interchange nobody can board at.
+   */
+  const book: FareBook = {
+    "KMB:40E:O": { full: 14.3, cheap: { cheapStop: 6.7 }, noboard: ["bbiStop", "terminus"] },
+    "KMB:45:I": { full: 7.9, cheap: { anotherStop: 7.4 } },
+  };
+  assert.equal(boardingFare(book, "KMB", "40E", "O", "bbiStop"), null);
+  assert.equal(boardingFareStatus(book, "KMB", "40E", "O", "bbiStop"), "no-boarding");
+  assert.equal(boardingFareStatus(book, "KMB", "40E", "O", "terminus"), "no-boarding");
+  // A priced stop is priced, whichever side of the sectional table it sits on.
+  assert.equal(boardingFareStatus(book, "KMB", "40E", "O", "cheapStop"), "priced");
+  assert.equal(boardingFareStatus(book, "KMB", "40E", "O", "fullFareStop"), "priced");
+  // Nothing published for the number at all — a different blank.
+  assert.equal(boardingFareStatus(book, "KMB", "999", "O", "bbiStop"), "unpublished");
+  assert.equal(boardingFareStatus(undefined, "KMB", "40E", "O", "bbiStop"), "unpublished");
+});
+
+test("every KMB number and direction is priced, however many rows the website prints", { skip }, () => {
+  /*
+   * Three KMB directions had no fare at all — 45 inbound, 78 outbound, 241X outbound — because
+   * the operator's own stop list and the open data's did not line up: KMB prints a second
+   * "ALIGHTING STOP" row for the terminus, and for 78 prints Sha Tau Kok twice. A
+   * position-by-position join rejected the whole run over one extra row, and the app showed an
+   * empty fare column down the entire route.
+   *
+   * The join now walks both lists in order and may pass over rows the open data does not list.
+   * This pins the result: every KMB number and direction in the catalogue has a table, and no
+   * alignment invents a stop the feed does not have.
+   */
+  const pairs = new Set(
+    (routes ?? []).filter((row) => row.o === "KMB").map((row) => `${row.code}:${row.dir}`),
+  );
+  const priced = new Set(
+    Object.keys(stopFares)
+      .filter((key) => key.startsWith("KMB:"))
+      .map((key) => key.slice(4)),
+  );
+  const missing = [...pairs].filter((pair) => !priced.has(pair));
+  assert.deepEqual(missing, [], "every KMB number and direction has a fare table");
+
+  for (const [key, table] of Object.entries(aligned)) {
+    const [code, direction] = key.split("|");
+    assert.ok(table.ids.length > 0, `${key} aligned no stops`);
+    assert.equal(table.f.length, table.ids.length, `${key} fares and stops disagree`);
+    assert.ok(
+      stopFares[`KMB:${code}:${direction}`],
+      `${key} aligned but the fare book has no ${code} ${direction}`,
+    );
+  }
+});
+
+test("a KMB stop that sells no ticket is one the operator priced at zero", { skip }, () => {
+  /*
+   * KMB answers `AirFare 0` at a stop nobody boards at: the bus-bus interchange kerbs inside
+   * Shing Mun Tunnels, and the stop where the run ends. The fold used to drop those rows, and
+   * the lookup then fell through to the full fare — so the app quoted $14.30 at an interchange
+   * with no ticket window and at the last stop of the line. They are recorded as unpriced now,
+   * and every one of them must be a zero the operator actually published: nothing is inferred.
+   */
+  const zeroes = new Set<string>();
+  for (const [key, table] of Object.entries(aligned)) {
+    const [code, direction] = key.split("|");
+    table.ids.forEach((id, i) => {
+      const fare = table.f[i] ?? null;
+      if (fare === null || fare <= 0) zeroes.add(`${code}:${direction}:${id}`);
+    });
+  }
+
+  let recorded = 0;
+  for (const [key, table] of Object.entries(stopFares)) {
+    if (!key.startsWith("KMB:")) continue;
+    for (const stopId of table.noboard ?? []) {
+      const [, code, direction] = key.split(":");
+      assert.ok(
+        zeroes.has(`${code}:${direction}:${stopId}`),
+        `${key} calls ${stopId} no-boarding without a zero from the operator`,
+      );
+      recorded += 1;
+    }
+  }
+  assert.ok(recorded > 0, "KMB no-boarding stops are recorded at all");
 });
