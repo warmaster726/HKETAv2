@@ -25,6 +25,8 @@ import { db } from "../api.js";
  * to be saved first. `createdAt` remains the order for pins saved before that existed.
  */
 
+export type { Pin };
+
 export function makePin(
   service: ServiceRef,
   stop: StopInfo,

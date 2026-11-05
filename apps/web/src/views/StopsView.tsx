@@ -12,9 +12,9 @@ import {
   operatorNames,
   runnerOf,
   OperatorBadge,
+  RemarkMessages,
   RouteBadge,
   routeLabel,
-  SpecialMark,
   SpecialTag,
   clusterTitle,
   duplicatedNames,
@@ -330,6 +330,9 @@ export function StopsView({
                * service it is.
                */
               const violets = line ? departureViolet(line.arrivals) : [];
+              // A jointly operated number arrives from two companies, so each departure says
+              // which one it is: the badge on the row names the next bus, not every bus.
+              const joint = (line?.operators.length ?? 0) > 1;
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -443,7 +446,7 @@ export function StopsView({
                               {!open && violets[0] && (violets[0].special || violets[0].text) && (
                                 <SpecialTag text={violets[0].text} maxWidth="max-w-full" />
                               )}
-                              {line && line.operators.length > 1 && line.arrivals[0] && (
+                              {joint && line?.arrivals[0] && (
                                 <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
                               )}
                             </p>
@@ -520,26 +523,39 @@ export function StopsView({
                             const when = etaDisplay(arrival, now);
                             const whenTone = toneClasses(when.tone);
                             const violet = violets[i];
+                            // The words themselves: a sparkle beside the clock would leave the
+                            // one thing the remark is for — "school days only" — unreadable.
+                            const words = violet
+                              ? violet.text ?? (violet.special ? "Special trip" : null)
+                              : null;
                             return (
-                              <li
-                                key={`${arrival.etaIso ?? "none"}-${i}`}
-                                className="flex items-baseline justify-between gap-3 text-[13px]"
-                              >
-                                <span className="flex items-baseline gap-1.5">
-                                  <span className="num shrink-0 text-faint">
-                                    {i === 0 ? "Next" : i === 1 ? "Then" : ""}
+                              <li key={`${arrival.etaIso ?? "none"}-${i}`} className="text-[13px]">
+                                <div className="flex items-baseline justify-between gap-3">
+                                  <span className="flex min-w-0 items-baseline gap-1.5">
+                                    <span className="num shrink-0 text-faint">
+                                      {i === 0 ? "Next" : i === 1 ? "Then" : ""}
+                                    </span>
+                                    <span className={`num shrink-0 font-semibold ${whenTone.text}`}>
+                                      {when.primary}
+                                    </span>
+                                    <span className="sr-only">{etaDescription(when)}</span>
+                                    {joint && <OperatorBadge operator={runnerOf(arrival)} compact />}
                                   </span>
-                                  <span className={`num font-semibold ${whenTone.text}`}>
-                                    {when.primary}
-                                  </span>
-                                  <span className="sr-only">{etaDescription(when)}</span>
-                                  {/* This departure, not the one above it, and not the number. */}
-                                  {violet && (violet.special || violet.text) && (
-                                    <SpecialMark text={violet.text} />
+                                  {when.secondary && (
+                                    <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>
+                                      {when.secondary}
+                                    </span>
                                   )}
-                                </span>
-                                {when.secondary && (
-                                  <span className={`num text-[12px] ${whenTone.sub}`}>{when.secondary}</span>
+                                </div>
+                                {/*
+                                  The label of this bus, in full, under the bus it belongs to.
+                                  Wrapping is the point: this panel is where the sentence the
+                                  collapsed row had to cut off becomes readable.
+                                */}
+                                {words && (
+                                  <div className="mt-1">
+                                    <RemarkMessages labels={[words]} />
+                                  </div>
                                 )}
                               </li>
                             );
