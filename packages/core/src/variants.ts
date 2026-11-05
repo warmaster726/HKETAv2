@@ -399,38 +399,3 @@ export function dropShadowVariants<
 
   return dropped.size === 0 ? [...arrivals] : arrivals.filter((a) => !dropped.has(a));
 }
-
-/**
- * The catalogue row a saved line is, when the catalogue can identify it.
- *
- * A saved line is a pin: an operator, a number, a direction and a kerb. For KMB and LWB that is
- * enough to name the service type, because the feed publishes it — a pin for service type 2 is a
- * pin for that short-working, and the catalogue row says so. Citybus is not: its rows are keyed
- * by pattern and a pin carries no pattern at all, so picking the first row of the number here
- * would label an ordinary bus "Alternate 1". The Citybus case belongs to the kerb
- * (`alternateIndex`), not to this.
- */
-export function pinnedPattern(
-  routes: readonly RouteEntry[],
-  service: ServiceRef,
-): { entry: RouteEntry; siblings: RouteEntry[] } | null {
-  if (service.kind !== "kmb") return null;
-  const entry = routes.find(
-    (row) =>
-      row.operator === service.operator &&
-      row.code.toUpperCase() === service.route.toUpperCase() &&
-      row.direction === service.direction &&
-      (row.serviceType ?? 1) === service.serviceType,
-  );
-  if (!entry) return null;
-  return { entry, siblings: routeVariants(routes, entry) };
-}
-
-/** The violet pill a catalogue pattern earns, or null when it is the ordinary all-day run. */
-export function patternPill(
-  entry: RouteEntry | null,
-  siblings: readonly RouteEntry[],
-): string | null {
-  if (!entry || !isSpecialVariant(entry)) return null;
-  return variantLabel(entry, siblings);
-}
