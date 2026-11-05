@@ -81,6 +81,7 @@ export {
 export {
   isJointGroup,
   isJointRoute,
+  findPinnedLine,
   jointGroups,
   jointOperatorsForRoute,
   normalizeTerminus,

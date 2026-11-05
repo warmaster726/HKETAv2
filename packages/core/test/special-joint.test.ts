@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   directionChoices,
+  findPinnedLine,
   isCurrentEntry,
   isJointGroup,
   isSpecialVariant,
@@ -464,5 +465,62 @@ describe("runnerOf", () => {
   it("falls back to the feed operator for ordinary remarks", () => {
     assert.equal(runnerOf(arrival(ctb("102"), "Final Bus")), "CTB");
     assert.equal(runnerOf(arrival(kmb("102"), "Scheduled Bus")), "KMB");
+  });
+});
+
+/**
+ * A saved joint line is one line, whichever company's bus happens to be next.
+ *
+ * The merged row takes its identity from the next arrival, so the same saved pin matched
+ * the row in the morning and lost it in the afternoon — "no prediction for this line right
+ * now", with two buses on the way.
+ */
+describe("findPinnedLine", () => {
+  const row = (service: ServiceRef, operators: ServiceRef["operator"][], destination: string) => ({
+    service,
+    operators,
+    destination: names(destination),
+  });
+
+  // What mergeJointLines builds when Citybus's bus is the next one: the row's service is
+  // Citybus's, but the riders who saved it may have saved either company.
+  const merged = row(ctb("104", "O"), ["KMB", "CTB"], "Mei Foo");
+
+  it("finds the row a pin saved from the other company points at", () => {
+    assert.equal(findPinnedLine([merged], { service: kmb("104"), destination: names("Mei Foo") }), merged);
+    assert.equal(findPinnedLine([merged], { service: ctb("104"), destination: names("Mei Foo") }), merged);
+  });
+
+  it("prefers the exact service when the row is that service", () => {
+    const kmbRow = row(kmb("104", "O", 2), ["KMB"], "Mei Foo");
+    const other = row(kmb("104"), ["KMB"], "Mei Foo");
+    assert.equal(findPinnedLine([kmbRow, other], { service: kmb("104"), destination: names("Mei Foo") }), other);
+  });
+
+  it("does not hand a pin a short-working to a different terminus", () => {
+    const short = row(ctb("104", "I"), ["KMB", "CTB"], "Kennedy Town");
+    assert.equal(
+      findPinnedLine([short], { service: kmb("104"), destination: names("Mei Foo") }),
+      null,
+    );
+  });
+
+  it("refuses to guess when the pin does not remember which way it goes", () => {
+    const one = row(ctb("104", "O"), ["KMB", "CTB"], "Mei Foo");
+    const two = row(ctb("104", "I"), ["KMB", "CTB"], "Kennedy Town");
+    assert.equal(findPinnedLine([one, two], { service: kmb("104") }), null);
+    // One terminus among the candidates is not a guess, it is the only answer.
+    assert.equal(findPinnedLine([one], { service: kmb("104") }), one);
+  });
+
+  it("leaves single-operator routes to the exact key", () => {
+    const row5 = row(kmb("5C"), ["KMB"], "Star Ferry");
+    assert.equal(findPinnedLine([row5], { service: kmb("5C", "O", 2), destination: names("Star Ferry") }), null);
+  });
+
+  it("never pairs a minibus with a franchised row of the same number", () => {
+    const franchise = row(ctb("104"), ["KMB", "CTB"], "Mei Foo");
+    const gmbService = { kind: "gmb", operator: "GMB", routeCode: "104", routeId: 7, routeSeq: 1 } as ServiceRef;
+    assert.equal(findPinnedLine([franchise], { service: gmbService, destination: names("Mei Foo") }), null);
   });
 });
