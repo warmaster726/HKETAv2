@@ -16,8 +16,6 @@ import { fileURLToPath } from "node:url";
 import { expandRouteRow } from "../src/catalogue.js";
 import {
   alternateIndex,
-  patternPill,
-  pinnedPattern,
   entryKey,
   isCurrentEntry,
   isSpecialVariant,
@@ -299,46 +297,3 @@ test("a variant carries a fare, and its stops are priced", { skip }, () => {
   assert.equal(typeof alternate.fare, "number");
 });
 
-test("a saved line names its own pattern from the catalogue, and only KMB's", { skip }, () => {
-  /*
-   * The saved-lines board has a pin and nothing else: an operator, a number, a direction and a
-   * kerb. For KMB that is enough to name the service type, because the feed publishes it — a pin
-   * for service type 2 is a pin for that short-working, and every one of its departures is that
-   * variant, so the feed never marks any of them. The catalogue row is the record, and without
-   * this the board would show a special departure as the ordinary service.
-   *
-   * Citybus is the trap: its rows are keyed by pattern and a pin carries none, so the number
-   * alone must never resolve to a row — the kerb decides (see `alternateIndex`).
-   */
-  const routes = (JSON.parse(readFileSync(file, "utf8")).routes as Row[]).map((row) =>
-    expandRouteRow(row as never),
-  );
-  const special = routes.find((row) => row.operator === "KMB" && (row.serviceType ?? 1) !== 1);
-  assert.ok(special, "expected a KMB service type that is not the ordinary one");
-
-  const found = pinnedPattern(routes, {
-    kind: "kmb",
-    operator: special.operator as "KMB" | "LWB",
-    route: special.code,
-    direction: special.direction,
-    serviceType: special.serviceType ?? 1,
-  });
-  assert.equal(found?.entry.serviceType, special.serviceType);
-  assert.ok(patternPill(found!.entry, found!.siblings), "the special service type earns a pill");
-
-  // The ordinary service type of the same number is the plain one, and says nothing.
-  const ordinary = pinnedPattern(routes, {
-    kind: "kmb",
-    operator: special.operator as "KMB" | "LWB",
-    route: special.code,
-    direction: special.direction,
-    serviceType: 1,
-  });
-  if (ordinary) assert.equal(patternPill(ordinary.entry, ordinary.siblings), null);
-
-  // Citybus pins resolve to nothing here, whatever the number runs.
-  assert.equal(
-    pinnedPattern(routes, { kind: "ctb", operator: "CTB", route: "7", direction: "O" }),
-    null,
-  );
-});

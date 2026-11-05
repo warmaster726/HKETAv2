@@ -10,17 +10,18 @@ import {
   LiveSignal,
   money,
   operatorNames,
-  RemarkMessages,
   runnerOf,
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  SpecialMark,
   SpecialTag,
   clusterTitle,
   duplicatedNames,
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
+import { departureViolet } from "../lineLabels.js";
 
 export interface PinRow {
   pinId: string;
@@ -32,8 +33,6 @@ export interface PinRow {
    * catalogue is still loading, or when the operator publishes no price for this stop.
    */
   fare: LineFare | null;
-  /** The violet: what makes this line not the plain all-day one, if anything does. */
-  violet: { pill: string | null; notes: string[] };
   loading: boolean;
 }
 
@@ -321,7 +320,16 @@ export function StopsView({
           )}
           <ul className="divide-y divide-border" aria-label="Saved lines">
             {board.rows.map((row, index) => {
-              const { pinId, line, stopName, fare, violet, loading: pinLoading } = row;
+              const { pinId, line, stopName, fare, loading: pinLoading } = row;
+              /*
+               * The violet of one bus, not of the number.
+               *
+               * A remark belongs to the departure that carries it — the 07:40 school-day trip is
+               * not the 08:10 — so the board reads the marks off the arrivals it is about to
+               * show, and a saved line with nothing marked looks exactly like the ordinary
+               * service it is.
+               */
+              const violets = line ? departureViolet(line.arrivals) : [];
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -428,12 +436,12 @@ export function StopsView({
                             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                               <span className="min-w-0 truncate">{destination}</span>
                               {/*
-                                The same violet pill a line carries at the stop it was saved from.
-                                Folded away while the row is open: the panel prints the labels in
-                                full, and a pill beside them is a second, worse copy.
+                                The next bus's own remark, and only that: this row is counting
+                                down to one departure, so the label describes that one. A line
+                                whose next bus is ordinary shows no pill at all.
                               */}
-                              {violet.pill && !open && (
-                                <SpecialTag text={violet.pill} maxWidth="max-w-full" />
+                              {!open && violets[0] && (violets[0].special || violets[0].text) && (
+                                <SpecialTag text={violets[0].text} maxWidth="max-w-full" />
                               )}
                               {line && line.operators.length > 1 && line.arrivals[0] && (
                                 <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
@@ -505,16 +513,13 @@ export function StopsView({
                       <p className="mt-1 text-[12px] leading-snug text-faint break-words">
                         {displayName(stopName)}
                       </p>
-                      {violet.notes.length > 0 && (
-                        <div className="mt-2">
-                          <RemarkMessages labels={violet.notes} />
-                        </div>
-                      )}
+
                       {line && line.arrivals.length > 0 ? (
                         <ul className="mt-2 space-y-1">
                           {line.arrivals.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
                             const when = etaDisplay(arrival, now);
                             const whenTone = toneClasses(when.tone);
+                            const violet = violets[i];
                             return (
                               <li
                                 key={`${arrival.etaIso ?? "none"}-${i}`}
@@ -528,6 +533,10 @@ export function StopsView({
                                     {when.primary}
                                   </span>
                                   <span className="sr-only">{etaDescription(when)}</span>
+                                  {/* This departure, not the one above it, and not the number. */}
+                                  {violet && (violet.special || violet.text) && (
+                                    <SpecialMark text={violet.text} />
+                                  )}
                                 </span>
                                 {when.secondary && (
                                   <span className={`num text-[12px] ${whenTone.sub}`}>{when.secondary}</span>

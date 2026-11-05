@@ -69,8 +69,6 @@ export {
   isCurrentEntry,
   dropShadowVariants,
   alternateIndex,
-  patternPill,
-  pinnedPattern,
   entryKey,
   isSpecialVariant,
   oppositeDirection,
