@@ -70,15 +70,6 @@ export function feedHighlights(
   const specials = new Set(specialDepartures(arrivals));
   const special = first ? specials.has(first) : false;
   const specialText = special ? sentenceCase(remarkTag(first)) : null;
-  // Every remark the operator attaches to this line here, not just the first bus's: the row has
-  // space for one truncated note, the open panel has space for all of them.
-  const remarks = [
-    ...new Set(
-      arrivals
-        .map((arrival) => sentenceCase(remarkTag(arrival)))
-        .filter((remark): remark is string => Boolean(remark)),
-    ),
-  ];
   /*
    * A Citybus pattern the kerb identifies: the pill names the pattern, and the operator's own
    * sentence for it is the message. Where the operator wrote no sentence, the panel says
@@ -91,13 +82,14 @@ export function feedHighlights(
       ? `This pattern: ${displayName(alternate.entry.description.en || alternate.entry.description.tc)}`
       : null;
 
+  /*
+   * The opened row prints only what is about the *line* here — the Citybus pattern the kerb
+   * identifies. A departure's own remark is printed on that departure's row now (both here and
+   * on the board), so repeating the list above it would say every sentence twice.
+   */
   return {
     pill: special ? specialText : alternateLabel,
     remark: special ? null : sentenceCase(remarkTag(first)),
-    notes: [
-      ...(special && !specialText ? ["Special trip"] : []),
-      ...remarks,
-      ...(alternateNote ? [alternateNote] : []),
-    ],
+    notes: alternateNote ? [alternateNote] : [],
   };
 }
