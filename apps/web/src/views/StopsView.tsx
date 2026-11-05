@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { stopKind, stopNameBase, type StopCluster } from "@hkbus/core";
 import type { LocationSource, LocationStatus } from "../data/location.js";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
@@ -25,6 +26,95 @@ export interface PinRow {
 }
 
 /**
+ * The saved-lines board, and how a rider rearranges it.
+ *
+ * Order used to be fixed at the moment a line was saved, which is the wrong moment: the trip
+ * you check every morning is usually the one you saved last, at a stop you have since stopped
+ * using. So the board is editable in place, two ways, because the two input devices need
+ * different things:
+ *
+ *   dragging   a phone or a mouse. HTML5 drag needs `draggable` on the row and a drop target
+ *              that calls `preventDefault` — without it the browser refuses the drop and the
+ *              row springs back, which reads as the feature being broken.
+ *   arrows     a keyboard, a screen reader, or a tap. Dragging is invisible to all three, so
+ *              every row also gets Move up / Move down buttons, disabled at the ends.
+ *
+ * A move is applied to the data immediately (the board is in IndexedDB behind react-query), and
+ * focus is put back on the same button afterwards: reordering re-renders the list, and without
+ * this the row a sighted keyboard user just moved takes their focus with it into the page.
+ */
+function usePinBoard(rows: PinRow[], onMove: (pinId: string, toIndex: number) => void) {
+  const [arranging, setArranging] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+  const focusAfter = useRef<{ pinId: string; direction: "up" | "down" } | null>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement | null>());
+
+  const nameOf = (row: PinRow) =>
+    displayName(row.line?.destination?.en || row.line?.destination?.tc) || displayName(row.stopName);
+
+  const move = (pinId: string, toIndex: number, direction?: "up" | "down") => {
+    const from = rows.findIndex((row) => row.pinId === pinId);
+    if (from === -1 || toIndex === from || toIndex < 0 || toIndex >= rows.length) return;
+    if (direction) focusAfter.current = { pinId, direction };
+    onMove(pinId, toIndex);
+  };
+
+  // Focus returns to the button that caused the move, wherever the row now sits.
+  useEffect(() => {
+    const pending = focusAfter.current;
+    if (!pending) return;
+    focusAfter.current = null;
+    buttons.current.get(`${pending.pinId}:${pending.direction}`)?.focus();
+  }, [rows]);
+
+  return {
+    rows,
+    arranging,
+    canArrange: rows.length > 1,
+    toggle: () => {
+      setDragging(null);
+      setOverIndex(null);
+      setArranging((value) => !value);
+    },
+    startDrag: (event: React.DragEvent<HTMLLIElement>, pinId: string) => {
+      setDragging(pinId);
+      // The drag image is the whole row; without a plain-text payload Firefox will not start
+      // the drag at all.
+      event.dataTransfer.setData("text/plain", pinId);
+      event.dataTransfer.effectAllowed = "move";
+    },
+    overRow: (event: React.DragEvent<HTMLLIElement>, index: number) => {
+      if (!dragging) return;
+      event.preventDefault(); // the drop is only allowed on a target that says it is one
+      event.dataTransfer.dropEffect = "move";
+      setOverIndex(index);
+    },
+    leaveRow: (index: number) => setOverIndex((current) => (current === index ? null : current)),
+    drop: (event: React.DragEvent<HTMLLIElement>, index: number) => {
+      event.preventDefault();
+      const pinId = dragging ?? event.dataTransfer.getData("text/plain");
+      setDragging(null);
+      setOverIndex(null);
+      if (pinId) move(pinId, index);
+    },
+    endDrag: () => {
+      setDragging(null);
+      setOverIndex(null);
+    },
+    isDragging: (pinId: string) => dragging === pinId,
+    isOver: (index: number) => overIndex === index && dragging !== null,
+    moveUp: (pinId: string, index: number) => move(pinId, index - 1, "up"),
+    moveDown: (pinId: string, index: number) => move(pinId, index + 1, "down"),
+    registerButton: (key: string, node: HTMLButtonElement | null) => {
+      if (node) buttons.current.set(key, node);
+      else buttons.current.delete(key);
+    },
+    describe: nameOf,
+  };
+}
+
+/**
  * Franchised buses and green minibuses are different worlds — different kerbs, different
  * names, different decisions — so the board lists them in separate sections. Clusters are
  * homogeneous by construction (see clusterNearbyStops), so the badge set decides it.
@@ -42,6 +132,7 @@ export function StopsView({
   locateError,
   pinRows,
   savedCount,
+  onMovePin,
   onRemovePin,
   onSelect,
   onRetry,
@@ -58,12 +149,15 @@ export function StopsView({
   locateError: string | null;
   pinRows: PinRow[];
   savedCount: number;
+  /** Put a saved line at position `toIndex` on the board. */
+  onMovePin: (pinId: string, toIndex: number) => void;
   onRemovePin: (pinId: string) => void;
   onSelect: (cluster: StopCluster) => void;
   onRetry: () => void;
   onClearCache: () => void;
   now: number;
 }) {
+  const board = usePinBoard(pinRows, onMovePin);
   const busStops = clusters.filter((cluster) => !isMinibusStop(cluster));
   const minibusStops = clusters.filter(isMinibusStop);
   const locating = locationStatus === "locating";
@@ -125,15 +219,69 @@ export function StopsView({
         </dl>
       </Card>
 
-      {pinRows.length > 0 && (
+      {board.rows.length > 0 && (
         <Card>
-          <SectionHeader title="Saved lines" hint={`${pinRows.length}`} />
-          <ul className="divide-y divide-border">
-            {pinRows.map(({ pinId, line, stopName, loading: pinLoading }) => {
+          <SectionHeader
+            title="Saved lines"
+            hint={`${board.rows.length}`}
+            action={
+              board.canArrange ? (
+                <button
+                  type="button"
+                  onClick={board.toggle}
+                  aria-pressed={board.arranging}
+                  className="shrink-0 rounded-lg border border-border bg-raised px-2.5 py-1 text-[12px] font-semibold text-accent transition-colors hover:bg-sunken"
+                >
+                  {board.arranging ? "Done" : "Reorder"}
+                </button>
+              ) : (
+                <span className="shrink-0 text-xs text-faint">{board.rows.length}</span>
+              )
+            }
+          />
+          {board.arranging && (
+            <p className="border-b border-border bg-sunken px-4 py-2 text-[11px] text-muted">
+              Drag a row by its handle, or use the arrows, to set the order.
+            </p>
+          )}
+          <ul className="divide-y divide-border" aria-label="Saved lines">
+            {board.rows.map((row, index) => {
+              const { pinId, line, stopName, loading: pinLoading } = row;
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
+              const name = board.describe(row);
               return (
-                <li key={pinId} className="flex items-center gap-3 px-4 py-2.5">
+                <li
+                  key={pinId}
+                  draggable={board.arranging}
+                  onDragStart={(event) => board.startDrag(event, pinId)}
+                  onDragOver={(event) => board.overRow(event, index)}
+                  onDragLeave={() => board.leaveRow(index)}
+                  onDrop={(event) => board.drop(event, index)}
+                  onDragEnd={board.endDrag}
+                  className={[
+                    "flex items-center gap-3 px-4 py-2.5",
+                    board.arranging ? "cursor-grab active:cursor-grabbing" : "",
+                    board.isDragging(pinId) ? "opacity-40" : "",
+                    // Where the row will land: a line across the top edge of the row it is
+                    // about to sit above reads as an insertion, where a filled row reads as a
+                    // selection.
+                    board.isOver(index)
+                      ? "shadow-[inset_0_2px_0_0_var(--accent)] bg-accent-soft"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {board.arranging && (
+                    <span
+                      aria-hidden="true"
+                      className="select-none text-[15px] leading-none text-faint"
+                      title="Drag to reorder"
+                    >
+                      ⠿
+                    </span>
+                  )}
                   {line ? (
                     <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
                   ) : (
@@ -150,29 +298,69 @@ export function StopsView({
                     </p>
                     <p className="truncate text-xs text-faint">{displayName(stopName)}</p>
                   </div>
-                  <span className="shrink-0 text-right">
-                    <span
-                      className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}
-                    >
-                      {!pinLoading && display.tone === "live" && <LiveSignal />}
-                      <span className="num" aria-hidden="true">
-                        {pinLoading ? "…" : display.primary}
-                      </span>
-                      {!pinLoading && <span className="sr-only">{etaDescription(display)}</span>}
+                  {board.arranging ? (
+                    <span className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        ref={(node) => board.registerButton(`${pinId}:up`, node)}
+                        onClick={() => board.moveUp(pinId, index)}
+                        disabled={index === 0}
+                        aria-label={`Move ${name} up`}
+                        title="Move up"
+                        className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        ref={(node) => board.registerButton(`${pinId}:down`, node)}
+                        onClick={() => board.moveDown(pinId, index)}
+                        disabled={index === board.rows.length - 1}
+                        aria-label={`Move ${name} down`}
+                        title="Move down"
+                        className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemovePin(pinId)}
+                        aria-label={`Remove ${name} from saved lines`}
+                        title="Remove saved line"
+                        className="rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
+                      >
+                        ★
+                      </button>
                     </span>
-                    {!pinLoading && display.secondary && (
-                      <span className={`num mt-1 block text-[11px] ${tone.sub}`}>{display.secondary}</span>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onRemovePin(pinId)}
-                    aria-label="Remove saved line"
-                    title="Remove saved line"
-                    className="shrink-0 rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
-                  >
-                    ★
-                  </button>
+                  ) : (
+                    <>
+                      <span className="shrink-0 text-right">
+                        <span
+                          className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}
+                        >
+                          {!pinLoading && display.tone === "live" && <LiveSignal />}
+                          <span className="num" aria-hidden="true">
+                            {pinLoading ? "…" : display.primary}
+                          </span>
+                          {!pinLoading && <span className="sr-only">{etaDescription(display)}</span>}
+                        </span>
+                        {!pinLoading && display.secondary && (
+                          <span className={`num mt-1 block text-[11px] ${tone.sub}`}>
+                            {display.secondary}
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onRemovePin(pinId)}
+                        aria-label="Remove saved line"
+                        title="Remove saved line"
+                        className="shrink-0 rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
+                      >
+                        ★
+                      </button>
+                    </>
+                  )}
                 </li>
               );
             })}
