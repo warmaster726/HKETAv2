@@ -24,10 +24,13 @@ import type { RawRouteRow } from "../src/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const ROUTES = join(ROOT, "data", "routes.index.json");
+const STOPS = join(ROOT, "data", "stops.index.json");
 const skip = !existsSync(ROUTES);
 const rows = skip
   ? []
   : (JSON.parse(readFileSync(ROUTES, "utf8")).routes as RawRouteRow[]);
+const ctbStopRoutes: Record<string, Array<{ route: string; dir: string }>> =
+  existsSync(STOPS) ? JSON.parse(readFileSync(STOPS, "utf8")).ctbStopRoutes ?? {} : {};
 
 /** The three keys stored as `[en, tc, sc]` and read back as `LocalizedNames`. */
 const LOCALIZED = new Set(["orig", "dest", "desc"]);
@@ -121,4 +124,37 @@ test("a field added to the build is reported before it is silently dropped", () 
   assert.deepEqual(unmappedRouteKeys([future]), ["frequencyMinutes"]);
   // And the row still expands — a catalogue with one unknown column must not blank the app.
   assert.equal(expandRouteRow(future).code, "6");
+});
+
+/**
+ * A catalogue row is a bound the operator publishes.
+ *
+ * Citybus's route list carries one row per code, so the reverse direction used to be
+ * manufactured by swapping the termini — right for the 293 numbers that run both ways,
+ * wrong for the 105 that do not. A circular (12A, 388, S1) and a one-way working (1P, 23X,
+ * 101R) publish one bound, and `route-stop/…/inbound` answers with an empty list: the row
+ * existed in the catalogue, opened an empty route, and nothing anywhere said so. The
+ * evidence of what a code publishes is its own route-stop rows, which the stop index keeps
+ * per stop, so this holds the catalogue against it.
+ */
+test("every Citybus catalogue row names a bound the operator publishes", { skip }, () => {
+  const published = new Map<string, Set<string>>();
+  for (const pairs of Object.values(ctbStopRoutes)) {
+    for (const pair of pairs) {
+      const set = published.get(pair.route) ?? new Set<string>();
+      set.add(pair.dir);
+      published.set(pair.route, set);
+    }
+  }
+  assert.ok(published.size > 0, "the stop index carries Citybus route relations to check against");
+
+  const phantom = rows.filter(
+    (row) =>
+      row.o === "CTB" && !(published.get(row.code) ?? new Set<string>()).has(row.dir),
+  );
+  assert.deepEqual(
+    phantom.map((row) => `${row.code} ${row.dir}`),
+    [],
+    "no Citybus row may name a bound with no stop of its own",
+  );
 });
