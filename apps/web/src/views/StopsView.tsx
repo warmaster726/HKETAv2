@@ -9,6 +9,7 @@ import {
   etaDisplay,
   LiveSignal,
   money,
+  operatorNames,
   runnerOf,
   OperatorBadge,
   RouteBadge,
@@ -32,6 +33,9 @@ export interface PinRow {
   loading: boolean;
 }
 
+/** How many upcoming departures an opened saved line lists. Beyond that it is a timetable. */
+const SAVED_LINE_DEPARTURES = 4;
+
 /**
  * The same number answers two different questions, so the row says which one it is answering.
  *
@@ -43,7 +47,27 @@ export interface PinRow {
 const fareDescription = (fare: LineFare) =>
   fare.basis === "boarding" ? "Fare to board here" : "Full fare";
 
-const fareTitle = (fare: LineFare) => `${fareDescription(fare)}: ${money(fare.amount)}`;
+/**
+ * The fare, as the row shows it: the number a rider reads, and — for a screen reader — which
+ * question it answers, so "$14.5" is not mistaken for an end-to-end price it is not.
+ */
+function FareLabel({ fare }: { fare: LineFare | null }) {
+  if (fare === null) return null;
+  return (
+    <>
+      <span className="sr-only">{fareDescription(fare)} </span>
+      <span
+        className="num shrink-0 font-medium text-muted"
+        title={`${fareDescription(fare)}: ${money(fare.amount)}`}
+      >
+        {money(fare.amount)}
+      </span>
+      <span aria-hidden="true" className="shrink-0">
+        ·
+      </span>
+    </>
+  );
+}
 
 /**
  * The saved-lines board, and how a rider rearranges it.
@@ -65,6 +89,7 @@ const fareTitle = (fare: LineFare) => `${fareDescription(fare)}: ${money(fare.am
  */
 function usePinBoard(rows: PinRow[], onMove: (pinId: string, toIndex: number) => void) {
   const [arranging, setArranging] = useState(false);
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState<string | null>(null);
   const [overIndex, setOverIndex] = useState<number | null>(null);
   const focusAfter = useRef<{ pinId: string; direction: "up" | "down" } | null>(null);
@@ -92,6 +117,17 @@ function usePinBoard(rows: PinRow[], onMove: (pinId: string, toIndex: number) =>
     rows,
     arranging,
     canArrange: rows.length > 1,
+    /*
+     * Which rows are open. More than one can be: this is a rider comparing two lines, not a
+     * menu, and closing the first to read the second loses the comparison.
+     */
+    isOpen: (pinId: string) => openIds.has(pinId),
+    toggleOpen: (pinId: string) =>
+      setOpenIds((current) => {
+        const next = new Set(current);
+        if (!next.delete(pinId)) next.add(pinId);
+        return next;
+      }),
     toggle: () => {
       setDragging(null);
       setOverIndex(null);
@@ -147,7 +183,7 @@ export function StopsView({
   error,
   position,
   locationStatus,
-  onLocate,
+  onTrack,
   onUseDefault,
   locateError,
   pinRows,
@@ -164,7 +200,8 @@ export function StopsView({
   error: unknown | null;
   position: { label: string; source: LocationSource; accuracyM?: number };
   locationStatus: LocationStatus;
-  onLocate: () => void;
+  /** Start following the device again — the way back from the default stop. */
+  onTrack: () => void;
   onUseDefault: () => void;
   locateError: string | null;
   pinRows: PinRow[];
@@ -182,6 +219,10 @@ export function StopsView({
   const minibusStops = clusters.filter(isMinibusStop);
   const locating = locationStatus === "locating";
   const usingFallback = position.source === "default";
+  /** The device is being watched right now — i.e. the board will move on its own. */
+  const tracking =
+    position.source === "gps" ||
+    (position.source === "cached" && locationStatus !== "denied" && locationStatus !== "insecure");
   const heading = usingFallback
     ? "Default location"
     : position.source === "cached"
@@ -206,15 +247,25 @@ export function StopsView({
               {locating && usingFallback ? "Asking your device…" : position.label}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onLocate}
-            disabled={locating}
-            aria-label={locating ? "Finding your location" : "Update my location"}
-            className="shrink-0 rounded-lg border border-border bg-raised px-3 py-2 text-[13px] font-semibold text-accent transition-opacity hover:bg-sunken disabled:opacity-50"
-          >
-            {locating ? "Locating…" : "Update"}
-          </button>
+          {/*
+            No Update button: the position is watched, not sampled, so there is nothing to
+            press. What is left is the state of that watch, said plainly — following, or
+            stopped on the default stop with the one way back.
+          */}
+          {tracking ? (
+            <span className="flex shrink-0 items-center gap-1.5 rounded-lg bg-live-soft px-2.5 py-1.5 text-[11px] font-semibold text-live">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-live" />
+              Following
+            </span>
+          ) : usingFallback ? (
+            <button
+              type="button"
+              onClick={onTrack}
+              className="shrink-0 rounded-lg border border-border bg-raised px-2.5 py-1.5 text-[12px] font-semibold text-accent transition-colors hover:bg-sunken"
+            >
+              Follow me
+            </button>
+          ) : null}
         </div>
 
         {locateError && (
@@ -270,6 +321,8 @@ export function StopsView({
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
+              const destination = displayName(line?.destination?.en || line?.destination?.tc);
+              const open = board.isOpen(pinId);
               return (
                 <li
                   key={pinId}
@@ -280,7 +333,6 @@ export function StopsView({
                   onDrop={(event) => board.drop(event, index)}
                   onDragEnd={board.endDrag}
                   className={[
-                    "flex items-center gap-3 px-4 py-2.5",
                     board.arranging ? "cursor-grab active:cursor-grabbing" : "",
                     board.isDragging(pinId) ? "opacity-40" : "",
                     // Where the row will land: a line across the top edge of the row it is
@@ -293,112 +345,191 @@ export function StopsView({
                     .filter(Boolean)
                     .join(" ")}
                 >
-                  {board.arranging && (
-                    <span
-                      aria-hidden="true"
-                      className="select-none text-[15px] leading-none text-faint"
-                      title="Drag to reorder"
-                    >
-                      ⠿
-                    </span>
-                  )}
-                  {line ? (
-                    <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
-                  ) : (
-                    <span className="w-16 shrink-0" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-1.5 text-[14px] font-semibold">
-                      <span className="min-w-0 truncate">
-                        {line ? displayName(line.destination?.en || line.destination?.tc) : "—"}
+                  <div className="flex items-center gap-1">
+                    {board.arranging && (
+                      <span
+                        aria-hidden="true"
+                        className="select-none pl-3 text-[15px] leading-none text-faint"
+                        title="Drag to reorder"
+                      >
+                        ⠿
                       </span>
-                      {line && line.operators.length > 1 && line.arrivals[0] && (
-                        <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
-                      )}
-                    </p>
-                    {/*
-                      The fare, ahead of the stop name rather than after it: a saved line's
-                      stop name is often longer than the row ("Two International Finance
-                      Centre, Man Yiu Street"), and trailing the price means a narrow screen
-                      truncates the one number the rider cannot infer.
-                    */}
-                    <p className="flex items-baseline gap-1.5 text-xs text-faint">
-                      {fare !== null && (
-                        <>
-                          <span className="sr-only">{fareDescription(fare)} </span>
-                          <span className="num shrink-0 font-medium text-muted" title={fareTitle(fare)}>
-                            {money(fare.amount)}
-                          </span>
-                          <span aria-hidden="true" className="shrink-0">
-                            ·
-                          </span>
-                        </>
-                      )}
-                      <span className="min-w-0 truncate">{displayName(stopName)}</span>
-                    </p>
-                  </div>
-                  {board.arranging ? (
-                    <span className="flex shrink-0 items-center gap-0.5">
-                      <button
-                        type="button"
-                        ref={(node) => board.registerButton(`${pinId}:up`, node)}
-                        onClick={() => board.moveUp(pinId, index)}
-                        disabled={index === 0}
-                        aria-label={`Move ${name} up`}
-                        title="Move up"
-                        className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
-                      >
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        ref={(node) => board.registerButton(`${pinId}:down`, node)}
-                        onClick={() => board.moveDown(pinId, index)}
-                        disabled={index === board.rows.length - 1}
-                        aria-label={`Move ${name} down`}
-                        title="Move down"
-                        className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
-                      >
-                        ↓
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemovePin(pinId)}
-                        aria-label={`Remove ${name} from saved lines`}
-                        title="Remove saved line"
-                        className="rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
-                      >
-                        ★
-                      </button>
-                    </span>
-                  ) : (
-                    <>
-                      <span className="shrink-0 text-right">
-                        <span
-                          className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}
-                        >
-                          {!pinLoading && display.tone === "live" && <LiveSignal />}
-                          <span className="num" aria-hidden="true">
-                            {pinLoading ? "…" : display.primary}
-                          </span>
-                          {!pinLoading && <span className="sr-only">{etaDescription(display)}</span>}
-                        </span>
-                        {!pinLoading && display.secondary && (
-                          <span className={`num mt-1 block text-[11px] ${tone.sub}`}>
-                            {display.secondary}
-                          </span>
+                    )}
+                    {board.arranging ? (
+                      /* Editing the order: the row is a handle, not a link. Opening a panel
+                         mid-drag would move the row out from under the pointer. */
+                      <div className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-2 pr-4">
+                        {line ? (
+                          <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
+                        ) : (
+                          <span className="w-16 shrink-0" />
                         )}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onRemovePin(pinId)}
-                        aria-label="Remove saved line"
-                        title="Remove saved line"
-                        className="shrink-0 rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
-                      >
-                        ★
-                      </button>
-                    </>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[14px] font-semibold">{destination}</p>
+                          <p className="flex items-baseline gap-1.5 text-xs text-faint">
+                            <FareLabel fare={fare} />
+                            <span className="min-w-0 truncate">{displayName(stopName)}</span>
+                          </p>
+                        </div>
+                        <span className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            ref={(node) => board.registerButton(`${pinId}:up`, node)}
+                            onClick={() => board.moveUp(pinId, index)}
+                            disabled={index === 0}
+                            aria-label={`Move ${name} up`}
+                            title="Move up"
+                            className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            ref={(node) => board.registerButton(`${pinId}:down`, node)}
+                            onClick={() => board.moveDown(pinId, index)}
+                            disabled={index === board.rows.length - 1}
+                            aria-label={`Move ${name} down`}
+                            title="Move down"
+                            className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
+                          >
+                            ↓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRemovePin(pinId)}
+                            aria-label={`Remove ${name} from saved lines`}
+                            title="Remove saved line"
+                            className="rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
+                          >
+                            ★
+                          </button>
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => board.toggleOpen(pinId)}
+                          aria-expanded={open}
+                          aria-controls={`saved-line-${pinId}`}
+                          aria-label={`${open ? "Hide" : "Show"} details for ${name} at ${displayName(stopName)}`}
+                          className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left"
+                        >
+                          {line ? (
+                            <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
+                          ) : (
+                            <span className="w-16 shrink-0" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
+                              <span className="min-w-0 truncate">{destination}</span>
+                              {line && line.operators.length > 1 && line.arrivals[0] && (
+                                <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
+                              )}
+                            </p>
+                            <p className="flex items-baseline gap-1.5 text-xs text-faint">
+                              <FareLabel fare={fare} />
+                              <span className="min-w-0 truncate">{displayName(stopName)}</span>
+                            </p>
+                          </div>
+                          <span className="shrink-0 text-right">
+                            <span
+                              className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}
+                            >
+                              {!pinLoading && display.tone === "live" && <LiveSignal />}
+                              <span className="num" aria-hidden="true">
+                                {pinLoading ? "…" : display.primary}
+                              </span>
+                              {!pinLoading && <span className="sr-only">{etaDescription(display)}</span>}
+                            </span>
+                            {!pinLoading && display.secondary && (
+                              <span className={`num mt-1 block text-[11px] ${tone.sub}`}>
+                                {display.secondary}
+                              </span>
+                            )}
+                          </span>
+                          <Chevron open={open} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRemovePin(pinId)}
+                          aria-label="Remove saved line"
+                          title="Remove saved line"
+                          className="shrink-0 px-3 py-2 text-[17px] leading-none text-warn"
+                        >
+                          ★
+                        </button>
+                      </>
+                    )}
+                  </div>
+
+                  {open && !board.arranging && (
+                    <div
+                      id={`saved-line-${pinId}`}
+                      className="border-t border-border bg-sunken px-4 py-3"
+                    >
+                      {/*
+                        Why the row opens at all: a board row is one line for the destination and
+                        one for the stop, and the fare now shares that second line — so the two
+                        names a rider cannot reconstruct ("Cheung Sha Wan (Kom Tsun Street)",
+                        "Two International Finance Centre, Man Yiu Street") are exactly the ones
+                        that get cut. The panel prints them whole, at the panel's width.
+                      */}
+                      <p className="text-[13px] font-semibold leading-snug text-text break-words">
+                        {destination}
+                      </p>
+                      <p className="mt-1 text-[12px] leading-snug text-faint break-words">
+                        {line
+                          ? `${operatorNames(line.operators, line.operators.length === 1)} · `
+                          : null}
+                        {fare !== null ? (
+                          <span className="num font-medium text-muted">
+                            {fareDescription(fare)}: {money(fare.amount)}
+                          </span>
+                        ) : (
+                          <span>No published fare for this stop</span>
+                        )}
+                      </p>
+                      <p className="mt-1 text-[12px] leading-snug text-faint break-words">
+                        {displayName(stopName)}
+                      </p>
+                      {line && line.arrivals.length > 0 ? (
+                        <ul className="mt-2 space-y-1">
+                          {line.arrivals.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
+                            const when = etaDisplay(arrival, now);
+                            const whenTone = toneClasses(when.tone);
+                            return (
+                              <li
+                                key={`${arrival.etaIso ?? "none"}-${i}`}
+                                className="flex items-baseline justify-between gap-3 text-[13px]"
+                              >
+                                <span className="flex items-baseline gap-1.5">
+                                  <span className="num shrink-0 text-faint">
+                                    {i === 0 ? "Next" : i === 1 ? "Then" : ""}
+                                  </span>
+                                  <span className={`num font-semibold ${whenTone.text}`}>
+                                    {when.primary}
+                                  </span>
+                                  <span className="sr-only">{etaDescription(when)}</span>
+                                </span>
+                                {when.secondary && (
+                                  <span className={`num text-[12px] ${whenTone.sub}`}>{when.secondary}</span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-[13px] text-muted">
+                          {pinLoading ? "Checking the feed…" : "No prediction for this line right now."}
+                        </p>
+                      )}
+                      {line && line.arrivals.length > SAVED_LINE_DEPARTURES && (
+                        <p className="mt-1.5 text-[11px] text-faint">
+                          +{line.arrivals.length - SAVED_LINE_DEPARTURES} more later
+                        </p>
+                      )}
+                    </div>
                   )}
                 </li>
               );

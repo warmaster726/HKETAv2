@@ -17,6 +17,30 @@ export function haversineMeters(
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** A position fix, as far as anything here cares about it. */
+export interface Fix {
+  lat: number;
+  lng: number;
+  accuracyM: number;
+}
+
+/**
+ * Is this new fix worth re-centring the board for?
+ *
+ * A watched position reports constantly: a phone on a table sends a fix every second or two,
+ * each a metre or two either side of the last one, and every one of them would re-cluster
+ * fourteen thousand stops. So a fix only counts when it says something new — the device has
+ * actually moved, or the accuracy has improved enough to change the "± 18 m" the card prints.
+ *
+ * `moveM` defaults below the gap between two stops on the same street (a Hong Kong kerb pair is
+ * 20-40 m apart), so walking to the next stop still redraws the board; standing at one does not.
+ */
+export function shouldRecentre(last: Fix | null, next: Fix, moveM = 12): boolean {
+  if (!last) return true;
+  if (haversineMeters(last, next) >= moveM) return true;
+  return next.accuracyM > 0 && next.accuracyM < last.accuracyM * 0.75;
+}
+
 export interface NearbyStop extends StopInfo {
   distanceM: number;
 }

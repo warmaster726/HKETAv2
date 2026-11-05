@@ -43,11 +43,14 @@ npm run data:refresh    # the four steps above, in the order they have to run
 
 ## What works today
 
-- **It opens where you are.** The browser is asked for a location on first paint, with no
-  button to press: the last fix (cached for up to six hours) centres the board instantly
-  while a fresh one is taken, and every failure — permission denied, timeout, insecure
-  origin, no location service — is named in plain English with the next step to take.
-  The default (Central Ferry Piers) is only ever a fallback, and the header says so.
+- **It opens where you are, and follows you.** The position is *watched*, not sampled: one fix
+  arrives on first paint and every later one re-centres the board as the rider walks, so there
+  is no Update button to press at each stop. The last fix (cached for up to six hours) centres
+  the board instantly while the watch answers, a fix that has not actually moved is ignored
+  (below the gap between two kerbs, so a phone on a table does not re-cluster 14,000 stops), and
+  every failure — permission denied, timeout, insecure origin, no location service — is named
+  in plain English with the next step to take. The default (Central Ferry Piers) is only ever a
+  fallback, and the header says so.
 - **Stop first, then lines.** The app lists the stops near you out of a locally cached
   directory of **14,147 stops**, each row showing
   *which operators* serve it as an optional hint. Tapping a stop opens its lines.
@@ -80,6 +83,9 @@ npm run data:refresh    # the four steps above, in the order they have to run
 - **Saved lines — (route × stop × direction)** — the unit that actually matters:
   the two sides of Castle Peak Road are different stops with different ETAs.
   Pinned lines are queried exactly, are never capped, and work with GPS denied.
+- **A saved line opens like a line at a stop.** Tapping one expands it in place: the
+  destination and stop name in full (the row has one line for each, and the fare now shares
+  the second), the operators, the fare named for what it is, and the next four departures.
 - **Each saved line shows what it costs to board there** — the section fare from the
   operator's own table, not the end-to-end price, so a line joined halfway along a route
   reads the number actually charged at that kerb. A green minibus shows its route price,
@@ -190,7 +196,7 @@ header, with PNG icons for apple-touch and the web app manifest.
 | "Special" means the bus is special, not the code | KMB republishes some short-working routes under `service_type` 2 with identical times, so a naive flag badges a bus that is simply the service. A departure is marked only when no normal departure runs at the same minute. |
 | `null` ETA ≠ 0 minutes | Modelled as `ArrivalState`, so "訊號未回傳" can't silently render as "arriving". |
 | Saved pins are primary, GPS secondary | Geolocation gets denied, and a desktop widget can't rely on it at all. |
-| Ask for location on load, not on a button | A location app that opens on a default address and waits to be corrected is asking the rider to do its job. The permission prompt appears immediately, a cached fix covers the wait, and the fallback announces itself. |
+| Watch the position, don't sample it | A location app that opens on a default address and waits to be corrected is asking the rider to do its job — and one that has to be re-asked at every stop is a photograph of a board. The permission prompt appears immediately, a cached fix covers the wait, a fix that has not moved is dropped, and the fallback announces itself. |
 | Search results are a dropdown, not a page | The screen you were reading stays behind the panel, so a search can be abandoned without losing your stop; keyboard and pointer selection share one code path. |
 | Two data files, not one | The stop directory (3 MB) is needed for first paint; the route catalogue (0.5 MB, 2,970 entries) is only needed to search by number, so it loads in the background and is cached under its own build tag. |
 | Loading shows shape, not a spinner | Every list renders skeleton rows that match the real row height, and a kerb's per-pole requests appear as they answer (`12 of 20 stops`) instead of one blank wait. |
