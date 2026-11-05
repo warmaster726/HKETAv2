@@ -30,6 +30,31 @@ export interface LineHighlights {
   notes: string[];
 }
 
+/** The violet that belongs to one departure, and to nothing else. */
+export interface DepartureViolet {
+  /** The feed marks this departure as a special in its own right. */
+  special: boolean;
+  /** The operator's own remark for this departure, de-shouted; null when it wrote none. */
+  text: string | null;
+}
+
+/**
+ * The violet of each departure in a list, one answer per bus.
+ *
+ * A remark belongs to the bus that carries it, not to the number: on a route where the 07:40
+ * is a school-day trip and the 08:10 is not, a line-level label is wrong for one of them. So
+ * the board marks departures, one at a time — the same rule the stop screen applies, which is
+ * why the derivation lives here rather than in either view.
+ */
+export function departureViolet(arrivals: readonly Arrival[]): DepartureViolet[] {
+  const specials = new Set(specialDepartures(arrivals));
+  return arrivals.map((arrival) => ({
+    special: specials.has(arrival),
+    // Empty and absent mean the same thing here, and `null` is the one that reads as "none".
+    text: sentenceCase(remarkTag(arrival)) || null,
+  }));
+}
+
 /**
  * The violet from what the feed and the kerb say.
  *
