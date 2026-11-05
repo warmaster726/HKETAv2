@@ -1,4 +1,5 @@
 import { JOINT_ROUTES } from "./data/jointRoutes.js";
+import { serviceKey } from "./normalize.js";
 import type { LocalizedNames, Operator, ServiceRef } from "./types.js";
 
 /* ------------------------------------------------------------- joint routes --- */
@@ -161,4 +162,56 @@ export function runnerOf(arrival: {
 /** Operators in the order their first arrival appears, for labelling a joint row. */
 export function orderedOperators(operators: readonly Operator[]): Operator[] {
   return [...new Set(operators)];
+}
+
+/**
+ * The row a saved line points at, jointly operated routes included.
+ *
+ * A saved line remembers the service it was saved from — one company's row. A joint route's
+ * row is not that company's row: the two companies publish separate feeds, and the merged
+ * row takes its identity from whichever bus is next, so a KMB-bought pin and a Citybus-bought
+ * pin point at the same line whose key changes every time the other company's bus comes
+ * round. Matching on the service key alone therefore made a saved joint line read "no
+ * prediction" for exactly half the day, with the feed answering normally.
+ *
+ * So: the exact service first, because that is the pinned service itself. Failing that — and
+ * only for a route the joint table knows two companies run — a row that carries the pinned
+ * company and the same number, with a compatible terminus, because the bound cannot be
+ * compared across the two feeds (they number the directions independently) and the terminus
+ * already says which way the bus is going.
+ */
+export function findPinnedLine<
+  T extends {
+    service: ServiceRef;
+    destination?: LocalizedNames | null;
+    operators?: readonly Operator[];
+  },
+>(lines: readonly T[], pin: { service: ServiceRef; destination?: LocalizedNames | null }): T | null {
+  const wanted = serviceKey(pin.service);
+  const exact = lines.find((line) => serviceKey(line.service) === wanted);
+  if (exact) return exact;
+
+  // A minibus that shares a number with a franchised bus is a different service in a
+  // different place, and is never paired.
+  if (pin.service.kind === "gmb") return null;
+  const route = pin.service.route.toUpperCase();
+  if (!isJointRoute(route)) return null;
+
+  const candidates = lines.filter(
+    (line) =>
+      line.service.kind !== "gmb" &&
+      line.service.route.toUpperCase() === route &&
+      (line.operators?.includes(pin.service.operator) ?? line.service.operator === pin.service.operator),
+  );
+  if (candidates.length === 0) return null;
+
+  // A short-working of the same number is a different destination, so the terminus decides.
+  // A pin that remembers where it goes is held to it — handing it a row bound the other way
+  // would be a guess about which bus the rider saved. A pin with no terminus at all can only
+  // be matched when the candidates agree on one, for the same reason.
+  if (pin.destination) {
+    return candidates.find((line) => terminusCompatible(line.destination, pin.destination)) ?? null;
+  }
+  const termini = new Set(candidates.map((line) => normalizeTerminus(line.destination)).filter(Boolean));
+  return termini.size === 1 ? candidates[0] ?? null : null;
 }
