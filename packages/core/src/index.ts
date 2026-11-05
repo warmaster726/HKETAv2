@@ -33,6 +33,8 @@ export type {
   StopRef,
 } from "./types.js";
 
+export { appendPin, movePin, orderPins } from "./pins.js";
+
 export {
   arrivalState,
   minutesUntil,
