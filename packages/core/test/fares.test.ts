@@ -75,17 +75,30 @@ test("no fare is zero, negative or non-finite", { skip }, () => {
 });
 
 test("Citybus rows carry the operator's pattern note for their own direction", { skip }, () => {
-  // 1P is published twice: Wong Nai Chung Road to Central on weekday mornings, and the
-  // reverse as an evening run with a different terminus. Matching by terminus with the two
-  // ends allowed to swap labelled the inbound row with the outbound row's hours.
+  // 1P is a one-way working — Wong Nai Chung Road to Central, weekday mornings — and the
+  // operator publishes no reverse bound for it at all. The catalogue used to manufacture the
+  // reverse row from the route list's single orig/dest pair, so the test could only ask that
+  // the made-up row was not given the outbound row's hours.
   const [outbound] = rows("CTB", "1P").filter((r) => r.dir === "O");
   assert.ok(outbound, "1P outbound row is missing from the catalogue");
   assert.match(outbound.patterns?.[0]?.note ?? "", /Morning Peak/i);
-
-  const inbound = rows("CTB", "1P").find((r) => r.dir === "I");
-  assert.equal(inbound?.patterns, undefined, "the inbound run has no published pattern");
+  assert.equal(
+    rows("CTB", "1P").filter((r) => r.dir === "I").length,
+    0,
+    "1P publishes one bound, so the catalogue must not invent the other",
+  );
   // It is still priced: the number has one adult fare whichever way the bus goes.
-  assert.equal(inbound?.fare, 4.8);
+  assert.equal(outbound.fare, 4.8);
+
+  // Where both bounds are published, the note stays on the direction that carries it.
+  // Matching by terminus with the two ends allowed to swap labelled the inbound row with the
+  // outbound row's hours; 118 runs express one way and ordinarily the other.
+  const live = rows("CTB", "118");
+  const o = live.find((r) => r.dir === "O");
+  const i = live.find((r) => r.dir === "I");
+  assert.ok(o && i, "118 runs both ways");
+  assert.match(o.patterns?.[0]?.note ?? "", /Express/i);
+  assert.equal(i.patterns, undefined, "the inbound 118 is the ordinary service");
 });
 
 test("Citybus pattern notes are sentences, not empty strings", { skip }, () => {
