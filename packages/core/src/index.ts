@@ -171,3 +171,5 @@ export {
   type RelayTarget,
   type RelayTargetError,
 } from "./relay.js";
+
+export { countryName, regionDecision, REGION_ALLOWLIST, type RegionDecision } from "./region.js";

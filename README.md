@@ -184,6 +184,7 @@ header, with PNG icons for apple-touch and the web app manifest.
 
 | Decision | Why |
 |---|---|
+| Hong Kong only, and honest about it | Region is decided from the visitor's IP country at the edge, not from device settings or GPS, and the page says which country it saw. Country-level IP data is 92–99% accurate, city-level is ~25% accurate in Hong Kong, so nothing finer is used. Fail closed on unknown (`XX`), Tor (`T1`) and missing. The rule refuses VPNs and roaming SIMs belonging to people standing in Hong Kong — that is the accepted cost, written on the page they see. See `docs/geo-restriction.md`. |
 | The Worker is required — for Citybus | KMB/GMB/NLB send `access-control-allow-origin: *` and are called directly. **Citybus sends no CORS header on success**, so the browser cannot read it without a relay. A Vite middleware provides the same relay in dev. |
 | Stop directory built at build time | There is no "nearby stops" API. TD's files are 20–78 MB and the BUS file's ids **don't match** the operator ETA ids, so a generated index is the only workable path. |
 | Normalized `ServiceRef` discriminated union | "1A" is not one service — KMB/LWB/CTB/GMB all reuse route numbers, and KMB has `service_type`, GMB has `(routeId, routeSeq)`. The type system enforces this. |
@@ -287,13 +288,39 @@ there is no cross-origin request and no relay URL to configure.
 | Build command | `npm run build` |
 | Deploy command | `npx wrangler deploy` |
 | Root directory | `/` (empty) |
-| Config | `wrangler.jsonc` (name `hketa`, assets from `apps/web/dist`, relay first on `/__relay`) |
+| Config | `wrangler.jsonc` (name `hketa`, assets from `apps/web/dist`, `run_worker_first: true`) |
 
 | Route | Serves |
 |---|---|
 | `/__relay?url=…` | allowlisted, edge-cached proxy (Citybus sends no CORS header) |
 | `/api/stop-eta?stop=&routes=` | one Citybus stop, every route, batched server-side |
 | everything else | static assets with SPA fallback |
+
+### Hong Kong only
+
+The app is limited to visitors whose network location is Hong Kong, and the whole site
+goes through the Worker so that the page itself can be refused (status **451**), not just
+the data. `regionDecision()` in `packages/core/src/region.ts` makes the call from
+`request.cf.country` — computed by Cloudflare from the connecting IP (IPinfo's data), never
+read from a header a client could set — and it **fails closed**: no country, `XX` (unknown)
+and `T1` (Tor) are all refused.
+
+What that costs, stated plainly: a Hong Kong rider on a **VPN, a roaming SIM or a work
+proxy** is refused along with everyone else, because their traffic leaves from somewhere
+else. The refusal page says so, names the country the request arrived from, and lists those
+three causes, which is the most a network-location rule can honestly do. A blocked visitor
+also gets a `data-*`-free HTML page with no scripts, so nothing about them is loaded or
+stored.
+
+Data paths (`/__relay`, `/api/*`, `/data/*`) refuse in JSON so a loaded page degrades into
+an error rather than a broken render; everything else refuses in HTML. The blocked page
+carries the deployed build's file name, which is the only way to see *what* is live from
+outside Hong Kong.
+
+The level lives in one place — `run_worker_first` in `wrangler.jsonc`. `true` gates the page
+as well as the data (current); a path list gates only what it names, which keeps static
+assets free and unlimited but leaves the page open. The decision never changes: whatever
+reaches the Worker is gated.
 
 Both routes are defined once, in `packages/core/src/relay.ts`: the allowlist, the timeout,
 the `/api/stop-eta` query rules and the fan-out pool. The Worker imports it and adds only
