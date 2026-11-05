@@ -142,23 +142,29 @@ export function SpecialTag({
 }
 
 /**
- * A violet sparkle standing in for a label that is already printed in full nearby.
+ * The violet label of one departure: the operator's own words, on the row they belong to.
  *
- * Inside an open line, the remark is written out as a message above the departure list. The
- * departure rows below have about 90 px beside the clock, so repeating the sentence there can
- * only truncate it — "Special Departure via Kowloon Bay Business Area" arrived as "+ Sp" —
- * and on a joint route the residue printed straight over the operator badge. The mark says
- * "this departure, not the one above" and keeps the words for anything that reads the name
- * rather than the screen.
+ * It used to be a sparkle beside the clock, with the sentence printed in full somewhere else —
+ * above the departure list on a stop, never at all on the saved-lines board. Neither is what a
+ * rider needs. The words are the whole point of the label: "school days only" is a fact about
+ * *this* bus, and a mark that means "see above" makes the reader go and find it.
+ *
+ * So the words ride on the departure row itself, in one pill that wraps instead of truncating
+ * and never takes a line of its own. `min-w-0` is what lets it wrap inside the row's flex line;
+ * without it the text widens the row until the clock is pushed off the panel.
  */
-export function SpecialMark({ text }: { text?: string | null }) {
-  const label = text || "Special departure";
+export function SpecialWords({ text }: { text?: string | null }) {
   return (
-    <span className="shrink-0 text-special" title={label}>
-      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-3 w-3" fill="currentColor">
+    <span className="inline-flex max-w-full min-w-0 items-start gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[11px] font-semibold leading-snug text-special">
+      <svg
+        viewBox="0 0 12 12"
+        aria-hidden="true"
+        className="mt-[3px] h-2.5 w-2.5 shrink-0"
+        fill="currentColor"
+      >
         <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
       </svg>
-      <span className="sr-only">{label}</span>
+      <span className="min-w-0 break-words">{text || "Special trip"}</span>
     </span>
   );
 }
