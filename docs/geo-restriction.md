@@ -258,3 +258,20 @@ invocation, where assets used to be served free and unlimited. A page load goes 
 invocation to ~8. What blocking actually saves is the *upstream* work: no relayed Citybus
 fan-out, no stop-index read, no edge cache fill for foreign traffic. If the Free plan's
 100,000 requests/day ever gets tight, the lever is the `run_worker_first` list, not the gate.
+
+### Live verification (deployed `2b5ac89`, from a US egress)
+
+| Request | Result |
+| --- | --- |
+| `/`, `/foo`, `/index.html` | `451`, refusal page naming "United States" |
+| `/assets/index-*.js`, `/manifest.webmanifest`, `/robots.txt` | `451` — assets are inside the gate too |
+| `/version.json` | `451` (the build stamp on the refusal page replaces it as the deploy marker) |
+| `/data/stops.index.json`, `/api/stop-eta`, `/__relay` | `451` `{"error":"region_not_allowed","reason":"outside","country":"US"}` |
+| `cf-ipcountry: HK` header, `CF-IPCountry: HK`, `X-Forwarded-For: 1.64.0.1` | still `451` — nothing a client sends changes the answer |
+| Response headers | `cache-control: no-store`, `vary: cf-ipcountry`, `x-region-decision: outside` |
+
+The allowed path was proven locally against the same build through the real Worker —
+`cf-ipcountry: HK` returned the app, its `permissions-policy: geolocation=(self)` header
+(so GPS still works), the 3.1 MB stop index with its immutable cache header, a live Citybus
+relay response, and a browser rendering the full board. **A request from an actual Hong Kong
+connection is still the one proof that only the operator can supply.**
