@@ -83,6 +83,10 @@ npm run data:refresh    # the four steps above, in the order they have to run
 - **Saved lines — (route × stop × direction)** — the unit that actually matters:
   the two sides of Castle Peak Road are different stops with different ETAs.
   Pinned lines are queried exactly, are never capped, and work with GPS denied.
+- **A saved line keeps its violet.** A pinned line carries the same violet pill and the same
+  violet messages the stop it was saved from carries — the operator's remark, a Citybus pattern
+  the kerb identifies, or a KMB service type that is not the all-day one — so the board never
+  quietly turns a special departure back into an ordinary bus.
 - **A saved line opens like a line at a stop.** Tapping one expands it in place: the
   destination and stop name in full (the row has one line for each, and the fare now shares
   the second), the operators, the fare named for what it is, and the next four departures.

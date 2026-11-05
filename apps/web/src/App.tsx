@@ -8,6 +8,9 @@ import {
   patternAtStop,
   searchRoutes,
   searchStops,
+  alternateIndex,
+  patternPill,
+  pinnedPattern,
   serviceFareAtStop,
   serviceKey,
   warmSearchIndex,
@@ -27,6 +30,7 @@ import {
 } from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { makePin, usePins } from "./data/pins.js";
+import { feedHighlights } from "./lineLabels.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
 import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
@@ -162,15 +166,54 @@ export default function App() {
     })),
   });
 
+  /**
+   * The violet, per saved line.
+   *
+   * The same rules the stop screen applies, because a pinned line is that line — a rider who
+   * saved "7 outbound at Chi Fu Close" saved the pattern the kerb identifies, and a board that
+   * dropped the violet would quietly turn a special departure back into an ordinary one.
+   */
+  const alternateAt = useMemo(() => alternateIndex(routeCatalogue), [routeCatalogue]);
+
   const pinRows: PinRow[] = pins.map((pin, i) => {
     const lines = pinQueries[i]?.data ?? [];
+    const line = lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null;
+    const alternate = line
+      ? alternateAt(
+          {
+            operator: pin.service.operator,
+            route:
+              pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
+            direction: "direction" in pin.service ? pin.service.direction : undefined,
+          },
+          pin.stop.stopId,
+        )
+      : null;
+    /*
+     * Two sources, in order. The feed and the kerb answer for the departures on screen; the
+     * catalogue answers for the service the pin *is*, which is the only record of a KMB service
+     * type whose every departure is that variant — the feed never marks those, because nothing
+     * normal runs at the same minute to compare against.
+     */
+    const feed = line
+      ? feedHighlights(line, line.arrivals[0] ?? null, alternate)
+      : { pill: null, remark: null, notes: [] };
+    const pattern = pinnedPattern(routeCatalogue, pin.service);
+    const patternLabel = pattern ? patternPill(pattern.entry, pattern.siblings) : null;
+    const pill = feed.pill ?? patternLabel;
     return {
       pinId: pin.id,
-      line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
+      line,
       stopName: pin.stopName.en || pin.stopName.tc || "Saved stop",
       // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
       // known as soon as the catalogue is, even while the line is still being fetched.
       fare: serviceFareAtStop(stopFareBook(), routeCatalogue, pin.service, pin.stop.stopId),
+      violet: {
+        pill,
+        // A pattern label with nothing written under it still gets a message of its own, or the
+        // opened row would be the one place the violet disappears.
+        notes: feed.notes.length > 0 ? feed.notes : patternLabel ? [patternLabel] : [],
+      },
       loading: pinQueries[i]?.isLoading ?? false,
     };
   });
