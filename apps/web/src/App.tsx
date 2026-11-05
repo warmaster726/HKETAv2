@@ -56,14 +56,15 @@ const ROOT: View = { kind: "stops" };
 export default function App() {
   const { pref, setPref } = useTheme();
 
-  // The board opens where you are: the browser is asked for a fix on first paint, with the
-  // last known one (or a default) as the instant centre while it answers.
+  // The board opens where you are and follows you: the browser starts reporting the device's
+  // position on first paint, with the last known fix (or a default) as the instant centre while
+  // it answers, and every later fix re-centres the list as the rider moves.
   const {
     position,
     status: locationStatus,
     error: locationError,
     waitingForFix,
-    locate,
+    track,
     pinToFallback,
   } = useAutoLocation(DEFAULT_LOCATION);
   const navigation = useNavigationStack<View>(ROOT);
@@ -486,7 +487,7 @@ export default function App() {
           error={indexQuery.error}
           position={position}
           locationStatus={locationStatus}
-          onLocate={locate}
+          onTrack={track}
           onUseDefault={pinToFallback}
           locateError={locationError}
           pinRows={pinRows}
