@@ -61,6 +61,37 @@ export function boardingFare(
   return table.full;
 }
 
+/** Why a stop has no fare, when it has none. */
+export type BoardingFareStatus =
+  /** The operator publishes a fare for boarding here — `boardingFare` returns it. */
+  | "priced"
+  /** The operator lists the stop but sells no ticket there: a drop-off-only tail stop, or a
+   *  bus-bus interchange kerb you can only change at. Nothing is owed and nothing is quoted. */
+  | "no-boarding"
+  /** The operator publishes no table for this number and direction at all — a special variant
+   *  running a different loop, or a route whose price list could not be had. */
+  | "unpublished";
+
+/**
+ * The same lookup as {@link boardingFare}, saying *why* it is blank.
+ *
+ * A blank cell means two different things and a rider deserves to know which: "you cannot
+ * board here" and "we have no prices for this journey" are not the same sentence.
+ */
+export function boardingFareStatus(
+  book: FareBook | undefined,
+  operator: Operator,
+  code: string,
+  direction: "O" | "I",
+  stopId: string,
+): BoardingFareStatus {
+  const table = book?.[fareTableKey(operator, code, direction)];
+  if (!table) return "unpublished";
+  if (typeof table.cheap?.[stopId] === "number") return "priced";
+  if (table.noboard?.includes(stopId)) return "no-boarding";
+  return "priced";
+}
+
 /**
  * The sections a table describes, as `[fare, how many stops]` runs.
  *

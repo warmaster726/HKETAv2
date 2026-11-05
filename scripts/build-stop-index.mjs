@@ -1134,8 +1134,24 @@ function buildStopFares(routes) {
       const stops = union.get(tableKey) ?? new Map();
       table.ids.forEach((id, i) => {
         const fare = table.f[i];
-        // A zero is the terminus: no one boards there, so it is not a fare to show.
-        if (!Number.isFinite(fare) || fare <= 0) return;
+        /*
+         * A zero is a stop the operator sells no ticket at.
+         *
+         * KMB prices the first stop of every run — verified across all 1,604 aligned variants,
+         * not one trades a zero at position 0 — so a zero anywhere else is the operator saying
+         * nobody boards here: a bus-bus interchange kerb inside Shing Mun Tunnels, or the
+         * terminating stop where the run ends. Dropping the row was not enough, because the
+         * lookup then fell through to the full fare, so the app quoted $14.30 at a tunnel
+         * interchange and at the last stop of the line. It is written down as unpriced
+         * instead; the filter below still keeps any stop that another variant of the same
+         * number does price.
+         */
+        if (!Number.isFinite(fare) || fare <= 0) {
+          const zeroes = unpriced.get(tableKey) ?? new Set();
+          zeroes.add(id);
+          unpriced.set(tableKey, zeroes);
+          return;
+        }
         const previous = stops.get(id);
         if (previous === undefined) stops.set(id, fare);
         else if (previous !== fare) conflicts += 1;
