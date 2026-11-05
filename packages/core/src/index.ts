@@ -4,6 +4,8 @@ export {
   fareTableKey,
   lowestFare,
   serviceBoardingFare,
+  serviceFareAtStop,
+  type LineFare,
   type FareBook,
   type FareTable,
 } from "./fares.js";

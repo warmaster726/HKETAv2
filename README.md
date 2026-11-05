@@ -80,6 +80,10 @@ npm run data:refresh    # the four steps above, in the order they have to run
 - **Saved lines — (route × stop × direction)** — the unit that actually matters:
   the two sides of Castle Peak Road are different stops with different ETAs.
   Pinned lines are queried exactly, are never capped, and work with GPS denied.
+- **Each saved line shows what it costs to board there** — the section fare from the
+  operator's own table, not the end-to-end price, so a line joined halfway along a route
+  reads the number actually charged at that kerb. A green minibus shows its route price,
+  which is the only fare it has.
 - **The board is the rider's order, not the clock's.** *Reorder* on the saved-lines
   card turns on dragging (by the row handle) and Move up / Move down buttons, so the
   line checked every morning can sit on top of the one saved first. The order is

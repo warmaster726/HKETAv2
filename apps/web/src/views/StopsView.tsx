@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { stopKind, stopNameBase, type StopCluster } from "@hkbus/core";
+import { stopKind, stopNameBase, type LineFare, type StopCluster } from "@hkbus/core";
 import type { LocationSource, LocationStatus } from "../data/location.js";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
 import {
@@ -8,6 +8,7 @@ import {
   etaDescription,
   etaDisplay,
   LiveSignal,
+  money,
   runnerOf,
   OperatorBadge,
   RouteBadge,
@@ -22,8 +23,27 @@ export interface PinRow {
   pinId: string;
   line: LineGroup | null;
   stopName: string;
+  /**
+   * What boarding this saved line at this kerb costs, and which question the number answers —
+   * a section fare for a franchised bus, the route's own price for a minibus. Null while the
+   * catalogue is still loading, or when the operator publishes no price for this stop.
+   */
+  fare: LineFare | null;
   loading: boolean;
 }
+
+/**
+ * The same number answers two different questions, so the row says which one it is answering.
+ *
+ * A franchised bus is priced by section — the price at this kerb is what it costs to get on
+ * here — while a green minibus publishes one price for the whole route. Both are "$7.4" to a
+ * rider standing at the stop, and neither is a guess, but a screen reader deserves to hear the
+ * difference rather than a bare amount.
+ */
+const fareDescription = (fare: LineFare) =>
+  fare.basis === "boarding" ? "Fare to board here" : "Full fare";
+
+const fareTitle = (fare: LineFare) => `${fareDescription(fare)}: ${money(fare.amount)}`;
 
 /**
  * The saved-lines board, and how a rider rearranges it.
@@ -246,7 +266,7 @@ export function StopsView({
           )}
           <ul className="divide-y divide-border" aria-label="Saved lines">
             {board.rows.map((row, index) => {
-              const { pinId, line, stopName, loading: pinLoading } = row;
+              const { pinId, line, stopName, fare, loading: pinLoading } = row;
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -296,7 +316,26 @@ export function StopsView({
                         <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
                       )}
                     </p>
-                    <p className="truncate text-xs text-faint">{displayName(stopName)}</p>
+                    {/*
+                      The fare, ahead of the stop name rather than after it: a saved line's
+                      stop name is often longer than the row ("Two International Finance
+                      Centre, Man Yiu Street"), and trailing the price means a narrow screen
+                      truncates the one number the rider cannot infer.
+                    */}
+                    <p className="flex items-baseline gap-1.5 text-xs text-faint">
+                      {fare !== null && (
+                        <>
+                          <span className="sr-only">{fareDescription(fare)} </span>
+                          <span className="num shrink-0 font-medium text-muted" title={fareTitle(fare)}>
+                            {money(fare.amount)}
+                          </span>
+                          <span aria-hidden="true" className="shrink-0">
+                            ·
+                          </span>
+                        </>
+                      )}
+                      <span className="min-w-0 truncate">{displayName(stopName)}</span>
+                    </p>
                   </div>
                   {board.arranging ? (
                     <span className="flex shrink-0 items-center gap-0.5">
