@@ -10,10 +10,12 @@ import {
   LiveSignal,
   money,
   operatorNames,
+  RemarkMessages,
   runnerOf,
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  SpecialTag,
   clusterTitle,
   duplicatedNames,
   toneClasses,
@@ -30,6 +32,8 @@ export interface PinRow {
    * catalogue is still loading, or when the operator publishes no price for this stop.
    */
   fare: LineFare | null;
+  /** The violet: what makes this line not the plain all-day one, if anything does. */
+  violet: { pill: string | null; notes: string[] };
   loading: boolean;
 }
 
@@ -317,7 +321,7 @@ export function StopsView({
           )}
           <ul className="divide-y divide-border" aria-label="Saved lines">
             {board.rows.map((row, index) => {
-              const { pinId, line, stopName, fare, loading: pinLoading } = row;
+              const { pinId, line, stopName, fare, violet, loading: pinLoading } = row;
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -423,6 +427,14 @@ export function StopsView({
                           <div className="min-w-0 flex-1">
                             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                               <span className="min-w-0 truncate">{destination}</span>
+                              {/*
+                                The same violet pill a line carries at the stop it was saved from.
+                                Folded away while the row is open: the panel prints the labels in
+                                full, and a pill beside them is a second, worse copy.
+                              */}
+                              {violet.pill && !open && (
+                                <SpecialTag text={violet.pill} maxWidth="max-w-full" />
+                              )}
                               {line && line.operators.length > 1 && line.arrivals[0] && (
                                 <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
                               )}
@@ -493,6 +505,11 @@ export function StopsView({
                       <p className="mt-1 text-[12px] leading-snug text-faint break-words">
                         {displayName(stopName)}
                       </p>
+                      {violet.notes.length > 0 && (
+                        <div className="mt-2">
+                          <RemarkMessages labels={violet.notes} />
+                        </div>
+                      )}
                       {line && line.arrivals.length > 0 ? (
                         <ul className="mt-2 space-y-1">
                           {line.arrivals.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
