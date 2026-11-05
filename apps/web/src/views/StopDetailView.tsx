@@ -28,7 +28,7 @@ import {
   money,
   operatorNames,
   RemarkMessages,
-  SpecialMark,
+  SpecialWords,
   SpecialTag,
   VariantTag,
   OperatorBadge,
@@ -582,10 +582,9 @@ function DepartureRow({
           {display.primary}
         </span>
         <span className="sr-only">{etaDescription(display)}</span>
-        {/* The label itself is printed in full in the message row above this list; a
-            departure only needs to say that it is the special one. */}
+        {/* This bus's label, in the operator's words, on this departure's own row. */}
         {(special || remarkTag(arrival)) && (
-          <SpecialMark text={sentenceCase(remarkTag(arrival))} />
+          <SpecialWords text={sentenceCase(remarkTag(arrival)) || "Special trip"} />
         )}
         {showRunner && <OperatorBadge operator={runner} compact />}
       </span>
