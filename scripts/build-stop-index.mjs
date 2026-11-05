@@ -516,7 +516,32 @@ async function buildCtb() {
  * it stop?". Codes are not globally unique — KMB, Citybus and the minibuses reuse "1",
  * "5C", "69" — so the operator and direction are part of every entry.
  */
-async function buildRouteCatalogue() {
+/**
+ * Which bounds a Citybus code actually publishes.
+ *
+ * Citybus's route list gives one row per code, so the catalogue used to manufacture the
+ * reverse direction by swapping the termini. That is right for the 293 codes that run both
+ * ways and wrong for the 105 that do not: a circular (12A, 388, S1) and a one-way working
+ * (1P, 23X, 101R) publish a single bound, and `route-stop/…/inbound` answers with an empty
+ * list. The row was real in the catalogue and unreachable on the screen — a direction switch
+ * that opens an empty route. Citybus publishes no "this is circular" field, but its
+ * route-stop rows carry the bound they belong to (`dir`), so the reverse index built from
+ * them is the evidence: a bound with no stop row is a bound that does not exist.
+ */
+function publishedCtbDirs(stopRoutes) {
+  const out = new Map();
+  for (const pairs of Object.values(stopRoutes ?? {})) {
+    for (const pair of pairs) {
+      if (!pair?.route || !pair.dir) continue;
+      const set = out.get(pair.route) ?? new Set();
+      set.add(pair.dir);
+      out.set(pair.route, set);
+    }
+  }
+  return out;
+}
+
+async function buildRouteCatalogue(stopRoutes) {
   console.log("Routes: KMB + Citybus route lists");
   const [kmb, ctb] = await Promise.all([
     fetchJson(KMB_ROUTES),
@@ -532,24 +557,37 @@ async function buildRouteCatalogue() {
     dest: compactNames(r.dest_en, r.dest_tc, r.dest_sc),
   }));
 
-  // Citybus publishes one row per code with a single orig/dest pair; the inbound
-  // direction is the same pair reversed, which is exactly how its route-stop URLs work.
-  const ctbRoutes = ctb.data.flatMap((r) => [
-    {
-      o: "CTB",
-      code: r.route,
-      dir: "O",
-      orig: compactNames(r.orig_en, r.orig_tc, r.orig_sc),
-      dest: compactNames(r.dest_en, r.dest_tc, r.dest_sc),
-    },
-    {
-      o: "CTB",
-      code: r.route,
-      dir: "I",
-      orig: compactNames(r.dest_en, r.dest_tc, r.dest_sc),
-      dest: compactNames(r.orig_en, r.orig_tc, r.orig_sc),
-    },
-  ]);
+  // Citybus publishes one row per code with a single orig/dest pair, and the reverse
+  // direction is that pair swapped — but only where the operator actually runs it. A bound
+  // it does not publish gets no row: see `publishedCtbDirs`.
+  const bounds = publishedCtbDirs(stopRoutes);
+  const unpublished = [];
+  const ctbRoutes = ctb.data.flatMap((r) => {
+    const dirs = [...(bounds.get(r.route) ?? [])].sort();
+    if (dirs.length === 0) {
+      unpublished.push(r.route);
+      return [];
+    }
+    return dirs.map((dir) => {
+      const forward = dir !== "I";
+      return {
+        o: "CTB",
+        code: r.route,
+        dir,
+        orig: compactNames(
+          ...(forward ? [r.orig_en, r.orig_tc, r.orig_sc] : [r.dest_en, r.dest_tc, r.dest_sc]),
+        ),
+        dest: compactNames(
+          ...(forward ? [r.dest_en, r.dest_tc, r.dest_sc] : [r.orig_en, r.orig_tc, r.orig_sc]),
+        ),
+      };
+    });
+  });
+  if (unpublished.length > 0) {
+    console.log(
+      `  ${unpublished.length} Citybus codes publish no stop list and were left out: ${unpublished.join(", ")}`,
+    );
+  }
 
   console.log(`  ${kmbRoutes.length} KMB, ${ctbRoutes.length} Citybus entries`);
   return [...kmbRoutes, ...ctbRoutes];
@@ -1241,7 +1279,7 @@ async function main() {
     console.log("Refreshing the route catalogue only (stops untouched)");
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
     const all = [
-      ...(await buildRouteCatalogue()),
+      ...(await buildRouteCatalogue(existing.ctbStopRoutes)),
       ...gmbCatalogue(existing.gmbRoutes ?? []),
     ];
     const routes = applyFares(dedupeRoutes([...all, ...citybusVariantRows(all)]));
@@ -1313,7 +1351,7 @@ async function main() {
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
-  const base = [...(await buildRouteCatalogue()), ...gmbCatalogue(gmbRoutes)];
+  const base = [...(await buildRouteCatalogue(ctbStopRoutes)), ...gmbCatalogue(gmbRoutes)];
   const routes = applyFares(dedupeRoutes([...base, ...citybusVariantRows(base)]));
   const routesBody = JSON.stringify({
     version: 1,
