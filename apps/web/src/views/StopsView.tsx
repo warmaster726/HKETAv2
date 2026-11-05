@@ -330,9 +330,6 @@ export function StopsView({
                * service it is.
                */
               const violets = line ? departureViolet(line.arrivals) : [];
-              // A jointly operated number arrives from two companies, so each departure says
-              // which one it is: the badge on the row names the next bus, not every bus.
-              const joint = (line?.operators.length ?? 0) > 1;
               const display = etaDisplay(line?.arrivals[0] ?? null, now);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -446,7 +443,7 @@ export function StopsView({
                               {!open && violets[0] && (violets[0].special || violets[0].text) && (
                                 <SpecialTag text={violets[0].text} maxWidth="max-w-full" />
                               )}
-                              {joint && line?.arrivals[0] && (
+                              {line && line.operators.length > 1 && line.arrivals[0] && (
                                 <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
                               )}
                             </p>
@@ -539,7 +536,6 @@ export function StopsView({
                                       {when.primary}
                                     </span>
                                     <span className="sr-only">{etaDescription(when)}</span>
-                                    {joint && <OperatorBadge operator={runnerOf(arrival)} compact />}
                                   </span>
                                   {when.secondary && (
                                     <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>

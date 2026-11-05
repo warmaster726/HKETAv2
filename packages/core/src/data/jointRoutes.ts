@@ -4,7 +4,7 @@
  * Regenerate with `node_modules/.bin/tsx scripts/joint-routes.mts`. Each entry is a route
  * number that both KMB and CTB publish with the same terminus, which is what
  * "jointly operated" means in the two feeds: neither API states it, but the catalogues
- * agree. 75 routes as of 2026-11-02.
+ * agree. 77 routes as of 2026-11-05.
  */
 export const JOINT_ROUTES: ReadonlySet<string> = new Set([
   "101", // → KWUN TONG (YUE MAN SQUARE)
@@ -21,6 +21,7 @@ export const JOINT_ROUTES: ReadonlySet<string> = new Set([
   "107", // → KOWLOON BAY
   "107P", // → CYBERPORT
   "109", // → HO MAN TIN
+  "110", // → TSIM SHA TSUI (CIRCULAR)
   "111P", // → CENTRAL (MACAO FERRY)
   "112", // → CHEUNG SHA WAN (SO UK ESTATE)
   "113", // → CHOI HUNG
@@ -80,6 +81,7 @@ export const JOINT_ROUTES: ReadonlySet<string> = new Set([
   "N619", // → SHUN LEE
   "N680", // → KAM YING COURT
   "N691", // → TIU KENG LENG
+  "S1", // → Airport (Circular)
   "SP10", // → CENTRAL (MACAO FERRY)
   "X1", // → AsiaWorld-Expo
 ]);

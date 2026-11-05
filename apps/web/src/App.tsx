@@ -3,20 +3,18 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   clusterNearbyStops,
   directionChoices,
-  findPinnedLine,
-  isJointRoute,
   pinKey,
   routeVariants,
   patternAtStop,
   searchRoutes,
   searchStops,
   serviceFareAtStop,
+  serviceKey,
   warmSearchIndex,
   type Arrival,
   type RouteEntry,
   type StopCluster,
   type StopInfo,
-  type StopRef,
 } from "@hkbus/core";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
@@ -26,10 +24,9 @@ import {
   loadRouteIndex,
   loadStopIndex,
   stopFareBook,
-  type StopIndex,
 } from "./data/stopIndex.js";
-import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "./data/lines.js";
-import { makePin, usePins, type Pin } from "./data/pins.js";
+import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
+import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
 import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
@@ -155,44 +152,10 @@ export default function App() {
 
   /* ---------------------------------------------------------------- saved lines */
 
-  /**
-   * Where a saved line is really published.
-   *
-   * KMB and Citybus each publish a jointly operated route from their own pole, a few metres
-   * apart and often in the same kerb, and neither feed carries the partner's buses. Reading
-   * only the pole the line was saved from therefore showed half of a joint route — and, since
-   * the row is labelled with both companies, half of it while claiming to be the whole. The
-   * kerb is the unit the stop screen already reads, so a saved joint line reads the same way.
-   *
-   * Single-operator lines keep to their own pole: one request per pin, as before.
-   */
-  const polesOfPin = useCallback(
-    (pin: Pin): StopRef[] => {
-      const route = pin.service.kind === "gmb" ? pin.service.routeCode : pin.service.route;
-      if (!index || pin.service.kind === "gmb" || !isJointRoute(route)) return [pin.stop];
-      const stop = index.byKey.get(`${pin.stop.operator}:${pin.stop.stopId}`);
-      if (!stop) return [pin.stop];
-      const [cluster] = clusterNearbyStops(index.stops, stop, { maxMeters: 200, maxClusters: 1 });
-      const poles = cluster ? clusterPoles(cluster) : [];
-      return poles.length > 0 ? poles : [pin.stop];
-    },
-    [index],
-  );
-
-  const fetchPinnedLine = useCallback(
-    async (pin: Pin, stopIndex: StopIndex, signal: AbortSignal): Promise<LineGroup[]> => {
-      const poles = polesOfPin(pin);
-      if (poles.length === 1) return fetchPoleLines(poles[0]!, stopIndex, signal);
-      const perPole = await Promise.all(poles.map((pole) => fetchPoleLines(pole, stopIndex, signal)));
-      return mergePoleLines(perPole);
-    },
-    [polesOfPin],
-  );
-
   const pinQueries = useQueries({
     queries: pins.map((pin) => ({
       queryKey: ["pin-line", pin.id],
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchPinnedLine(pin, index!, signal),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchLineAtStop(pin.stop, index!, signal),
       enabled: Boolean(index),
       refetchInterval: POLL_MS,
       staleTime: 15_000,
@@ -203,9 +166,7 @@ export default function App() {
     const lines = pinQueries[i]?.data ?? [];
     return {
       pinId: pin.id,
-      // A joint line's row takes its key from whichever company's bus is next, so the key
-      // alone loses the row half the time; `findPinnedLine` knows the difference.
-      line: findPinnedLine(lines, pin),
+      line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
       stopName: pin.stopName.en || pin.stopName.tc || "Saved stop",
       // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
       // known as soon as the catalogue is, even while the line is still being fetched.
