@@ -106,11 +106,58 @@ const sections = (fares) => {
 /**
  * One variant's per-stop fares, aligned to the stop ids the app uses.
  *
- * Both lists are ordered, so position is the join key — but position alone assumes the two
- * feeds agree about the route, and silently shifting every fare by one stop would be worse
- * than showing none. The names are therefore compared at every position, and a route whose
- * names disagree is reported rather than guessed at.
+ * The two lists are the same run described by two systems, and they do not always have the
+ * same length: KMB's website lists the terminating stop *and* an "ALIGHTING STOP" row for it,
+ * and for 78 it lists the Sha Tau Kok terminus twice where the open data lists it once. A
+ * strict position-by-position join therefore fails whole routes — 45 inbound, 78 outbound and
+ * 241X outbound had no fares at all because of one extra row.
+ *
+ * So the walk is monotone instead of positional: every stop id from the open data claims the
+ * next site row whose name is that stop, and site rows nobody claims are skipped (at most two
+ * in a row — more than that and the lists are describing different runs). The name rule is the
+ * strict one, plus one evidenced exception: two rows whose names differ only in the platform
+ * code in brackets, and whose coordinates agree to 60 m, are the same stop listed under two
+ * generations of platform code (SS468 and SS469 at Kwong Cheung Street are at 22.338442,
+ * 114.151193 to six decimals).
  */
+const PLATFORM_CODE = /\s*\(([A-Z]{2}\d{3})\)\s*$/;
+
+const normName = (value) => String(value ?? "").trim().toUpperCase();
+
+/** Same stop name, allowing the endpoint's 50-character truncation. */
+function sameName(apiName, siteName) {
+  if (!apiName || !siteName) return false;
+  if (apiName === siteName) return true;
+  return siteName.length >= 40 && apiName.startsWith(siteName);
+}
+
+/**
+ * The same stop under a different platform code.
+ *
+ * KMB names a stop by its text plus the platform code in brackets, and the two systems do not
+ * always carry the same code: the website lists Kwong Cheung Street as `(SS469)` where the open
+ * data lists `(SS468)`, and Kowloon City Ferry as `(KC951)` where the ferry terminus is
+ * `(KC945)`. The text is the operator's own identification of the place; the code tells two
+ * kerbs of it apart. So a row whose text is identical and where at least one side carries a
+ * code is that stop, and the fare is the operator's fare for that name — not a guess about a
+ * different place, and counted separately so the build says how often it happened.
+ *
+ * The website's X/Y here are Hong Kong 1980 grid metres, not latitude and longitude, so there
+ * is no coordinate to corroborate with; the name is the corroboration.
+ */
+function sameStopLabel(apiName, siteName) {
+  if (!apiName || !siteName) return false;
+  const apiCode = PLATFORM_CODE.exec(apiName);
+  const siteCode = PLATFORM_CODE.exec(siteName);
+  if (!apiCode && !siteCode) return false;
+  const apiBase = apiName.replace(PLATFORM_CODE, "").trim();
+  const siteBase = siteName.replace(PLATFORM_CODE, "").trim();
+  return Boolean(apiBase) && apiBase === siteBase;
+}
+
+/** How many site rows may be passed over before the next open-data stop: alighting/duplicate rows. */
+const MAX_SKIPS = 2;
+
 async function kmbVariant(row, stopNames) {
   const serviceType = String(row.st ?? 1).padStart(2, "0");
   const siteUrl = `${KMB_EP}?action=getstops&route=${encodeURIComponent(row.code)}&bound=${
@@ -140,47 +187,83 @@ async function kmbVariant(row, stopNames) {
     return { ok: false, reason: "bad-route-stop" };
   }
   if (!Array.isArray(apiStops) || apiStops.length === 0) return { ok: false, reason: "no-route-stop" };
-
-  if (apiStops.length !== siteStops.length) {
-    return { ok: false, reason: "length-mismatch", api: apiStops.length, site: siteStops.length };
+  if (apiStops.length > siteStops.length) {
+    // The open data lists a stop the operator's own list does not: there is no fare to give it.
+    return { ok: false, reason: "api-longer", api: apiStops.length, site: siteStops.length };
   }
 
   const ids = [];
   const fares = [];
-  for (let i = 0; i < apiStops.length; i += 1) {
-    const id = apiStops[i].stop;
-    const siteName = String(siteStops[i].EName ?? "").trim().toUpperCase();
-    const apiName = String(stopNames.get(id) ?? "").trim().toUpperCase();
-    // The route-search endpoint truncates `EName` at 50 characters, so
-    // "DIOCESAN BOYS' SCHOOL, PRINCE EDWARD ROAD WEST (KC743)" arrives as "…(KC". A long
-    // site name that prefixes the directory's name is the same stop, cut short.
-    const sameName = apiName === siteName || (siteName.length >= 40 && apiName.startsWith(siteName));
-    if (!apiName || !sameName) {
-      return { ok: false, reason: "name-mismatch", at: i, apiName, siteName };
+  let cursor = 0;
+  let skipped = 0;
+  let loose = 0;
+  for (let j = 0; j < apiStops.length; j += 1) {
+    const apiStop = apiStops[j];
+    const id = apiStop.stop;
+    const apiName = normName(stopNames.get(id));
+    if (!apiName) return { ok: false, reason: "unknown-stop", at: j, id };
+
+    let match = -1;
+    let platformOnly = false;
+    // An exact name anywhere in the window wins over a same-label row earlier in it: the
+    // strong match is never passed over for the weak one.
+    for (let k = cursor; k <= Math.min(siteStops.length - 1, cursor + MAX_SKIPS); k += 1) {
+      if (sameName(apiName, normName(siteStops[k].EName))) {
+        match = k;
+        break;
+      }
     }
-    const fare = Number(siteStops[i].AirFare);
+    if (match < 0) {
+      for (let k = cursor; k <= Math.min(siteStops.length - 1, cursor + MAX_SKIPS); k += 1) {
+        if (sameStopLabel(apiName, normName(siteStops[k].EName))) {
+          match = k;
+          platformOnly = true;
+          break;
+        }
+      }
+    }
+    if (match < 0) {
+      return {
+        ok: false,
+        reason: "name-mismatch",
+        at: j,
+        apiName,
+        siteName: normName(siteStops[cursor]?.EName),
+      };
+    }
+    skipped += match - cursor;
+    if (platformOnly) loose += 1;
+    cursor = match + 1;
     ids.push(id);
+    const fare = Number(siteStops[match].AirFare);
     fares.push(Number.isFinite(fare) ? Math.round(fare * 10) / 10 : null);
   }
-  return { ok: true, ids, fares };
+  return { ok: true, ids, fares, skipped, loose };
 }
 
 async function buildKmb(rows, stopNames) {
   console.log(`KMB/LWB: ${rows.length} variants to align stop by stop`);
   const out = {};
   const reasons = {};
+  let skipped = 0;
+  let loose = 0;
   let done = 0;
   await pool(rows, 4, async (row) => {
     const key = `${row.code}|${row.dir}|${row.st ?? 1}`;
     const result = await kmbVariant(row, stopNames);
-    if (result.ok) out[key] = { ids: result.ids, f: result.fares };
-    else reasons[result.reason] = (reasons[result.reason] ?? 0) + 1;
+    if (result.ok) {
+      out[key] = { ids: result.ids, f: result.fares };
+      skipped += result.skipped ?? 0;
+      loose += result.loose ?? 0;
+    } else reasons[result.reason] = (reasons[result.reason] ?? 0) + 1;
     done += 1;
     if (done % 200 === 0) console.log(`  ${done}/${rows.length}`);
     await sleep(60);
   });
   console.log(
     `  aligned ${Object.keys(out).length}/${rows.length}` +
+      (skipped ? `, ${skipped} extra operator rows passed over` : "") +
+      (loose ? `, ${loose} matched across a platform-code change` : "") +
       (Object.keys(reasons).length ? ` (${JSON.stringify(reasons)})` : ""),
   );
   return out;

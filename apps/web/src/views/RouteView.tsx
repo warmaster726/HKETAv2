@@ -2,6 +2,7 @@ import { Fragment, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
+  boardingFareStatus,
   entryKey,
   fareTableKey,
   isCurrentEntry,
@@ -158,6 +159,15 @@ export function RouteView({
   const cheapest = lowestFare(fareTable);
   const fareAt = (stopId: string) =>
     boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId);
+  /*
+   * A blank fare column means one of two things, and the route screen is the one place both
+   * appear side by side: "nobody boards here" (KMB's tunnel interchanges and every line's
+   * terminating stop, Citybus's drop-off-only tail) or "this journey has no published prices".
+   * Telling them apart is the difference between an answer and a hole in the table.
+   */
+  const fareStatusAt = (stopId: string) =>
+    boardingFareStatus(fareBook, entry.operator, entry.code, entry.direction, stopId);
+  const hasNoBoarding = rows.some((row) => fareStatusAt(row.stop.stopId) === "no-boarding");
 
   /*
    * Following one bus down the route.
@@ -334,6 +344,7 @@ export function RouteView({
                 {/* A mid-route kerb pays the section fare, not this one. Saying so in the
                     header is the difference between a price and the price you pay. */}
                 {cheapest !== null && ` · from ${money(cheapest)}`}
+                {hasNoBoarding && " · — no boarding"}
               </span>
             )}
           </p>
@@ -532,13 +543,25 @@ export function RouteView({
                         : "distance unavailable"}
                   </p>
                 </div>
-                {typeof fareAt(row.stop.stopId) === "number" && (
+                {typeof fareAt(row.stop.stopId) === "number" ? (
                   <span
                     className="num shrink-0 text-right text-[12px] font-semibold text-muted"
                     title="Fare when boarding here"
                   >
                     {money(fareAt(row.stop.stopId) as number)}
                   </span>
+                ) : (
+                  fareStatusAt(row.stop.stopId) === "no-boarding" && (
+                    // Not a missing price: the operator sells no ticket at this kerb. A dash
+                    // says "checked, nothing here" where an empty cell says "we forgot".
+                    <span
+                      className="num shrink-0 text-right text-[12px] font-semibold text-faint"
+                      title="No fare when boarding here — the bus does not pick up at this stop"
+                      aria-label="No fare when boarding here"
+                    >
+                      —
+                    </span>
+                  )
                 )}
                 {anchor && (
                   <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
