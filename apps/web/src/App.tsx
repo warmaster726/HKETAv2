@@ -8,6 +8,7 @@ import {
   patternAtStop,
   searchRoutes,
   searchStops,
+  serviceFareAtStop,
   serviceKey,
   warmSearchIndex,
   type Arrival,
@@ -18,7 +19,12 @@ import {
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, ThemeSwitch, TopProgress } from "./components.js";
-import { clearStopIndexCache, loadRouteIndex, loadStopIndex } from "./data/stopIndex.js";
+import {
+  clearStopIndexCache,
+  loadRouteIndex,
+  loadStopIndex,
+  stopFareBook,
+} from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -161,6 +167,9 @@ export default function App() {
       pinId: pin.id,
       line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
       stopName: pin.stopName.en || pin.stopName.tc || "Saved stop",
+      // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
+      // known as soon as the catalogue is, even while the line is still being fetched.
+      fare: serviceFareAtStop(stopFareBook(), routeCatalogue, pin.service, pin.stop.stopId),
       loading: pinQueries[i]?.isLoading ?? false,
     };
   });
