@@ -3,7 +3,6 @@ import { useQueries } from "@tanstack/react-query";
 import {
   alternateIndex,
   serviceBoardingFare,
-  variantLabel,
   type Arrival,
   type Operator,
   type RouteEntry,
@@ -12,6 +11,7 @@ import {
 } from "@hkbus/core";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
+import { feedHighlights } from "../lineLabels.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
@@ -239,17 +239,6 @@ function LineRow({
   // under a variant code — get a badge.
   const specials = new Set(specialDepartures(arrivals));
   const special = first ? specials.has(first) : false;
-  const specialText = special ? sentenceCase(remarkTag(first)) : null;
-  const firstRemark = special ? null : sentenceCase(remarkTag(first));
-  // Every remark the operator attaches to this line here, not just the one the first bus
-  // carries: the row has space for one truncated note, the open panel has space for all of it.
-  const remarks = [
-    ...new Set(
-      arrivals
-        .map((arrival) => sentenceCase(remarkTag(arrival)))
-        .filter((remark): remark is string => Boolean(remark)),
-    ),
-  ];
   /*
    * What the violet labels say, once there is room to say it.
    *
@@ -259,22 +248,15 @@ function LineRow({
    * The open panel has to say the same thing, or opening the row would lose it.
    */
   /*
-   * A Citybus pattern the kerb identifies adds its own violet label — and, opened, its own
-   * message. It is a statement about the whole line here rather than about one bus, which is
-   * all the stop can honestly support (see `alternateIndex`).
+   * The violet: the feed's remarks, a Citybus pattern the kerb identifies, and the operator's
+   * own sentence for it. Shared with the saved-lines board so a pinned line is marked the way
+   * the stop it came from marks it (see `lineLabels.ts`).
    */
-  const alternateLabel = alternate ? variantLabel(alternate.entry, alternate.siblings) : null;
-  // The operator's own sentence for the pattern, or nothing: the pill already says which
-  // alternate this is, and a message that repeats "Alternate 2" tells a rider nothing twice.
-  const alternateNote =
-    alternate?.entry.description && (alternate.entry.description.en || alternate.entry.description.tc)
-      ? `This pattern: ${displayName(alternate.entry.description.en || alternate.entry.description.tc)}`
-      : null;
-  const labels = [
-    ...(special && !specialText ? ["Special trip"] : []),
-    ...remarks,
-    ...(alternateNote ? [alternateNote] : []),
-  ];
+  const highlights = feedHighlights(line, first, alternate);
+  const specialText = special ? highlights.pill : null;
+  const alternateLabel = alternate ? highlights.pill : null;
+  const firstRemark = highlights.remark;
+  const labels = highlights.notes;
   const joint = line.operators.length > 1;
   const fare = serviceBoardingFare(stopFareBook(), line.service, line.stop.stopId);
 
