@@ -141,7 +141,7 @@ export default function App() {
     [index, position],
   );
 
-  const { pins, add: addPin, remove: removePin, has: hasPin } = usePins();
+  const { pins, add: addPin, remove: removePin, move: movePin, has: hasPin } = usePins();
 
   /* ---------------------------------------------------------------- saved lines */
 
@@ -482,6 +482,7 @@ export default function App() {
           locateError={locationError}
           pinRows={pinRows}
           savedCount={pins.length}
+          onMovePin={movePin}
           onRemovePin={(id) => void removePin(id)}
           onSelect={(cluster) => push({ kind: "stop", cluster })}
           onRetry={retryIndex}

@@ -182,4 +182,12 @@ export interface Pin {
   /** Which advertisement of the service the user meant (KMB sometimes has 2). */
   destination: LocalizedNames | null;
   createdAt: string;
+  /**
+   * Position on the saved-lines board, counted from zero.
+   *
+   * Optional because every pin saved before the board could be rearranged has none; those sort
+   * by `createdAt` until the rider moves something, at which point the whole board is
+   * renumbered. See `orderPins` / `movePin`.
+   */
+  order?: number;
 }
