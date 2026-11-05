@@ -12,10 +12,10 @@ import {
   operatorNames,
   runnerOf,
   OperatorBadge,
-  RemarkMessages,
   RouteBadge,
   routeLabel,
   SpecialTag,
+  SpecialWords,
   clusterTitle,
   duplicatedNames,
   toneClasses,
@@ -526,32 +526,29 @@ export function StopsView({
                               ? violet.text ?? (violet.special ? "Special trip" : null)
                               : null;
                             return (
-                              <li key={`${arrival.etaIso ?? "none"}-${i}`} className="text-[13px]">
-                                <div className="flex items-baseline justify-between gap-3">
-                                  <span className="flex min-w-0 items-baseline gap-1.5">
-                                    <span className="num shrink-0 text-faint">
-                                      {i === 0 ? "Next" : i === 1 ? "Then" : ""}
-                                    </span>
-                                    <span className={`num shrink-0 font-semibold ${whenTone.text}`}>
-                                      {when.primary}
-                                    </span>
-                                    <span className="sr-only">{etaDescription(when)}</span>
+                              <li
+                                key={`${arrival.etaIso ?? "none"}-${i}`}
+                                className="flex items-baseline justify-between gap-3 text-[13px]"
+                              >
+                                <span className="flex min-w-0 items-baseline gap-1.5">
+                                  <span className="num shrink-0 text-faint">
+                                    {i === 0 ? "Next" : i === 1 ? "Then" : ""}
                                   </span>
-                                  {when.secondary && (
-                                    <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>
-                                      {when.secondary}
-                                    </span>
-                                  )}
-                                </div>
-                                {/*
-                                  The label of this bus, in full, under the bus it belongs to.
-                                  Wrapping is the point: this panel is where the sentence the
-                                  collapsed row had to cut off becomes readable.
-                                */}
-                                {words && (
-                                  <div className="mt-1">
-                                    <RemarkMessages labels={[words]} />
-                                  </div>
+                                  <span className={`num shrink-0 font-semibold ${whenTone.text}`}>
+                                    {when.primary}
+                                  </span>
+                                  <span className="sr-only">{etaDescription(when)}</span>
+                                  {/*
+                                    This bus's label, in full, on the bus's own row: the panel is
+                                    where the sentence the collapsed row had to cut off becomes
+                                    readable, and it does not need a line of its own to do it.
+                                  */}
+                                  {words && <SpecialWords text={words} />}
+                                </span>
+                                {when.secondary && (
+                                  <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>
+                                    {when.secondary}
+                                  </span>
                                 )}
                               </li>
                             );
