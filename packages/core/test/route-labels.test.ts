@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expandRouteRow } from "../src/catalogue.js";
+import { searchRoutes } from "../src/search.js";
 import { pickName } from "../src/i18n.js";
 import { patternNote } from "../src/variants.js";
 import type { RawRouteRow } from "../src/catalogue.js";
@@ -181,6 +182,52 @@ test("minibus descriptions use one word per kind of service", () => {
   for (const label of english.keys()) {
     assert.ok(!/short ?work/i.test(label) || label === "Short working", `"${label}" splits short workings`);
   }
+});
+
+/* ------------------------------------------------------- normal, then the alternates */
+
+test("the plain row is listed before the operator's alternates, whatever the input order", () => {
+  /*
+   * A rider typing "9" gets the number's ordinary row first and its special journeys under it.
+   * That used to depend on the catalogue appending variant rows in order and the sort being
+   * stable; the entries below are handed over backwards, so only the comparator can produce
+   * the right answer.
+   */
+  const ctb9 = entries.filter((e) => e.operator === "CTB" && e.code === "9" && e.direction === "O");
+  assert.ok(ctb9.length >= 4, "expected CTB 9's published journeys");
+  const backwards = [...ctb9].reverse();
+  const hits = searchRoutes(backwards, "9", 12).filter((hit) => hit.entry.operator === "CTB");
+  const order = hits.map((hit) => hit.entry.variant ?? 0);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), `variants came back as ${order.join(",")}`);
+  assert.equal(order[0], 0, "the plain row is not first");
+});
+
+test("a plain row never carries a name that is about when the bus runs", () => {
+  /*
+   * "深夜班次，經渣甸山後以銅鑼灣為終站" is true of a late-night journey and false of CTB 11
+   * as a whole, and the default row stands for the whole day — there is no field on a Citybus
+   * arrival that says which of the operator's journeys a bus is on, so nothing can support the
+   * claim. Ten rows shipped with one because a 正常路線 and a 深夜班次 happened to publish the
+   * same stop sequence and the lookup kept the later name; the ordinary journey wins now, and
+   * an occasion name is never written onto the default row.
+   */
+  const OCCASION =
+    /晨早|早上|上午|下午|黃昏|傍晚|深夜|晚間|凌晨|繁忙|星期日|假日|假期|賽馬日|指定日子|特別交通安排|改路|臨時|上課日|星期一|星期二|星期三|星期四|星期五|星期六|通宵/;
+  const wrong = entries
+    .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description)
+    .filter((e) => OCCASION.test(e.description?.tc ?? "") || OCCASION.test(e.description?.en ?? ""))
+    .map((e) => `${e.code} ${e.direction}: ${e.description?.tc}`);
+  assert.deepEqual(wrong, [], "the default row stands for the whole day, not for one departure");
+});
+
+test("a default row named after a journey is named where it goes", () => {
+  // The nine that keep a label are all routeings or brands — 9's two, 93's estate, 980X's
+  // terminus, 490's… and the three sightseeing numbers.
+  const named = entries
+    .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description?.tc)
+    .map((e) => `${e.code}${e.direction}`)
+    .sort();
+  assert.deepEqual(named, ["93O", "980XI", "980XO", "9I", "9O", "H2I", "H3O", "H4O", "R8O"]);
 });
 
 /* ------------------------------------------------------------------ the language rule */

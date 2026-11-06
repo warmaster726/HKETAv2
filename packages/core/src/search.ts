@@ -479,7 +479,18 @@ export function searchRoutes(
     if (a.entry.direction !== b.entry.direction) return a.entry.direction.localeCompare(b.entry.direction);
     // Within one line, the ordinary service is listed before its special variants, so the
     // variant rows read as variations on the row above them rather than as other routes.
-    return (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1);
+    //
+    // Two operators say "variant" in two ways and both have to come after the plain row: KMB
+    // through `service_type`, Citybus through the `variant` number the build gives each extra
+    // journey. Comparing only the first put Citybus's alternates wherever the catalogue
+    // happened to append them — it sorted correctly only because the variant rows are appended
+    // in `variant` order *and* the sort is stable, which is a property of this V8, not of the
+    // code. CTB 9 outbound, whose plain row is one of the operator's own journeys, is the row
+    // that made it visible.
+    return (
+      (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1) ||
+      (a.entry.variant ?? 0) - (b.entry.variant ?? 0)
+    );
   });
 
   return hits.slice(0, limit);
