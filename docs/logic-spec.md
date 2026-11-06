@@ -109,16 +109,18 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    naming both, merged before the result limit is applied.
 3a. **A variant is a journey of its own.** Citybus's "Express" or a KMB short-working does not
    fold into the other company's plain row: it is the thing the rider searched for.
-3b. **One colour per plate, and it is the cycle's.** The route number's plate keeps the stop
-   screen's design: the company's tinted ground with the company's ink, one colour at a time. On a
-   joint number the colour is the company working it *now* — the next bus's company, or, once the
-   final bus has gone, the company of the last one (`joint.cycleOperator`, which reads the feed's
-   own "KMB Cycle" mark on the partner's rows). Two-tone plates were tried and rejected: the
-   number's characters had to change colour to stay legible on a split ground, and that is
-   uncomfortable to read. Which companies run the number stays a sentence — "KMB + Citybus" —
-   printed beside the plate, not a colour.
+3b. **One colour for the plate, both colours for its bottom line.** The number's plate keeps the
+   stop screen's design: one company's tinted ground with that company's ink, so the characters
+   never change colour to suit a two-tone ground. On a joint number that one colour is the company
+   working it *now* — the next bus's company, or, once the final bus has gone, the company of the
+   last one (`joint.cycleOperator`, which reads the feed's own "KMB Cycle" mark on the partner's
+   rows). That the number is run by two companies is the line along the plate's bottom edge, one
+   hard-edged segment per company in that company's colour (`ui.plateCompanies`, in a fixed order
+   so the same number never paints its segments the other way round). The plate is a glance: the
+   number's colour says whose bus is coming, the line says who else runs it. A number one company
+   runs has no line at all, and a minibus never gets a partner's segment.
 3c. **One line page, not one per company.** Opening a joint number gives one page: naming both
-   companies, with one direction switch and one stop list. The three sentences on it
+   companies, one direction switch, one stop list. The three sentences on it
    that speak for a *feed* — "lists no time beyond here", "publishes no stop list" — still name the
    one company whose data is behind the page, because that is all they know.
 4. **The row belongs to whoever runs the next bus** — the badge, the saved pin and the "departs
