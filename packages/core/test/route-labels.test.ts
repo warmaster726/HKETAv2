@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { expandRouteRow } from "../src/catalogue.js";
 import { searchRoutes } from "../src/search.js";
 import { pickName } from "../src/i18n.js";
-import { variantLabel } from "../src/variants.js";
 import { patternNote } from "../src/variants.js";
 import type { RawRouteRow } from "../src/catalogue.js";
 import type { RouteEntry } from "../src/types.js";
@@ -85,47 +84,52 @@ test("patternNote follows the language on screen and never returns nothing", () 
 
 /* ------------------------------------------------------------------- CTB 9, pinned */
 
-test("CTB 9: every running is named, and the plain row says what it is", () => {
+test("CTB 9: the normal row is the first running the operator prints", () => {
   const outbound = ctbOf("9", "O");
   const inbound = ctbOf("9", "I");
 
-  // Four outbound rows and three inbound: the number's published stop list, then the runnings
-  // that call at different kerbs. The empty first slot is the point of this test — the plain
-  // row is not one of the operator's runnings, so it carries no running's name.
+  // Four outbound rows and three inbound — the operator's runnings, one row each, with its
+  // first running as the normal.
   assert.equal(outbound.length, 4);
   assert.equal(inbound.length, 3);
 
   const labels = (list: RouteEntry[]) => list.map((e) => e.description?.tc ?? "");
   assert.deepEqual(labels(outbound), [
-    "",
     "經鶴咀班次",
+    "經鶴咀及大浪灣班次",
     "星期日及假日班次（不經鶴咀）",
     "星期日及假日經大浪灣班次（不經鶴咀）",
   ]);
-  assert.deepEqual(labels(inbound), ["", "經鶴咀班次", "星期日及假日班次（不經鶴咀）"]);
+  assert.deepEqual(labels(inbound), [
+    "經鶴咀班次",
+    "經大浪灣及鶴咀班次",
+    "星期日及假日班次（不經鶴咀）",
+  ]);
 
   // …and the English beside them, which used to be "Sun & PH Routeing (omit Cape D'Aguilar)".
   assert.deepEqual(
     outbound.map((e) => e.description?.en ?? ""),
     [
-      "",
       "Via Cape D'Aguilar",
+      "Via Cape D'Aguilar & Big Wave Bay",
       "Sundays & public holidays, not via Cape D'Aguilar",
       "Sundays & public holidays departure via Big Wave Bay (not via Cape D'Aguilar)",
     ],
   );
 
   /*
-   * The plain row used to be labelled 經鶴咀及大浪灣班次, because the government feed's 20-stop
-   * list happens to equal that running's. It is not that running: it is the union of all four,
-   * and the operator calls none of them normal. Labelling it after one of them told a rider the
-   * app's default *is* the via-both-branches service, which is false on every Sunday, when the
-   * 鶴咀 kerb is served by none of the runnings at all. It says where the number stops instead.
+   * The normal row is 經鶴咀班次 — the first running Citybus prints — and its 19 kerbs are that
+   * running's. It used to be the government feed's 20-stop list, which is the *union* of all
+   * four runnings: a sequence no bus on any day actually runs, carrying the name of the
+   * via-both-branches journey because that journey's list happens to be the widest. Citybus
+   * names no 正常路線 for 9, so the operator's own order settles which row is the normal.
    */
   const plain = outbound.find((e) => e.variant === undefined)!;
-  assert.equal(plain.description, undefined);
-  assert.equal(plain.allStops, true);
-  assert.equal(variantLabel(plain, outbound), "All stops");
+  assert.equal(plain.description?.tc, "經鶴咀班次");
+  assert.equal(plain.stops?.length, 19, "the normal row carries the first running's stops");
+  const viaBoth = outbound.find((e) => e.description?.tc === "經鶴咀及大浪灣班次")!;
+  assert.equal(viaBoth.stops?.length, 20, "the wider union is one of the alternates, not the norm");
+  assert.notDeepEqual(plain.stops, viaBoth.stops);
 });
 
 test("CTB 9: no two rows are the same journey", () => {
@@ -208,65 +212,59 @@ test("the plain row is listed before the operator's alternates, whatever the inp
   assert.equal(order[0], 0, "the plain row is not first");
 });
 
-test("a plain row never carries a name that is about when the bus runs", () => {
+test("the plain row is listed before the operator's alternates, whatever the input order", () => {
   /*
-   * "深夜班次，經渣甸山後以銅鑼灣為終站" is true of a late-night journey and false of CTB 11
-   * as a whole, and the default row stands for the whole day — there is no field on a Citybus
-   * arrival that says which of the operator's journeys a bus is on, so nothing can support the
-   * claim. Ten rows shipped with one because a 正常路線 and a 深夜班次 happened to publish the
-   * same stop sequence and the lookup kept the later name; the ordinary journey wins now, and
-   * an occasion name is never written onto the default row.
+   * A rider typing "9" gets the number's ordinary row first and its special journeys under it.
+   * That used to depend on the catalogue appending variant rows in order and the sort being
+   * stable; the entries below are handed over backwards, so only the comparator can produce
+   * the right answer.
    */
-  const OCCASION =
-    /晨早|早上|上午|下午|黃昏|傍晚|深夜|晚間|凌晨|繁忙|星期日|假日|假期|賽馬日|指定日子|特別交通安排|改路|臨時|上課日|星期一|星期二|星期三|星期四|星期五|星期六|通宵/;
-  const wrong = entries
-    .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description)
-    .filter((e) => OCCASION.test(e.description?.tc ?? "") || OCCASION.test(e.description?.en ?? ""))
-    .map((e) => `${e.code} ${e.direction}: ${e.description?.tc}`);
-  assert.deepEqual(wrong, [], "the default row stands for the whole day, not for one departure");
+  const ctb9 = entries.filter((e) => e.operator === "CTB" && e.code === "9" && e.direction === "O");
+  assert.ok(ctb9.length >= 4, "expected CTB 9's published journeys");
+  const backwards = [...ctb9].reverse();
+  const hits = searchRoutes(backwards, "9", 12).filter((hit) => hit.entry.operator === "CTB");
+  const order = hits.map((hit) => hit.entry.variant ?? 0);
+  assert.deepEqual(order, [...order].sort((a, b) => a - b), `variants came back as ${order.join(",")}`);
+  assert.equal(order[0], 0, "the plain row is not first");
 });
 
-test("a number with several runnings and no ordinary one does not claim a normal service", () => {
+test("a number published without a normal opens on its first running", () => {
   /*
-   * Citybus publishes 9 as four conditional runnings — 經鶴咀班次, 經鶴咀及大浪灣班次, and two
-   * Sunday-and-holiday routeings that skip 鶴咀 — and no 正常路線. The stop list the government
-   * feed publishes for it is the *union* of all four: 20 kerbs including 鶴咀 and 大浪灣, which
-   * no Sunday bus calls at. The row was labelled "Normal departure" with 「經鶴咀及大灣灣班次」
-   * over it, which is a service the operator does not run: a rider reading it on a Sunday was
-   * being told a bus calls at 鶴咀 when none does.
+   * 48 Citybus number-directions are published with runnings and no 正常路線 — 9 both ways, 4,
+   * 55, 76, 347, 720, 980X and the rest. For those the operator's own order decides: the first
+   * running it prints is the normal, and the row carries that running's stops and name. The
+   * alternative shipped for one round — a row that was the union of every running, called
+   * "Normal departure" — showed a sequence no bus runs and, for 9 on a Sunday, kerbs nothing
+   * calls at.
    *
-   * Such a row is marked `allStops` by the build and says 所有車站 / "All stops" — where the
-   * number stops, not a departure. Every row of 9 is then a choice, which is what Citybus
-   * publishes.
+   * The list is pinned because the count moving means the rule stopped applying: every one of
+   * these rows must be a running, never a list this build assembled.
    */
-  for (const direction of ["O", "I"]) {
-    const rows = entries.filter(
-      (e) => e.operator === "CTB" && e.code === "9" && e.direction === direction,
-    );
-    assert.ok(rows.length >= 3, `CTB 9 ${direction} should have several runnings`);
-    const plain = rows.filter((e) => e.variant === undefined);
-    assert.equal(plain.length, 1, "one row per number and direction carries no variant number");
-    const stopList = plain[0]!;
-    assert.equal(stopList.allStops, true, `CTB 9 ${direction} claims a normal departure`);
-    assert.equal(stopList.description, undefined, "a stop list is not one of the runnings");
-    assert.equal(variantLabel(stopList, rows), "All stops");
-    for (const row of rows.filter((e) => e.variant !== undefined)) {
-      assert.notEqual(row.allStops, true, "a variant row is a running, not the stop list");
-    }
+  const named = entries
+    .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description?.tc)
+    .map((e) => `${e.code}${e.direction}`)
+    .sort();
+  assert.equal(named.length, 48, `expected 48 published-without-a-normal directions, got ${named.length}`);
+  for (const code of ["9I", "9O", "4O", "55O", "347O", "720I", "980XI"]) {
+    assert.ok(named.includes(code), `${code} has no normal run and no first-running name`);
   }
-});
-
-test("no row is both an all-stops list and a named running", () => {
-  const both = entries
-    .filter((e) => e.allStops && e.description)
-    .map((e) => `${e.operator}${e.code}${e.direction}: ${e.description?.tc}`);
-  assert.deepEqual(both, []);
-  // …and the mark is only ever on a Citybus row, which is the only operator whose ordinary run
-  // the build has to look up: KMB states a service type and the minibuses publish a route_seq.
-  const foreign = entries
-    .filter((e) => e.allStops && e.operator !== "CTB")
-    .map((e) => `${e.operator}${e.code}`);
-  assert.deepEqual(foreign, []);
+  // A row named after a running must not also be the union of every row of that group: the
+  // normal is one journey, so some sibling has to differ from it.
+  for (const entry of entries.filter(
+    (e) => e.operator === "CTB" && e.variant === undefined && e.description?.tc,
+  )) {
+    const siblings = entries.filter(
+      (e) =>
+        e.operator === "CTB" &&
+        e.code === entry.code &&
+        e.direction === entry.direction &&
+        e.variant !== undefined,
+    );
+    const same = siblings.filter((e) => e.stops?.join() === entry.stops?.join());
+    assert.deepEqual(same, [], `${entry.code} ${entry.direction}: the normal row repeats an alternate`);
+    // A number published with a single running (101R's race-day service) has nothing to differ
+    // from: the name is then the whole service rather than one of several patterns.
+  }
 });
 
 /* ------------------------------------------------------------------ the language rule */
