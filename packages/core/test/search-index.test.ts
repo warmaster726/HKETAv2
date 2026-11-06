@@ -88,6 +88,112 @@ test("a bare number sorts before the same number with a suffix", () => {
   assert.deepEqual(order, ["102", "102P", "102X"]);
 });
 
+/* ------------------------------------------------------- two companies, one row */
+
+/*
+ * The list screen is where a rider meets a cross-harbour number first, and a joint route used
+ * to appear twice there — "104 · KMB" and "104 · Citybus" — as if they were two routes. They
+ * are one route run by two companies, so the row carries both names and the search returns one
+ * hit per journey.
+ */
+
+const jointRow = (
+  code: string,
+  operator: RouteEntry["operator"],
+  origin: string,
+  destination: string,
+  over: Partial<RouteEntry> = {},
+): RouteEntry => ({
+  ...route(code, operator, destination),
+  origin: { en: origin, tc: origin, sc: null },
+  destination: { en: destination, tc: destination, sc: null },
+  ...over,
+});
+
+test("a jointly operated route is one search row naming both companies", () => {
+  const catalogue = [
+    jointRow("104", "KMB", "Kennedy Town", "Sham Shui Po"),
+    jointRow("104", "CTB", "Kennedy Town", "Sham Shui Po"),
+    jointRow("104", "KMB", "Sham Shui Po", "Kennedy Town"),
+    jointRow("104", "CTB", "Sham Shui Po", "Kennedy Town"),
+  ];
+  const hits = searchRoutes(catalogue, "104", 12);
+
+  assert.equal(hits.length, 2, "one row per journey, not per company");
+  for (const hit of hits) {
+    assert.deepEqual(hit.operators, ["KMB", "CTB"]);
+  }
+  // Each direction keeps its own row: the terminus is what tells them apart.
+  assert.deepEqual(
+    hits.map((hit) => hit.entry.destination.en).sort(),
+    ["Kennedy Town", "Sham Shui Po"],
+  );
+});
+
+test("the two companies number their bounds independently, so the terminus pairs them", () => {
+  // KMB's "outbound" 104 and Citybus's "inbound" 104 are the same physical journey. Pairing on
+  // the direction letter instead would join one direction with the other.
+  const catalogue = [
+    jointRow("104", "KMB", "Kennedy Town", "Sham Shui Po", { direction: "O" }),
+    jointRow("104", "CTB", "Kennedy Town", "Sham Shui Po", { direction: "I" }),
+    jointRow("104", "CTB", "Sham Shui Po", "Kennedy Town", { direction: "O" }),
+  ];
+  const hits = searchRoutes(catalogue, "104", 12);
+  assert.equal(hits.length, 2);
+  const towards = hits.find((hit) => hit.entry.destination.en === "Sham Shui Po");
+  assert.deepEqual(towards?.operators, ["KMB", "CTB"]);
+  const back = hits.find((hit) => hit.entry.destination.en === "Kennedy Town");
+  assert.deepEqual(back?.operators, ["CTB"], "no KMB row runs that way in this fixture");
+});
+
+test("a different number with the same terminus stays its own row", () => {
+  const catalogue = [
+    jointRow("102", "KMB", "Kennedy Town", "Sham Shui Po"),
+    jointRow("102X", "CTB", "Kennedy Town", "Sham Shui Po"),
+  ];
+  const hits = searchRoutes(catalogue, "102", 12);
+  assert.deepEqual(
+    hits.map((hit) => hit.entry.code).sort(),
+    ["102", "102X"],
+    "102 and 102X are two routes that happen to end in the same place",
+  );
+});
+
+test("a numbered pattern is a journey of its own and is never folded into the plain row", () => {
+  // Citybus's "Express" is what the rider opened the search for; merging it into KMB's plain
+  // 307 would hide the difference.
+  const catalogue = [
+    jointRow("307", "KMB", "Central (Ferry Piers)", "Tai Po Central"),
+    jointRow("307", "CTB", "Central (Ferry Piers)", "Tai Po Central", {
+      variant: 1,
+      description: { en: "Express", tc: "特快", sc: null },
+    }),
+  ];
+  const hits = searchRoutes(catalogue, "307", 12);
+  assert.equal(hits.length, 2);
+  assert.deepEqual(hits.map((hit) => hit.operators).sort(), [["CTB"], ["KMB"]]);
+});
+
+test("a service type is a journey of its own too", () => {
+  const catalogue = [
+    jointRow("104", "KMB", "Kennedy Town", "Sham Shui Po"),
+    jointRow("104", "KMB", "Kennedy Town", "Sham Shui Po", { serviceType: 2 }),
+    jointRow("104", "CTB", "Kennedy Town", "Sham Shui Po"),
+  ];
+  const hits = searchRoutes(catalogue, "104", 12);
+  assert.equal(hits.length, 2, "the short-working keeps its row; the two plain rows are one");
+  assert.equal(hits.filter((hit) => hit.operators.length === 2).length, 1);
+});
+
+test("a minibus is never paired with a bus of the same number", () => {
+  const catalogue = [
+    jointRow("69", "CTB", "Central", "Quarry Bay"),
+    jointRow("69", "GMB", "Central", "Quarry Bay", { routeId: 2000410, routeSeq: 1 }),
+  ];
+  const hits = searchRoutes(catalogue, "69", 12);
+  assert.equal(hits.length, 2, "one number, two different services");
+});
+
 test("searching by destination still ranks below a code match", () => {
   const catalogue = [route("5", "KMB", "Tsim Sha Tsui"), route("T1", "KMB", "Airport")];
   const hits = searchRoutes(catalogue, "t", 12);

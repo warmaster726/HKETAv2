@@ -16,11 +16,12 @@ import { fileURLToPath } from "node:url";
 import { expandRouteRow } from "../src/catalogue.js";
 import {
   alternateIndex,
-  alternatesServing,
   entryKey,
   isCurrentEntry,
   isSpecialVariant,
+  patternKey,
   routeVariants,
+  uniqueStopsOf,
   variantLabel,
 } from "../src/variants.js";
 import type { RouteEntry } from "../src/types.js";
@@ -319,13 +320,14 @@ test("a variant carries a fare, and its stops are priced", { skip }, () => {
 });
 
 
-test("an alternate is known at every kerb it calls at, not only the ones it owns", { skip }, () => {
+test("a kerb the ordinary service also serves claims nothing", { skip }, () => {
   /*
-   * The kerb that identifies a pattern is also the kerb only that pattern serves — so the stops
-   * a rider is most likely to be standing at, the ones the alternate shares with the ordinary
-   * service, were the ones the app said nothing about. The catalogue carries the alternate's
-   * whole sequence (`stops`), so the answer exists; what it cannot say is which *departure* is
-   * the alternate. This test pins the wider answer without letting it claim the narrower one.
+   * This used to answer for the whole line at such a kerb — "the alternate calls here too" — and
+   * the label landed under the countdown, where it reads as a claim about the next bus. It is
+   * not one: Citybus's `seq` numbers the *ordinary* pattern's stop list (verified against the
+   * live feed, where the only sequences a kerb ever reports are its two positions in that list),
+   * so nothing in the data can pick a variant bus out of a shared kerb. The rule is the strict
+   * one — a kerb answers only when it belongs to one pattern — and a shared kerb says nothing.
    */
   const entries = all.filter((row) => row.o === "CTB").map(entry);
   const alternate = all.find(
@@ -337,23 +339,64 @@ test("an alternate is known at every kerb it calls at, not only the ones it owns
   );
   assert.ok(alternate, "expected a Citybus alternate with both stop lists");
   const line = { operator: "CTB", route: alternate.code, direction: alternate.dir };
-  const serving = alternatesServing(entries);
   const exclusive = alternateIndex(entries);
 
   const shared = alternate.stops!.find((id) => !alternate.onlyStops!.includes(id));
   assert.ok(shared, "expected the alternate to call somewhere the ordinary service also calls");
-  assert.ok(
-    serving(line, shared).some((found) => found.entry.variant === alternate.v),
-    `the alternate of ${alternate.code} does not call at its own stop ${shared}`,
-  );
-  // The kerb still cannot name a departure there: the exclusive question stays unanswered.
   assert.equal(exclusive(line, shared), null, "a shared kerb must not be claimed as the pattern");
 
-  // Where only the pattern calls, both answers agree.
+  // Where only the pattern calls, the kerb names it — and every bus there is that pattern.
   const owned = alternate.onlyStops![0]!;
-  assert.ok(serving(line, owned).some((found) => found.entry.variant === alternate.v));
   assert.equal(exclusive(line, owned)?.entry.variant, alternate.v);
+});
 
-  // KMB publishes no per-pattern stop lists, so this index never speaks for it.
-  assert.deepEqual(serving({ operator: "KMB", route: "104", direction: "O" }, owned), []);
+/* --------------------------------------------------------- which patterns are out -- */
+
+/*
+ * Whether a pattern is running today is a route-level question, and Citybus has no route-level
+ * endpoint. It does publish a stop list per pattern, though, so a stop only one pattern calls at
+ * answers it: a prediction there is a bus of that pattern. These tests are about choosing the
+ * stops to ask about — asking a shared one would answer for the ordinary service and say
+ * "running" about a pattern that is not out.
+ */
+
+const citybusRow = (over: Partial<RouteEntry> & Pick<RouteEntry, "code">): RouteEntry => ({
+  operator: "CTB",
+  direction: "O",
+  origin: { en: "Central (Ferry Piers)", tc: "中環碼頭", sc: null },
+  destination: { en: "Ap Lei Chau Estate", tc: "鴨脷洲邨", sc: null },
+  ...over,
+});
+
+test("a pattern's own stops are the ones no sibling calls at", () => {
+  const plain = citybusRow({ code: "91", stops: ["A", "B", "C"] });
+  const variant = citybusRow({ code: "91", variant: 1, stops: ["A", "EXTRA", "C"] });
+  assert.deepEqual(uniqueStopsOf(variant, [plain, variant]), ["EXTRA"]);
+  assert.deepEqual(uniqueStopsOf(plain, [plain, variant]), ["B"]);
+});
+
+test("a pattern that shares every stop has nothing to ask about", () => {
+  // Nothing distinguishes it from the ordinary service at stop level, so no probe can answer:
+  // the screen says nothing rather than reading the ordinary bus as this pattern.
+  const plain = citybusRow({ code: "91", stops: ["A", "B"] });
+  const variant = citybusRow({ code: "91", variant: 2, stops: ["A", "B"] });
+  assert.deepEqual(uniqueStopsOf(variant, [plain, variant]), []);
+});
+
+test("the probe asks about the ends of a detour, not its middle", () => {
+  const plain = citybusRow({ code: "6", stops: ["A", "Z"] });
+  const variant = citybusRow({ code: "6", variant: 1, stops: ["A", "P", "Q", "R", "Z"] });
+  assert.deepEqual(
+    uniqueStopsOf(variant, [plain, variant]),
+    ["P", "R"],
+    "two stops, one early in the detour and one late",
+  );
+  assert.deepEqual(uniqueStopsOf(variant, [plain, variant], 3), ["P", "Q", "R"]);
+});
+
+test("KMB's service type and Citybus's variant are one number, and the plain row is none", () => {
+  assert.equal(patternKey(citybusRow({ code: "91" })), null);
+  assert.equal(patternKey(citybusRow({ code: "91", variant: 2 })), 2);
+  assert.equal(patternKey(citybusRow({ code: "5", serviceType: 3 })), 3);
+  assert.equal(patternKey(citybusRow({ code: "5", serviceType: 1 })), null);
 });

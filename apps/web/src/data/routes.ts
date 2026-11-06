@@ -1,6 +1,8 @@
 import {
   assembleRouteRows,
   runningServiceTypes,
+  patternKey,
+  uniqueStopsOf,
   ctbUrls,
   gmbUrls,
   kmbUrls,
@@ -104,6 +106,107 @@ interface RouteTimeline {
 }
 
 /**
+ * Which patterns of a number have a bus on the road right now.
+ *
+ * This is a route-level question and the two operators answer it in different currencies. KMB
+ * publishes `service_type` on every arrival, so one call per type settles it. Citybus publishes
+ * no such thing — but it does serve a stop list per pattern, so a *stop only one pattern calls
+ * at* answers just as firmly: a prediction there is a bus of that pattern, and no prediction
+ * there is the closest thing to proof it is not running.
+ *
+ * `standard` is three-valued for that reason. `true` and `false` are answers; `null` means the
+ * ordinary pattern shares all of its stops with the alternates, so nothing was asked on its
+ * behalf and the screen must not claim either way.
+ */
+export interface RunningPatterns {
+  /** Is the plain all-day service out? `null` when the feeds cannot say. */
+  standard: boolean | null;
+  /** The `variant` numbers of the alternates that are out, in catalogue order. */
+  specials: number[];
+}
+
+export async function fetchRunningPatterns(
+  entry: RouteEntry,
+  siblings: readonly RouteEntry[],
+  signal?: AbortSignal,
+): Promise<RunningPatterns> {
+  const ordinary = siblings.find((row) => row.variant === undefined);
+  const alternates = siblings.filter((row) => row.variant !== undefined);
+  if (entry.operator === "KMB" || entry.operator === "LWB") {
+    const types = [...new Set(siblings.map((row) => row.serviceType ?? 1))];
+    const answers = await Promise.all(
+      types.map(async (type) => {
+        try {
+          const payload = await getJson(kmbUrls.routeEta(entry.code, type), signal);
+          return parseKmbRouteEta(payload);
+        } catch {
+          return [];
+        }
+      }),
+    );
+    const running = runningServiceTypes(answers.flat(), entry.direction);
+    return {
+      standard: running.includes(1),
+      specials: alternates
+        .filter((row) => running.includes(row.serviceType ?? 1))
+        .map((row) => patternKey(row))
+        .filter((key): key is number => key !== null),
+    };
+  }
+
+  if (entry.operator !== "CTB") return { standard: null, specials: [] };
+
+  /*
+   * The probe costs one request per stop, so it is asked only for patterns with stops of their
+   * own, and only for the ends of that run (see `uniqueStopsOf`). A pattern with no stop of its
+   * own gets no answer at all rather than a guess.
+   */
+  const answers = await Promise.all(
+    siblings.map(async (row) => {
+      const stops = uniqueStopsOf(row, siblings);
+      if (stops.length === 0) return { row, answer: null as boolean | null };
+      const seen = await Promise.all(
+        stops.map(async (stopId) => {
+          try {
+            const payload = await getJson<{ data?: unknown[] }>(
+              `${relayBase()}/api/stop-eta?stop=${stopId}&routes=${encodeURIComponent(row.code)}`,
+              signal,
+            );
+            const arrivals = parseCtbStopEta(
+              {
+                type: "ETA",
+                version: "2.0",
+                generated_timestamp: new Date().toISOString(),
+                data: payload.data ?? [],
+              },
+              stopId,
+              row.code,
+            );
+            return arrivals.some((a) => a.service.kind === "ctb" && a.service.route === row.code && Boolean(a.etaIso));
+          } catch {
+            return null;
+          }
+        }),
+      );
+      // One stop without an answer is not a "no": any stop that says yes settles it, and only a
+      // clean sweep of noes says the pattern is not out.
+      const answer = seen.includes(true) ? true : seen.includes(null) ? null : false;
+      return { row, answer };
+    }),
+  );
+
+  const of = (row: RouteEntry | undefined) =>
+    row ? (answers.find((found) => found.row === row)?.answer ?? null) : null;
+  return {
+    standard: of(ordinary),
+    specials: alternates
+      .filter((row) => of(row) === true)
+      .map((row) => patternKey(row))
+      .filter((key): key is number => key !== null),
+  };
+}
+
+/**
  * The prediction lists for every stop on a route — the raw material for following one bus.
  *
  * Cost differs by operator and it drives the whole design:
@@ -119,34 +222,6 @@ interface RouteTimeline {
  * A stop that fails is left out rather than failing the whole trace: the reachable stops are
  * still worth showing.
  */
-/**
- * Which of a number's service variants actually have a bus on the road right now.
- *
- * A stop can only answer for its own kerb, and only for the next twenty minutes; whether the
- * special variant is running at all is a route-level question, and KMB answers it in one
- * call per service type. Answers come back empty rather than throwing: a variant with no
- * buses and a variant the operator did not answer for are both "nothing to report", and the
- * screen says nothing rather than guessing which it was.
- */
-export async function fetchRunningVariants(
-  entry: RouteEntry,
-  serviceTypes: readonly number[],
-  signal?: AbortSignal,
-): Promise<number[]> {
-  if (entry.operator !== "KMB" && entry.operator !== "LWB") return [];
-  const answers = await Promise.all(
-    serviceTypes.map(async (type) => {
-      try {
-        const payload = await getJson(kmbUrls.routeEta(entry.code, type), signal);
-        return parseKmbRouteEta(payload);
-      } catch {
-        return [];
-      }
-    }),
-  );
-  return runningServiceTypes(answers.flat(), entry.direction);
-}
-
 export async function fetchRouteTimeline(
   entry: RouteEntry,
   rows: readonly RouteStopRow[],

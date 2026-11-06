@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   alternateIndex,
-  alternatesServing,
   serviceBoardingFare,
   type Arrival,
   type Operator,
@@ -30,7 +29,6 @@ import {
   LiveSignal,
   money,
   pickName,
-  MarkPill,
   MarkPills,
   lineOperatorName,
   OperatorBadge,
@@ -103,12 +101,6 @@ export function StopDetailView({
    * because "not loaded" and "this kerb says nothing" must not look the same on screen.
    */
   const alternateAt = useMemo(() => alternateIndex(routes), [routes]);
-  /*
-   * The alternates that *call* here, which is a wider question than the one above: a stop in
-   * the middle of an alternate's route is shared with the ordinary service, so no departure can
-   * be named — but the alternate does stop here, and the row says so.
-   */
-  const servingAt = useMemo(() => alternatesServing(routes), [routes]);
   const alternateOf = useCallback(
     (line: LineGroup): StopAlternate | null =>
       alternateAt(
@@ -121,19 +113,6 @@ export function StopDetailView({
       ),
     [alternateAt],
   );
-  const servingOf = useCallback(
-    (line: LineGroup): StopAlternate[] =>
-      servingAt(
-        {
-          operator: line.service.operator,
-          route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
-          direction: "direction" in line.service ? line.service.direction : undefined,
-        },
-        line.stop.stopId,
-      ),
-    [servingAt],
-  );
-
   const toggle = useCallback((key: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -216,7 +195,6 @@ export function StopDetailView({
                 onToggle={() => toggle(line.key)}
                 pinned={hasPin(pinIdFor(line))}
                 alternate={alternateOf(line)}
-                serving={servingOf(line)}
                 onPin={() => onTogglePin(line)}
                 onTraceDeparture={onTraceDeparture}
               />
@@ -237,7 +215,6 @@ function LineRow({
   onToggle,
   pinned,
   alternate,
-  serving,
   onPin,
   onTraceDeparture,
 }: {
@@ -248,8 +225,6 @@ function LineRow({
   pinned: boolean;
   /** Set when this kerb is called at by one Citybus pattern only. */
   alternate: StopAlternate | null;
-  /** Every alternate of this number that calls here, named by the kerb or not. */
-  serving: readonly StopAlternate[];
   onPin: () => void;
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
@@ -277,7 +252,7 @@ function LineRow({
    * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
    * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  const marks = lineMarks(line, { alternate, serving, lang });
+  const marks = lineMarks(line, { alternate, lang });
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: Arrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
@@ -285,8 +260,17 @@ function LineRow({
     return index >= 0 ? (marks.departures[index] ?? []) : [];
   };
   const nextMarks = marksOf(first);
-  /** The marks of the line that no departure carries (see `unclaimedMarks`). */
+  /** The marks the line owns and no departure can (see `unclaimedMarks`). */
   const unclaimed = unclaimedMarks(marks);
+  /**
+   * What the closed row prints.
+   *
+   * A bus has been predicted, so its own marks are the whole answer: a pattern the line can run
+   * but this bus does not belong to is not this bus's business, and printing it under a
+   * countdown reads as a claim about that bus. With nothing predicted there is no bus to speak
+   * for, and then the line's own marks are what the row has to say.
+   */
+  const rowMarks = first !== null ? nextMarks : unclaimed;
   const joint = line.operators.length > 1;
   const fare = serviceBoardingFare(
     stopFareBook(),
@@ -397,9 +381,9 @@ function LineRow({
               column can wrap it, rather than in the countdown's ~100 px. One pill here; the
               opened list prints every mark of every departure in full.
             */}
-            {!expanded && nextMarks.length > 0 && (
+            {!expanded && rowMarks.length > 0 && (
               <div className="mt-1">
-                <MarkPill mark={nextMarks[0]!} />
+                <MarkPills marks={rowMarks} />
               </div>
             )}
           </div>

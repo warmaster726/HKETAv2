@@ -77,8 +77,6 @@ export interface MarkableLine {
 export interface MarkSources {
   /** The Citybus pattern this kerb belongs to, when the catalogue can name it. */
   alternate?: StopAlternate | null;
-  /** Citybus patterns of this number that *call* here without the kerb naming them. */
-  serving?: readonly StopAlternate[];
   lang?: Lang;
 }
 
@@ -102,16 +100,15 @@ export interface LineMarks {
  */
 export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMarks {
   const lang = sources.lang ?? "en";
-  const patterns = patternMarks(line.service, sources, lang);
   /*
-   * A kerb that only one pattern of the number calls at names every bus standing there, so the
-   * mark rides on the departures. A kerb two patterns share names no single bus — the app knows
-   * both call here and cannot tell which is coming — so the marks stay on the row and each
-   * departure carries only what is true of that bus. Printing both patterns on all three
-   * departures said the same thing three times.
+   * The kerb is the only evidence there is. A Citybus kerb that belongs to one pattern names
+   * that pattern for every bus standing there — the whole line is that pattern here, which is
+   * why the label rides on the departures and not above them. Anywhere else the row says
+   * nothing: the feed's `seq` numbers the ordinary pattern's stop list, so it cannot pick a
+   * variant bus out of a shared kerb, and a violet label that might be the all-day service is
+   * worse than no label.
    */
-  const naming = sources.alternate ? patterns : [];
-  const calling = sources.alternate ? [] : patterns;
+  const naming = sources.alternate ? [patternMarkOf(sources.alternate, lang)] : [];
   const own = serviceMark(line.service, line.description, lang);
 
   const departures = line.arrivals.map((arrival) => {
@@ -123,7 +120,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     return unique(marks);
   });
 
-  return { departures, row: unique([...naming, ...calling, ...(own ? [own] : [])]) };
+  return { departures, row: unique([...naming, ...(own ? [own] : [])]) };
 }
 
 /**
@@ -177,24 +174,9 @@ export function entryMarks(
 
 /* ------------------------------------------------------------------ attributes -- */
 
-/**
- * The Citybus patterns this row is — at most one when the kerb identifies it, and every
- * alternate that calls here otherwise.
- */
-function patternMarks(
-  service: ServiceRef,
-  sources: MarkSources,
-  lang: Lang,
-): LineMark[] {
-  if (service.kind !== "ctb") return [];
-  const entries = sources.alternate
-    ? [sources.alternate]
-    : (sources.serving ?? []).filter((entry) => isSpecialVariant(entry.entry));
-  return entries.map((entry) => ({
-    reason: "pattern" as const,
-    text: patternName(entry, lang),
-    special: true,
-  }));
+/** One pattern's mark: its own words, under the pattern attribute. */
+function patternMarkOf(entry: StopAlternate, lang: Lang): LineMark {
+  return { reason: "pattern", text: patternName(entry, lang), special: true };
 }
 
 /**

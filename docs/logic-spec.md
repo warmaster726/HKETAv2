@@ -97,11 +97,18 @@ and Citybus together. To a rider that is **one** line: a 104 is a 104 whoever's 
 Two rows both reading "104" at the same minute is the bug this rule exists to prevent.
 (`joint.pairsJointly`, `joint.jointGroups`, `joint.isJointGroup`)
 
-1. **The pair needs the same number and the same bound.** Otherwise a bus going the other way
-   lands on the rider's row.
+1. **The pair needs the same number and the same place at one end.** The terminus is the only
+   fact the two companies share: they number their bounds independently (KMB's outbound 102 runs
+   to Mei Foo, Citybus's to Shau Kei Wan), so comparing the direction letter joins one direction
+   with the other. Same number, either end the same place. (`search.pairsJointly`)
 2. **Only franchised buses pair.** A green minibus carrying the same number is a different
    service run by a different company; pairing it invents a through service.
 3. **One row, both names on it**, and each departure keeps the operator that actually runs it.
+   The search list is where this is most visible: two rows reading "104 · KMB" and "104 ·
+   Citybus" were never two routes. `searchRoutes` returns one hit per journey with `operators`
+   naming both, merged before the result limit is applied.
+3a. **A variant is a journey of its own.** Citybus's "Express" or a KMB short-working does not
+   fold into the other company's plain row: it is the thing the rider searched for.
 4. **The row belongs to whoever runs the next bus** — the badge, the saved pin and the "departs
    in" follow the bus the rider can actually catch, not whoever sorted first.
 5. **The joint-route table is data, and it is the caller's.** The package ships no list of its
@@ -163,16 +170,23 @@ A stop is a list of times, and a heading above them says the wrong thing about t
 three rows down. So the marks belong to departures: the next bus's label sits inside its own row,
 under the destination, and each later row in the opened panel carries its own.
 
-Three cases the feed forces:
+Two cases the feeds force:
 
 1. **The whole line is the exception** — a minibus run the operator named for the route, a Citybus
-   kerb only one pattern calls at. Every departure carries the mark, because every departure is
-   that run.
-2. **The feed cannot say which departure it is** — two Citybus patterns sharing one kerb. No bus
-   can be labelled without a guess, so the marks stay on the row and the opened panel prints them
-   once; each departure carries only what is true of that bus.
-3. **There is nothing predicted at all** — a saved line, a kerb before the next bus. The row shows
+   kerb only one pattern calls at. Every departure carries the mark, because every departure at
+   that kerb is that run.
+2. **There is nothing predicted at all** — a saved line, a kerb before the next bus. The row shows
    what it is, so the label does not wait for an arrival.
+
+A closed row prints the marks of the bus it is counting down to. When nothing is predicted there is
+no bus to speak for, and then it prints the line's own.
+
+**What is deliberately not marked.** A kerb the ordinary service also calls at is not evidence:
+Citybus's ETA `seq` numbers the *ordinary* pattern's stop list (the only sequences such a kerb ever
+reports are its two positions in that list), so it cannot pick a variant bus out of a shared kerb.
+A violet pill that might be the all-day service is worse than none, which is the same rule KMB's
+side settled for remarks. The consequence is accepted: 351 of the 5,446 kerb instances on Citybus
+alternates are a pattern's own.
 
 ### 5.3 The rules, in the order they apply
 
@@ -197,15 +211,12 @@ Three cases the feed forces:
 5. **The words are the operator's.** Where the operator named the pattern, that name is the
    label; where it named nothing, the plain wording. A shouted remark is de-shouted and nothing
    else about it is rewritten.
-5a. **An alternate that merely calls here is still marked.** Only a kerb no other pattern
-   serves can *name* a pattern, and that is the kerb a rider of the ordinary service never
-   stands at. Everywhere else on the alternate's own road the ordinary bus calls too, so no
-   single departure can be picked out — but the alternate does stop here, and a row that said
-   nothing hid a bus the rider can board. The catalogue publishes each pattern's full sequence
-   (`stops`), so the line is marked at every kerb the alternate calls at
-   (`variants.alternatesServing`), each pattern named once. The **departures** at a shared kerb
-   carry the pattern's mark without claiming it belongs to one bus in particular; where the feed
-   identifies a departure itself (KMB's `service_type`) that departure's row carries its own.
+5a. **Only a kerb can name a pattern, and only when it belongs to that pattern alone.** The
+   build works out, per number and direction, the stops only one pattern calls at
+   (`onlyStops`); a bus of that number standing at one of them can only be that pattern, so
+   every departure there carries its name (`variants.alternateIndex`). Everywhere else the row
+   says nothing about patterns — see §5.2. KMB does not need this: its feed states a departure's
+   `service_type` outright, and the departure carries its own mark.
 6. **One attribute, one pill.** Two sources saying the same thing (a kerb naming a pattern the
    feed also remarks on) print one label, deduped by attribute and words.
 
@@ -229,6 +240,21 @@ The department publishes a green minibus route under one of three regions — �
 publish a route “69”. Wherever the app names the operator of a minibus it names the region
 instead of the bare word “Minibus”: the stop view, the saved board, the line page, the search
 results. (`ui.operatorName`, `ui.regionName`, `stopIndex.gmbRegionOf`)
+
+### 5.5a Which pattern is on the road now
+
+The line view says so in one sentence, and names the pattern rather than counting it: "Running
+now: From Stanley Prison." is a timetable line to look up, "one special variant" is not.
+
+The two operators answer in different currencies, and one of them not at all:
+
+* **KMB / LWB** — one `route-eta` call per service type settles it, and the answer is exact.
+* **Citybus** — no route-level endpoint. What it does publish is a stop list per pattern, so a
+  stop only one pattern calls at answers instead: a prediction there is a bus of that pattern
+  (`variants.uniqueStopsOf`, probed at both ends of the pattern's own run).
+* **The ordinary service is three-valued.** `null` — not "no" — when every one of its stops is
+  shared, because then nothing was asked on its behalf and the sentence must not claim either
+  way. Only a clean sweep of "no predictions at its own stops" is a "no".
 
 ### 5.6 The violet appears wherever a row about that line appears
 
