@@ -188,10 +188,17 @@ function sameService(a: RouteEntry, b: RouteEntry): boolean {
   );
 }
 
-/** What a kerb says about the pattern a bus of that number is running. */
+/** What a kerb says about the patterns a bus of that number could be running. */
 export interface StopAlternate {
-  /** The pattern row: operator, number, direction and `variant`. */
-  entry: RouteEntry;
+  /**
+   * The patterns of this number that call here when the ordinary run does not.
+   *
+   * Usually one — a kerb only one alternate reaches identifies that alternate. Sometimes two or
+   * three: 9's 大浪灣 is called at by both of its Big Wave Bay runnings and by neither of the
+   * others, so standing there a rider can see buses of 9 that the app cannot name one at a time.
+   * Naming all of them is the honest answer; naming none was the old one.
+   */
+  entries: RouteEntry[];
   /** Every row of that number and direction, ordinary first — for the label. */
   siblings: RouteEntry[];
 }
@@ -207,12 +214,17 @@ export interface StopAlternate {
  * destination is therefore no evidence at all, and neither is the operator's remark field,
  * which on Citybus only ever names a joint operator ("KMB Cycle").
  *
- * What is evidence is the kerb. The build works out, per number and direction, the stops only
- * one pattern calls at (`onlyStops`); a bus of that number standing at one of them can only be
- * that pattern. So this index is keyed on the stop, and it answers for the whole line at that
- * kerb rather than for a departure — which is what is actually known. Everywhere else it
- * answers nothing, and the row carries no badge: a violet label that might be the ordinary
- * service is worse than no label, which is the rule the KMB side settled in round 24.
+ * What is evidence is the kerb. The build works out, per number and direction, the stops each
+ * pattern calls at that the ordinary run does not (`altStops`), and the narrower set only one
+ * pattern calls at (`onlyStops`). So this index is keyed on the stop, and it answers for the
+ * whole line at that kerb rather than for a departure — which is what is actually known. Every
+ * kerb the ordinary run does call at answers nothing, and the row carries no badge: a violet
+ * label that might be the ordinary service is worse than no label, which is the rule round 24
+ * settled.
+ *
+ * Where several alternates reach the same kerb, all of them are returned. That is the case the
+ * screen used to leave blank — 51 kerbs, 14's 赤柱監獄 and 赤柱廣場 and 9's 大浪灣 among them —
+ * because the old index only fired when exactly one pattern called there.
  *
  * KMB and the minibuses are absent on purpose: their variants are per departure, and the stop
  * screen marks them from the feed's own `service_type`.
@@ -229,26 +241,36 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
     const key = `${entry.operator}:${entry.code}:${entry.direction}`;
     byLine.set(key, [...(byLine.get(key) ?? []), entry]);
   }
-  const at = new Map<string, StopAlternate>();
+  const at = new Map<string, RouteEntry[]>();
+  const siblingsOf = new Map<string, RouteEntry[]>();
   for (const [key, variants] of byLine) {
     const [operator, code, direction] = key.split(":");
-    const siblings = routes.filter(
-      (row) => row.operator === operator && row.code === code && row.direction === direction,
+    siblingsOf.set(
+      key,
+      routes.filter(
+        (row) => row.operator === operator && row.code === code && row.direction === direction,
+      ),
     );
     for (const entry of variants) {
-      for (const stopId of entry.onlyStops ?? []) {
+      // `altStops` rather than `onlyStops`: a kerb two alternates share is still a kerb the
+      // ordinary bus never comes to, and a rider standing there needs to be told that whether
+      // one alternate reaches it or three.
+      for (const stopId of entry.altStops ?? entry.onlyStops ?? []) {
         const stopKey = `${key}:${stopId}`;
-        // Two patterns of one number cannot both be the only caller at a kerb; if the data
-        // ever said so, the kerb would stop being evidence and neither would be marked.
-        if (at.has(stopKey)) at.set(stopKey, null as unknown as StopAlternate);
-        else at.set(stopKey, { entry, siblings });
+        const list = at.get(stopKey) ?? [];
+        if (!list.some((row) => row.variant === entry.variant)) list.push(entry);
+        at.set(stopKey, list);
       }
     }
   }
   return (line, stopId) => {
     if (line.operator !== "CTB" || !line.route) return null;
-    const found = at.get(`CTB:${line.route}:${line.direction}:${stopId}`);
-    return found ?? null;
+    const key = `CTB:${line.route}:${line.direction}`;
+    const entries = at.get(`${key}:${stopId}`);
+    if (!entries || entries.length === 0) return null;
+    // Ordinary first, so the label reads in the operator's own order.
+    const ordered = [...entries].sort((a, b) => (a.variant ?? 0) - (b.variant ?? 0));
+    return { entries: ordered, siblings: siblingsOf.get(key) ?? ordered };
   };
 }
 

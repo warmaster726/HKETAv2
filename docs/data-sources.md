@@ -59,7 +59,22 @@ with a single running is the same case with nothing left over — 101R's 跑馬�
 388's 指定日子提供服務 are the row, name and all.
 
 `npm run audit:routes` checks it: for every such direction the plain row's name must be the
-operator's first running, in both languages. Swapping 9's back to the via-both-branches name — the
+operator's first running, in both languages.
+### The kerbs only the alternates reach
+
+Each Citybus alternate row also carries `altStops`: the kerbs it calls at that the ordinary run's
+published list does not. That is the weaker cousin of `onlyStops` — two alternates can share such
+a kerb — and it is what the stop screen needs, because a rider standing at one of them can be
+reached only by an alternate and the ordinary bus never comes. 425 kerbs are in the field across
+151 alternates; 51 of them are reached by **more than one** alternate, and those are the ones the
+screen used to leave blank: 9's 大浪灣 (both Big Wave Bay runnings, neither of the others), 14's
+赤柱監獄 and 赤柱廣場, 4's 田灣 diversions.
+
+At those kerbs the row now carries 「替代走線 1、3」 and, opened, says 「此站不經正常班次」 with each
+alternate's own sentence beneath it. One alternate at a kerb is unchanged: the pill names it and
+the operator's sentence explains it. A kerb the ordinary run does call at still says nothing at
+all — a violet label that might be the ordinary service is worse than no label.
+ Swapping 9's back to the via-both-branches name — the
 state that shipped for a round — fails the audit by name.
 
 A default row also takes the operator's own name when the number has a single running, and where
@@ -133,12 +148,13 @@ format, the measured census and the caveats.
 ## Audits
 
 `npm run audit:routes` asks whether every row in the catalogue is a journey a rider could pick.
-It reports five things and exits 1 on four of them: a number that lists the same stop sequence
+It reports six things and exits 1 on five of them: a number that lists the same stop sequence
 twice (two rows nobody can tell apart), a label published in one language only, a label still
 written in the operator's timetable shorthand ("Sun & PH", "omit", "Terminate at"), a Citybus
-number whose normal row is not the normal run the operator publishes (see above), and — for
-information only — the Citybus variants the operator has not named, which carry no label rather
-than one this build made up. Round 53 was all four at once on CTB 9, whose seven rows read as
+number whose normal row is not the normal run the operator publishes, an alternate-only kerb that
+is not on the alternate's own stop list (the stop screen prints a violet claim from that field),
+and — for information only — the Citybus variants the operator has not named, which carry no label
+rather than one this build made up. Round 53 was all four at once on CTB 9, whose seven rows read as
 「Alternate 1」/「Alternate 2」/「Alternate 3」 with the Chinese slot empty.
 
 `npm run audit:ctb-standard` answers "do the standard Citybus routes follow the operator's own
