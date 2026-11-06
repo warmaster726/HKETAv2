@@ -1155,6 +1155,18 @@ function citybusVariantRows(rows) {
       const note =
         ordinary || (!official && !officialZh) ? null : [official, officialZh, ""];
       const onlyStops = section.ids.filter((id) => callers.get(id) === 1);
+      /*
+       * The kerbs this pattern calls at that the ordinary run does not.
+       *
+       * `onlyStops` is the stronger statement — one pattern out of every published one — and it
+       * is what identifies *which* journey a bus seen at that kerb is on. This is the weaker
+       * one, and it is what the stop screen needs: a kerb the ordinary service never serves is
+       * a kerb only the alternates reach, and standing there the rider needs to be told so even
+       * when two or three alternates call at it. 51 kerbs in the catalogue are like that — 14's
+       * 赤柱監獄 and 赤柱廣場, 4's 田灣 diversions — and every one of them showed nothing at all
+       * before, because no single pattern could be named.
+       */
+      const altStops = section.ids.filter((id) => !primarySet.has(id));
       extra.push({
         o: "CTB",
         code,
@@ -1168,6 +1180,7 @@ function citybusVariantRows(rows) {
         // The kerbs that make this a different journey, kept as evidence rather than as
         // something to display: a departure answering for one of them is on this pattern.
         ...(onlyStops.length > 0 ? { onlyStops } : {}),
+        ...(altStops.length > 0 ? { altStops } : {}),
         ...(note ? { desc: note } : {}),
         ...(fares.length > 0 ? { fare: Math.max(...fares) } : {}),
       });
