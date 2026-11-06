@@ -131,6 +131,17 @@ export interface RouteEntry {
   onlyStops?: string[];
 
   /**
+   * Citybus only: the kerbs this pattern calls at that the ordinary run does not.
+   *
+   * Weaker than `onlyStops` — two alternates can share such a kerb — and the weaker statement
+   * is what a rider standing there needs: the ordinary service never comes to this kerb, so
+   * every bus of this number that does is one of the alternates. 51 kerbs across the catalogue
+   * are reached by more than one alternate and by no ordinary bus, and those were the ones the
+   * stop screen left completely unmarked, because there was no single pattern to name.
+   */
+  altStops?: string[];
+
+  /**
    * Citybus only: the stop sequence for a variant, in call order.
    *
    * Baked at build time from the operator's own stop table. The feed has one sequence per
