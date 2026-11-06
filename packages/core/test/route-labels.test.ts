@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { expandRouteRow } from "../src/catalogue.js";
 import { searchRoutes } from "../src/search.js";
 import { pickName } from "../src/i18n.js";
+import { variantLabel } from "../src/variants.js";
 import { patternNote } from "../src/variants.js";
 import type { RawRouteRow } from "../src/catalogue.js";
 import type { RouteEntry } from "../src/types.js";
@@ -84,42 +85,47 @@ test("patternNote follows the language on screen and never returns nothing", () 
 
 /* ------------------------------------------------------------------- CTB 9, pinned */
 
-test("CTB 9: every journey is named, and the default row is the journey it shows", () => {
+test("CTB 9: every running is named, and the plain row says what it is", () => {
   const outbound = ctbOf("9", "O");
   const inbound = ctbOf("9", "I");
 
-  // Four outbound journeys and three inbound: the operator's own list, one row each.
+  // Four outbound rows and three inbound: the number's published stop list, then the runnings
+  // that call at different kerbs. The empty first slot is the point of this test — the plain
+  // row is not one of the operator's runnings, so it carries no running's name.
   assert.equal(outbound.length, 4);
   assert.equal(inbound.length, 3);
 
   const labels = (list: RouteEntry[]) => list.map((e) => e.description?.tc ?? "");
   assert.deepEqual(labels(outbound), [
-    "經鶴咀及大浪灣班次",
+    "",
     "經鶴咀班次",
     "星期日及假日班次（不經鶴咀）",
     "星期日及假日經大浪灣班次（不經鶴咀）",
   ]);
-  assert.deepEqual(labels(inbound), [
-    "經大浪灣及鶴咀班次",
-    "經鶴咀班次",
-    "星期日及假日班次（不經鶴咀）",
-  ]);
+  assert.deepEqual(labels(inbound), ["", "經鶴咀班次", "星期日及假日班次（不經鶴咀）"]);
 
   // …and the English beside them, which used to be "Sun & PH Routeing (omit Cape D'Aguilar)".
   assert.deepEqual(
     outbound.map((e) => e.description?.en ?? ""),
     [
-      "Via Cape D'Aguilar & Big Wave Bay",
+      "",
       "Via Cape D'Aguilar",
       "Sundays & public holidays, not via Cape D'Aguilar",
       "Sundays & public holidays departure via Big Wave Bay (not via Cape D'Aguilar)",
     ],
   );
 
-  // The plain row is the operator's 經鶴咀及大浪灣班次 — the journey whose stop list the feed
-  // carries — so it is labelled, not left as an anonymous row beside three named ones.
-  const plain = outbound.find((e) => e.variant === undefined);
-  assert.equal(plain?.description?.tc, "經鶴咀及大浪灣班次");
+  /*
+   * The plain row used to be labelled 經鶴咀及大浪灣班次, because the government feed's 20-stop
+   * list happens to equal that running's. It is not that running: it is the union of all four,
+   * and the operator calls none of them normal. Labelling it after one of them told a rider the
+   * app's default *is* the via-both-branches service, which is false on every Sunday, when the
+   * 鶴咀 kerb is served by none of the runnings at all. It says where the number stops instead.
+   */
+  const plain = outbound.find((e) => e.variant === undefined)!;
+  assert.equal(plain.description, undefined);
+  assert.equal(plain.allStops, true);
+  assert.equal(variantLabel(plain, outbound), "All stops");
 });
 
 test("CTB 9: no two rows are the same journey", () => {
@@ -220,14 +226,47 @@ test("a plain row never carries a name that is about when the bus runs", () => {
   assert.deepEqual(wrong, [], "the default row stands for the whole day, not for one departure");
 });
 
-test("a default row named after a journey is named where it goes", () => {
-  // The nine that keep a label are all routeings or brands — 9's two, 93's estate, 980X's
-  // terminus, 490's… and the three sightseeing numbers.
-  const named = entries
-    .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description?.tc)
-    .map((e) => `${e.code}${e.direction}`)
-    .sort();
-  assert.deepEqual(named, ["93O", "980XI", "980XO", "9I", "9O", "H2I", "H3O", "H4O", "R8O"]);
+test("a number with several runnings and no ordinary one does not claim a normal service", () => {
+  /*
+   * Citybus publishes 9 as four conditional runnings — 經鶴咀班次, 經鶴咀及大浪灣班次, and two
+   * Sunday-and-holiday routeings that skip 鶴咀 — and no 正常路線. The stop list the government
+   * feed publishes for it is the *union* of all four: 20 kerbs including 鶴咀 and 大浪灣, which
+   * no Sunday bus calls at. The row was labelled "Normal departure" with 「經鶴咀及大灣灣班次」
+   * over it, which is a service the operator does not run: a rider reading it on a Sunday was
+   * being told a bus calls at 鶴咀 when none does.
+   *
+   * Such a row is marked `allStops` by the build and says 所有車站 / "All stops" — where the
+   * number stops, not a departure. Every row of 9 is then a choice, which is what Citybus
+   * publishes.
+   */
+  for (const direction of ["O", "I"]) {
+    const rows = entries.filter(
+      (e) => e.operator === "CTB" && e.code === "9" && e.direction === direction,
+    );
+    assert.ok(rows.length >= 3, `CTB 9 ${direction} should have several runnings`);
+    const plain = rows.filter((e) => e.variant === undefined);
+    assert.equal(plain.length, 1, "one row per number and direction carries no variant number");
+    const stopList = plain[0]!;
+    assert.equal(stopList.allStops, true, `CTB 9 ${direction} claims a normal departure`);
+    assert.equal(stopList.description, undefined, "a stop list is not one of the runnings");
+    assert.equal(variantLabel(stopList, rows), "All stops");
+    for (const row of rows.filter((e) => e.variant !== undefined)) {
+      assert.notEqual(row.allStops, true, "a variant row is a running, not the stop list");
+    }
+  }
+});
+
+test("no row is both an all-stops list and a named running", () => {
+  const both = entries
+    .filter((e) => e.allStops && e.description)
+    .map((e) => `${e.operator}${e.code}${e.direction}: ${e.description?.tc}`);
+  assert.deepEqual(both, []);
+  // …and the mark is only ever on a Citybus row, which is the only operator whose ordinary run
+  // the build has to look up: KMB states a service type and the minibuses publish a route_seq.
+  const foreign = entries
+    .filter((e) => e.allStops && e.operator !== "CTB")
+    .map((e) => `${e.operator}${e.code}`);
+  assert.deepEqual(foreign, []);
 });
 
 /* ------------------------------------------------------------------ the language rule */
@@ -247,8 +286,9 @@ test("a Chinese-mode row is Chinese whatever language the rider typed", () => {
     const enName = pickName(entry.destination, "en");
     assert.ok(/[A-Za-z]/.test(enName), `${entry.code} shows "${enName}" in English mode`);
   }
-  // And the label under the name follows the same rule.
-  for (const entry of shekO) {
+  // And the label under the name follows the same rule. (The plain row has no label now: it
+  // is the number's stop list, and "All stops" comes from the app's own translations.)
+  for (const entry of shekO.filter((e) => e.description)) {
     assert.ok(/[\u4e00-\u9fff]/.test(pickName(entry.description, "tc")));
   }
 });

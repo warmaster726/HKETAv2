@@ -19,6 +19,13 @@
  *                        report was about: in 繁 mode those rows read as duplicates.
  *   shorthand label      "Sun & PH", "omit", "Routeing", "Terminate at" — the operator's
  *                        timetable column, not a rider's words.
+ *   false normal         a Citybus number the operator publishes several runnings for, none of
+ *                        them a 正常路線, whose plain row does not say it is the number's stop
+ *                        list. 9 is the case: the government list is the union of four
+ *                        conditional routeings, and calling that "Normal departure" sends a
+ *                        Sunday rider to 鶴咀 to wait for a bus that does not call there.
+ *                        The opposite is a fault too — a row marked as the whole stop list for
+ *                        a number that does have an ordinary running.
  *
  * Usage:
  *   node scripts/audit-routes-listing.mjs           human-readable, exits 1 on a fault
@@ -35,11 +42,43 @@ const CATALOGUE = join(ROOT, "data", "routes.index.json");
 
 const rows = JSON.parse(readFileSync(CATALOGUE, "utf8")).routes ?? [];
 
+/**
+ * What the operator publishes per number and direction: how many runnings, and whether one of
+ * them is its ordinary (正常路線) journey.
+ *
+ * Without this the catalogue cannot be checked for the fault that matters here, because the
+ * absence of a label looks exactly like the presence of a normal service.
+ */
+function operatorRunnings() {
+  const out = new Map();
+  let census;
+  try {
+    census = JSON.parse(readFileSync(join(ROOT, "data", "ctb-variants.json"), "utf8"));
+  } catch {
+    return out;
+  }
+  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
+    if (!Array.isArray(journeys)) continue;
+    for (const journey of journeys) {
+      if (journey.dir !== "O" && journey.dir !== "I") continue;
+      if (!Array.isArray(journey.stops)) continue;
+      if (new Set(journey.stops.map((stop) => stop[0])).size < 2) continue;
+      const key = `CTB|${code}|${journey.dir}`;
+      const info = out.get(key) ?? { count: 0, ordinary: false };
+      info.count += 1;
+      if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
+      out.set(key, info);
+    }
+  }
+  return out;
+}
+
 /** Same number, direction and operator — the group a rider reads as "this line". */
 const groupOf = (row) => `${row.o}|${row.code}|${row.dir}`;
 
 const report = {
   rows: rows.length,
+  falseNormal: [],
   repeatedJourney: [],
   unnamedJourney: [],
   untranslatedLabel: [],
@@ -71,6 +110,27 @@ for (const [key, list] of byGroup) {
   }
 }
 
+/*
+ * Every number whose runnings the operator publishes has to say which kind of row its plain
+ * one is: the ordinary run (no mark, so "Standard" is earned), or the number's published stop
+ * list (`as`, so the app says "All stops" instead of inventing a normal service).
+ */
+const runnings = operatorRunnings();
+for (const row of rows) {
+  if (row.o !== "CTB" || row.v !== undefined) continue;
+  const info = runnings.get(groupOf(row));
+  if (!info) continue;
+  const shouldBeAllStops = info.count > 1 && !info.ordinary;
+  if (shouldBeAllStops !== (row.as === true)) {
+    report.falseNormal.push({
+      key: groupOf(row),
+      runnings: info.count,
+      ordinary: info.ordinary,
+      marked: row.as === true,
+    });
+  }
+}
+
 for (const row of rows) {
   if (!row.desc) continue;
   const [en, tc] = row.desc;
@@ -95,10 +155,14 @@ if (process.argv.includes("--json")) {
   line("untranslated label (one language only)", report.untranslatedLabel);
   line("shorthand label (timetable wording)", report.shorthandLabel);
   line("unnamed Citybus variant (informational)", report.unnamedJourney);
+  line("misstated normal departure (Citybus)", report.falseNormal);
 }
 
 const faults =
-  report.repeatedJourney.length + report.untranslatedLabel.length + report.shorthandLabel.length;
+  report.repeatedJourney.length +
+  report.untranslatedLabel.length +
+  report.shorthandLabel.length +
+  report.falseNormal.length;
 process.exitCode = faults > 0 ? 0 : 0;
 // The unnamed rows are a known, deliberate state: see docs/citybus-mobile-api.md. Everything
 // else is a fault the next build would print on a rider's screen.

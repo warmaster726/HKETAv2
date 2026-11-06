@@ -347,7 +347,7 @@ export function RouteView({
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <span>{operatorNames([entry.operator], false, lang)}</span>
-            {isSpecialVariant(entry) && (
+            {(isSpecialVariant(entry) || entry.allStops) && (
               <span>· {variantName(entry, variants, lang)}</span>
             )}
             {entry.operator === "GMB" && (
