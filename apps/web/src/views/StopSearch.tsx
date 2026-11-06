@@ -386,7 +386,7 @@ function RouteRow({
         active ? "bg-accent-soft" : ""
       }`}
     >
-      <RouteBadge label={entryCode(entry)} operator={entry.operator} />
+      <RouteBadge label={entryCode(entry)} operator={entry.operator} operators={operators} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
           <span className="min-w-0 truncate">

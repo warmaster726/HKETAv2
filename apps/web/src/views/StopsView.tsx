@@ -409,6 +409,7 @@ export function StopsView({
                           <RouteBadge
                             label={routeLabel(line.service)}
                             operator={cycleOperator(departures, line.operator)}
+                            operators={line.operators}
                           />
                         ) : (
                           <span className="w-16 shrink-0" />
@@ -471,6 +472,7 @@ export function StopsView({
                             <RouteBadge
                               label={routeLabel(line.service)}
                               operator={cycleOperator(departures, line.operator)}
+                              operators={line.operators}
                             />
                           ) : (
                             <span className="w-16 shrink-0" />

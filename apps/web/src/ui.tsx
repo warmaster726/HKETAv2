@@ -85,27 +85,13 @@ export function OperatorBadge({ operator, compact = false }: { operator: Operato
   );
 }
 
-/**
- * The route number on its plate.
- *
- * The plate is the company's colour — the tinted ground and the ink that goes with it, as the
- * stop screen has always drawn it. One company at a time, on purpose: for a jointly operated
- * number the caller passes the company whose *cycle* is on the road now (`cycleOperator`), so the
- * plate answers "whose bus am I waiting for" without the number's own characters changing colour
- * to suit a two-tone ground.
- *
- * Which companies run the number is a sentence, not a colour: "KMB + Citybus" is printed beside
- * the plate wherever a joint line appears.
- */
-export function RouteBadge({ label, operator }: { label: string; operator: Operator }) {
-  return (
-    <span
-      className={`flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${OPERATOR_STYLE[operator]}`}
-    >
-      {label}
-    </span>
-  );
-}
+/** The company colours as ink, for the joint line along the bottom of a plate. */
+const OPERATOR_INK: Record<Operator, string> = {
+  KMB: "var(--danger)",
+  LWB: "var(--warn)",
+  CTB: "var(--accent)",
+  GMB: "var(--muted)",
+};
 
 /**
  * Who runs this line, in the order the arrivals come: "KMB + Citybus".
@@ -135,6 +121,71 @@ export function positionLabel(
   return t(position.label as MessageKey);
 }
 
+/**
+ * Which companies a plate's bottom line is divided between, in the order it draws them.
+ *
+ * `null` when there is no line to draw: one company, or none named. No company is dropped and
+ * none is repeated, so a number two companies run always gets two segments and a minibus never
+ * gets a partner it does not have.
+ */
+export function plateCompanies(operators?: readonly Operator[]): Operator[] | null {
+  if (!operators) return null;
+  const companies = [...new Set(operators)].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
+  return companies.length > 1 ? companies : null;
+}
+
+/**
+ * The route number on its plate.
+ *
+ * The plate is the company's colour — the tinted ground and the ink that goes with it, as the
+ * stop screen has always drawn it. One company at a time, on purpose: for a jointly operated
+ * number the caller passes the company whose *cycle* is on the road now (`cycleOperator`), so the
+ * plate answers "whose bus am I waiting for" without the number's own characters changing colour
+ * to suit a two-tone ground.
+ *
+ * That the number is run by two companies is the line along the bottom: one segment per company,
+ * hard-edged, each in its own colour. The plate is a glance, so the number's colour says whose bus
+ * is coming and the line says who else runs it.
+ */
+export function RouteBadge({
+  label,
+  operator,
+  operators,
+}: {
+  label: string;
+  operator: Operator;
+  operators?: readonly Operator[];
+}) {
+  const joint = plateCompanies(operators);
+
+  return (
+    <span
+      className={`relative flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${
+        OPERATOR_STYLE[operator]
+      } ${joint ? "pb-2" : ""}`}
+    >
+      {label}
+      {joint && (
+        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 flex h-[3px]">
+          {joint.map((company, i) => (
+            <span
+              key={company}
+              className="h-full flex-1"
+              style={{ background: OPERATOR_INK[company], opacity: i === 0 ? 0.95 : 0.62 }}
+            />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * Who runs this line, in the order the arrivals come: "KMB + Citybus".
+ *
+ * Jointly operated cross-harbour routes are published by each company separately; this is
+ * the label that says the two rows a rider used to see are the same bus route.
+ */
 export function operatorNames(
   operators: readonly Operator[],
   short = false,
