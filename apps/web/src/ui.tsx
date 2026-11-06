@@ -1,20 +1,58 @@
 import * as React from "react";
 import {
+  variantKind,
   minutesUntil,
   operatedByRemark,
   poleCodeOf,
   stopNameBase,
   type Arrival,
   type Operator,
+  type RouteEntry,
 } from "@hkbus/core";
+import {
+  pickName,
+  translate,
+  useLanguage,
+  useT,
+  type Lang,
+  type MessageKey,
+  type Translate,
+} from "./i18n.js";
+
+/** Names in the reader's language, re-exported so views keep one import for display helpers. */
+export { pickName };
+
+/**
+ * The variant's name in the reader's language.
+ *
+ * The classification (which kind, and whether the number is needed) stays in core, where its
+ * collision rule is tested; only the wording lives here, so both languages say the same thing
+ * about the same row.
+ */
+export function variantName(
+  entry: RouteEntry,
+  siblings: readonly RouteEntry[] = [],
+  lang: Lang = "en",
+): string {
+  const kind = variantKind(entry, siblings);
+  if (kind.kind === "standard") return translate(lang, "stop.standard");
+  if (kind.kind === "alternate") {
+    return kind.n !== undefined
+      ? translate(lang, "route.variant.alternateN", { n: kind.n })
+      : translate(lang, "route.variant.alternate");
+  }
+  return kind.n !== undefined
+    ? translate(lang, "route.variant.specialN", { n: kind.n })
+    : translate(lang, "route.variant.special");
+}
 
 /* ------------------------------------------------------------------- labels --- */
 
 export const OPERATOR_NAME: Record<Operator, string> = {
-  KMB: "KMB",
-  LWB: "LWB",
-  CTB: "Citybus",
-  GMB: "Minibus",
+  KMB: translate("en", "operator.KMB"),
+  LWB: translate("en", "operator.LWB"),
+  CTB: translate("en", "operator.CTB"),
+  GMB: translate("en", "operator.GMB"),
 };
 
 /**
@@ -40,13 +78,14 @@ const OPERATOR_INK: Record<Operator, string> = {
 };
 
 export function OperatorBadge({ operator, compact = false }: { operator: Operator; compact?: boolean }) {
+  const { lang } = useLanguage();
   return (
     <span
       className={`inline-flex items-center rounded-md font-medium ${OPERATOR_STYLE[operator]} ${
         compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
       }`}
     >
-      {OPERATOR_NAME[operator]}
+      {operatorNames([operator], false, lang)}
     </span>
   );
 }
@@ -100,11 +139,37 @@ export function RouteBadge({
 /** A stable order for company names, so a joint label does not flip between refreshes. */
 const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, GMB: 3 };
 
-export function operatorNames(operators: readonly Operator[], short = false): string {
+/**
+ * The name of the board's centre, in the language on screen.
+ *
+ * Two different kinds of label arrive here: the default address, which App passes as a
+ * message-table key, and a GPS fix, which is described by its own accuracy. Neither is a
+ * sentence this file can translate on its own, so both are resolved here.
+ */
+export function positionLabel(
+  position: { label: string; source?: string; accuracyM?: number },
+  t: Translate,
+): string {
+  if (position.source === "gps" || position.source === "cached") {
+    return typeof position.accuracyM === "number"
+      ? t("location.mine", { metres: Math.round(position.accuracyM) })
+      : position.label;
+  }
+  return t(position.label as MessageKey);
+}
+
+export function operatorNames(
+  operators: readonly Operator[],
+  short = false,
+  lang: Lang = "en",
+): string {
   const unique = [...new Set(operators)].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
   // "KMB + CTB" rather than "KMB + Citybus": a joint label shares the row with the
-  // departures that follow it, and the long form pushed them out of view.
-  const names = short ? unique.map((op) => op) : unique.map((op) => OPERATOR_NAME[op]);
+  // departures that follow it, and the long form pushed them out of view. In Chinese both
+  // forms are two characters, so the short one is the name itself.
+  const names = unique.map((op) =>
+    translate(lang, short ? (`operator.${op}.short` as const) : (`operator.${op}` as const)),
+  );
   return names.join(" + ");
 }
 
@@ -128,6 +193,7 @@ export function SpecialTag({
   /** How wide the pill may get before it truncates. A caption column is narrower than a row. */
   maxWidth?: string;
 }) {
+  const t = useT();
   return (
     // `max-w-full` on the pill: an inline-flex box sizes to its content unless the container
     // says otherwise, and the inner `truncate` can only cut text once the box has a limit.
@@ -136,7 +202,7 @@ export function SpecialTag({
         <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
       </svg>
       {/* One line: an operator remark can be a sentence, and a three-line pill is not a tag. */}
-      <span className={`${maxWidth} truncate`}>{text || "Special trip"}</span>
+      <span className={`${maxWidth} truncate`}>{text || t("special.trip")}</span>
     </span>
   );
 }
@@ -154,6 +220,7 @@ export function SpecialTag({
  * without it the text widens the row until the clock is pushed off the panel.
  */
 export function SpecialWords({ text }: { text?: string | null }) {
+  const t = useT();
   return (
     <span className="inline-flex max-w-full min-w-0 items-start gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[11px] font-semibold leading-snug text-special">
       <svg
@@ -164,7 +231,7 @@ export function SpecialWords({ text }: { text?: string | null }) {
       >
         <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
       </svg>
-      <span className="min-w-0 break-words">{text || "Special trip"}</span>
+      <span className="min-w-0 break-words">{text || t("special.trip")}</span>
     </span>
   );
 }
@@ -251,9 +318,12 @@ export function routeLabel(service: { kind: string; route?: string; routeCode?: 
  * left off there. (The route screen still offers the Outbound/Inbound switch, because a
  * switch is a control rather than a claim, and `routeSeq` gives minibuses a real direction.)
  */
-export function directionLabel(entry: { operator: string; direction: string }): string {
+export function directionLabel(
+  entry: { operator: string; direction: string },
+  lang: Lang = "en",
+): string {
   if (entry.operator === "GMB") return "";
-  return entry.direction === "O" ? "Outbound" : "Inbound";
+  return translate(lang, entry.direction === "O" ? "route.outbound" : "route.inbound");
 }
 
 /**
@@ -345,10 +415,10 @@ const MINOR_WORDS = new Set(["and", "or", "of", "the", "to", "in", "on", "at", "
  */
 export function stopLabel(
   name: { en: string; tc: string; sc?: string | null } | null | undefined,
-  opts: { keepCode?: boolean } = {},
+  opts: { keepCode?: boolean; lang?: Lang } = {},
 ): string {
   if (!name) return "—";
-  const raw = name.en || name.tc || "";
+  const raw = pickName(name, opts.lang ?? "en") || "—";
   if (opts.keepCode) return displayName(raw);
   const stripped = raw.replace(/\s*[\(（]\s*[A-Za-z]{1,4}\d{2,4}\s*[\)）]\s*$/i, "").trim();
   return displayName(stripped || raw);
@@ -369,12 +439,19 @@ export function clusterTitle(
     members: Array<{ operator: Operator; stopId: string }>;
   },
   ambiguous: boolean,
+  lang: Lang = "en",
 ): string {
-  const { name, code } = poleCodeOf(cluster.name);
-  if (!ambiguous) return displayName(name);
-  if (code) return displayName(name ? `${name} (${code})` : code);
+  // The name in the reader's language, and the pole code — which is the same in any language,
+  // because it is a number printed on a pole. `poleCodeOf` reads the English name, so the code
+  // is taken from there and the *name* is taken from the reader's column.
+  const { code } = poleCodeOf(cluster.name);
+  const title = stopLabel(cluster.name, { lang });
+  if (!ambiguous) return title;
+  if (code) return displayName(title && title !== "—" ? `${title} (${code})` : code);
   const anchor = cluster.members[0];
-  return anchor ? `${displayName(name)} (${OPERATOR_NAME[anchor.operator]} ${anchor.stopId})` : displayName(name);
+  return anchor
+    ? `${title} (${translate(lang, `operator.${anchor.operator}.short` as const)} ${anchor.stopId})`
+    : title;
 }
 
 /** Names that appear more than once in a list, as bases, so callers can disambiguate. */
@@ -396,11 +473,12 @@ export function duplicatedNames(
  * Metres up close, kilometres once it stops being a walk. Search results can be on
  * the other side of the harbour, so "18420 m away" would be useless.
  */
-export function distanceLabel(metres: number): string {
+export function distanceLabel(metres: number, lang: Lang = "en"): string {
   if (!Number.isFinite(metres)) return "—";
-  if (metres < 1000) return `${Math.round(metres)} m`;
-  if (metres < 10_000) return `${(metres / 1000).toFixed(1)} km`;
-  return `${Math.round(metres / 1000)} km`;
+  const unit = lang === "tc" ? { m: "米", km: "公里" } : { m: "m", km: "km" };
+  if (metres < 1000) return `${Math.round(metres)} ${unit.m}`;
+  if (metres < 10_000) return `${(metres / 1000).toFixed(1)} ${unit.km}`;
+  return `${Math.round(metres / 1000)} ${unit.km}`;
 }
 
 /* --------------------------------------------------------------------- time --- */
@@ -433,12 +511,12 @@ interface EtaDisplay {
  *   scheduled -> "23:45"  + "Scheduled" label   (amber; no countdown is ever computed)
  *   unknown   -> "No prediction"                (muted)
  */
-export function etaDisplay(arrival: Arrival | null, now: number): EtaDisplay {
+export function etaDisplay(arrival: Arrival | null, now: number, lang: Lang = "en"): EtaDisplay {
   if (!arrival || !arrival.etaIso) {
     if (arrival?.state === "suspended") {
-      return { primary: "Suspended", secondary: null, tone: "muted" };
+      return { primary: translate(lang, "eta.suspended"), secondary: null, tone: "muted" };
     }
-    return { primary: "No prediction", secondary: null, tone: "muted" };
+    return { primary: translate(lang, "eta.noPrediction"), secondary: null, tone: "muted" };
   }
 
   // A timetable time is an absolute clock time and is never counted down; a prediction is.
@@ -447,10 +525,14 @@ export function etaDisplay(arrival: Arrival | null, now: number): EtaDisplay {
   }
 
   const minutes = minutesUntil(arrival.etaIso, new Date(now));
-  if (minutes === null) return { primary: "No prediction", secondary: null, tone: "muted" };
-  if (minutes <= 0) return { primary: "Due", secondary: clockOf(arrival.etaIso), tone: "live" };
+  if (minutes === null) {
+    return { primary: translate(lang, "eta.noPrediction"), secondary: null, tone: "muted" };
+  }
+  if (minutes <= 0) {
+    return { primary: translate(lang, "eta.due"), secondary: clockOf(arrival.etaIso), tone: "live" };
+  }
   return {
-    primary: `${minutes} min`,
+    primary: translate(lang, "eta.minutes", { n: minutes }),
     secondary: clockOf(arrival.etaIso),
     tone: "live",
   };
@@ -505,9 +587,13 @@ const TONE_CLASSES: Record<EtaDisplay["tone"], ToneClasses> = {
 };
 
 /** Accessible description of a time, since the visual difference is glyph + colour. */
-export function etaDescription(display: EtaDisplay): string {
-  if (display.tone === "live") return `live prediction, ${display.primary}`;
-  if (display.tone === "scheduled") return `scheduled timetable time, ${display.primary}`;
+export function etaDescription(display: EtaDisplay, lang: Lang = "en"): string {
+  if (display.tone === "live") {
+    return `${translate(lang, "eta.live")}, ${display.primary}`;
+  }
+  if (display.tone === "scheduled") {
+    return `${translate(lang, "eta.scheduled")}, ${display.primary}`;
+  }
   return display.primary;
 }
 
@@ -520,14 +606,16 @@ export function toneClasses(tone: EtaDisplay["tone"]): ToneClasses {
  * departure of the night, which changes whether you run for it. "Scheduled Bus" is
  * dropped because the amber state already says that.
  */
-export function remarkTag(arrival: Arrival | null | undefined): string | null {
+export function remarkTag(arrival: Arrival | null | undefined, lang: Lang = "en"): string | null {
   const en = arrival?.remark?.en?.trim();
   if (!en) return null;
   if (/schedul/i.test(en)) return null;
   // "KMB Cycle" names the company running that bus, not a property of the service; it is
   // shown as an operator marker instead of as text.
   if (operatedByRemark(arrival?.remark)) return null;
-  return en;
+  // The operator wrote this sentence in both languages, so it is printed in the one on
+  // screen rather than translated here — the casing rule below is English-only anyway.
+  return pickName(arrival?.remark, lang) || en;
 }
 
 /** "This route only operates on Mondays to Fridays (Except Public Holidays)" -> "This route only operates on Mon…" */

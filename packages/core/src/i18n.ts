@@ -1,0 +1,368 @@
+/**
+ * The words, in both languages.
+ *
+ * The table lives in core rather than in the app for one reason: a missing translation is a
+ * bug, and this package is the one with a test runner. `apps/web` keeps only what needs a
+ * browser — the stored preference, `<html lang>`, and the React context.
+ *
+ * Every entry is a pair. `{name}` marks a hole the caller fills, and both languages must have
+ * the same holes; `test/i18n.test.ts` walks the whole table looking for either fault.
+ */
+
+/**
+ * The two languages the app speaks.
+ *
+ * English and Traditional Chinese, because that is what the data speaks: every stop, terminus
+ * and operator remark arrives with `en`, `tc` and `sc`, and a screen that shows the Chinese
+ * name and the English buttons is neither language.
+ */
+export type Lang = "en" | "tc";
+
+export const LANGUAGES: ReadonlyArray<{ id: Lang; label: string; title: string }> = [
+  { id: "en", label: "EN", title: "English" },
+  { id: "tc", label: "繁", title: "繁體中文" },
+];
+
+/** Every key, with its English and Traditional Chinese text. Exported so a test can walk it. */
+export const MESSAGES = {
+  /* ------------------------------------------------------------------ shell -- */
+  "app.title": { en: "HK Bus ETA", tc: "香港巴士 ETA" },
+  "app.subtitle": {
+    en: "Real-time arrivals at nearby stops",
+    tc: "附近車站的實時到站時間",
+  },
+  "app.home": {
+    en: "Back to nearby stops and clear the search",
+    tc: "返回附近車站並清除搜尋",
+  },
+  "app.newVersion": { en: "A newer version of the app is ready.", tc: "有新版本可以使用。" },
+  "app.reload": { en: "Reload", tc: "重新載入" },
+  "app.dismiss": { en: "Dismiss", tc: "關閉" },
+  "app.loadingDirectory": {
+    en: "Loading the stop directory (3.2 MB) — cached for 12 hours after this",
+    tc: "正在載入車站目錄（3.2 MB）— 之後快取 12 小時",
+  },
+  "app.footer": {
+    en: "Data from DATA.GOV.HK (KMB, LWB, Citybus, Green Minibus). Unofficial client — arrivals are indicative; always check the operator's own display.",
+    tc: "資料來自 DATA.GOV.HK（九巴、龍運、城巴、綠色專線小巴）。非官方應用程式 — 到站時間僅供參考，請以營運商本身的顯示為準。",
+  },
+  "app.build": { en: "Build {version}", tc: "版本 {version}" },
+  "app.loading": { en: "Loading…", tc: "載入中…" },
+
+  /* --------------------------------------------------------------- settings -- */
+  "settings.appearance": { en: "Appearance", tc: "外觀" },
+  "settings.language": { en: "Language", tc: "語言" },
+  "theme.system": { en: "Auto", tc: "自動" },
+  "theme.system.title": { en: "Follow system appearance", tc: "跟隨系統外觀" },
+  "theme.light": { en: "Light", tc: "淺色" },
+  "theme.light.title": { en: "Light appearance", tc: "淺色外觀" },
+  "theme.dark": { en: "Dark", tc: "深色" },
+  "theme.dark.title": { en: "Dark appearance", tc: "深色外觀" },
+
+  /* -------------------------------------------------------------- operators -- */
+  "operator.KMB": { en: "KMB", tc: "九巴" },
+  "operator.LWB": { en: "LWB", tc: "龍運" },
+  "operator.CTB": { en: "Citybus", tc: "城巴" },
+  "operator.GMB": { en: "Minibus", tc: "小巴" },
+  /** A joint row has one line for both names, so each is shortened where it can be. */
+  "operator.KMB.short": { en: "KMB", tc: "九巴" },
+  "operator.LWB.short": { en: "LWB", tc: "龍運" },
+  "operator.CTB.short": { en: "CTB", tc: "城巴" },
+  "operator.GMB.short": { en: "Minibus", tc: "小巴" },
+
+  /* -------------------------------------------------------------------- eta -- */
+  "eta.due": { en: "Due", tc: "即將到站" },
+  "eta.minutes": { en: "{n} min", tc: "{n} 分鐘" },
+  "eta.noPrediction": { en: "No prediction", tc: "暫無預測" },
+  "eta.suspended": { en: "Suspended", tc: "暫停服務" },
+  "eta.next": { en: "Next", tc: "下一班" },
+  "eta.then": { en: "Then", tc: "再下一班" },
+  "eta.live": { en: "live prediction", tc: "實時預測" },
+  "eta.scheduled": { en: "scheduled timetable time", tc: "時間表預定時間" },
+  "eta.lastSeen": { en: "last seen {time}", tc: "最後於 {time} 見到" },
+  "eta.ordinal": { en: "{ordinal} departure", tc: "第 {ordinal} 班" },
+
+  /* ------------------------------------------------------------------- fare -- */
+  "fare.boardHere": { en: "Fare to board here", tc: "本程上車收費" },
+  "fare.full": { en: "Full fare", tc: "全程收費" },
+  "fare.noBoarding": { en: "No fare when boarding here", tc: "此站不設上車" },
+  "fare.noPublished": { en: "No published fare for this stop", tc: "此站沒有公布收費" },
+  "fare.header": { en: "Full fare {full}", tc: "全程 {full}" },
+  "fare.headerFrom": { en: "Full fare {full} · from {from}", tc: "全程 {full} · 由 {from}" },
+
+  /* ------------------------------------------------------------- saved lines -- */
+  "saved.title": { en: "Saved lines", tc: "已儲存路線" },
+  "saved.reorder": { en: "Reorder", tc: "重新排序" },
+  "saved.done": { en: "Done", tc: "完成" },
+  "saved.drag": { en: "Drag to reorder", tc: "拖動以重新排序" },
+  "saved.moveUp": { en: "Move up", tc: "上移" },
+  "saved.moveDown": { en: "Move down", tc: "下移" },
+  "saved.moveUpAria": { en: "Move {name} up", tc: "將 {name} 上移" },
+  "saved.moveDownAria": { en: "Move {name} down", tc: "將 {name} 下移" },
+  "saved.remove": { en: "Remove saved line", tc: "移除已儲存路線" },
+  "saved.removeAria": { en: "Remove {name} from saved lines", tc: "從已儲存路線移除 {name}" },
+  "saved.showAria": { en: "Show details for {name} at {stop}", tc: "顯示 {name} 於 {stop} 的詳情" },
+  "saved.hideAria": { en: "Hide details for {name} at {stop}", tc: "收起 {name} 於 {stop} 的詳情" },
+  "saved.checking": { en: "Checking the feed…", tc: "正在查詢班次…" },
+  "saved.noPrediction": { en: "No prediction for this line right now.", tc: "此路線暫時沒有預測。" },
+  "saved.more": { en: "+{n} more later", tc: "其後還有 {n} 班" },
+  "saved.stopFallback": { en: "Saved stop", tc: "已儲存車站" },
+  "saved.arrangeHint": {
+    en: "Drag a row by its handle, or use the arrows, to set the order.",
+    tc: "拖動左方的把手，或使用箭咀，設定排列次序。",
+  },
+
+  /* ----------------------------------------------------------------- nearby -- */
+  "board.busStops": { en: "Bus stops", tc: "巴士站" },
+  "board.busStopsSub": { en: "KMB · LWB · Citybus", tc: "九巴 · 龍運 · 城巴" },
+  "board.minibusStops": { en: "Minibus stops", tc: "小巴站" },
+  "board.minibusSub": { en: "Green minibus", tc: "綠色專線小巴" },
+  "board.savedCount": { en: "Saved lines", tc: "已儲存路線" },
+  "board.nearby": { en: "Nearby stops", tc: "附近車站" },
+  "board.none": { en: "No stops within 500 m.", tc: "500 米內沒有車站。" },
+
+  /* --------------------------------------------------------------- location -- */
+  "location.title": { en: "Default location", tc: "預設位置" },
+  "location.central": { en: "Central Ferry Piers", tc: "中環碼頭" },
+  "location.mine": { en: "My location (±{metres} m)", tc: "我的位置（±{metres} 米）" },
+  "location.follow": { en: "Follow me", tc: "定位" },
+  "location.insecure": {
+    en: "Location needs a secure (https) connection — the board is centred on the default stop.",
+    tc: "定位需要安全（https）連線 — 現以預設車站為中心。",
+  },
+  "location.keepDefault": { en: "Keep the default stop and browse from there", tc: "以預設車站繼續瀏覽" },
+  "location.denied": {
+    en: "Location is off for this site. The board is centred on the default stop.",
+    tc: "此網站已停用定位。現以預設車站為中心。",
+  },
+  "location.noService": {
+    en: "This browser has no location service, so the board is centred on the default stop.",
+    tc: "此瀏覽器沒有定位服務，現以預設車站為中心。",
+  },
+  "location.blocked": {
+    en: "Location is blocked for this site, so the board is centred on the default stop. Allow location for this site in your browser, then reload.",
+    tc: "此網站已被封鎖定位，現以預設車站為中心。請在瀏覽器允許此網站使用定位，然後重新載入。",
+  },
+  "location.timeout": {
+    en: "Location timed out — indoors on a laptop this is common. It keeps trying while the tab is open.",
+    tc: "定位逾時 — 在室內使用電腦時很常見。此分頁開啟期間會繼續嘗試。",
+  },
+  "location.unavailable": {
+    en: "Your device could not get a location right now — the board is centred on the default stop.",
+    tc: "此裝置暫時無法取得位置 — 現以預設車站為中心。",
+  },
+  "location.cachedHeading": { en: "Last known location", tc: "上次位置" },
+  "location.mineHeading": { en: "My location", tc: "我的位置" },
+  "location.finding": { en: "Finding your location", tc: "正在定位" },
+  "location.asking": { en: "Asking your device…", tc: "正在向裝置查詢…" },
+  "location.following": { en: "Following", tc: "定位中" },
+  "location.waiting": { en: "Finding you…", tc: "正在定位…" },
+  "location.retry": { en: "Try again", tc: "再試一次" },
+
+  /* ------------------------------------------------------------------ stops -- */
+  "stop.back": { en: "Stops", tc: "車站" },
+  "stop.one": { en: "Stop", tc: "車站" },
+  "stop.line": { en: "Line", tc: "路線" },
+  "stop.lines": { en: "Lines at this stop", tc: "本站路線" },
+  "stop.tapLine": { en: "Tap a line for later departures", tc: "點按路線查看稍後班次" },
+  "stop.loadError": { en: "Could not load arrivals for this stop.", tc: "無法載入本站的到站時間。" },
+  "stop.noLines": { en: "No lines are listed for this stop.", tc: "本站沒有列出任何路線。" },
+  "stop.noPrediction": { en: "No prediction for this line right now.", tc: "此路線暫時沒有預測。" },
+  "stop.showDepartures": { en: "Show departures for {route}", tc: "顯示 {route} 的班次" },
+  "stop.hideDepartures": { en: "Hide departures for {route}", tc: "收起 {route} 的班次" },
+  "stop.save": { en: "Save this line", tc: "儲存此路線" },
+  "stop.unsave": { en: "Remove saved line", tc: "移除已儲存路線" },
+  "stop.variant": { en: "Service variant", tc: "服務類型" },
+  "stop.standard": { en: "Standard", tc: "正常班次" },
+  "stop.special": { en: "Special", tc: "特別班次" },
+  "stop.specialN": { en: "Special {n}", tc: "特別班次 {n}" },
+  "stop.follow": {
+    en: "Follow this departure down the route — {when}",
+    tc: "沿路線追蹤此班次 — {when}",
+  },
+  "stop.away": { en: "{distance} away", tc: "相距 {distance}" },
+  "stop.updated": { en: "updated {time}", tc: "更新於 {time}" },
+  "stop.linesCount": { en: "{n} lines", tc: "{n} 條路線" },
+  "stop.unnamed": { en: "Unnamed stop", tc: "未命名車站" },
+  "stop.poles": { en: "{done}/{total} poles", tc: "{done}/{total} 個站牌" },
+  "stop.all": { en: "All", tc: "全部" },
+  "stop.noneStandard": {
+    en: "No standard departure for this line right now.",
+    tc: "此路線暫時沒有正常班次。",
+  },
+  "stop.noneSpecial": {
+    en: "No special departure for this line right now.",
+    tc: "此路線暫時沒有特別班次。",
+  },
+  "stop.normalRun": { en: "Normal", tc: "正常" },
+  "stop.more": { en: "+{n} more later", tc: "其後還有 {n} 班" },
+  "stop.boardingHere": { en: " · {fare} boarding here", tc: " · 此站上車 {fare}" },
+  "stop.then": { en: " · then ", tc: " · 之後 " },
+
+  /* ------------------------------------------------------------------ route -- */
+  "route.stops": { en: "Stops on this route", tc: "沿途車站" },
+  "route.showFullName": { en: "Show full name", tc: "顯示全名" },
+  "route.hideFullName": { en: "Show less", tc: "收起名稱" },
+  "route.direction": { en: "Direction", tc: "方向" },
+  "route.outbound": { en: "Outbound", tc: "去程" },
+  "route.inbound": { en: "Inbound", tc: "回程" },
+  "route.runningNone": { en: "Running now: nothing answers for this route.", tc: "現正行駛：此路線暫無回應。" },
+  "route.runningStandard": { en: "Running now: the standard service.", tc: "現正行駛：正常班次。" },
+  "route.runningStandardOnly": {
+    en: "Running now: the standard service only — no special bus is out.",
+    tc: "現正行駛：只有正常班次 — 沒有特別班次在行駛。",
+  },
+  "route.runningSpecialOnly": {
+    en: "Running now: the special service only — no standard bus is out.",
+    tc: "現正行駛：只有特別班次 — 沒有正常班次在行駛。",
+  },
+  "route.from": { en: "from {origin}", tc: "由 {origin} 開出" },
+  "route.fullFare": { en: "· Full fare {fare}", tc: "· 全程 {fare}" },
+  "route.fromFare": { en: " · from {fare}", tc: " · 由 {fare} 起" },
+  "route.patternBlock": { en: "Service patterns", tc: "服務走線" },
+  "route.followingDeparture": {
+    en: "Following the {time} departure{from}",
+    tc: "正追蹤 {time} 的班次{from}",
+  },
+  "route.followingFrom": { en: " from {stop}", tc: "（{stop} 開出）" },
+  "route.followingNote": {
+    en: "Each stop shows when this bus is predicted to reach it, from the operator’s own predictions. A dash means no time is listed for it there — it is not a guess.",
+    tc: "每個車站顯示這班車預計到達的時間，數據來自營運商本身的預測。顯示破折號代表該站沒有列出時間 — 並非估計。",
+  },
+  "route.stopTracing": { en: "Stop", tc: "停止" },
+  "route.tracing": { en: "Tracing…", tc: "追蹤中…" },
+  "route.stopsCount": { en: "{n} stops", tc: "{n} 個車站" },
+  "route.stopsError": {
+    en: "Could not load this route’s stops. Check your connection and try again.",
+    tc: "無法載入此路線的車站。請檢查網絡連線後再試。",
+  },
+  "route.noPublished": {
+    en: "{operator} publishes no stop list for this route, so there is nothing to show. You can still see arrivals by opening the stop itself.",
+    tc: "{operator} 沒有為此路線公布車站列表，因此沒有可顯示的內容。你仍可開啟車站查看到站時間。",
+  },
+  "route.stopsMissing": {
+    en: "This route's stops are missing from the local stop directory. Reload the app to fetch a newer directory.",
+    tc: "此路線的車站不在本機車站目錄內。請重新載入應用程式以取得更新的目錄。",
+  },
+  "route.noEarlier": {
+    en: "{operator} lists no time for this bus at the stops before here — open a stop to see the buses it lists now.",
+    tc: "{operator} 沒有為這班車列出之前各站的時間 — 可開啟車站查看它現時列出的班次。",
+  },
+  "route.noLater": {
+    en: "{operator} lists no time for this bus at the stops after here — open a stop to see the buses it lists now.",
+    tc: "{operator} 沒有為這班車列出之後各站的時間 — 可開啟車站查看它現時列出的班次。",
+  },
+  "route.youTapped": { en: "You tapped this stop", tc: "你點按的車站" },
+  "route.distanceUnknown": { en: "distance unavailable", tc: "無法顯示距離" },
+  "route.fareHere": { en: "Fare when boarding here", tc: "此站上車收費" },
+  "route.runningOne": {
+    en: "Running now: the standard service and one special variant.",
+    tc: "現正行駛：正常班次及一條特別走線。",
+  },
+  "route.runningMany": {
+    en: "Running now: the standard service and {n} special variants.",
+    tc: "現正行駛：正常班次及 {n} 條特別走線。",
+  },
+  "route.pattern": { en: "This pattern: {text}", tc: "此走線：{text}" },
+  "route.fromHere": { en: "From here", tc: "由此站起" },
+  "route.jumpToDeparture": { en: "Jump to the departure you tapped", tc: "跳至你點按的班次" },
+  "route.noStops": { en: "This direction has no published stop list.", tc: "此方向沒有公布車站列表。" },
+  "route.variant.alternate": { en: "Alternate route", tc: "替代走線" },
+  "route.variant.alternateN": { en: "Alternate {n}", tc: "替代走線 {n}" },
+  "route.variant.special": { en: "Special trip", tc: "特別班次" },
+  "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },
+
+  /* ----------------------------------------------------------------- search -- */
+  "search.placeholder": {
+    en: "Search a stop or route — Central Ferry, HKUST, 5C",
+    tc: "搜尋車站或路線 — 中環碼頭、香港科技大學、5C",
+  },
+  "search.label": { en: "Search stops or route numbers", tc: "搜尋車站或路線號碼" },
+  "search.clear": { en: "Clear search", tc: "清除搜尋" },
+  "search.results": { en: "Search results", tc: "搜尋結果" },
+  "search.routes": { en: "Routes", tc: "路線" },
+  "search.busStops": { en: "Bus stops", tc: "巴士站" },
+  "search.minibusStops": { en: "Minibus stops", tc: "小巴站" },
+  "search.viaStops": { en: "Routes going there", tc: "途經此站的路線" },
+  "search.none": {
+    en: "Nothing matches “{query}”. Try fewer letters — punctuation and spacing are ignored, and “hkust” finds “H.K.U.S.T.”",
+    tc: "沒有符合「{query}」的結果。可試試少打幾個字 — 標點與空格會被忽略，「hkust」也能找到「H.K.U.S.T.」。",
+  },
+  "search.keys": {
+    en: "↑ ↓ to choose · Enter to open · Esc to close",
+    tc: "↑ ↓ 選擇 · Enter 開啟 · Esc 關閉",
+  },
+  "search.minibus": { en: "Minibus", tc: "小巴" },
+  "search.normal": { en: "Normal", tc: "正常" },
+  "search.from": { en: "from {origin}", tc: "由 {origin} 開出" },
+  "search.hint": {
+    en: "Type a stop name or a route number.",
+    tc: "輸入車站名稱或路線號碼。",
+  },
+  "search.loading": { en: "Loading the directory…", tc: "正在載入目錄…" },
+
+  /* ----------------------------------------------------------------- errors -- */
+  "error.title": { en: "Could not load the stop directory", tc: "無法載入車站目錄" },
+  "error.offline": { en: "You appear to be offline.", tc: "似乎沒有網絡連線。" },
+  "error.notFound": { en: "The stop directory is missing from this build.", tc: "此版本缺少車站目錄。" },
+  "error.cors": {
+    en: "The server refused this origin.",
+    tc: "伺服器拒絕了此來源。",
+  },
+  "error.network": { en: "The request did not complete.", tc: "請求未能完成。" },
+  "error.data": { en: "The app could not read its data files.", tc: "應用程式無法讀取其資料檔案。" },
+  "error.http": {
+    en: "The stop directory returned HTTP {status}.",
+    tc: "車站目錄回傳 HTTP {status}。",
+  },
+  "error.html": {
+    en: "The server sent an HTML page instead of the stop directory.",
+    tc: "伺服器回傳網頁，而非車站目錄。",
+  },
+  "error.json": { en: "The stop directory is not valid JSON.", tc: "車站目錄不是有效的 JSON。" },
+  "error.upstream": {
+    en: "The data source returned HTTP {status}.",
+    tc: "資料來源回傳 HTTP {status}。",
+  },
+  "error.noDetail": { en: "No further detail available.", tc: "沒有更多詳情。" },
+  "error.retry": { en: "Try again", tc: "再試一次" },
+  "error.clearCache": { en: "Clear the cache and retry", tc: "清除快取後重試" },
+
+  /* --------------------------------------------------------------- specials -- */
+  "special.trip": { en: "Special trip", tc: "特別班次" },
+  "special.departure": { en: "Special departure", tc: "特別班次" },
+} as const;
+
+export type MessageKey = keyof typeof MESSAGES;
+
+export type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+function fill(text: string, vars?: Record<string, string | number>): string {
+  if (!vars) return text;
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    name in vars ? String(vars[name]) : whole,
+  );
+}
+
+/** The text of one key, in one language. The only place the table is read. */
+export function translate(lang: Lang, key: MessageKey, vars?: Record<string, string | number>): string {
+  const entry = MESSAGES[key];
+  const text = entry[lang] || entry.en;
+  return fill(text, vars);
+}
+
+/**
+ * A name from the feed, in the language on screen.
+ *
+ * Falling back to the other language is deliberate: an operator that published only one is
+ * still publishing something, and an empty row is worse than a row in the wrong language. It
+ * never invents a name, which is what a translation would be.
+ */
+export function pickName(
+  names: { en?: string | null; tc?: string | null; sc?: string | null } | null | undefined,
+  lang: Lang,
+): string {
+  if (!names) return "";
+  const wanted = lang === "tc" ? names.tc || names.sc : names.en;
+  return (wanted || names.en || names.tc || names.sc || "").trim();
+}

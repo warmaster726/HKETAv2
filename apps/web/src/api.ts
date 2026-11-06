@@ -9,6 +9,7 @@
  */
 import { Dexie, type Table } from "dexie";
 import type { Pin } from "@hkbus/core";
+import type { MessageKey, Translate } from "./i18n";
 
 const RELAY_URL = (import.meta.env.VITE_RELAY_URL as string | undefined)?.replace(/\/+$/, "");
 
@@ -39,6 +40,9 @@ export class DataLoadError extends Error {
     message: string,
     readonly detail: string,
     readonly url?: string,
+    /** Message-table key so the card can be read in the reader's language. */
+    readonly key: MessageKey = "error.data",
+    readonly vars: Record<string, string | number> = {},
   ) {
     super(message);
     this.name = "DataLoadError";
@@ -172,6 +176,7 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       "Could not reach the stop directory.",
       `The request for ${path} failed: ${reason}. This usually means the browser is offline, or the page is being viewed from a sandboxed frame that blocks network access.`,
       path,
+      "error.offline",
     );
   }
 
@@ -180,6 +185,8 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       `The stop directory returned HTTP ${res.status}.`,
       `${path} answered ${res.status} ${res.statusText}. If this is a 404, data/stops.index.json is missing from the deployment (run \`npm run build\` before \`wrangler deploy\`).`,
       path,
+      "error.http",
+      { status: res.status },
     );
   }
 
@@ -189,6 +196,7 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       "The server sent an HTML page instead of the stop directory.",
       `${path} answered with text/html, which means the request fell through to the app's single-page fallback and the JSON file is not deployed.`,
       path,
+      "error.html",
     );
   }
 
@@ -199,19 +207,28 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       "The stop directory is not valid JSON.",
       `Parsing ${path} failed: ${err instanceof Error ? err.message : String(err)}`,
       path,
+      "error.json",
     );
   }
 }
 
 /** Human-readable reason for anything thrown while loading the directory. */
-export function describeLoadError(err: unknown): { message: string; detail: string } {
-  if (err instanceof DataLoadError) return { message: err.message, detail: err.detail };
+export function describeLoadError(
+  err: unknown,
+  t?: Translate,
+): { message: string; detail: string } {
+  if (err instanceof DataLoadError) {
+    return { message: t ? t(err.key, err.vars) : err.message, detail: err.detail };
+  }
   if (err instanceof UpstreamError) {
     return {
-      message: `The data source returned HTTP ${err.status}.`,
+      message: t ? t("error.upstream", { status: err.status }) : `The data source returned HTTP ${err.status}.`,
       detail: err.message,
     };
   }
   if (err instanceof Error) return { message: err.message, detail: err.stack ?? err.name };
-  return { message: String(err), detail: "No further detail available." };
+  return {
+    message: String(err),
+    detail: t ? t("error.noDetail") : "No further detail available.",
+  };
 }

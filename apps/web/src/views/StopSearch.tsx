@@ -4,13 +4,13 @@ import {
   isSpecialVariant,
   stopKind,
   stopNameBase,
-  variantLabel,
   type RouteEntry,
   type RouteSearchHit,
   type StopCluster,
   type StopSearchHit,
 } from "@hkbus/core";
 import { LoadErrorCard, SkeletonRows } from "../components.js";
+import { pickName, useLanguage, useT } from "../i18n.js";
 import {
   clusterTitle,
   directionLabel,
@@ -18,10 +18,11 @@ import {
   distanceLabel,
   entryCode,
   duplicatedNames,
-  OPERATOR_NAME,
   OperatorBadge,
+  operatorNames,
   RouteBadge,
   SpecialTag,
+  variantName,
 } from "../ui.js";
 
 /**
@@ -60,6 +61,7 @@ export function SearchBox({
   onRetry: () => void;
   onClearCache: () => void;
 }) {
+  const t = useT();
   const hasQuery = query.trim().length > 0;
   const open = openRequested && hasQuery;
 
@@ -167,7 +169,7 @@ export function SearchBox({
     // lost when the darkening went.
     <div className="relative z-30" ref={boxRef} role="search">
       <label htmlFor="stop-search" className="sr-only">
-        Search stops or route numbers
+        {t("search.label")}
       </label>
       <span
         aria-hidden="true"
@@ -193,7 +195,7 @@ export function SearchBox({
           autoComplete="off"
           spellCheck={false}
           value={query}
-          placeholder="Search a stop or route — Central Ferry, HKUST, 5C"
+          placeholder={t("search.placeholder")}
           role="combobox"
           aria-expanded={open}
           aria-controls="search-results"
@@ -219,7 +221,7 @@ export function SearchBox({
             onQueryChange("");
             onOpenChange(false);
           }}
-          aria-label="Clear search"
+          aria-label={t("search.clear")}
           className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-faint hover:bg-sunken hover:text-text"
         >
           <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
@@ -232,7 +234,7 @@ export function SearchBox({
         <div
           id="search-results"
           role="listbox"
-          aria-label="Search results"
+          aria-label={t("search.results")}
           className="dropdown-shadow absolute inset-x-0 top-full z-30 mt-2 max-h-[26rem] overflow-y-auto overscroll-contain rounded-xl border border-border bg-raised"
         >
           {error ? (
@@ -241,12 +243,11 @@ export function SearchBox({
             <SkeletonRows rows={3} />
           ) : items.length === 0 ? (
             <p className="px-4 py-4 text-sm text-muted">
-              Nothing matches “{query.trim()}”. Try fewer letters — punctuation and spacing are
-              ignored, and “hkust” finds “H.K.U.S.T.”
+              {t("search.none", { query: query.trim() })}
             </p>
           ) : (
             <>
-              {codeMatches.length > 0 && <GroupLabel>Routes</GroupLabel>}
+              {codeMatches.length > 0 && <GroupLabel>{t("search.routes")}</GroupLabel>}
               {codeMatches.map((hit, i) => (
                 <RouteRow
                   key={entryKey(hit.entry)}
@@ -259,7 +260,7 @@ export function SearchBox({
                 />
               ))}
 
-              {busHits.length > 0 && <GroupLabel>Bus stops</GroupLabel>}
+              {busHits.length > 0 && <GroupLabel>{t("search.busStops")}</GroupLabel>}
               {busHits.map((hit, i) => {
                 const index = busOffset + i;
                 return (
@@ -275,7 +276,7 @@ export function SearchBox({
                 );
               })}
 
-              {minibusHits.length > 0 && <GroupLabel>Minibus stops</GroupLabel>}
+              {minibusHits.length > 0 && <GroupLabel>{t("search.minibusStops")}</GroupLabel>}
               {minibusHits.map((hit, i) => {
                 const index = minibusOffset + i;
                 return (
@@ -291,7 +292,7 @@ export function SearchBox({
                 );
               })}
 
-              {nameMatches.length > 0 && <GroupLabel>Routes going there</GroupLabel>}
+              {nameMatches.length > 0 && <GroupLabel>{t("search.viaStops")}</GroupLabel>}
               {nameMatches.map((hit, i) => {
                 const index = nameOffset + i;
                 return (
@@ -308,7 +309,7 @@ export function SearchBox({
               })}
 
               <p className="border-t border-border px-4 py-2 text-[11px] text-faint">
-                ↑ ↓ to choose · Enter to open · Esc to close
+                {t("search.keys")}
               </p>
             </>
           )}
@@ -342,6 +343,8 @@ function RouteRow({
   onHover: () => void;
   onSelect: () => void;
 }) {
+  const { lang } = useLanguage();
+  const t = useT();
   return (
     <div
       id={`search-item-${index}`}
@@ -359,7 +362,7 @@ function RouteRow({
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
           <span className="min-w-0 truncate">
-            {displayName(entry.destination.en || entry.destination.tc) || "—"}
+            {displayName(pickName(entry.destination, lang))}
           </span>
         </p>
         {/*
@@ -371,20 +374,20 @@ function RouteRow({
         <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
           {entry.operator === "GMB"
             ? [
-                "Minibus",
+                t("search.minibus"),
                 // Every minibus entry says which service it is: the operator's own word for a
                 // variant ("Busy Hour"), or "Normal" — 54's busy-hour and night services end
                 // at the same place as its ordinary one, so silence cannot mean "normal".
                 entry.description && (entry.description.en || entry.description.tc)
-                  ? displayName(entry.description.en || entry.description.tc)
-                  : "Normal",
-                `from ${displayName(entry.origin.en || entry.origin.tc) || "—"}`,
+                  ? displayName(pickName(entry.description, lang))
+                  : t("search.normal"),
+                t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
               ]
                 .filter(Boolean)
                 .join(" · ")
             : [
-                OPERATOR_NAME[entry.operator],
-                directionLabel(entry),
+                operatorNames([entry.operator], false, lang),
+                directionLabel(entry, lang),
                 // Citybus has no service types, so the operator's own words for when the
                 // pattern runs belong on the row a rider is choosing between, not only on the
                 // screen behind it. Which pattern it is — "Alternate 1" — is the violet tag
@@ -398,7 +401,7 @@ function RouteRow({
               destination is the one thing a rider is reading the row for. */}
           {isSpecialVariant(entry) && (
             <span className="ml-1.5 inline-block align-middle">
-              <SpecialTag text={variantLabel(entry, siblings)} />
+              <SpecialTag text={variantName(entry, siblings, lang)} />
             </span>
           )}
         </p>
@@ -423,6 +426,7 @@ function StopRow({
   onHover: () => void;
   onSelect: () => void;
 }) {
+  const { lang } = useLanguage();
   return (
     <div
       id={`search-item-${index}`}
@@ -444,7 +448,7 @@ function StopRow({
           {cluster.operators.map((op) => (
             <OperatorBadge key={op} operator={op} compact />
           ))}
-          <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
+          <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM, lang)}</span>
         </div>
       </div>
       <Arrow />

@@ -22,6 +22,7 @@ import {
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
 import { departureViolet } from "../lineLabels.js";
+import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
 
 export interface PinRow {
   pinId: string;
@@ -47,21 +48,22 @@ const SAVED_LINE_DEPARTURES = 4;
  * rider standing at the stop, and neither is a guess, but a screen reader deserves to hear the
  * difference rather than a bare amount.
  */
-const fareDescription = (fare: LineFare) =>
-  fare.basis === "boarding" ? "Fare to board here" : "Full fare";
+const fareDescription = (fare: LineFare, t: Translate) =>
+  fare.basis === "boarding" ? t("fare.boardHere") : t("fare.full");
 
 /**
  * The fare, as the row shows it: the number a rider reads, and — for a screen reader — which
  * question it answers, so "$14.5" is not mistaken for an end-to-end price it is not.
  */
 function FareLabel({ fare }: { fare: LineFare | null }) {
+  const t = useT();
   if (fare === null) return null;
   return (
     <>
-      <span className="sr-only">{fareDescription(fare)} </span>
+      <span className="sr-only">{fareDescription(fare, t)} </span>
       <span
         className="num shrink-0 font-medium text-muted"
-        title={`${fareDescription(fare)}: ${money(fare.amount)}`}
+        title={`${fareDescription(fare, t)}: ${money(fare.amount)}`}
       >
         {money(fare.amount)}
       </span>
@@ -91,6 +93,7 @@ function FareLabel({ fare }: { fare: LineFare | null }) {
  * this the row a sighted keyboard user just moved takes their focus with it into the page.
  */
 function usePinBoard(rows: PinRow[], onMove: (pinId: string, toIndex: number) => void) {
+  const { lang } = useLanguage();
   const [arranging, setArranging] = useState(false);
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState<string | null>(null);
@@ -99,7 +102,7 @@ function usePinBoard(rows: PinRow[], onMove: (pinId: string, toIndex: number) =>
   const buttons = useRef(new Map<string, HTMLButtonElement | null>());
 
   const nameOf = (row: PinRow) =>
-    displayName(row.line?.destination?.en || row.line?.destination?.tc) || displayName(row.stopName);
+    displayName(pickName(row.line?.destination, lang)) || displayName(row.stopName);
 
   const move = (pinId: string, toIndex: number, direction?: "up" | "down") => {
     const from = rows.findIndex((row) => row.pinId === pinId);
@@ -217,6 +220,8 @@ export function StopsView({
   onClearCache: () => void;
   now: number;
 }) {
+  const { lang } = useLanguage();
+  const t = useT();
   const board = usePinBoard(pinRows, onMovePin);
   const busStops = clusters.filter((cluster) => !isMinibusStop(cluster));
   const minibusStops = clusters.filter(isMinibusStop);
@@ -227,10 +232,10 @@ export function StopsView({
     position.source === "gps" ||
     (position.source === "cached" && locationStatus !== "denied" && locationStatus !== "insecure");
   const heading = usingFallback
-    ? "Default location"
+    ? t("location.title")
     : position.source === "cached"
-      ? "Last known location"
-      : "My location";
+      ? t("location.cachedHeading")
+      : t("location.mineHeading");
 
   return (
     <div className="space-y-4">
@@ -244,10 +249,10 @@ export function StopsView({
                   className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent"
                 />
               )}
-              {locating ? "Finding your location" : heading}
+              {locating ? t("location.finding") : heading}
             </p>
             <p className="mt-0.5 truncate text-[15px] font-semibold">
-              {locating && usingFallback ? "Asking your device…" : position.label}
+              {locating && usingFallback ? t("location.asking") : position.label}
             </p>
           </div>
           {/*
@@ -258,7 +263,7 @@ export function StopsView({
           {tracking ? (
             <span className="flex shrink-0 items-center gap-1.5 rounded-lg bg-live-soft px-2.5 py-1.5 text-[11px] font-semibold text-live">
               <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-live" />
-              Following
+              {t("location.following")}
             </span>
           ) : usingFallback ? (
             <button
@@ -266,37 +271,37 @@ export function StopsView({
               onClick={onTrack}
               className="shrink-0 rounded-lg border border-border bg-raised px-2.5 py-1.5 text-[12px] font-semibold text-accent transition-colors hover:bg-sunken"
             >
-              Follow me
+              {t("location.follow")}
             </button>
           ) : null}
         </div>
 
         {locateError && (
           <div className="mt-3 rounded-lg bg-warn-soft px-3 py-2">
-            <p className="text-xs font-medium text-warn">{locateError}</p>
+            <p className="text-xs font-medium text-warn">{t(locateError as MessageKey)}</p>
             {usingFallback ? (
               <button
                 type="button"
                 onClick={onUseDefault}
                 className="mt-1.5 text-xs font-semibold text-warn underline underline-offset-2"
               >
-                Keep the default stop and browse from there
+                {t("location.keepDefault")}
               </button>
             ) : null}
           </div>
         )}
 
         <dl className="mt-4 grid grid-cols-3 gap-2">
-          <Stat label="Bus stops" value={loading ? "—" : String(busStops.length)} />
-          <Stat label="Minibus stops" value={loading ? "—" : String(minibusStops.length)} />
-          <Stat label="Saved lines" value={String(savedCount)} />
+          <Stat label={t("board.busStops")} value={loading ? "—" : String(busStops.length)} />
+          <Stat label={t("board.minibusStops")} value={loading ? "—" : String(minibusStops.length)} />
+          <Stat label={t("board.savedCount")} value={String(savedCount)} />
         </dl>
       </Card>
 
       {board.rows.length > 0 && (
         <Card>
           <SectionHeader
-            title="Saved lines"
+            title={t("saved.title")}
             hint={`${board.rows.length}`}
             action={
               board.canArrange ? (
@@ -306,7 +311,7 @@ export function StopsView({
                   aria-pressed={board.arranging}
                   className="shrink-0 rounded-lg border border-border bg-raised px-2.5 py-1 text-[12px] font-semibold text-accent transition-colors hover:bg-sunken"
                 >
-                  {board.arranging ? "Done" : "Reorder"}
+                  {board.arranging ? t("saved.done") : t("saved.reorder")}
                 </button>
               ) : (
                 <span className="shrink-0 text-xs text-faint">{board.rows.length}</span>
@@ -315,10 +320,10 @@ export function StopsView({
           />
           {board.arranging && (
             <p className="border-b border-border bg-sunken px-4 py-2 text-[11px] text-muted">
-              Drag a row by its handle, or use the arrows, to set the order.
+              {t("saved.arrangeHint")}
             </p>
           )}
-          <ul className="divide-y divide-border" aria-label="Saved lines">
+          <ul className="divide-y divide-border" aria-label={t("saved.title")}>
             {board.rows.map((row, index) => {
               const { pinId, line, stopName, fare, loading: pinLoading } = row;
               /*
@@ -330,10 +335,10 @@ export function StopsView({
                * service it is.
                */
               const violets = line ? departureViolet(line.arrivals) : [];
-              const display = etaDisplay(line?.arrivals[0] ?? null, now);
+              const display = etaDisplay(line?.arrivals[0] ?? null, now, lang);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
-              const destination = displayName(line?.destination?.en || line?.destination?.tc);
+              const destination = displayName(pickName(line?.destination, lang));
               const open = board.isOpen(pinId);
               return (
                 <li
@@ -362,7 +367,7 @@ export function StopsView({
                       <span
                         aria-hidden="true"
                         className="select-none pl-3 text-[15px] leading-none text-faint"
-                        title="Drag to reorder"
+                        title={t("saved.drag")}
                       >
                         ⠿
                       </span>
@@ -389,8 +394,8 @@ export function StopsView({
                             ref={(node) => board.registerButton(`${pinId}:up`, node)}
                             onClick={() => board.moveUp(pinId, index)}
                             disabled={index === 0}
-                            aria-label={`Move ${name} up`}
-                            title="Move up"
+                            aria-label={t("saved.moveUpAria", { name })}
+                            title={t("saved.moveUp")}
                             className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
                           >
                             ↑
@@ -400,8 +405,8 @@ export function StopsView({
                             ref={(node) => board.registerButton(`${pinId}:down`, node)}
                             onClick={() => board.moveDown(pinId, index)}
                             disabled={index === board.rows.length - 1}
-                            aria-label={`Move ${name} down`}
-                            title="Move down"
+                            aria-label={t("saved.moveDownAria", { name })}
+                            title={t("saved.moveDown")}
                             className="rounded-lg px-1.5 py-1 text-[15px] leading-none text-muted transition-colors hover:bg-raised disabled:opacity-25"
                           >
                             ↓
@@ -409,8 +414,8 @@ export function StopsView({
                           <button
                             type="button"
                             onClick={() => onRemovePin(pinId)}
-                            aria-label={`Remove ${name} from saved lines`}
-                            title="Remove saved line"
+                            aria-label={t("saved.removeAria", { name })}
+                            title={t("saved.remove")}
                             className="rounded-lg px-1.5 py-1 text-[17px] leading-none text-warn"
                           >
                             ★
@@ -424,7 +429,10 @@ export function StopsView({
                           onClick={() => board.toggleOpen(pinId)}
                           aria-expanded={open}
                           aria-controls={`saved-line-${pinId}`}
-                          aria-label={`${open ? "Hide" : "Show"} details for ${name} at ${displayName(stopName)}`}
+                          aria-label={t(open ? "saved.hideAria" : "saved.showAria", {
+                            name,
+                            stop: displayName(stopName),
+                          })}
                           className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left"
                         >
                           {line ? (
@@ -460,7 +468,9 @@ export function StopsView({
                               <span className="num" aria-hidden="true">
                                 {pinLoading ? "…" : display.primary}
                               </span>
-                              {!pinLoading && <span className="sr-only">{etaDescription(display)}</span>}
+                              {!pinLoading && (
+                                <span className="sr-only">{etaDescription(display, lang)}</span>
+                              )}
                             </span>
                             {!pinLoading && display.secondary && (
                               <span className={`num mt-1 block text-[11px] ${tone.sub}`}>
@@ -473,8 +483,8 @@ export function StopsView({
                         <button
                           type="button"
                           onClick={() => onRemovePin(pinId)}
-                          aria-label="Remove saved line"
-                          title="Remove saved line"
+                          aria-label={t("saved.remove")}
+                          title={t("saved.remove")}
                           className="shrink-0 px-3 py-2 text-[17px] leading-none text-warn"
                         >
                           ★
@@ -500,14 +510,14 @@ export function StopsView({
                       </p>
                       <p className="mt-1 text-[12px] leading-snug text-faint break-words">
                         {line
-                          ? `${operatorNames(line.operators, line.operators.length === 1)} · `
+                          ? `${operatorNames(line.operators, line.operators.length === 1, lang)} · `
                           : null}
                         {fare !== null ? (
                           <span className="num font-medium text-muted">
-                            {fareDescription(fare)}: {money(fare.amount)}
+                            {fareDescription(fare, t)}: {money(fare.amount)}
                           </span>
                         ) : (
-                          <span>No published fare for this stop</span>
+                          <span>{t("fare.noPublished")}</span>
                         )}
                       </p>
                       <p className="mt-1 text-[12px] leading-snug text-faint break-words">
@@ -517,13 +527,13 @@ export function StopsView({
                       {line && line.arrivals.length > 0 ? (
                         <ul className="mt-2 space-y-1">
                           {line.arrivals.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
-                            const when = etaDisplay(arrival, now);
+                            const when = etaDisplay(arrival, now, lang);
                             const whenTone = toneClasses(when.tone);
                             const violet = violets[i];
                             // The words themselves: a sparkle beside the clock would leave the
                             // one thing the remark is for — "school days only" — unreadable.
                             const words = violet
-                              ? violet.text ?? (violet.special ? "Special trip" : null)
+                              ? violet.text ?? (violet.special ? t("special.trip") : null)
                               : null;
                             return (
                               <li
@@ -532,12 +542,12 @@ export function StopsView({
                               >
                                 <span className="flex min-w-0 items-baseline gap-1.5">
                                   <span className="num shrink-0 text-faint">
-                                    {i === 0 ? "Next" : i === 1 ? "Then" : ""}
+                                    {i === 0 ? t("eta.next") : i === 1 ? t("eta.then") : ""}
                                   </span>
                                   <span className={`num shrink-0 font-semibold ${whenTone.text}`}>
                                     {when.primary}
                                   </span>
-                                  <span className="sr-only">{etaDescription(when)}</span>
+                                  <span className="sr-only">{etaDescription(when, lang)}</span>
                                   {/*
                                     This bus's label, in full, on the bus's own row: the panel is
                                     where the sentence the collapsed row had to cut off becomes
@@ -556,12 +566,12 @@ export function StopsView({
                         </ul>
                       ) : (
                         <p className="mt-2 text-[13px] text-muted">
-                          {pinLoading ? "Checking the feed…" : "No prediction for this line right now."}
+                          {pinLoading ? t("saved.checking") : t("saved.noPrediction")}
                         </p>
                       )}
                       {line && line.arrivals.length > SAVED_LINE_DEPARTURES && (
                         <p className="mt-1.5 text-[11px] text-faint">
-                          +{line.arrivals.length - SAVED_LINE_DEPARTURES} more later
+                          {t("saved.more", { n: line.arrivals.length - SAVED_LINE_DEPARTURES })}
                         </p>
                       )}
                     </div>
@@ -575,29 +585,29 @@ export function StopsView({
 
       {error ? (
         <Card>
-          <SectionHeader title="Nearby stops" />
+          <SectionHeader title={t("board.nearby")} />
           <LoadErrorCard error={error} onRetry={onRetry} onClearCache={onClearCache} />
         </Card>
       ) : (
         <>
           <StopGroup
-            title="Bus stops"
-            subtitle="KMB · LWB · Citybus"
+            title={t("board.busStops")}
+            subtitle={t("board.busStopsSub")}
             clusters={busStops}
             loading={loading}
             onSelect={onSelect}
           />
           <StopGroup
-            title="Minibus stops"
-            subtitle="Green minibus"
+            title={t("board.minibusStops")}
+            subtitle={t("board.minibusSub")}
             clusters={minibusStops}
             loading={loading}
             onSelect={onSelect}
           />
           {!loading && clusters.length === 0 && (
             <Card>
-              <SectionHeader title="Nearby stops" />
-              <p className="px-4 py-4 text-sm text-muted">No stops within 500 m.</p>
+              <SectionHeader title={t("board.nearby")} />
+              <p className="px-4 py-4 text-sm text-muted">{t("board.none")}</p>
             </Card>
           )}
         </>
@@ -619,6 +629,8 @@ function StopGroup({
   loading: boolean;
   onSelect: (cluster: StopCluster) => void;
 }) {
+  const { lang } = useLanguage();
+  const t = useT();
   if (!loading && clusters.length === 0) return null;
 
   // Two rows can share a name (poles either side of a terminus); keep the pole code then,
@@ -629,7 +641,7 @@ function StopGroup({
     <Card>
       <SectionHeader
         title={title}
-        hint={loading ? "Loading…" : `${clusters.length} · ${subtitle}`}
+        hint={loading ? t("app.loading") : `${clusters.length} · ${subtitle}`}
       />
       {loading && <SkeletonRows rows={4} showBadge={false} />}
       <ul className="divide-y divide-border">
@@ -642,14 +654,14 @@ function StopGroup({
             >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px] font-semibold leading-tight">
-                  {clusterTitle(cluster, ambiguous.has(stopNameBase(cluster.name))) ||
-                    "Unnamed stop"}
+                  {clusterTitle(cluster, ambiguous.has(stopNameBase(cluster.name)), lang) ||
+                    t("stop.unnamed")}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                   {cluster.operators.map((op) => (
                     <OperatorBadge key={op} operator={op} compact />
                   ))}
-                  <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
+                  <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM, lang)}</span>
                 </div>
               </div>
               <Chevron />
