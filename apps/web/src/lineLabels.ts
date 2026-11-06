@@ -1,4 +1,4 @@
-import { specialDepartures, type Arrival, type StopAlternate } from "@hkbus/core";
+import { specialDepartures, variantKind, type Arrival, type StopAlternate } from "@hkbus/core";
 import type { LineGroup } from "./data/lines.js";
 import { displayName, pickName, remarkTag, sentenceCase, variantName } from "./ui.js";
 import { translate, type Lang } from "./i18n.js";
@@ -72,15 +72,45 @@ export function feedHighlights(
    * sentence for it is the message. Where the operator wrote no sentence, the panel says
    * nothing — the pill already says which alternate this is, and repeating it tells nobody
    * anything twice.
+   *
+   * Where the ordinary service never comes to this kerb and more than one alternate does — 9's
+   * 大浪灣, reached by both Big Wave Bay runnings and by neither of the others — every one of
+   * them is named, and the panel says the thing the names alone cannot: that no ordinary bus
+   * stops here. That case used to print nothing at all.
    */
-  const alternateLabel = alternate
-    ? variantName(alternate.entry, alternate.siblings, lang)
-    : null;
-  const alternateNote = alternate?.entry.description
-    ? translate(lang, "route.pattern", {
-        text: displayName(pickName(alternate.entry.description, lang)),
-      })
-    : null;
+  const names = (alternate?.entries ?? []).map((entry) =>
+    variantName(entry, alternate?.siblings ?? [], lang),
+  );
+  /*
+   * Several alternates, one pill: the numbers alone. "替代走線 1、3" fits where "替代走線 1、
+   * 替代走線 3" is cut to "替代走線 1、替…" on a 390 px row, and the numbers are the part that
+   * tells the two apart — the operator's sentence for each rides on the opened panel.
+   */
+  const numbers = (alternate?.entries ?? []).map((entry) => {
+    const kind = variantKind(entry, alternate?.siblings ?? []);
+    return kind.kind !== "standard" ? kind.n : undefined;
+  });
+  const numbered = numbers.every((n) => n !== undefined);
+  const alternateLabel =
+    names.length === 0
+      ? null
+      : names.length === 1
+        ? names[0]!
+        : numbered
+          ? translate(lang, "route.variant.alternateN", {
+              n: numbers.join(lang === "tc" ? "、" : ", "),
+            })
+          : names.join(lang === "tc" ? "、" : ", ");
+  const several = (alternate?.entries.length ?? 0) > 1;
+  const alternateNotes = (alternate?.entries ?? [])
+    .map((entry, index) => {
+      const text = entry.description ? displayName(pickName(entry.description, lang)) : "";
+      if (!text) return null;
+      return several
+        ? translate(lang, "stop.alternateHere", { variant: names[index] ?? "", text })
+        : translate(lang, "route.pattern", { text });
+    })
+    .filter((note): note is string => Boolean(note));
 
   /*
    * The opened row prints only what is about the *line* here — the Citybus pattern the kerb
@@ -90,6 +120,8 @@ export function feedHighlights(
   return {
     pill: special ? specialText : alternateLabel,
     remark: special ? null : sentenceCase(remarkTag(first, lang)),
-    notes: alternateNote ? [alternateNote] : [],
+    notes: several
+      ? [translate(lang, "stop.alternatesOnly"), ...alternateNotes]
+      : alternateNotes,
   };
 }

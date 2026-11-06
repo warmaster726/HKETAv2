@@ -19,6 +19,10 @@
  *                        report was about: in 繁 mode those rows read as duplicates.
  *   shorthand label      "Sun & PH", "omit", "Routeing", "Terminate at" — the operator's
  *                        timetable column, not a rider's words.
+ *   stray alternate kerb a kerb listed as reachable only by an alternate (`altStops`) that the
+ *                        alternate's own stop list does not contain. The stop screen prints
+ *                        "the ordinary service does not call at this stop" from this field, so a
+ *                        stray id is a violet claim about the wrong kerb.
  *   wrong normal         a Citybus number the operator publishes runnings for and no 正常路線,
  *                        whose plain row is not the operator's *first* running. 9 is the case:
  *                        four conditional runnings, none of them normal, and a government stop
@@ -80,6 +84,7 @@ const groupOf = (row) => `${row.o}|${row.code}|${row.dir}`;
 const report = {
   rows: rows.length,
   wrongNormal: [],
+  strayAltStop: [],
   repeatedJourney: [],
   unnamedJourney: [],
   untranslatedLabel: [],
@@ -108,6 +113,15 @@ for (const [key, list] of byGroup) {
     if (row.o !== "CTB") continue;
     if (row.v === undefined) continue;
     if (!row.desc || (!row.desc[0] && !row.desc[1])) report.unnamedJourney.push({ key, v: row.v });
+  }
+}
+
+for (const row of rows) {
+  if (row.o !== "CTB" || !Array.isArray(row.altStops)) continue;
+  const own = new Set(row.stops ?? []);
+  const stray = row.altStops.filter((id) => !own.has(id));
+  if (stray.length > 0) {
+    report.strayAltStop.push({ key: `${groupOf(row)} v${row.v ?? "-"}`, stray: stray.slice(0, 4) });
   }
 }
 
@@ -161,13 +175,15 @@ if (process.argv.includes("--json")) {
   line("shorthand label (timetable wording)", report.shorthandLabel);
   line("unnamed Citybus variant (informational)", report.unnamedJourney);
   line("normal row is not the operator's normal run (Citybus)", report.wrongNormal);
+  line("alternate-only kerb not on the alternate's own list", report.strayAltStop);
 }
 
 const faults =
   report.repeatedJourney.length +
   report.untranslatedLabel.length +
   report.shorthandLabel.length +
-  report.wrongNormal.length;
+  report.wrongNormal.length +
+  report.strayAltStop.length;
 process.exitCode = faults > 0 ? 0 : 0;
 // The unnamed rows are a known, deliberate state: see docs/citybus-mobile-api.md. Everything
 // else is a fault the next build would print on a rider's screen.
