@@ -1,3 +1,5 @@
+import type { GmbFlatFares } from "./gmbFares.js";
+import { gmbFlatFare } from "./gmbFares.js";
 import type { Operator, RouteEntry, ServiceRef } from "./types.js";
 
 /**
@@ -119,8 +121,14 @@ export function serviceBoardingFare(
   book: FareBook | undefined,
   service: ServiceRef,
   stopId: string,
+  gmbFares?: GmbFlatFares,
 ): number | null {
-  if (service.kind === "gmb") return null;
+  // A minibus has no fare table: it has one price, and every stop of the route costs it. That
+  // is only known to be true when the operator's own table is flat (see `gmbFares.ts`), so an
+  // unknown route stays null here and falls back to the route price at the call site.
+  if (service.kind === "gmb") {
+    return gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
+  }
   return boardingFare(book, service.operator, service.route, service.direction, stopId);
 }
 
@@ -129,9 +137,12 @@ export interface LineFare {
   /** HKD, adult. */
   amount: number;
   /**
-   * `boarding` — the section fare at this kerb, straight off the operator's table.
-   * `route`    — the published package price for the whole journey, the only fare a green
-   *              minibus has: TD prices a minibus route with one number and no sections.
+   * `boarding` — the fare at this kerb, straight off the operator's own table: a franchised
+   *              bus's section fare, or a minibus route whose published table is flat, where
+   *              the same number applies wherever the rider boards.
+   * `route`    — the published price for the whole route: a minibus whose fare depends on the
+   *              journey (TD publishes those as sections, never as stops), or a row whose
+   *              operator publishes no table at all.
    */
   basis: "boarding" | "route";
 }
@@ -161,8 +172,9 @@ export function serviceFareAtStop(
   routes: readonly RouteEntry[],
   service: ServiceRef,
   stopId: string,
+  gmbFares?: GmbFlatFares,
 ): LineFare | null {
-  const boarding = serviceBoardingFare(book, service, stopId);
+  const boarding = serviceBoardingFare(book, service, stopId, gmbFares);
   if (boarding !== null) return { amount: boarding, basis: "boarding" };
   if (service.kind !== "gmb") return null;
   // A minibus number can belong to more than one operator's route, so the numeric ids decide

@@ -2,6 +2,7 @@ import {
   expandRouteRow,
   names,
   type FareBook,
+  type GmbFlatFares,
   type GmbRegion,
   type Operator,
   type RawRouteRow,
@@ -209,6 +210,8 @@ interface RawRoutes {
   version: number;
   /** Per (operator, code, direction) boarding fares; see `packages/core/src/fares.ts`. */
   stopFares?: FareBook;
+  /** Minibus fares: flat ones per stop, and the cheapest fare of a sectioned route. */
+  gmbFares?: { flat?: GmbFlatFares; lowest?: Record<string, number> };
   routes: RawRouteRow[];
 }
 
@@ -222,8 +225,22 @@ interface RawRoutes {
  */
 let fareBook: FareBook = {};
 
+/**
+ * Minibus fares, from the same file.
+ *
+ * `flat` prices every stop of a route whose published table holds one number; `lowest` is the
+ * cheapest fare of a route whose price depends on the journey, which the route header prints
+ * as "from $3.5". Both are keyed `routeId|routeSeq` — a printed number is shared between
+ * regions, the numeric ids are not.
+ */
+let gmbFares: { flat: GmbFlatFares; lowest: Record<string, number> } = { flat: {}, lowest: {} };
+
 export function stopFareBook(): FareBook {
   return fareBook;
+}
+
+export function gmbFareBook(): { flat: GmbFlatFares; lowest: Record<string, number> } {
+  return gmbFares;
 }
 
 /**
@@ -238,6 +255,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
 
   const expand = (raw: RawRoutes): RouteEntry[] => {
     fareBook = raw.stopFares ?? {};
+    gmbFares = { flat: raw.gmbFares?.flat ?? {}, lowest: raw.gmbFares?.lowest ?? {} };
     return raw.routes.map(expandRouteRow);
   };
 
