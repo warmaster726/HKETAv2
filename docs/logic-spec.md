@@ -87,8 +87,34 @@ Rules:
    the same, and copying the table per variant would quadruple the payload to say the same
    thing. Where an operator does price a variant differently, the table follows the ordinary
    journey and the row claims no price of its own rather than inventing one.
-3. **A minibus fare is read from its own table** (`minibusFare`), and where the operator
-   publishes a range the cheapest honest number is shown (`cheapestFare`), never an average.
+3. **A minibus fare is read from its own table, and only where the table says one number.**
+   A green minibus is priced by a table of fare *sections* — places, not stops — so the only
+   per-kerb statement the operator has actually made is the one where every cell of that table
+   holds the same number: then the fare does not depend on where the rider boards, and every
+   stop of the route costs it. Those routes get the fare column, the "board here" mark and the
+   same treatment as a franchised bus's section fare. (`gmbFares.classifyGmbFares`,
+   `fares.serviceBoardingFare`)
+
+   3a. **A sectional route gets no per-kerb price.** Where the table lists more than one
+   number, the fare depends on the journey and the page never says which stop a section starts
+   at — its sections are "Java Road", "After Aberdeen Tunnel". Matching them against the
+   operator's ordered stop list was measured: of forty sectional routes sampled, seven had
+   every section match a stop in order. Nine in ten would be priced by guesswork, so the stop
+   row prints nothing and the route header carries what *is* known — the whole route's fare and
+   the cheapest fare in the table ("Full fare $14.5 · from $3.5"). Nothing is averaged and
+   nothing is interpolated.
+
+   3b. **Where the two TD publications differ, the dearer number is the fare.** The operator's
+   page and TD's route record are written by different teams and for 58 routes they disagree
+   (404M's short working: $5.3 on the page, $6.4 in the record). Neither is wrong on its face,
+   so the fare shipped is the higher of the two: a rider quoted the cheaper of two official
+   prices can be charged more at the kerb, and one quoted the dearer cannot. (`gmbFullFareOf`)
+
+   3c. **A special departure with no published fare is priced from the page alone.** TD's route
+   file leaves both directions of the 15A special departures unpriced; the operator's page
+   prints a table. One publication is enough when it is the only one, so those rows carry a
+   fare instead of a blank — and no route is left without a figure unless the page has no fare
+   block at all, which is the case for 13 variants.
 
 ## 4. Jointly operated routes
 

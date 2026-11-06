@@ -224,6 +224,7 @@ export default function App() {
         pin.service,
         pin.stop.stopId,
         gmbFareBook().flat,
+        gmbFareBook().full,
       ),
       loading: pinQueries[i]?.isLoading ?? false,
     };

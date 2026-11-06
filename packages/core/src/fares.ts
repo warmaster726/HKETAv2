@@ -3,8 +3,8 @@ import {
   tableKey,
   type FareEntry,
 } from "@hkbus/domain";
-import type { GmbFlatFares } from "./gmbFares.js";
-import { gmbFlatFare } from "./gmbFares.js";
+import type { GmbFlatFares, GmbFullFares } from "./gmbFares.js";
+import { gmbFlatFare, gmbFullFare } from "./gmbFares.js";
 import type { Operator, RouteEntry, ServiceRef } from "./types.js";
 
 /**
@@ -150,6 +150,9 @@ export interface LineFare {
  *   green minibus       one price for the route, published on the route itself, with no
  *                       sections to look up. That price is what the rider pays, so it is
  *                       shown, and `basis` says it came from the route rather than the kerb.
+ *                       Where the route catalogue carries no price — a special departure TD's
+ *                       route file leaves blank — the operator's own fare page fills it
+ *                       (`gmbFull`), so a minibus line is never left without a figure.
  *
  * The catalogue is passed in rather than read here: it is only needed for the minibus case, and
  * the board already holds it.
@@ -160,6 +163,7 @@ export function serviceFareAtStop(
   service: ServiceRef,
   stopId: string,
   gmbFares?: GmbFlatFares,
+  gmbFull?: GmbFullFares,
 ): LineFare | null {
   const boarding = serviceBoardingFare(book, service, stopId, gmbFares);
   if (boarding !== null) return { amount: boarding, basis: "boarding" };
@@ -176,7 +180,8 @@ export function serviceFareAtStop(
   if (entry && typeof entry.fare === "number" && entry.fare > 0) {
     return { amount: entry.fare, basis: "route" };
   }
-  return null;
+  const published = gmbFullFare(gmbFull, service.routeId, service.routeSeq);
+  return published === null ? null : { amount: published, basis: "route" };
 }
 
 /** The cheapest boarding fare a table offers, when some stops cost less than the full one. */

@@ -88,11 +88,14 @@ export {
   classifyGmbFares,
   gmbFareKey,
   gmbFlatFare,
+  gmbFullFare,
+  gmbFullFareOf,
   parseGmbFareTable,
   type GmbFareKind,
   type GmbFareSection,
   type GmbFareTable,
   type GmbFlatFares,
+  type GmbFullFares,
 } from "./gmbFares.js";
 
 export {

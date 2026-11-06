@@ -1223,9 +1223,11 @@ const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
  *
  *   flat    `routeId|routeSeq` -> one fare for every stop of the route (the table is flat)
  *   lowest  `routeId|routeSeq` -> the cheapest fare on a sectioned route, for "from $3.5"
+ *   full    `routeId|routeSeq` -> what the whole route costs, for the header and for the
+ *             special departures TD's route file leaves unpriced
  *
- * A route in neither map has no per-stop fare: its price depends on where the rider gets off,
- * and the operator never says which stop each section starts at.
+ * A route in neither `flat` nor `lowest` has no per-stop fare: its price depends on where the
+ * rider gets off, and the operator never says which stop each section starts at.
  */
 function buildGmbFares() {
   if (!existsSync(GMB_FARES_FILE)) {
@@ -1233,7 +1235,12 @@ function buildGmbFares() {
     return {};
   }
   const raw = JSON.parse(readFileSync(GMB_FARES_FILE, "utf8"));
-  return { flat: raw.flat ?? {}, lowest: raw.lowest ?? {}, generatedAt: raw.generatedAt };
+  return {
+    flat: raw.flat ?? {},
+    lowest: raw.lowest ?? {},
+    full: raw.full ?? {},
+    generatedAt: raw.generatedAt,
+  };
 }
 
 /* ---------------------------------------------------------------- stop fares -- */
