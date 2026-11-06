@@ -138,6 +138,29 @@ export function jointOperatorsForRoute(route: string | null | undefined): Operat
   return JOINT_ROUTES.has(route.toUpperCase()) ? ["KMB", "CTB"] : [];
 }
 
+/**
+ * Every company that runs a route number, starting with the one the row already knows.
+ *
+ * The joint-route table is the authority on *jointness*, because a number can be joint even
+ * where the partner's pole is nowhere near the one the rider is standing at: a 104 is KMB's and
+ * Citybus's whoever's stop this is. The table names KMB and Citybus; an LWB row is KMB's sister
+ * company publishing the same airport number, so the company the row already knows is kept and
+ * KMB is only added when the row is neither. A minibus is never joined to anything.
+ *
+ * This is what a route plate, an operator label and the line page all read, so the two rows a
+ * joint number used to appear on cannot disagree about who runs it.
+ */
+export function jointOperatorsOf(
+  operator: Operator,
+  route: string | null | undefined,
+): Operator[] {
+  const known = jointOperatorsForRoute(route);
+  if (known.length === 0) return [operator];
+  if (operator !== "KMB" && operator !== "LWB" && operator !== "CTB") return [operator];
+  const kmbFamily = operator === "KMB" || operator === "LWB";
+  return [operator, ...known.filter((found) => found !== operator && !(kmbFamily && found === "KMB"))];
+}
+
 /** Is this route number jointly operated? */
 export function isJointRoute(route: string | null | undefined): boolean {
   return jointOperatorsForRoute(route).length > 0;

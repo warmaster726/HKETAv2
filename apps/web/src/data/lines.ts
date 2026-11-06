@@ -1,6 +1,7 @@
 import {
   gmbUrls,
   jointOperatorsForRoute,
+  jointOperatorsOf,
   kmbUrls,
   names,
   parseCtbStopEta,
@@ -30,19 +31,15 @@ const JOINT_TABLE: JointTable = { has: (code) => jointOperatorsForRoute(code).le
  * Name both companies on a jointly operated line.
  *
  * A cross-harbour number is joint even where only one company's pole is within reach, so the
- * row says who runs it as well as who is coming. The joint-route table names KMB, but on the
- * KMB feed "KMB" may really be LWB (the airport "A"/"B" routes), so the company this row
- * already knows is kept and only genuinely different partners are added.
+ * row says who runs it as well as who is coming. The answer is the route table's
+ * (`jointOperatorsOf`), because a plate, an operator label and the line page must not disagree
+ * about who runs the same number.
  */
 function withJointPartners(lines: readonly LineGroup[]): LineGroup[] {
   return lines.map((line) => {
     const route = line.service.kind === "gmb" ? null : line.service.route;
-    const shared = jointOperatorsForRoute(route).filter(
-      (op) => op !== "KMB" || !line.operators.some((o) => o === "KMB" || o === "LWB"),
-    );
-    return shared.length
-      ? { ...line, operators: [...new Set([...line.operators, ...shared])] }
-      : line;
+    const operators = jointOperatorsOf(line.operator, route);
+    return operators.length > 1 ? { ...line, operators } : line;
   });
 }
 

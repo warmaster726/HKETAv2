@@ -37,6 +37,12 @@
   --warn-soft: #fdf3dd;
   --danger: #b42318;
   --danger-soft: #feeceb;
+  /*
+   * What reads on a plate painted in two companies' colours at once. White in the light theme,
+   * where the company colours are dark, and the page's own ink in the dark one, where they are
+   * light: a joint plate is one object, so it takes one text colour.
+   */
+  --plate-ink: #ffffff;
   /* "Special departure" — violet, deliberately outside the live/scheduled pair. */
   --special: #6d28d9;
   --special-soft: #f1eafe;
@@ -65,6 +71,7 @@
     --warn-soft: #2c2411;
     --danger: #ff6b5e;
     --danger-soft: #2e1514;
+    --plate-ink: #08121f;
     --special: #b79bff;
     --special-soft: #241a3d;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
@@ -92,6 +99,7 @@
   --warn-soft: #2c2411;
   --danger: #ff6b5e;
   --danger-soft: #2e1514;
+  --plate-ink: #08121f;
   --special: #b79bff;
   --special-soft: #241a3d;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);

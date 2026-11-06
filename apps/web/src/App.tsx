@@ -4,6 +4,7 @@ import {
   alternateIndex,
   clusterNearbyStops,
   directionChoices,
+  jointOperatorsOf,
   pinKey,
   routeVariants,
   patternAtStop,
@@ -514,6 +515,9 @@ export default function App() {
           index={index}
           origin={position}
           variants={routeVariantList}
+          // One page per number, not one per company: a joint route is painted, named and
+          // listed as the single line the rider searched for.
+          operators={jointOperatorsOf(view.entry.operator, view.entry.code)}
           directions={routeDirections}
           backLabel={backLabel}
           onBack={goBack}

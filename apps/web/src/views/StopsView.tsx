@@ -405,7 +405,11 @@ export function StopsView({
                          mid-drag would move the row out from under the pointer. */
                       <div className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-2 pr-4">
                         {line ? (
-                          <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
+                          <RouteBadge
+                            label={routeLabel(line.service)}
+                            operator={line.operator}
+                            operators={line.operators}
+                          />
                         ) : (
                           <span className="w-16 shrink-0" />
                         )}
@@ -464,7 +468,11 @@ export function StopsView({
                           className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4 text-left"
                         >
                           {line ? (
-                            <RouteBadge label={routeLabel(line.service)} operator={line.operator} />
+                            <RouteBadge
+                              label={routeLabel(line.service)}
+                              operator={line.operator}
+                              operators={line.operators}
+                            />
                           ) : (
                             <span className="w-16 shrink-0" />
                           )}
