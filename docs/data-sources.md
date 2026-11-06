@@ -43,6 +43,15 @@ label; 251 of the 257 named patterns carry a label, and the 6 that do not belong
 label that is missing its Chinese or still reads like a timetable column, and
 `npm run audit:routes` is the wider check.
 
+A number's **default row** also takes a name, but only under two conditions. Its stop list has to
+be one of the operator's journeys exactly — that is what makes the name belong to the row — and
+the name has to say *where* the journey goes, not *when* it runs: 「經鶴咀及大灣灣班次」/「Via
+Cape D'Aguilar & Big Wave Bay」 describes the 20 kerbs the row lists, while 「深夜班次」 does not,
+because nothing on a Citybus arrival says which of the operator's journeys a bus is on. Nine rows
+qualify (9 both ways, 93, 980X both ways, H2, H3, H4, R8). Where two journeys publish the same
+sequence — 11 outbound's 正常路線 and its 深夜班次 are both 31 stops in the same order — the
+ordinary one is what the row is, and it keeps no label.
+
 Step 4 also reads `data/ctb-variants.json`, for two different jobs. It gives a Citybus number
 its extra rows, and — the newer one — it puts the operator's own **ordinary** journey on the
 standard row. The list the app would otherwise read for a Citybus direction comes from

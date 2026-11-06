@@ -834,6 +834,15 @@ function operatorVariantSections(sections, feed = {}) {
  * see `scripts/lib/journey-labels.mjs`, which only rewrites the operator's own timetable
  * shorthand.
  */
+/**
+ * Names that say *when* a journey runs rather than where it goes.
+ *
+ * Used only for the default row's label: a variant row is something a rider picks on purpose,
+ * so its own occasion is the point of it, while the default row stands for the whole day.
+ */
+const OCCASION =
+  /晨早|早上|上午|下午|黃昏|傍晚|深夜|晚間|凌晨|繁忙|星期日|假日|假期|賽馬日|指定日子|特別交通安排|改路|臨時|上課日|星期一|星期二|星期三|星期四|星期五|星期六|每朝|通宵/;
+
 function operatorJourneyLabels() {
   const out = new Map();
   if (!existsSync(CTB_VARIANTS_FILE)) return out;
@@ -845,10 +854,22 @@ function operatorJourneyLabels() {
       if (!Array.isArray(journey.stops)) continue;
       const ids = journey.stops.map((stop) => stop[0]);
       if (new Set(ids).size < 2) continue;
-      out.set(`${code}|${journey.dir}|${ids.join()}`, {
+      const key = `${code}|${journey.dir}|${ids.join()}`;
+      const ordinary = /正常/.test(journey.name ?? "");
+      /*
+       * Two journeys can publish the same stop sequence — 11 outbound's 正常路線 and its
+       * 深夜班次 are both 31 stops in the same order — and this map is keyed by the sequence,
+       * so one of them has to win. The ordinary one does: the row this map names is the
+       * number's *default* row, and calling that row "late night departure" because a
+       * late-night run happens to share its stops is exactly the sort of claim the rest of
+       * this build refuses to make. First non-ordinary name still wins over the others.
+       */
+      const seen = out.get(key);
+      if (seen && (seen.ordinary || !ordinary)) continue;
+      out.set(key, {
         name: tidyChineseLabel(journey.name),
         nameEn: refineEnglishLabel(journey.nameEn),
-        ordinary: /正常/.test(journey.name ?? ""),
+        ordinary,
       });
     }
   }
@@ -983,6 +1004,16 @@ function citybusVariantRows(rows) {
     if (!seq) continue;
     const label = journeyLabels.get(`${key}|${seq.join()}`);
     if (!label || label.ordinary) continue;
+    /*
+     * …and only when the name says *where the journey goes*. "經鶴咀及大灣灣班次" is a
+     * routeing, so it describes the 20 kerbs the default row lists. "深夜班次，經渣甸山後以
+     * 銅鑼灣為終站" is a claim about *which departures* are this, and the app has no field
+     * that says which departures those are — no feed, for Citybus, carries a journey id on an
+     * arrival. Printing it over the whole-day row would tell a rider at noon that 11 only runs
+     * at night. So an occasion name stays on the variant row that can be chosen by hand, and
+     * the default row keeps its silence.
+     */
+    if (OCCASION.test(label.name)) continue;
     primary.desc = [label.nameEn, label.name, ""];
   }
 
