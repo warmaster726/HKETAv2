@@ -22,7 +22,7 @@ export interface FareEntry {
   /** Kerbs whose boarding fare is below the full fare, by stop id. */
   cheap?: Record<string, number>;
   /** Kerbs where nobody boards: the operator publishes no ticket there. */
-  noboard?: string[];
+  noboard?: readonly string[];
 }
 
 export type FareBook = Readonly<Record<string, FareEntry>>;
@@ -38,6 +38,18 @@ export interface BoardingFare {
 const UNPRICED: BoardingFare = { fare: null, status: "unpriced" };
 
 /**
+ * Which table a fare question belongs to.
+ *
+ * One table per (company, number, direction), not per catalogue row: a number's service types
+ * almost always run the same stops at the same fares, and duplicating the table for each of
+ * them quadruples the payload to say the same thing. The build keys the file this way and the
+ * screen asks the same question, so the two cannot drift apart.
+ */
+export function tableKey(operator: string, code: string, direction: string): string {
+  return `${operator}:${code}:${direction}`;
+}
+
+/**
  * The fare at one kerb on one pattern.
  *
  * `noboard` is checked before `cheap` and before the full fare, because a kerb the operator
@@ -46,11 +58,11 @@ const UNPRICED: BoardingFare = { fare: null, status: "unpriced" };
  * board a bus that will not open its doors.
  */
 export function boardingFare(
-  book: FareBook,
+  book: FareBook | null | undefined,
   pattern: string,
   stopId: string,
 ): BoardingFare {
-  const entry = book[pattern];
+  const entry = book?.[pattern];
   if (!entry) return UNPRICED;
   if (entry.noboard?.includes(stopId)) return { fare: null, status: "no-boarding" };
   const section = entry.cheap?.[stopId];
