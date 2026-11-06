@@ -255,55 +255,47 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
 }
 
 /**
- * Which alternates of a Citybus number call at this kerb — named or not.
+ * The number that names a row's pattern within its route number, or null for the plain one.
  *
- * `alternateIndex` answers the narrower question ("is this kerb *only* that pattern's?"), which
- * is the one attribution needs: it can pick a single bus out of the list. This answers the wider
- * one a rider asks at any stop on the alternate's own road: *can the alternate turn up here?*
- * The catalogue's `stops` (the sequence the operator published for that pattern) says yes, and
- * the answer does not require the kerb to be exclusive.
- *
- * The difference matters at the call-only kerbs the numbering is built from. A stop in the
- * middle of an alternate's route is shared with the ordinary service, so nothing identifies the
- * individual bus — but the alternate still stops here, and a screen that says nothing about it
- * hides a bus the rider can board. What is known is a statement about the line, so that is what
- * the label says (`feedHighlights` prints it as "also calls here"); which *departure* is the
- * alternate stays unclaimed, because the feed does not say.
- *
- * Returned in catalogue order, ordinary-pattern rows excluded: an alternate with no `variant`
- * number is the ordinary journey, and the ordinary journey is not an alternate of itself.
+ * The two operators name patterns in two currencies — KMB a `service_type`, Citybus a `variant`
+ * — and the rest of the app needs one. Nothing is lost by treating them alike here: no row
+ * carries both, because a number is built from one operator's feed.
  */
-export function alternatesServing(routes: readonly RouteEntry[]): (line: {
-  operator?: string;
-  route?: string;
-  routeCode?: string | null;
-  direction?: string;
-}, stopId: string) => StopAlternate[] {
-  const byLine = new Map<string, RouteEntry[]>();
-  for (const entry of routes) {
-    const key = `${entry.operator}:${entry.code}:${entry.direction}`;
-    byLine.set(key, [...(byLine.get(key) ?? []), entry]);
-  }
-  // A kerb can be on two alternates of the same number (6 publishes two outbound patterns that
-  // differ only in what they leave out), so this is a list, not a single answer.
-  const at = new Map<string, StopAlternate[]>();
-  for (const [key, siblings] of byLine) {
-    for (const entry of siblings) {
-      if (entry.variant === undefined || !entry.stops?.length) continue;
-      for (const stopId of entry.stops) {
-        const stopKey = `${key}:${stopId}`;
-        const list = at.get(stopKey) ?? [];
-        // The same pattern can list a kerb twice (a loop calls where it started); once is enough.
-        if (list.some((found) => found.entry.variant === entry.variant)) continue;
-        at.set(stopKey, [...list, { entry, siblings }]);
-      }
+export function patternKey(entry: RouteEntry): number | null {
+  if (entry.variant !== undefined) return entry.variant;
+  const type = entry.serviceType ?? 1;
+  return type === 1 ? null : type;
+}
+
+/**
+ * The stops that make a pattern itself: the ones it calls at and no sibling does.
+ *
+ * This is the evidence a route-level probe can use. Citybus publishes no "which patterns are
+ * out today" answer, but a prediction at a stop only one pattern serves is proof that pattern
+ * is running — and, just as usefully, no prediction there is the closest thing to proof it is
+ * not. A stop shared with the ordinary pattern proves nothing, which is why the pattern's own
+ * stops are what to ask about.
+ *
+ * Two stops, spread across the journey: one is enough in theory, but a single stop can be
+ * skipped by the operator's feed without the pattern being withdrawn.
+ */
+export function uniqueStopsOf(
+  entry: RouteEntry,
+  siblings: readonly RouteEntry[],
+  limit = 2,
+): string[] {
+  const shared = new Set<string>();
+  for (const sibling of siblings) {
+    if (sibling === entry || (sibling.variant === entry.variant && sibling.operator === entry.operator)) {
+      continue;
     }
+    for (const stopId of sibling.stops ?? []) shared.add(stopId);
   }
-  const EMPTY: StopAlternate[] = [];
-  return (line, stopId) => {
-    if (line.operator !== "CTB" || !line.route) return EMPTY;
-    return at.get(`CTB:${line.route}:${line.direction}:${stopId}`) ?? EMPTY;
-  };
+  const own = (entry.stops ?? []).filter((stopId) => !shared.has(stopId));
+  if (own.length <= limit) return own;
+  // The ends of the unique run, not its middle: the middle of a detour is the part most likely
+  // to be served by a later change to the pattern.
+  return [own[0]!, ...own.slice(-(limit - 1))];
 }
 
 /**
