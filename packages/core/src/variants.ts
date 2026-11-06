@@ -229,7 +229,9 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
     const key = `${entry.operator}:${entry.code}:${entry.direction}`;
     byLine.set(key, [...(byLine.get(key) ?? []), entry]);
   }
-  const at = new Map<string, StopAlternate>();
+  // `null` is a real answer: two patterns claiming the same kerb would stop it being evidence,
+  // and a value that can be null says so in the type rather than through a cast.
+  const at = new Map<string, StopAlternate | null>();
   for (const [key, variants] of byLine) {
     const [operator, code, direction] = key.split(":");
     const siblings = routes.filter(
@@ -240,7 +242,7 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
         const stopKey = `${key}:${stopId}`;
         // Two patterns of one number cannot both be the only caller at a kerb; if the data
         // ever said so, the kerb would stop being evidence and neither would be marked.
-        if (at.has(stopKey)) at.set(stopKey, null as unknown as StopAlternate);
+        if (at.has(stopKey)) at.set(stopKey, null);
         else at.set(stopKey, { entry, siblings });
       }
     }

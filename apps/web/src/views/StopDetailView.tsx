@@ -240,6 +240,9 @@ function LineRow({
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
   const first = collapsed[0] ?? null;
+  // Which *departures* are special — one bus at a time, for the marks on their own rows. The
+  // row's verdict below is a different question and is asked in `feedHighlights`.
+  const specials = new Set(specialDepartures(arrivals));
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
@@ -249,8 +252,6 @@ function LineRow({
 
   // Only departures that are special in their own right — not the same bus re-published
   // under a variant code — get a badge.
-  const specials = new Set(specialDepartures(arrivals));
-  const special = first ? specials.has(first) : false;
   /*
    * What the violet labels say, once there is room to say it.
    *
@@ -265,6 +266,10 @@ function LineRow({
    * the stop it came from marks it (see `lineLabels.ts`).
    */
   const highlights = feedHighlights(line, first, alternate, lang);
+  // The row's verdict comes from the same place as its words: `feedHighlights` asks whether
+  // *any* departure in the row is special and whether the row's own service type says so, not
+  // whether the next bus happens to be one.
+  const special = highlights.special;
   const specialText = special ? highlights.pill : null;
   const alternateLabel = alternate ? highlights.pill : null;
   const firstRemark = highlights.remark;
