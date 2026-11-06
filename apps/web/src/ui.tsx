@@ -35,6 +35,7 @@ export function variantName(
   lang: Lang = "en",
 ): string {
   const kind = variantKind(entry, siblings);
+  if (kind.kind === "allStops") return translate(lang, "stop.allStops");
   if (kind.kind === "standard") return translate(lang, "stop.standard");
   if (kind.kind === "alternate") {
     return kind.n !== undefined

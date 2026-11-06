@@ -118,6 +118,19 @@ export interface RouteEntry {
    * so the variant is rebuilt from the operator's route page and numbered here instead.
    */
   variant?: number;
+
+  /**
+   * Citybus only: this row is the number's published stop list, not one of its runnings.
+   *
+   * The build sets it when the operator publishes more than one running under a number and
+   * none of them is a 正常路線. 9 is the case riders notice: four runnings, all conditional
+   * (經鶴咀班次, 經鶴咀及大浪灣班次, two Sunday-and-holiday routeings that skip 鶴咀), and no
+   * ordinary one for them to be alternatives to. The feed's stop list for such a direction is
+   * the *union* of the runnings — 20 kerbs for 9, including 鶴咀 and 大浪灣, which no Sunday
+   * bus calls at — so the row describes where the number stops, not a departure a rider can
+   * board. Saying "Normal departure" over it claimed a service Citybus does not run.
+   */
+  allStops?: boolean;
   /**
    * Citybus only: the kerbs that only this pattern of the number calls at.
    *

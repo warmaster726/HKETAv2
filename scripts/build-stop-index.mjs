@@ -876,6 +876,38 @@ function operatorJourneyLabels() {
   return out;
 }
 
+/**
+ * How many runnings the operator publishes for a number, and whether one of them is ordinary.
+ *
+ * The count is what decides whether the number has a *normal departure* at all. Citybus names
+ * one journey per direction 正常路線 for most of its numbers; for 48 directions it does not, and
+ * 9 is the one a rider notices, because its four published runnings are all conditional —
+ * 經鶴咀班次, 經鶴咀及大浪灣班次, and two Sunday-and-holiday routeings that skip 鶴咀 entirely.
+ * There is no ordinary 9 for those four to be alternatives to, and the stop list the government
+ * feed publishes for it is the *union* of all four: 20 kerbs, including 鶴咀 and 大浪灣, which
+ * no Sunday bus calls at. Calling that row "Normal departure" was the app inventing a service
+ * the operator does not run.
+ */
+function operatorRunnings() {
+  const out = new Map();
+  if (!existsSync(CTB_VARIANTS_FILE)) return out;
+  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
+  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
+    if (!Array.isArray(journeys)) continue;
+    for (const journey of journeys) {
+      if (journey.dir !== "O" && journey.dir !== "I") continue;
+      if (!Array.isArray(journey.stops)) continue;
+      if (new Set(journey.stops.map((stop) => stop[0])).size < 2) continue;
+      const key = `${code}|${journey.dir}`;
+      const info = out.get(key) ?? { count: 0, ordinary: false };
+      info.count += 1;
+      if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
+      out.set(key, info);
+    }
+  }
+  return out;
+}
+
 /* -------------------------------------- the operator's ordinary journeys -- */
 
 /**
@@ -997,9 +1029,25 @@ function citybusVariantRows(rows) {
    * operator's four patterns had gone missing. The name is only attached when the operator
    * did not call the journey 正常路線, because then the name *is* the row's own.
    */
+  /*
+   * A number with several runnings and no ordinary one has no normal departure to show.
+   *
+   * Its plain row keeps the operator's published stop list — the union of every running, which
+   * is the honest answer to "where does this number stop" — but it is marked `as` ("all stops")
+   * so the app says that instead of "Normal". 9 is the case: four conditional runnings, a
+   * 20-kerb union, and no 正常路線 anywhere in the operator's data. A number with a single
+   * running keeps its own name if the operator gave one, because there is nothing to choose
+   * between and the name is then the whole service rather than a choice of pattern.
+   */
+  const runnings = operatorRunnings();
+  for (const [key, primary] of primaryByKey) {
+    const info = runnings.get(key);
+    if (info && info.count > 1 && !info.ordinary) primary.as = true;
+  }
+
   const journeyLabels = operatorJourneyLabels();
   for (const [key, primary] of primaryByKey) {
-    if (primary.desc) continue;
+    if (primary.desc || primary.as) continue;
     const seq = Array.isArray(primary.stops) ? primary.stops : feedTables[key]?.ids;
     if (!seq) continue;
     const label = journeyLabels.get(`${key}|${seq.join()}`);
