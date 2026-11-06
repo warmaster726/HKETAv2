@@ -206,6 +206,7 @@ export const MESSAGES = {
   "route.direction": { en: "Direction", tc: "方向" },
   "route.outbound": { en: "Outbound", tc: "去程" },
   "route.inbound": { en: "Inbound", tc: "回程" },
+  "route.circular": { en: "Circular", tc: "循環線" },
   "route.runningNone": { en: "Running now: nothing answers for this route.", tc: "現正行駛：此路線暫無回應。" },
   "route.runningStandard": { en: "Running now: the standard service.", tc: "現正行駛：正常班次。" },
   "route.runningStandardOnly": {

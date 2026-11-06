@@ -66,6 +66,34 @@ test("a loop is one bound, and its two ends name the same place", () => {
     true,
     "the operator's own word is evidence too",
   );
+  // Citybus 12A: titled "Admiralty (Tamar Street) → MacDonnell Road", and still a loop — the
+  // sixteenth stop is the first again. The stop list is the operator's own statement; the names
+  // of the two ends are not.
+  assert.equal(
+    isCircularRoute({
+      origin: names("Admiralty (Tamar Street)"),
+      destination: names("MacDonnell Road"),
+      stops: ["001157", "001041", "001085", "001025", "001157"],
+    }),
+    true,
+  );
+  // A one-way route is not a loop: it starts somewhere and ends somewhere else, and the fact
+  // that no return trip is published is a different fact.
+  assert.equal(
+    isCircularRoute({
+      origin: names("Hung Hom Station"),
+      destination: names("Wong Tai Sin"),
+      stops: ["A", "B", "C"],
+    }),
+    false,
+  );
+  // Two stops that happen to repeat are not a round trip either: a bus that shuttles between
+  // two kerbs has no "back where it started".
+  assert.equal(
+    isCircularRoute({ stops: ["A", "B", "A"].slice(0, 2) }),
+    false,
+    "two stops are never a loop",
+  );
   assert.deepEqual(boundsOf({ circular: true, bounds: ["O", "I"] }), ["O"], "a loop has no return bound");
   assert.equal(boundLabel(true, "O"), "circular");
   assert.equal(boundLabel(false, "I"), "inbound");
