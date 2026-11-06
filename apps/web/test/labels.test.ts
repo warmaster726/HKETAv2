@@ -52,6 +52,7 @@ function arrival(
     description?: LocalizedNames | null;
     destination?: LocalizedNames;
     state?: Arrival["state"];
+    seq?: number | null;
   } = {},
 ): Arrival {
   return {
@@ -63,7 +64,7 @@ function arrival(
     destination: options.destination ?? names("Sham Shui Po"),
     remark: options.remark ?? null,
     state: options.state ?? "live",
-    seq: 1,
+    seq: options.seq === undefined ? 1 : options.seq,
     dataTimestamp: null,
   };
 }
@@ -237,63 +238,46 @@ test("a row marks what it is when no bus carries the mark", () => {
 });
 
 test("the saved board asks the same question as the stop screen", () => {
-  // A pin taken from a shared kerb keeps the violet on the board, where there is no departures
-  // list to read it off.
-  const entry = (variant?: number): StopAlternate["entry"] => ({
+  /*
+   * A pin keeps the violet on the board, where there is no departures list to read it off — so
+   * it has to be a statement the kerb itself supports. A kerb one pattern owns is one; a kerb
+   * the ordinary service shares is not, and the board says nothing there either.
+   */
+  const entry: StopAlternate["entry"] = {
     operator: "CTB",
-    code: "104",
+    code: "11",
     direction: "O",
-    origin: names("Kennedy Town"),
-    destination: names("Sham Shui Po"),
-    ...(variant !== undefined ? { variant } : {}),
-  });
-  const serving: StopAlternate = {
-    entry: { ...entry(1), description: names("Via Big Wave Bay & Cape D'Aguilar") },
-    siblings: [entry(), entry(1), entry(2)],
+    origin: names("Central (Ferry Piers)"),
+    destination: names("Jardine's Lookout"),
+    variant: 1,
+    description: names("Mon–Fri morning departure, terminates at Tai Hang Road"),
   };
-
-  const shared = lineMarks(
+  const pinned = lineMarks(
     { service: ctbService(), description: null, arrivals: [] },
-    { serving: [serving] },
+    { alternate: { entry, siblings: [entry] } },
   );
-  assert.deepEqual(reasons(shared.row), ["pattern"]);
-  assert.equal(shared.row[0]?.text, "Via Big Wave Bay & Cape D'Aguilar");
+  assert.deepEqual(reasons(pinned.row), ["pattern"]);
+  assert.equal(pinned.row[0]?.text, "Mon–Fri morning departure, terminates at Tai Hang Road");
 
-  // No alternate calls here: the pin is the ordinary line and says nothing.
+  // No alternate owns this kerb: the pin is the ordinary line and says nothing.
   assert.deepEqual(
-    lineMarks({ service: ctbService(), description: null, arrivals: [] }, { serving: [] }).row,
+    lineMarks({ service: ctbService(), description: null, arrivals: [] }, { alternate: null }).row,
     [],
   );
 });
 
-test("two alternates at one kerb are two marks, not one guess", () => {
-  const entry = (variant: number, description: string): StopAlternate["entry"] => ({
-    operator: "CTB",
-    code: "104",
-    direction: "O",
-    origin: names("Kennedy Town"),
-    destination: names("Sham Shui Po"),
-    variant,
-    description: names(description),
-  });
-  const siblings = [entry(1, "Via Cape D'Aguilar"), entry(2, "Sundays, not via Cape D'Aguilar")];
+test("a kerb two patterns claim marks nothing", () => {
+  /*
+   * `alternateIndex` answers null when two patterns would both have to be the only caller at a
+   * kerb — the kerb stops being evidence, so it stops being a label. The old code named both,
+   * which told the rider less than it looked like it told them: the bus standing there is one of
+   * them, and which one is exactly what the label was supposed to answer.
+   */
   const marks = lineMarks(
     { service: ctbService(), description: null, arrivals: [] },
-    {
-      serving: siblings.map((one) => ({ entry: one, siblings })),
-    },
+    { alternate: null },
   );
-
-  // Each pattern is named once, on the row: the app knows both call here and cannot tell which
-  // bus is which, so no departure is labelled. Three departures repeating both names said the
-  // same thing three times.
-  assert.deepEqual(texts(marks.row), ["Via Cape D'Aguilar", "Sundays, not via Cape D'Aguilar"]);
-  const buses = [arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" })];
-  const withBuses = lineMarks(
-    { service: ctbService(), description: null, arrivals: buses },
-    { serving: siblings.map((one) => ({ entry: one, siblings })) },
-  );
-  assert.deepEqual(marksAt(withBuses, 0), []);
+  assert.deepEqual(marks.row, []);
 });
 
 test("a kerb only one pattern calls at names every bus standing there", () => {
@@ -383,44 +367,6 @@ test("two attributes on one bus are two pills, service first", () => {
 
   assert.deepEqual(reasons(marksAt(marks, 0)), ["pattern", "departure"]);
   assert.deepEqual(texts(marksAt(marks, 0)), ["Sundays & public holidays", "Special departure"]);
-});
-
-test("an alternate that merely calls here is named when it is the only one", () => {
-  // The kerb identifies nothing, but one alternate calls, so the row can name it — the case
-  // the old `patternViolet` handled with an "Alternate 1" tag.
-  const entry = (variant?: number): StopAlternate["entry"] => ({
-    operator: "CTB",
-    code: "104",
-    direction: "O",
-    origin: names("Kennedy Town"),
-    destination: names("Sham Shui Po"),
-    ...(variant !== undefined ? { variant } : {}),
-  });
-  const only: StopAlternate = { entry: entry(1), siblings: [entry(), entry(1), entry(2)] };
-  const marks = lineMarks(
-    { service: ctbService(), description: null, arrivals: [] },
-    { serving: [only] },
-  );
-  assert.deepEqual(texts(marks.row), ["Alternate 1"]);
-  assert.equal(marks.row[0]?.reason, "pattern");
-  assert.equal(marks.row[0]?.special, true);
-});
-
-test("two unnamed alternates print both plain wordings, never one guess", () => {
-  const noName = (variant: number): StopAlternate["entry"] => ({
-    operator: "CTB",
-    code: "104",
-    direction: "O",
-    origin: names("Kennedy Town"),
-    destination: names("Sham Shui Po"),
-    variant,
-  });
-  const siblings = [noName(1), noName(2)];
-  const marks = lineMarks(
-    { service: ctbService(), description: null, arrivals: [] },
-    { serving: siblings.map((entry) => ({ entry, siblings })) },
-  );
-  assert.deepEqual(texts(marks.row), ["Alternate 1", "Alternate 2"]);
 });
 
 test("a catalogue row is marked exactly when the line is special", () => {
@@ -547,32 +493,16 @@ test("a minibus catalogue row carries its run's name, grey or violet by the same
 });
 
 test("a mark no departure carries is still printable", () => {
-  // The expanded panel prints the row's own marks — the ones no bus could be labelled with —
-  // and would print a named kerb's pattern twice if it did not ask what was already claimed.
-  const entry = (variant: number, description: string): StopAlternate["entry"] => ({
-    operator: "CTB",
-    code: "104",
-    direction: "O",
-    origin: names("Kennedy Town"),
-    destination: names("Sham Shui Po"),
-    variant,
-    description: names(description),
-  });
-  const siblings = [entry(1, "Via Cape D'Aguilar"), entry(2, "Sundays, not via Cape D'Aguilar")];
-  const bus = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
-  const shared = lineMarks(
-    { service: ctbService(), description: null, arrivals: [bus] },
-    { serving: siblings.map((one) => ({ entry: one, siblings })) },
-  );
-  assert.deepEqual(texts(unclaimedMarks(shared)), [
-    "Via Cape D'Aguilar",
-    "Sundays, not via Cape D'Aguilar",
-  ]);
+  /*
+   * The panel prints the row's own marks — the ones no bus could be labelled with. A line whose
+   * service type is special is exactly that case: the row knows it, no bus has arrived to say
+   * it, and the summary column hands it back rather than going blank.
+   */
+  const pinned = lineMarks({ service: kmbService(2), description: null, arrivals: [] }, {});
+  assert.deepEqual(texts(unclaimedMarks(pinned)), ["Special trip"]);
 
-  const named = lineMarks(
-    { service: ctbService(), description: null, arrivals: [bus] },
-    { alternate: { entry: siblings[0]!, siblings } },
-  );
-  // Its departure carries the pattern, so the panel has nothing left to say about the line.
+  const bus = arrival(kmbService(2), { at: "2026-11-06T08:10:00+08:00" });
+  const named = lineMarks({ service: kmbService(2), description: null, arrivals: [bus] }, {});
+  // The departure carries the line's own mark, so the panel has nothing left to say about it.
   assert.deepEqual(unclaimedMarks(named), []);
 });

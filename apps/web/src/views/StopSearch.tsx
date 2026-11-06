@@ -272,6 +272,7 @@ export function SearchBox({
                   key={entryKey(hit.entry)}
                   entry={hit.entry}
                   siblings={codeMatches.map((m) => m.entry)}
+                  operators={hit.operators}
                   regionOf={regionOf}
                   active={current === i}
                   index={i}
@@ -320,6 +321,7 @@ export function SearchBox({
                     key={`name:${entryKey(hit.entry)}`}
                     entry={hit.entry}
                     siblings={nameMatches.map((m) => m.entry)}
+                    operators={hit.operators}
                     regionOf={regionOf}
                     active={current === index}
                     index={index}
@@ -351,6 +353,7 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 function RouteRow({
   entry,
   siblings,
+  operators,
   regionOf,
   active,
   index,
@@ -360,6 +363,8 @@ function RouteRow({
   entry: RouteEntry;
   /** Every entry of this number in the list, so a variant can name what it changes. */
   siblings: RouteEntry[];
+  /** Every company that runs this journey: a cross-harbour number is one row, two names. */
+  operators: readonly RouteEntry["operator"][];
   regionOf: (entry: RouteEntry) => GmbRegion | null;
   active: boolean;
   index: number;
@@ -409,7 +414,7 @@ function RouteRow({
                 .filter(Boolean)
                 .join(" · ")
             : [
-                operatorNames([entry.operator], false, lang),
+                operatorNames(operators, false, lang),
                 directionLabel(entry, lang),
                 // Citybus has no service types, so the operator's own words for this journey
                 // belong on the row a rider is choosing between, not only on the screen behind

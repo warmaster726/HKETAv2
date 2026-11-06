@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
-  alternatesServing,
   clusterNearbyStops,
   directionChoices,
   pinKey,
@@ -189,9 +188,6 @@ export default function App() {
    * nothing here: its service type is already on the saved service.
    */
   const alternateAt = useMemo(() => alternateIndex(routeCatalogue), [routeCatalogue]);
-  // The wider question, for the same reason as on the stop screen: an alternate that calls at
-  // a shared kerb still stops there, even though the kerb cannot name the individual bus.
-  const servingAt = useMemo(() => alternatesServing(routeCatalogue), [routeCatalogue]);
 
   const pinRows: PinRow[] = pins.map((pin, i) => {
     const lines = pinQueries[i]?.data ?? [];
@@ -215,7 +211,6 @@ export default function App() {
         },
         {
           alternate: alternateAt(pinLine, pin.stop.stopId),
-          serving: servingAt(pinLine, pin.stop.stopId),
           lang,
         },
       ),

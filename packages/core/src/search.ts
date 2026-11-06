@@ -1,6 +1,8 @@
+import { samePlace } from "@hkbus/domain";
 import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
-import type { RouteEntry, StopInfo } from "./types.js";
+import { isJointRoute } from "./joint.js";
+import type { Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
  * Stop name search over the locally cached directory (~14k stops).
@@ -390,6 +392,15 @@ export interface RouteSearchHit {
   score: number;
   /** "code" when the number itself matched, "name" when only a terminus did. */
   match: "code" | "name";
+  /**
+   * Every company that runs this journey, in the order the catalogue lists them.
+   *
+   * A cross-harbour number is one line to a rider, run by two companies that publish it
+   * separately — so the list screen prints "KMB + CTB" on one row instead of two rows reading
+   * "104" with one company each. The entry is the representative (its number, termini and
+   * optional pattern), not a choice of company.
+   */
+  operators: Operator[];
 }
 
 /** A hit under construction: the prepared code rides along so sorting costs no work. */
@@ -464,7 +475,13 @@ export function searchRoutes(
     }
 
     if (score !== Number.POSITIVE_INFINITY) {
-      hits.push({ entry: prepared.entry, score, match: score < 3 ? "code" : "name", code });
+      hits.push({
+        entry: prepared.entry,
+        score,
+        match: score < 3 ? "code" : "name",
+        code,
+        operators: [prepared.entry.operator],
+      });
     }
   }
 
@@ -493,5 +510,57 @@ export function searchRoutes(
     );
   });
 
-  return hits.slice(0, limit);
+  // Two companies, one journey, one row — before the list is cut, so a merge can never push
+  // a company out of the visible limit or leave its twin behind in it.
+  return mergeJointHits(hits).slice(0, limit);
+}
+
+/**
+ * Do these two catalogue rows describe the same journey, published by two companies?
+ *
+ * Only the ordinary patterns of a jointly operated number pair up. A variant is a *specific
+ * journey* — Citybus's "Express", KMB's short-working — and folding one company's variant into
+ * the other company's plain row would hide the thing the rider opened the search for.
+ *
+ * The direction letter is not compared. The two companies number their bounds independently
+ * (KMB's outbound for 102 runs to Mei Foo, Citybus's to Shau Kei Wan), so the terminus is the
+ * only common fact: the rows pair when either end is the same place. Comparing the letter
+ * instead would join 101 in one direction with 101 in the other.
+ */
+function pairsJointly(a: RouteEntry, b: RouteEntry): boolean {
+  if (a.operator === b.operator) return false;
+  if (!isFranchisedPair(a.operator, b.operator)) return false;
+  // The same number, not merely two jointly operated ones: "102" and "102X" are different
+  // routes that happen to share a terminus.
+  if (a.code.trim().toUpperCase() !== b.code.trim().toUpperCase()) return false;
+  if (!isJointRoute(a.code)) return false;
+  if ((a.serviceType ?? 1) !== 1 || (b.serviceType ?? 1) !== 1) return false;
+  if (a.variant !== undefined || b.variant !== undefined) return false;
+  return samePlace(a.destination, b.destination) || samePlace(a.origin, b.origin);
+}
+
+/** A franchised pair is KMB/LWB with Citybus; a minibus never joins one. */
+function isFranchisedPair(a: Operator, b: Operator): boolean {
+  const franchise = (operator: Operator) => operator === "KMB" || operator === "LWB" || operator === "CTB";
+  return franchise(a) && franchise(b);
+}
+
+/** The order the app prints companies in, so a row always reads "KMB + CTB". */
+const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, GMB: 3 };
+
+/** One row per journey: the second company joins the first row's operator list. */
+function mergeJointHits(hits: readonly ScoredRoute[]): ScoredRoute[] {
+  const out: ScoredRoute[] = [];
+  for (const hit of hits) {
+    const twin = out.find((kept) => pairsJointly(kept.entry, hit.entry));
+    if (!twin) {
+      out.push(hit);
+      continue;
+    }
+    for (const operator of hit.operators) {
+      if (!twin.operators.includes(operator)) twin.operators.push(operator);
+    }
+    twin.operators.sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
+  }
+  return out;
 }
