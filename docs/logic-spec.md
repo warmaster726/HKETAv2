@@ -75,9 +75,11 @@ Rules:
 1. **`no-boarding` is checked first.** It is a statement about this kerb; `full` is a statement
    about the whole pattern. Printing the full fare at a no-boarding kerb tells the rider they can
    board a bus that will not open its doors.
-2. **The book is keyed by pattern**, because two patterns of one number price the same kerb
-   differently — 970X's Tin Wan peak departure charges the section fare where the full-length
-   trip charges the whole fare.
+2. **The book is keyed per (company, number, direction)** — `tableKey` — not per catalogue row.
+   The operators price a number, not each of its service types: KMB's 1A charges every variant
+   the same, and copying the table per variant would quadruple the payload to say the same
+   thing. Where an operator does price a variant differently, the table follows the ordinary
+   journey and the row claims no price of its own rather than inventing one.
 3. **A minibus fare is read from its own table** (`minibusFare`), and where the operator
    publishes a range the cheapest honest number is shown (`cheapestFare`), never an average.
 
@@ -168,3 +170,8 @@ says — the violet, its words, which bus owns a remark — is decided by pure f
 checked there rather than by opening the app and looking.
 
 If a change needs the same rule written twice, the design is wrong — say so before writing it.
+
+Two packages may be involved in one rule; only one may own it. `@hkbus/core` holds the feeds,
+the adapters and the generated data, and it *calls* the rules in `@hkbus/domain` — its fare
+lookups are adapters over `domain/fares.ts`, not a second implementation, so the two views that
+ask "what does boarding cost here" cannot get different answers.

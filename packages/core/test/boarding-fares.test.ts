@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
  */
 import {
   boardingFare,
+  boardingFareStatus,
   fareRuns,
   fareTableKey,
   lowestFare,
@@ -48,6 +49,28 @@ test("the direction is part of the table's identity", () => {
   };
   assert.equal(boardingFare(harbour, "CTB", "112", "O", "001475"), 5.7);
   assert.equal(boardingFare(harbour, "CTB", "112", "I", "001475"), 9.6);
+});
+
+test("a blank cell says which kind of blank it is", () => {
+  // The line view prints nothing for both, but the rider deserves the right sentence: "you
+  // cannot board here" is not "we have no prices for this journey".
+  const tail: FareBook = {
+    "CTB:788:O": { full: 6.7, noboard: ["003845"] },
+  };
+  assert.equal(boardingFareStatus(book, "KMB", "1A", "O", "TSIM_SHA_TSUI"), "priced");
+  assert.equal(boardingFareStatus(tail, "CTB", "788", "O", "003845"), "no-boarding");
+  assert.equal(boardingFareStatus(tail, "CTB", "788", "O", "001027"), "priced");
+  assert.equal(boardingFareStatus(tail, "CTB", "999", "O", "003845"), "unpublished");
+});
+
+test("a kerb the operator lists as no boarding beats any price beside it", () => {
+  // Precedence is the domain's rule (`@hkbus/domain` `boardingFare`), and it is checked here
+  // because this adapter is what the two views call. A stop that somehow carries both a
+  // section fare and a "nobody boards" mark is a stop nobody boards at: the explicit mark is a
+  // statement about that kerb, the fare is a statement about the whole run.
+  const both: FareBook = { "KMB:1A:O": { full: 8.2, cheap: { X: 7.9 }, noboard: ["X"] } };
+  assert.equal(boardingFare(both, "KMB", "1A", "O", "X"), null);
+  assert.equal(boardingFareStatus(both, "KMB", "1A", "O", "X"), "no-boarding");
 });
 
 test("a service reference resolves to the same answer, and minibuses opt out", () => {

@@ -1,3 +1,8 @@
+import {
+  boardingFare as ruleBoardingFare,
+  tableKey,
+  type FareEntry,
+} from "@hkbus/domain";
 import type { GmbFlatFares } from "./gmbFares.js";
 import { gmbFlatFare } from "./gmbFares.js";
 import type { Operator, RouteEntry, ServiceRef } from "./types.js";
@@ -16,27 +21,13 @@ import type { Operator, RouteEntry, ServiceRef } from "./types.js";
  * stops that cost *less* than the full fare are listed: 43% of the 30,903 KMB stop entries
  * measured in November 2026 were sectional, and the rest would be one repeated number.
  */
-export interface FareTable {
-  /** The fare at the first stop — the end-to-end price. */
-  full: number;
-  /** Stops where boarding costs less than `full`, keyed by operator stop id. */
-  cheap?: Record<string, number>;
-  /**
-   * Stops the operator lists on the route but does not price, because nobody boards there.
-   *
-   * Citybus prints every stop of a run, and a drop-off-only stop — the tail of a route, a
-   * kerb that exists for alighting — carries no fare. Such a stop is not "the full fare":
-   * there is no fare at all, and the row says nothing rather than quoting a number the rider
-   * cannot pay.
-   */
-  noboard?: readonly string[];
-}
+export type FareTable = FareEntry;
 
 /** Fare tables for the whole network, keyed by {@link fareTableKey}. */
 export type FareBook = Record<string, FareTable>;
 
 export function fareTableKey(operator: Operator, code: string, direction: "O" | "I"): string {
-  return `${operator}:${code}:${direction}`;
+  return tableKey(operator, code, direction);
 }
 
 /**
@@ -45,6 +36,10 @@ export function fareTableKey(operator: Operator, code: string, direction: "O" | 
  * `null` when the operator publishes no table for the route, or publishes one that does not
  * mention this stop — a special variant running a different loop, for instance. A missing
  * answer is left missing: showing the full fare there would overcharge on paper.
+ *
+ * The precedence — an explicit "no boarding" kerb beats everything, then a section fare, then
+ * the full fare — is `boardingFare` in `@hkbus/domain`, where the screen's four states are
+ * defined. This is the adapter: the app's book is keyed by table, the rule takes that key.
  */
 export function boardingFare(
   book: FareBook | undefined,
@@ -53,14 +48,7 @@ export function boardingFare(
   direction: "O" | "I",
   stopId: string,
 ): number | null {
-  const table = book?.[fareTableKey(operator, code, direction)];
-  if (!table) return null;
-  const cheap = table.cheap?.[stopId];
-  if (typeof cheap === "number") return cheap;
-  // Priced anywhere in the table wins over "not priced at all": a stop another pattern of
-  // the same number does sell tickets at is a boarding point.
-  if (table.noboard?.includes(stopId)) return null;
-  return table.full;
+  return ruleBoardingFare(book, tableKey(operator, code, direction), stopId).fare;
 }
 
 /** Why a stop has no fare, when it has none. */
@@ -87,10 +75,9 @@ export function boardingFareStatus(
   direction: "O" | "I",
   stopId: string,
 ): BoardingFareStatus {
-  const table = book?.[fareTableKey(operator, code, direction)];
-  if (!table) return "unpublished";
-  if (typeof table.cheap?.[stopId] === "number") return "priced";
-  if (table.noboard?.includes(stopId)) return "no-boarding";
+  const { status } = ruleBoardingFare(book, tableKey(operator, code, direction), stopId);
+  if (status === "no-boarding") return "no-boarding";
+  if (status === "unpriced") return "unpublished";
   return "priced";
 }
 
