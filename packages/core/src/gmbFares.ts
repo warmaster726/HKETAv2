@@ -1,11 +1,10 @@
 /**
  * Green minibus fares, as the Transport Department publishes them.
  *
- * Two different publications carry a minibus fare, and they say different things:
+ * Two publications carry a minibus fare, and they say different things:
  *
  *   `JSON_GMB.json`   one number per route variant (`fullFare`). This is what
- *                     `data/stops.index.json` ships as a route's fare, and it is the only
- *                     fare a rider sees today.
+ *                     `data/stops.index.json` ships as a route's fare.
  *
  *   the route page      `h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php` prints the
  *                     operator's *fare table*: sections down one side, the fares between them
@@ -16,10 +15,19 @@
  * The table is the only per-boarding-point evidence there is. It is *not* a per-stop table:
  * its rows are fare sections — "Central", "Queensway", "After Aberdeen Tunnel" — and the page
  * never says which stop each section starts at, so anchoring a section to a stop would be a
- * guess. What the table does prove, without any guessing, is when the fare does not depend on
- * where the rider boards: if every cell holds one number, every stop of that route costs that
- * number, whatever the section. That is the case this module certifies — and the other case,
- * where a single per-stop number would be a claim the operator never made, it leaves alone.
+ * guess: of forty sectional routes sampled, seven had every section match a stop in order and
+ * the rest named things like "After Aberdeen Tunnel" that no stop is called. What the table
+ * does prove, without any guessing, is when the fare does not depend on where the rider
+ * boards: if every cell holds one number, every stop of that route costs that number, whatever
+ * the section. That is the case this module certifies — and the other case, where a single
+ * per-stop number would be a claim the operator never made, it leaves alone: the stop row then
+ * carries no price, and the route keeps its own "full fare" and "from" figures.
+ *
+ * Where the page and the route record disagree, the higher number is the fare. Two teams write
+ * the two files and one of them lags, so neither is wrong on its face; a rider who is quoted
+ * the cheaper of two official prices can be charged more at the kerb, and a rider quoted the
+ * dearer one cannot. Where the page is the only publication — a special departure the route
+ * record leaves unpriced — its number is used on its own.
  *
  * The HTML is parsed with a scanner rather than a DOM because this runs at build time in
  * plain node and the markup is a handful of `<table>/<tr>/<td>` rows with fixed classes.
@@ -120,11 +128,21 @@ export function parseGmbFareTable(html: string): GmbFareTable | null {
 
 /** What the table says about boarding at an arbitrary stop of the route. */
 export type GmbFareKind =
-  | { kind: "flat"; fare: number }
-  | { kind: "sectioned"; low: number; high: number; sections: number }
-  | { kind: "none" }
-  /** The table and the route's published `fullFare` disagree — one of them is out of date. */
-  | { kind: "disagrees"; table: number; published: number };
+  /**
+   * One number for every origin and destination. `basis` records how it was arrived at:
+   * `agrees` (both publications say it), `table-only` (the route record publishes no fare —
+   * a special departure — so the operator's page is the only price there is) or `higher`
+   * (the two publications differ, and the dearer one is the fare).
+   */
+  | {
+      kind: "flat";
+      fare: number;
+      basis: "agrees" | "table-only" | "higher";
+      table: number;
+      published: number | null;
+    }
+  | { kind: "sectioned"; low: number; high: number; sections: number; published: number | null }
+  | { kind: "none" };
 
 const sameFare = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
@@ -137,10 +155,11 @@ const sameFare = (a: number, b: number) => Math.abs(a - b) < 0.005;
  * says which section a stop belongs to — so nothing is claimed, and the caller keeps showing
  * the route price it already had.
  *
- * Two TD publications have to agree for the flat case to be published: `fullFare` in
- * `JSON_GMB.json` and the table on the route page are written by different teams, and for a
- * handful of routes they differ (N51S: table $5.6, `fullFare` $5.2). A disagreement is not a
- * fare, it is a question — answered by leaving the stop unpriced.
+ * The two publications are compared where they can be: `fullFare` in `JSON_GMB.json` and the
+ * table on the route page are written by different teams and for a handful of routes they
+ * differ (N51S: table $5.6, `fullFare` $5.2). Neither is a mistake on its face, so the dearer
+ * of the two is the fare — the rider is never quoted less than they can be charged. A route
+ * whose record carries no fare at all is priced from the page alone.
  */
 export function classifyGmbFares(
   table: GmbFareTable | null,
@@ -154,27 +173,65 @@ export function classifyGmbFares(
 
   const low = Math.min(...values);
   const high = Math.max(...values);
+  const recorded = typeof published === "number" && published > 0 ? published : null;
   if (!sameFare(low, high)) {
-    return { kind: "sectioned", low, high, sections: table.sections.length };
+    return { kind: "sectioned", low, high, sections: table.sections.length, published: recorded };
   }
-  if (typeof published !== "number" || published <= 0) return { kind: "none" };
-  if (!sameFare(low, published)) return { kind: "disagrees", table: low, published };
-  return { kind: "flat", fare: low };
+  if (recorded === null) {
+    return { kind: "flat", fare: low, basis: "table-only", table: low, published: null };
+  }
+  if (!sameFare(low, recorded)) {
+    return { kind: "flat", fare: Math.max(low, recorded), basis: "higher", table: low, published: recorded };
+  }
+  return { kind: "flat", fare: low, basis: "agrees", table: low, published: recorded };
 }
 
 /**
- * Flat minibus fares, keyed by `routeId|routeSeq`.
+ * The whole-route price, as the operator's own page prints it.
+ *
+ * The dearest cell of the table: what it costs to ride the route end to end from its first
+ * section, which is the figure a route header prints and the only one there is for a special
+ * departure the route record leaves unpriced. Where the route record gives a dearer number,
+ * that one wins, on the same rule as above.
+ */
+export function gmbFullFareOf(
+  kind: GmbFareKind,
+  published: number | null | undefined,
+): number | null {
+  const recorded = typeof published === "number" && published > 0 ? published : null;
+  const fromTable =
+    kind.kind === "sectioned" ? kind.high : kind.kind === "flat" ? kind.table : null;
+  if (fromTable === null) return recorded;
+  return recorded === null ? fromTable : Math.max(fromTable, recorded);
+}
+
+/**
+ * Flat minibus fares, keyed by `routeId|routeSeq`: what boarding costs at any stop of the route.
  *
  * Keyed by the operator's numeric route identity rather than the printed number: "69" is run
  * by more than one region's operator, and the ids are what tell them apart.
  */
 export type GmbFlatFares = Record<string, number>;
 
+/** Whole-route minibus fares, keyed the same way — the figure the route header prints. */
+export type GmbFullFares = Record<string, number>;
+
 export const gmbFareKey = (routeId: number, routeSeq: number): string => `${routeId}|${routeSeq}`;
 
 /** The flat fare for one minibus route, or null when its fare is not flat (or not known). */
 export function gmbFlatFare(
   fares: GmbFlatFares | undefined,
+  routeId: number | undefined,
+  routeSeq: number | undefined,
+): number | null {
+  if (!fares || routeId === undefined || routeSeq === undefined) return null;
+  const value = fares[gmbFareKey(routeId, routeSeq)];
+  return typeof value === "number" && value > 0 ? value : null;
+}
+
+/** The whole-route fare for one minibus route, or null when no publication carries one. */
+export function gmbFullFare(
+  fares: GmbFullFares | undefined,
   routeId: number | undefined,
   routeSeq: number | undefined,
 ): number | null {

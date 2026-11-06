@@ -225,8 +225,12 @@ interface RawRoutes {
   version: number;
   /** Per (operator, code, direction) boarding fares; see `packages/core/src/fares.ts`. */
   stopFares?: FareBook;
-  /** Minibus fares: flat ones per stop, and the cheapest fare of a sectioned route. */
-  gmbFares?: { flat?: GmbFlatFares; lowest?: Record<string, number> };
+  /** Minibus fares: flat ones per stop, cheapest and whole-route figures. */
+  gmbFares?: {
+    flat?: GmbFlatFares;
+    lowest?: Record<string, number>;
+    full?: Record<string, number>;
+  };
   routes: RawRouteRow[];
 }
 
@@ -245,16 +249,23 @@ let fareBook: FareBook = {};
  *
  * `flat` prices every stop of a route whose published table holds one number; `lowest` is the
  * cheapest fare of a route whose price depends on the journey, which the route header prints
- * as "from $3.5". Both are keyed `routeId|routeSeq` — a printed number is shared between
- * regions, the numeric ids are not.
+ * as "from $3.5"; `full` is what the route costs end to end, which fills in where TD's route
+ * file carries no fare at all. All three are keyed `routeId|routeSeq` — a printed number is
+ * shared between regions, the numeric ids are not.
  */
-let gmbFares: { flat: GmbFlatFares; lowest: Record<string, number> } = { flat: {}, lowest: {} };
+export interface GmbFareBook {
+  flat: GmbFlatFares;
+  lowest: Record<string, number>;
+  full: Record<string, number>;
+}
+
+let gmbFares: GmbFareBook = { flat: {}, lowest: {}, full: {} };
 
 export function stopFareBook(): FareBook {
   return fareBook;
 }
 
-export function gmbFareBook(): { flat: GmbFlatFares; lowest: Record<string, number> } {
+export function gmbFareBook(): GmbFareBook {
   return gmbFares;
 }
 
@@ -270,7 +281,11 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
 
   const expand = (raw: RawRoutes): RouteEntry[] => {
     fareBook = raw.stopFares ?? {};
-    gmbFares = { flat: raw.gmbFares?.flat ?? {}, lowest: raw.gmbFares?.lowest ?? {} };
+    gmbFares = {
+      flat: raw.gmbFares?.flat ?? {},
+      lowest: raw.gmbFares?.lowest ?? {},
+      full: raw.gmbFares?.full ?? {},
+    };
     return raw.routes.map(expandRouteRow);
   };
 

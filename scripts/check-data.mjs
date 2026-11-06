@@ -138,6 +138,88 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
   }
 }
 
+/*
+------------------------------------------------------------------- minibus fares --
+ *
+ * Every minibus the app ships has to be accounted for in the fare file, exactly once.
+ *
+ * `data/gmb-fares.json` is built from 779 department pages and three lists come out of it:
+ * the flat fares that price every stop of a route, the cheapest fare of a sectional route, and
+ * the whole-route fare that fills in for a special departure TD's route file leaves unpriced.
+ * A route has to be in exactly one of the first two — the file is what decides whether a stop
+ * row shows a price — and everything with a table has a whole-route figure. A rebuild that
+ * renumbered a route id, or a hand edit that dropped a key, would otherwise show up as a blank
+ * fare column months later with nothing to compare it to.
+ */
+const GMB_FARES = join(DATA, "gmb-fares.json");
+const STOPS_INDEX = join(DATA, "stops.index.json");
+if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
+  const fares = JSON.parse(readFileSync(GMB_FARES, "utf8"));
+  const variants = (JSON.parse(readFileSync(STOPS_INDEX, "utf8")).gmbRoutes ?? []).map(
+    (row) => `${row.routeId}|${row.routeSeq}`,
+  );
+  const shipped = new Set(variants);
+  const flat = fares.flat ?? {};
+  const lowest = fares.lowest ?? {};
+  const full = fares.full ?? {};
+  const named = new Set([...Object.keys(flat), ...Object.keys(lowest)]);
+  const orphans = [...Object.keys(flat), ...Object.keys(lowest), ...Object.keys(full)].filter(
+    (key) => !shipped.has(key),
+  );
+  const lost = variants.filter((key) => !named.has(key));
+  const unpriced = fares.unpriced ?? [];
+  const overlap = Object.keys(flat).filter((key) => key in lowest);
+  const wrongFull = Object.keys(named).filter((key) => !(key in full));
+  const notPositive = [...Object.entries({ ...flat, ...lowest, ...full })].filter(
+    ([, amount]) => typeof amount !== "number" || amount <= 0,
+  );
+  // The two publications are compared rather than trusted, and the dearer one is the fare.
+  const misquoted = Object.entries(fares.disagreements ?? {}).filter(
+    ([key, row]) => flat[key] !== Math.max(row.table, row.published) || row.shown !== flat[key],
+  );
+  const counts = fares.counts ?? {};
+  rows.push(
+    `· Minibus fares: ${Object.keys(flat).length} priced per stop, ` +
+      `${Object.keys(lowest).length} sectional (cheapest only), ` +
+      `${Object.keys(full).length} with a whole-route fare, of ${variants.length} variants; ` +
+      `${unpriced.length} with no usable fare table`,
+  );
+  if (orphans.length > 0) {
+    failures += 1;
+    rows.push(`  ✗ ${orphans.length} fare keys match no shipped variant, e.g. ${orphans[0]}`);
+  }
+  if (lost.length !== unpriced.length || lost.some((key) => !unpriced.some((line) => line.endsWith(key)))) {
+    failures += 1;
+    rows.push(
+      `  ✗ ${lost.length} variants have neither a fare nor a line in \`unpriced\`` +
+        (lost[0] ? `, e.g. ${lost[0]}` : ""),
+    );
+  }
+  if (overlap.length > 0) {
+    failures += 1;
+    rows.push(`  ✗ ${overlap.length} routes are both flat and sectional, e.g. ${overlap[0]}`);
+  }
+  if (wrongFull.length > 0) {
+    failures += 1;
+    rows.push(`  ✗ ${wrongFull.length} priced routes have no whole-route fare, e.g. ${wrongFull[0]}`);
+  }
+  if (notPositive.length > 0) {
+    failures += 1;
+    rows.push(`  ✗ ${notPositive.length} fares are not a positive amount, e.g. ${notPositive[0][0]}`);
+  }
+  if (misquoted.length > 0) {
+    failures += 1;
+    rows.push(
+      `  ✗ ${misquoted.length} fares are not the dearer of the two TD publications, ` +
+        `e.g. ${misquoted[0][0]}`,
+    );
+  }
+  if (counts.variants !== variants.length) {
+    failures += 1;
+    rows.push(`  ✗ the file counts ${counts.variants} variants, the catalogue ships ${variants.length}`);
+  }
+}
+
 console.log(rows.join("\n"));
 console.log(
   failures === 0
