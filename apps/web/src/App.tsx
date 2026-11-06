@@ -23,6 +23,7 @@ import {
   clearStopIndexCache,
   loadRouteIndex,
   loadStopIndex,
+  gmbFareBook,
   stopFareBook,
 } from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
@@ -184,7 +185,13 @@ export default function App() {
       stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),
       // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
       // known as soon as the catalogue is, even while the line is still being fetched.
-      fare: serviceFareAtStop(stopFareBook(), routeCatalogue, pin.service, pin.stop.stopId),
+      fare: serviceFareAtStop(
+        stopFareBook(),
+        routeCatalogue,
+        pin.service,
+        pin.stop.stopId,
+        gmbFareBook().flat,
+      ),
       loading: pinQueries[i]?.isLoading ?? false,
     };
   });

@@ -1113,6 +1113,32 @@ function applyFares(routes) {
   return out;
 }
 
+/* ------------------------------------------------------------- minibus fares -- */
+
+const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
+
+/**
+ * Green minibus fares, as `scripts/build-gmb-fares.mts` read them off the department's pages.
+ *
+ * Carried in the catalogue rather than fetched separately: it is 28 kB, the route screen
+ * already needs the catalogue, and a second request for a fare table would delay the one
+ * screen whose whole job is to price a stop.
+ *
+ *   flat    `routeId|routeSeq` -> one fare for every stop of the route (the table is flat)
+ *   lowest  `routeId|routeSeq` -> the cheapest fare on a sectioned route, for "from $3.5"
+ *
+ * A route in neither map has no per-stop fare: its price depends on where the rider gets off,
+ * and the operator never says which stop each section starts at.
+ */
+function buildGmbFares() {
+  if (!existsSync(GMB_FARES_FILE)) {
+    console.log("Minibus fares: data/gmb-fares.json missing — run `npm run fares:gmb`");
+    return {};
+  }
+  const raw = JSON.parse(readFileSync(GMB_FARES_FILE, "utf8"));
+  return { flat: raw.flat ?? {}, lowest: raw.lowest ?? {}, generatedAt: raw.generatedAt };
+}
+
 /* ---------------------------------------------------------------- stop fares -- */
 
 const FARE_STOPS_FILE = join(ROOT, "data", "fare-stops.json");
@@ -1288,6 +1314,7 @@ async function main() {
       version: 1,
       generatedAt: new Date().toISOString(),
       stopFares,
+      gmbFares: buildGmbFares(),
       routes,
     });
     await writeFile(ROUTES_FILE, body);
@@ -1329,6 +1356,7 @@ async function main() {
       version: 1,
       generatedAt: new Date().toISOString(),
       stopFares: buildStopFares(routes),
+      gmbFares: buildGmbFares(),
       routes,
     });
     await writeFile(ROUTES_FILE, routesBody);
@@ -1357,6 +1385,7 @@ async function main() {
     version: 1,
     generatedAt: new Date().toISOString(),
     stopFares: buildStopFares(routes),
+    gmbFares: buildGmbFares(),
     routes,
   });
   await writeFile(ROUTES_FILE, routesBody);
