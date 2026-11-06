@@ -31,8 +31,6 @@ export interface RawRouteRow {
   stops?: string[];
   /** Citybus only: the kerbs that only this pattern calls at. */
   onlyStops?: string[];
-  /** Citybus only: the kerbs this pattern calls at that the ordinary run does not. */
-  altStops?: string[];
   /** Citybus only: the operator's description of each pattern run in this direction. */
   patterns?: RoutePattern[];
   /** Anything the build learns to write after this table was last touched. */
@@ -61,7 +59,6 @@ const FIELDS = {
   v: "variant",
   stops: "stops",
   onlyStops: "onlyStops",
-  altStops: "altStops",
 } as const satisfies Record<string, keyof RouteEntry>;
 
 export type RawRouteKey = keyof typeof FIELDS;
