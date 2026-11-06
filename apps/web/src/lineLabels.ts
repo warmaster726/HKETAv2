@@ -18,6 +18,14 @@ import { translate, type Lang } from "./i18n.js";
  *                 same variant, so the feed never marks them — the catalogue row is the record.
  */
 export interface LineHighlights {
+  /**
+   * Is this row special at all — a special departure, or an alternate route the kerb names.
+   *
+   * The view used to derive this itself, from the next bus, while this function derived the
+   * words from the same list: two answers to one question, and the pill was gated on the
+   * other one. The row's verdict belongs here, with the words it produces.
+   */
+  special: boolean;
   /** Text for the violet pill on a collapsed row, or null when this line is the plain one. */
   pill: string | null;
   /** The first departure's remark, when the operator wrote one — shown beside the pill. */
@@ -86,9 +94,16 @@ export function feedHighlights(
   // The operator's own words for the special bus in this row — the first one that carries a
   // remark, rather than the first bus's. Where it wrote none, the pill falls back to
   // "Special trip"/「特別班次」, which is still a violet label with words in it.
-  const specialText =
-    violets.find((violet) => violet.special && violet.text)?.text ??
-    (special ? sentenceCase(remarkTag(first, lang)) : null);
+  /*
+   * The operator's own words for the special bus in this row, and nothing else.
+   *
+   * `remarkTag` returns any remark that is not a schedule note or an operator name, which
+   * includes status lines — 「尾班車已過」, "the final bus has departed". Those are exactly the
+   * remarks `remarkKind` exists to keep out of the violet, so the fallback to the next bus's
+   * remark is gone: a row marked special by its service type alone gets the plain label, and a
+   * row whose only remark is a status line gets nothing printed in violet at all.
+   */
+  const specialText = violets.find((violet) => violet.special && violet.text)?.text ?? null;
   /*
    * A Citybus pattern the kerb identifies: the pill names the pattern, and the operator's own
    * sentence for it is the message. Where the operator wrote no sentence, the panel says
@@ -110,6 +125,7 @@ export function feedHighlights(
    * on the board), so repeating the list above it would say every sentence twice.
    */
   return {
+    special: special || alternate !== null,
     pill: special ? specialText : alternateLabel,
     remark: special ? null : sentenceCase(remarkTag(first, lang)),
     notes: alternateNote ? [alternateNote] : [],

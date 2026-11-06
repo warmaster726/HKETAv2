@@ -41,6 +41,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readJourneyLabels, readRunnings } from "./lib/ctb-census.mjs";
 import {
   citybusRemark,
   refineEnglishLabel,
@@ -800,7 +801,7 @@ function operatorVariantSections(sections, feed = {}) {
    * the one comparison that means "this is that journey" — and take its name in both
    * languages. A table with no twin keeps no name rather than one this build made up.
    */
-  const labels = operatorJourneyLabels();
+  const labels = readJourneyLabels(CTB_VARIANTS_FILE);
   for (const [key, list] of Object.entries(merged)) {
     merged[key] = list.map((section) => {
       if (section.name || section.nameEn) return section;
@@ -817,92 +818,6 @@ function operatorVariantSections(sections, feed = {}) {
       `${dropped.duplicate} already held, ${dropped.unconfirmed} no longer listed)`,
   );
   return merged;
-}
-
-/**
- * Every journey the operator names, by number, direction and exact stop sequence.
- *
- * One lookup, used twice: to name the stop tables that came from the operator's desktop page
- * (which print no name), and to name a *plain* row whose stop list turns out to be one of the
- * operator's own journeys. The second case is why this exists at all. A number whose feed list
- * matches a census journey exactly loses that journey to the "already held" rule — correct, one
- * row per journey — but the row that survives then carries no name: CTB 9's outbound row *is*
- * 「經鶴咀及大浪灣班次」/「Via Cape D'Aguilar & Big Wave Bay」, and without the name a rider saw
- * an unlabelled default row next to three labelled alternates.
- *
- * The Chinese and the English are both put into the words a rider reads. Neither is invented:
- * see `scripts/lib/journey-labels.mjs`, which only rewrites the operator's own timetable
- * shorthand.
- */
-/**
- * Every journey the operator names, by number, direction and exact stop sequence.
- *
- * Used to name the stop tables that came from the operator's desktop page, which print no name:
- * half of those tables are the same journeys the mobile list names, and the exact stop sequence
- * is the one comparison that means "this is that journey".
- */
-function operatorJourneyLabels() {
-  const out = new Map();
-  if (!existsSync(CTB_VARIANTS_FILE)) return out;
-  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
-  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
-    if (!Array.isArray(journeys)) continue;
-    for (const journey of journeys) {
-      if (journey.dir !== "O" && journey.dir !== "I") continue;
-      if (!Array.isArray(journey.stops)) continue;
-      const ids = journey.stops.map((stop) => stop[0]);
-      if (new Set(ids).size < 2) continue;
-      const key = `${code}|${journey.dir}|${ids.join()}`;
-      const ordinary = /正常/.test(journey.name ?? "");
-      /*
-       * Two journeys can publish the same stop sequence — 11 outbound's 正常路線 and its
-       * 深夜班次 are both 31 stops in the same order — and this map is keyed by the sequence,
-       * so one of them has to win. The ordinary one does: a table that is the ordinary run is
-       * not an exception to it, and printing "late night departure" over the plain pattern
-       * would be a claim about *which departures* the app cannot check.
-       */
-      const seen = out.get(key);
-      if (seen && (seen.ordinary || !ordinary)) continue;
-      out.set(key, {
-        name: tidyChineseLabel(journey.name),
-        nameEn: refineEnglishLabel(journey.nameEn),
-        ordinary,
-      });
-    }
-  }
-  return out;
-}
-
-/**
- * What the operator publishes per number and direction: how many runnings, whether one of them
- * is its ordinary (正常路線) journey, and the first one as it printed it.
- *
- * This is what lets a row be the normal *without* the app inventing one. 607 of the 655
- * number-directions name an ordinary run; the other 48 name none, and for those the operator's
- * own order decides — the first running listed is the normal.
- */
-function operatorRunnings() {
-  const out = new Map();
-  if (!existsSync(CTB_VARIANTS_FILE)) return out;
-  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
-  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
-    if (!Array.isArray(journeys)) continue;
-    for (const journey of journeys) {
-      if (journey.dir !== "O" && journey.dir !== "I") continue;
-      if (!Array.isArray(journey.stops)) continue;
-      const ids = journey.stops.map((stop) => stop[0]);
-      if (new Set(ids).size < 2) continue;
-      const key = `${code}|${journey.dir}`;
-      const info = out.get(key) ?? { count: 0, ordinary: false, first: null };
-      info.count += 1;
-      if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
-      // The order is the operator's own: the census holds the runnings as the mobile site
-      // prints them, and nothing in this build re-sorts them.
-      info.first ??= { ids, name: journey.name ?? "", nameEn: journey.nameEn ?? "" };
-      out.set(key, info);
-    }
-  }
-  return out;
 }
 
 /* -------------------------------------- the operator's ordinary journeys -- */
@@ -1034,7 +949,7 @@ function citybusVariantRows(rows) {
    * four journeys at once. A number published with a single running is the same case with
    * nothing left over: 388's 指定日子提供服務 is the row, name and all.
    */
-  const runnings = operatorRunnings();
+  const runnings = readRunnings(CTB_VARIANTS_FILE);
   for (const [key, primary] of primaryByKey) {
     const info = runnings.get(key);
     if (!info?.first || info.ordinary) continue;
