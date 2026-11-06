@@ -10,6 +10,7 @@ import {
   isSpecialVariant,
   gmbFlatFare,
   lowestFare,
+  patternKey,
   patternNote,
   routeRowKey,
   traceDeparture,
@@ -35,7 +36,7 @@ import {
   useIsClipped,
   variantName,
 } from "../ui.js";
-import { fetchRouteStops, fetchRouteTimeline, fetchRunningVariants } from "../data/routes.js";
+import { fetchRouteStops, fetchRouteTimeline, fetchRunningPatterns } from "../data/routes.js";
 import { gmbFareBook, gmbRegionOf, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
 /** One group of switches: a segmented control drawn with theme tokens. */
@@ -246,17 +247,23 @@ export function RouteView({
   });
 
   /*
-   * Which variants are actually out there.
+   * Which patterns are actually out there.
    *
-   * A stop list can only say what is coming to that kerb. Whether the special service is
-   * running at all today is a route-level question, and KMB answers it per service type —
-   * one call each, so this is asked once per route the rider opens, not per stop.
+   * A stop list can only say what is coming to that kerb. Whethera special service is running at
+   * all today is a route-level question, asked once per route the rider opens rather than per
+   * stop: one call per service type for KMB, one probe per pattern-specific stop for Citybus.
+   * `standard` is null when the feeds cannot answer for the plain all-day service.
    */
-  const variantTypes = [...new Set(variants.map((variant) => variant.serviceType ?? 1))];
   const running = useQuery({
-    queryKey: ["route-running", entry.operator, entry.code, entry.direction, variantTypes.join(",")],
-    queryFn: ({ signal }) => fetchRunningVariants(entry, variantTypes, signal),
-    enabled: variantTypes.length > 1 && (entry.operator === "KMB" || entry.operator === "LWB"),
+    queryKey: [
+      "route-running",
+      entry.operator,
+      entry.code,
+      entry.direction,
+      variants.map((row) => patternKey(row) ?? 1).join(","),
+    ],
+    queryFn: ({ signal }) => fetchRunningPatterns(entry, variants, signal),
+    enabled: variants.length > 1,
     staleTime: 30_000,
     refetchInterval: 45_000,
   });
@@ -291,23 +298,38 @@ export function RouteView({
   const anchorName = anchorRow?.stop.name ?? null;
 
   /**
-   * One sentence saying which service variants have buses on the road now.
+   * One sentence naming the patterns that have buses on the road now.
    *
-   * Only KMB and LWB publish service types per arrival, so only they get this; the others
-   * fall through to null and the line is not drawn at all.
+   * The special pattern is named, not counted: "a special variant" is a fact the rider can do
+   * nothing with, while "the Mon–Sat morning departure" is the timetable line to look up. A
+   * plain `standard` of null means the feeds could not answer for the ordinary service, so the
+   * sentence stops short of saying whether it is out.
    */
-  const runningTypes = running.data ?? [];
   const runningLine = (() => {
-    if (variantTypes.length < 2 || runningTypes.length === 0) return null;
-    const standard = runningTypes.includes(1);
-    const specials = runningTypes.filter((type) => type !== 1);
-    if (specials.length > 0 && standard) {
-      return specials.length === 1
-        ? t("route.runningOne")
-        : t("route.runningMany", { n: specials.length });
+    const answer = running.data;
+    if (!answer || variants.length < 2) return null;
+    const names = answer.specials
+      // `patternKey` is null for the ordinary row, so this cannot match it: the plain service is
+      // named by nothing, and a lookup that fell back to `key ?? 1` would have found it for
+      // pattern 1 and printed "Running now: Standard." for a special bus.
+      .map((key) => variants.find((row) => patternKey(row) === key))
+      .filter((row): row is RouteEntry => row !== undefined)
+      // The same wording the violet pill uses: the operator's own name for the pattern where it
+      // wrote one, the plain "Alternate 1" where it did not. `variantName` alone would say
+      // "Alternate route" for a pattern the rider just read as "From Stanley Prison".
+      .map((row) => pickName(row.description, lang) || variantName(row, variants, lang));
+    const standard = answer.standard;
+    if (names.length === 0) {
+      return standard === true ? t("route.runningStandardOnly") : null;
     }
-    if (specials.length > 0) return t("route.runningSpecialOnly");
-    return t("route.runningStandardOnly");
+    if (names.length > 1) {
+      return standard === false
+        ? t("route.runningSpecialOnly")
+        : t("route.runningMany", { n: names.length });
+    }
+    if (standard === true) return t("route.runningNamed", { name: names[0]! });
+    if (standard === false) return t("route.runningSpecialNamed", { name: names[0]! });
+    return t("route.runningSpecialKnown", { name: names[0]! });
   })();
 
   /**
