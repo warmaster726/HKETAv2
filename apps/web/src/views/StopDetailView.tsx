@@ -12,6 +12,7 @@ import {
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { feedHighlights } from "../lineLabels.js";
+import { useLanguage, useT, type Translate } from "../i18n.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
@@ -27,6 +28,7 @@ import {
   LiveSignal,
   money,
   operatorNames,
+  pickName,
   RemarkMessages,
   SpecialWords,
   SpecialTag,
@@ -69,6 +71,8 @@ export function StopDetailView({
   /** Follow one departure down its route, in the line view. */
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
+  const { lang } = useLanguage();
+  const t = useT();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   // One query per pole: each answers independently, so the list fills in as poles reply
@@ -138,28 +142,34 @@ export function StopDetailView({
 
         <div className="px-4 pb-4 pt-1">
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
-            {stopLabel(cluster.name) || "Unnamed stop"}
+            {stopLabel(cluster.name, { lang }) || t("stop.unnamed")}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {cluster.operators.map((op) => (
               <OperatorBadge key={op} operator={op} />
             ))}
             <span className="font-mono text-[11px] tabular-nums text-faint">
-              {distanceLabel(cluster.distanceM)} away
+              {t("stop.away", { distance: distanceLabel(cluster.distanceM, lang) })}
             </span>
-            {updated && <span className="text-[11px] text-faint">· updated {updated}</span>}
+            {updated && (
+              <span className="text-[11px] text-faint">· {t("stop.updated", { time: updated })}</span>
+            )}
           </div>
         </div>
       </Card>
 
       <Card>
         <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
-          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">Lines at this stop</h2>
+          <h2 className="text-[13px] font-semibold uppercase tracking-wider text-muted">
+            {t("stop.lines")}
+          </h2>
           <span className="shrink-0 text-xs text-faint">
             {isLoading
-              ? "Loading…"
-              : `${lines.length} ${lines.length === 1 ? "line" : "lines"}${
-                  pending > 0 ? ` · ${poles.length - pending}/${poles.length} stops` : ""
+              ? t("app.loading")
+              : `${t("stop.linesCount", { n: lines.length })}${
+                  pending > 0
+                    ? ` · ${t("stop.poles", { done: poles.length - pending, total: poles.length })}`
+                    : ""
                 }`}
           </span>
         </div>
@@ -168,16 +178,16 @@ export function StopDetailView({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border bg-sunken px-4 py-2 text-[11px]">
           <span className="flex items-center gap-1.5 font-semibold text-live">
             <LiveSignal />
-            <span className="num">5 min</span>
+            <span className="num">{t("eta.minutes", { n: 5 })}</span>
           </span>
           <span className="num font-semibold text-warn">12:45</span>
-          <span className="ml-auto text-faint">Tap a line for later departures</span>
+          <span className="ml-auto text-faint">{t("stop.tapLine")}</span>
         </div>
 
-        {isError && <p className="px-4 py-4 text-sm text-danger">Could not load arrivals for this stop.</p>}
+        {isError && <p className="px-4 py-4 text-sm text-danger">{t("stop.loadError")}</p>}
         {isLoading && <SkeletonRows rows={5} />}
         {!isLoading && !isError && lines.length === 0 && (
-          <p className="px-4 py-4 text-sm text-muted">No lines are listed for this stop.</p>
+          <p className="px-4 py-4 text-sm text-muted">{t("stop.noLines")}</p>
         )}
 
         <ul className="divide-y divide-border">
@@ -223,12 +233,14 @@ function LineRow({
   onPin: () => void;
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
+  const { lang } = useLanguage();
+  const t = useT();
   const arrivals = line.arrivals;
   // The row's summary is one bus per time: a route published under two service types
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
   const first = collapsed[0] ?? null;
-  const display = etaDisplay(first, now);
+  const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
   // Rows the operator listed but has no time for ("no prediction" placeholders) would fill
@@ -252,7 +264,7 @@ function LineRow({
    * own sentence for it. Shared with the saved-lines board so a pinned line is marked the way
    * the stop it came from marks it (see `lineLabels.ts`).
    */
-  const highlights = feedHighlights(line, first, alternate);
+  const highlights = feedHighlights(line, first, alternate, lang);
   const specialText = special ? highlights.pill : null;
   const alternateLabel = alternate ? highlights.pill : null;
   const firstRemark = highlights.remark;
@@ -279,7 +291,9 @@ function LineRow({
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          aria-label={`${expanded ? "Hide" : "Show"} departures for ${routeLabel(line.service)}`}
+          aria-label={t(expanded ? "stop.hideDepartures" : "stop.showDepartures", {
+            route: routeLabel(line.service),
+          })}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           <RouteBadge
@@ -292,7 +306,7 @@ function LineRow({
               does not fit truncates here rather than printing over the prediction beside it. */}
           <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
-              <span className="min-w-0 truncate">{displayName(line.destination?.en || line.destination?.tc)}</span>
+              <span className="min-w-0 truncate">{displayName(pickName(line.destination, lang))}</span>
               {/* On a joint route the rider needs to know whose bus the next one is. */}
               {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
               {/* The pill is the collapsed row's whole answer to "why is this one violet":
@@ -307,7 +321,7 @@ function LineRow({
                 "Minibus · Special Se…" hides exactly the information it was added for. */}
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-faint">
               <span className={joint ? "font-medium text-muted" : undefined}>
-                {operatorNames(line.operators, joint)}
+                {operatorNames(line.operators, joint, lang)}
               </span>
               {/*
                 What boarding this line here costs. A section fare is common — 112 is $9.3
@@ -325,9 +339,9 @@ function LineRow({
                   <VariantTag
                     maxWidth="max-w-[10rem]"
                     text={
-                      line.description && (line.description.en || line.description.tc)
-                        ? displayName(line.description.en || line.description.tc)
-                        : "Normal"
+                      line.description
+                        ? displayName(pickName(line.description, lang))
+                        : t("stop.normalRun")
                     }
                   />
                   {" "}
@@ -340,7 +354,7 @@ function LineRow({
               )}
               {later.length > 0 && (
                 <>
-                  {" · then "}
+                  {t("stop.then")}
                   {later.map((a, i) => (
                     <span
                       key={`${a.etaIso}-${i}`}
@@ -372,7 +386,7 @@ function LineRow({
               <span className="num" aria-hidden="true">
                 {display.primary}
               </span>
-              <span className="sr-only">{etaDescription(display)}</span>
+              <span className="sr-only">{etaDescription(display, lang)}</span>
             </p>
             {display.secondary && (
               <p className={`num mt-1 text-[11px] ${tone.sub}`}>{display.secondary}</p>
@@ -386,8 +400,8 @@ function LineRow({
           type="button"
           onClick={onPin}
           aria-pressed={pinned}
-          aria-label={pinned ? "Remove saved line" : "Save this line"}
-          title={pinned ? "Remove saved line" : "Save this line"}
+          aria-label={t(pinned ? "stop.unsave" : "stop.save")}
+          title={t(pinned ? "stop.unsave" : "stop.save")}
           className={`shrink-0 rounded-lg px-1 py-1 text-[17px] leading-none transition-colors ${
             pinned ? "text-warn" : "text-faint hover:text-text"
           }`}
@@ -413,23 +427,25 @@ function LineRow({
               the panel's width instead of relying on the row to have shown enough of it.
             */}
             <p className="break-words text-[13px] font-semibold leading-snug text-text">
-              {displayName(line.destination?.en || line.destination?.tc) || "—"}
+              {displayName(pickName(line.destination, lang))}
             </p>
             {/* Every remark the operator makes about this line here, each its own message. */}
             <RemarkMessages labels={labels} />
             <p>
               {operatorNames(line.operators, joint)}
               {fare !== null && (
-                <span className="num font-medium text-muted"> · {money(fare)} boarding here</span>
+                <span className="num font-medium text-muted">
+                  {t("stop.boardingHere", { fare: money(fare) })}
+                </span>
               )}
               {line.service.kind === "gmb" && (
                 <>
                   {" "}
                   <VariantTag
                     text={
-                      line.description && (line.description.en || line.description.tc)
-                        ? displayName(line.description.en || line.description.tc)
-                        : "Normal"
+                      line.description
+                        ? displayName(pickName(line.description, lang))
+                        : t("stop.normalRun")
                     }
                   />
                 </>
@@ -440,11 +456,11 @@ function LineRow({
           {types.length > 1 && (
             <div
               role="group"
-              aria-label="Service variant"
+              aria-label={t("stop.variant")}
               className="mb-2 flex flex-wrap items-center gap-1.5"
             >
               <VariantChip active={variant === null} onClick={() => setVariant(null)}>
-                All
+                {t("stop.all")}
               </VariantChip>
               {types.map((type) => (
                 <VariantChip
@@ -453,16 +469,22 @@ function LineRow({
                   special={type !== 1}
                   onClick={() => setVariant(variant === type ? null : type)}
                 >
-                  {type === 1 ? "Standard" : type === 2 ? "Special" : `Special ${type}`}
+                  {type === 1
+                    ? t("stop.standard")
+                    : type === 2
+                      ? t("stop.special")
+                      : t("stop.specialN", { n: type })}
                 </VariantChip>
               ))}
             </div>
           )}
 
           {listed.length === 0 ? (
-            <p className="text-[13px] text-muted">No prediction for this line right now.</p>
+            <p className="text-[13px] text-muted">{t("stop.noPrediction")}</p>
           ) : shown.length === 0 ? (
-            <p className="text-[13px] text-muted">No {variant === 1 ? "standard" : "special"} departure for this line right now.</p>
+            <p className="text-[13px] text-muted">
+              {t(variant === 1 ? "stop.noneStandard" : "stop.noneSpecial")}
+            </p>
           ) : (
             <ul className="space-y-1.5">
               {shown.map((arrival, i) => (
@@ -473,14 +495,14 @@ function LineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   special={specials.has(arrival)}
-                  onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i))}
+                  onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i, t))}
                 />
               ))}
             </ul>
           )}
           {arrivals.length > MAX_LISTED_DEPARTURES && (
             <p className="mt-2 text-[11px] text-faint">
-              +{arrivals.length - MAX_LISTED_DEPARTURES} more later
+              {t("stop.more", { n: arrivals.length - MAX_LISTED_DEPARTURES })}
             </p>
           )}
         </div>
@@ -562,9 +584,11 @@ function DepartureRow({
   /** Follow this bus down the route. Absent when the departure has no time to follow. */
   onTrace?: () => void;
 }) {
-  const display = etaDisplay(arrival, now);
+  const { lang } = useLanguage();
+  const t = useT();
+  const display = etaDisplay(arrival, now, lang);
   const tone = toneClasses(display.tone);
-  const ordinal = ordinalOf(index);
+  const ordinal = ordinalOf(index, t);
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
@@ -581,10 +605,10 @@ function DepartureRow({
         <span className="num" aria-hidden="true">
           {display.primary}
         </span>
-        <span className="sr-only">{etaDescription(display)}</span>
+        <span className="sr-only">{etaDescription(display, lang)}</span>
         {/* This bus's label, in the operator's words, on this departure's own row. */}
-        {(special || remarkTag(arrival)) && (
-          <SpecialWords text={sentenceCase(remarkTag(arrival)) || "Special trip"} />
+        {(special || remarkTag(arrival, lang)) && (
+          <SpecialWords text={sentenceCase(remarkTag(arrival, lang)) || t("special.trip")} />
         )}
         {showRunner && <OperatorBadge operator={runner} compact />}
       </span>
@@ -611,7 +635,9 @@ function DepartureRow({
       <button
         type="button"
         onClick={onTrace}
-        aria-label={`Follow this departure down the route — ${ordinal}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}`}
+        aria-label={t("stop.follow", {
+          when: `${ordinalOf(index, t)}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}`,
+        })}
         className="-mx-1 flex w-full items-center gap-3 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-raised"
       >
         {body}
@@ -621,6 +647,8 @@ function DepartureRow({
 }
 
 /** "Next", "Then", "3rd" … as the expanded list words the order. */
-function ordinalOf(index: number): string {
-  return ["Next", "Then", "3rd", "4th", "5th"][index] ?? `${index + 1}th`;
+function ordinalOf(index: number, t: Translate): string {
+  if (index === 0) return t("eta.next");
+  if (index === 1) return t("eta.then");
+  return t("eta.ordinal", { ordinal: String(index + 1) });
 }

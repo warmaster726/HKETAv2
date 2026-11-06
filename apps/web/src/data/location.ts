@@ -97,6 +97,7 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
       : { lat: fallback.lat, lng: fallback.lng, label: fallback.label, source: "default" },
   );
   const [status, setStatus] = useState<LocationStatus>("locating");
+  /** A message-table key, so the notice is read in the language on screen. */
   const [error, setError] = useState<string | null>(null);
   const watchId = useRef<number | null>(null);
   /** The last fix the board actually moved to — the baseline for the "has it moved" test. */
@@ -113,13 +114,13 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
     if (watchId.current !== null) return;
     if (!("geolocation" in navigator)) {
       setStatus("unavailable");
-      setError("This browser has no location service, so the board is centred on the default stop.");
+      setError("location.noService");
       return;
     }
     // Geolocation is blocked on plain http; saying so beats an unexplained failure.
     if (typeof window !== "undefined" && !window.isSecureContext) {
       setStatus("insecure");
-      setError("Location needs a secure (https) connection — the board is centred on the default stop.");
+      setError("location.insecure");
       return;
     }
 
@@ -149,7 +150,7 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
           stopWatching();
           setStatus("denied");
           setError(
-            "Location is blocked for this site, so the board is centred on the default stop. Allow location for this site in your browser, then reload.",
+            "location.blocked",
           );
           return;
         }
@@ -157,10 +158,10 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
         if (lastAccepted.current) return;
         if (err.code === err.TIMEOUT) {
           setStatus("timeout");
-          setError("Location timed out — indoors on a laptop this is common. It keeps trying while the tab is open.");
+          setError("location.timeout");
         } else {
           setStatus("unavailable");
-          setError("Your device could not get a location right now — the board is centred on the default stop.");
+          setError("location.unavailable");
         }
       },
       { enableHighAccuracy: true, timeout: TIMEOUT_MS, maximumAge: 30_000 },
