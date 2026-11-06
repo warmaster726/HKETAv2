@@ -20,6 +20,7 @@ import {
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
+import { cycleOperator } from "@hkbus/core";
 import { onePerTime } from "@hkbus/domain";
 import { unclaimedMarks, type LineMark, type LineMarks } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
@@ -407,8 +408,7 @@ export function StopsView({
                         {line ? (
                           <RouteBadge
                             label={routeLabel(line.service)}
-                            operator={line.operator}
-                            operators={line.operators}
+                            operator={cycleOperator(departures, line.operator)}
                           />
                         ) : (
                           <span className="w-16 shrink-0" />
@@ -470,8 +470,7 @@ export function StopsView({
                           {line ? (
                             <RouteBadge
                               label={routeLabel(line.service)}
-                              operator={line.operator}
-                              operators={line.operators}
+                              operator={cycleOperator(departures, line.operator)}
                             />
                           ) : (
                             <span className="w-16 shrink-0" />
