@@ -282,14 +282,27 @@ async function buildId(request: Request, env: Env): Promise<string> {
   return buildStamp;
 }
 
-/** The page a blocked visitor gets: self-contained, no fonts, no scripts, both themes. */
+/**
+ * The page a blocked visitor gets: self-contained, no fonts, no scripts, both themes.
+ *
+ * It is bilingual, because the app is: a rider who uses the Chinese interface and lands here
+ * from a roaming SIM or a work VPN would otherwise be told, only in English, that the app is
+ * not for them. The two halves are the same three sentences — the English is not a summary of
+ * the Chinese, and neither is a translation of the other's layout.
+ *
+ * The place name stays as the code's own English name: it is the name Cloudflare's header
+ * carries for the country it saw, and inventing a Chinese name for a country we were only told
+ * a two-letter code for would be a guess printed as a fact.
+ */
 function blockedPage(country: string, build: string): string {
   const where = country === "XX" ? "an unknown location" : countryName(country);
+  const whereTc = country === "XX" ? "未知地區" : countryName(country);
+  const stamp = build ? ` Build ${escapeHtml(build)}.` : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Hong Kong only — HK Bus ETA</title>
+<title>Hong Kong only — HK Bus ETA · 只限香港 — 香港巴士 ETA</title>
 <style>
   :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --ink:#111827; --muted:#6b7280;
           --line:#e5e7eb; --accent:#2563eb; --soft:#eff6ff; }
@@ -304,6 +317,8 @@ function blockedPage(country: string, build: string): string {
   main { width:100%; max-width:30rem; background:var(--card); border:1px solid var(--line);
          border-radius:16px; padding:24px; }
   h1 { margin:0 0 4px; font-size:19px; letter-spacing:-0.01em; }
+  h2 { margin:20px 0 4px; padding-top:16px; border-top:1px solid var(--line); font-size:19px;
+       letter-spacing:-0.01em; }
   .eyebrow { margin:0 0 12px; font-size:11px; font-weight:700; letter-spacing:.09em;
              text-transform:uppercase; color:var(--muted); }
   p { margin:0 0 12px; }
@@ -316,7 +331,7 @@ function blockedPage(country: string, build: string): string {
            color:var(--muted); font-size:12px; }
 </style></head>
 <body><main>
-  <p class="eyebrow">Hong Kong only</p>
+  <p class="eyebrow">Hong Kong only · 只限香港</p>
   <h1>This app is for Hong Kong bus riders</h1>
   <p>HK Bus ETA shows live arrivals at stops in Hong Kong, and it is limited to visitors on a
      Hong Kong network. You appear to be connecting from
@@ -329,8 +344,24 @@ function blockedPage(country: string, build: string): string {
     <li>a work or school proxy</li>
   </ul>
   <p>Buses and minibuses are still running; the app is the only thing being held back.</p>
+
+  <h2 lang="zh-Hant-HK">本應用程式只為香港巴士乘客而設</h2>
+  <div lang="zh-Hant-HK">
+    <p>「香港巴士 ETA」顯示香港各站的實時到站時間，只限使用香港網絡的訪客。
+       你似乎正從 <span class="where">${escapeHtml(whereTc)}</span> 連線。</p>
+    <p><strong>如果你身處香港</strong>，即代表你的連線經過香港以外的地方。關掉以下任何一項，
+       應該就可以重新進入：</p>
+    <ul>
+      <li>VPN 或「私密轉送」類應用程式</li>
+      <li>漫遊 SIM 卡或旅遊 eSIM</li>
+      <li>公司或學校的代理伺服器</li>
+    </ul>
+    <p>巴士和小巴仍如常行駛，被攔下的只有這個應用程式。</p>
+  </div>
+
   <footer>The location comes from your connection's IP address, not from your phone's GPS.
-    Nothing about you was stored.${build ? ` Build ${escapeHtml(build)}.` : ""}</footer>
+    Nothing about you was stored.${stamp}
+    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。</span></footer>
 </main></body></html>`;
 }
 
