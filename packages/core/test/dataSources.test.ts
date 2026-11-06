@@ -58,9 +58,18 @@ test("the refresh chain runs in order", () => {
   // Each step reads the artefact written before it. Out of order, step 3 rebuilds yesterday's
   // prices into today's catalogue and nothing complains.
   const chain = pkg.scripts["data:refresh"] ?? "";
-  const order = ["fares:ctb", "fares:index", "fares:stops", "index:stops"].map((name) =>
+  // The catalogue rebuild is last among the writers now, and it is the fast one: the chain used
+  // to re-enumerate every Citybus stop, which only changes when the operator moves a stop.
+  // `npm run refresh:data` is that slow path, run deliberately.
+  const order = ["fares:ctb", "fares:index", "fares:stops", "data:routes"].map((name) =>
     chain.indexOf(`npm run ${name}`),
   );
+  for (const check of ["data:check", "audit:routes"]) {
+    assert.ok(
+      chain.indexOf(`npm run ${check}`) > (order.at(-1) ?? -1),
+      `data:refresh does not end with \`npm run ${check}\`, so it can leave the data unchecked`,
+    );
+  }
   assert.ok(chain.includes("data:refresh") === false, "the chain should not call itself");
   for (let i = 1; i < order.length; i += 1) {
     const previous = order[i - 1] ?? -1;

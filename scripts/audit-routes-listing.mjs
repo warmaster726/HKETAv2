@@ -34,45 +34,16 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readRunnings } from "./lib/ctb-census.mjs";
 import { refineEnglishLabel, tidyChineseLabel, unrefined } from "./lib/journey-labels.mjs";
+
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CATALOGUE = join(ROOT, "data", "routes.index.json");
+/** The operator's own journey list: what the catalogue's answer is checked against. */
+const CENSUS_FILE = join(ROOT, "data", "ctb-variants.json");
 
 const rows = JSON.parse(readFileSync(CATALOGUE, "utf8")).routes ?? [];
-
-/**
- * What the operator publishes per number and direction: how many runnings, and whether one of
- * them is its ordinary (正常路線) journey.
- *
- * Without this the catalogue cannot be checked for the fault that matters here, because the
- * absence of a label looks exactly like the presence of a normal service.
- */
-function operatorRunnings() {
-  const out = new Map();
-  let census;
-  try {
-    census = JSON.parse(readFileSync(join(ROOT, "data", "ctb-variants.json"), "utf8"));
-  } catch {
-    return out;
-  }
-  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
-    if (!Array.isArray(journeys)) continue;
-    for (const journey of journeys) {
-      if (journey.dir !== "O" && journey.dir !== "I") continue;
-      if (!Array.isArray(journey.stops)) continue;
-      if (new Set(journey.stops.map((stop) => stop[0])).size < 2) continue;
-      const key = `CTB|${code}|${journey.dir}`;
-      const info = out.get(key) ?? { count: 0, ordinary: false, first: null };
-      info.count += 1;
-      if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
-      // In the operator's order, which is how the census holds them.
-      info.first ??= { name: journey.name ?? "", nameEn: journey.nameEn ?? "" };
-      out.set(key, info);
-    }
-  }
-  return out;
-}
 
 /** Same number, direction and operator — the group a rider reads as "this line". */
 const groupOf = (row) => `${row.o}|${row.code}|${row.dir}`;
@@ -117,10 +88,10 @@ for (const [key, list] of byGroup) {
  * this exists for looked like neither: 9's plain row was the union of all four runnings, so it
  * was the right *shape* of row and the wrong journey.
  */
-const runnings = operatorRunnings();
+const runnings = readRunnings(CENSUS_FILE);
 for (const row of rows) {
   if (row.o !== "CTB" || row.v !== undefined) continue;
-  const info = runnings.get(groupOf(row));
+  const info = runnings.get(`${row.code}|${row.dir}`);
   if (!info?.first || info.ordinary) continue;
   const name = tidyChineseLabel(info.first.name);
   const nameEn = refineEnglishLabel(info.first.nameEn);
@@ -150,16 +121,18 @@ if (process.argv.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));
 } else {
   console.log(`Catalogue: ${report.rows} rows, ${byGroup.size} number-directions`);
-  const line = (label, list, sample = 6) => {
+  const line = (label, list, sample = 6, { informational = false } = {}) => {
     console.log(
-      `${list.length === 0 ? "✔" : "✖"} ${label}: ${list.length}` +
+      `${list.length === 0 ? "✔" : informational ? "·" : "✖"} ${label}: ${list.length}` +
         (list.length > 0 ? ` — e.g. ${list.slice(0, sample).map((x) => JSON.stringify(x)).join(", ")}` : ""),
     );
   };
   line("repeated journey (same stops twice)", report.repeatedJourney);
   line("untranslated label (one language only)", report.untranslatedLabel);
   line("shorthand label (timetable wording)", report.shorthandLabel);
-  line("unnamed Citybus variant (informational)", report.unnamedJourney);
+  line("unnamed Citybus variant (informational)", report.unnamedJourney, 6, {
+    informational: true,
+  });
   line("normal row is not the operator's normal run (Citybus)", report.wrongNormal);
 }
 
@@ -168,7 +141,6 @@ const faults =
   report.untranslatedLabel.length +
   report.shorthandLabel.length +
   report.wrongNormal.length;
-process.exitCode = faults > 0 ? 0 : 0;
 // The unnamed rows are a known, deliberate state: see docs/citybus-mobile-api.md. Everything
 // else is a fault the next build would print on a rider's screen.
-if (faults > 0) process.exitCode = 1;
+process.exitCode = faults > 0 ? 1 : 0;
