@@ -2,13 +2,13 @@ import * as React from "react";
 import {
   variantKind,
   minutesUntil,
-  operatedByRemark,
   poleCodeOf,
   stopNameBase,
   type Arrival,
   type Operator,
   type RouteEntry,
 } from "@hkbus/core";
+import { remarkKindOf } from "@hkbus/domain";
 import {
   pickName,
   translate,
@@ -602,17 +602,25 @@ export function toneClasses(tone: EtaDisplay["tone"]): ToneClasses {
 }
 
 /**
- * Operator remarks worth showing: "Final Bus" / "最後班次" tells you this is the last
- * departure of the night, which changes whether you run for it. "Scheduled Bus" is
- * dropped because the amber state already says that.
+ * The operator's remark for one departure, when it is a remark worth printing.
+ *
+ * The tag is drawn in the special colour, so *what* may be a tag is not a styling decision:
+ * a status line is the feed saying nothing more is coming, and printing it in violet marks
+ * the ordinary service as a special one — worse than printing nothing. The classification
+ * itself is `remarkKindOf` in `@hkbus/domain`, the same one the violet verdict uses, so the
+ * two can never disagree about whether a sentence is about the bus or about the timetable:
+ *
+ *   service   printed — "Final Bus", "Departs from Exchange Square"
+ *   schedule  dropped — a note about the days, which the row shows elsewhere
+ *   operator  dropped — "KMB Cycle" names the company, drawn as an operator marker
+ *   status    dropped — "Scheduled Bus" is the amber state; "the final bus has departed" is
+ *             the absence of a bus, not a property of one
  */
 export function remarkTag(arrival: Arrival | null | undefined, lang: Lang = "en"): string | null {
   const en = arrival?.remark?.en?.trim();
   if (!en) return null;
-  if (/schedul/i.test(en)) return null;
-  // "KMB Cycle" names the company running that bus, not a property of the service; it is
-  // shown as an operator marker instead of as text.
-  if (operatedByRemark(arrival?.remark)) return null;
+  const kind = remarkKindOf(en);
+  if (kind === "schedule" || kind === "operator" || kind === "status") return null;
   // The operator wrote this sentence in both languages, so it is printed in the one on
   // screen rather than translated here — the casing rule below is English-only anyway.
   return pickName(arrival?.remark, lang) || en;

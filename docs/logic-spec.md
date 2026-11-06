@@ -41,11 +41,16 @@ A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 
 `CIRCULAR` services. (`circular.isCircularRoute`)
 
 1. **Decided from the published shape, not from a list.** A route is circular when its two ends
-   name the same place, or when the operator's own remark for the pattern says 循環 / Circular.
-   A hand-maintained list of loops is the thing that goes stale.
+   name the same place, when the operator's own remark for the pattern says 循環 / Circular, or
+   when the published stop list comes back to the stop it started at — Citybus 12A is titled
+   "Admiralty (Tamar Street) → MacDonnell Road" and is still a loop, because its sixteenth stop
+   is its first. A hand-maintained list of loops is the thing that goes stale.
 2. **Same place means the same whole name**, compared with case, spacing, width and a trailing
    "(Circular)" folded away — never by substring. Two different "Central" piers are two places.
-3. **No direction switch on a loop.** There is nothing to switch to, so no dead button.
+3. **No direction switch on a loop.** There is nothing to switch to, so no dead button: the
+   line view prints 循環線 / Circular where the switch would be, which is the answer the rider
+   reached for. A one-way route is not a loop — no return trip is published, which is a
+   different fact about a different shape.
 4. **"Inbound" is not the return trip** on a loop, because there is no return trip. The terminus
    printed on a row is where the rider boards.
 5. **The boarding fare of a late kerb on a loop is not a section fare** merely because the kerb
@@ -155,7 +160,11 @@ both present wherever a label shows.
 1. Change the paragraph above first, in the words a rider would use.
 2. Change the rule in `packages/domain`, one place.
 3. Add or adjust the test in `packages/domain/test`.
-4. `npm test` (core + domain), `npm run -s typecheck`, `npm run -s data:check`,
+4. `npm test` (core + domain + app), `npm run -s typecheck`, `npm run -s data:check`,
    `node scripts/audit-routes-listing.mjs`, `npm run build`.
+
+The app has its own tests now (`apps/web/test`, vitest, `npm test -w @hkbus/web`): what a row
+says — the violet, its words, which bus owns a remark — is decided by pure functions, so it is
+checked there rather than by opening the app and looking.
 
 If a change needs the same rule written twice, the design is wrong — say so before writing it.
