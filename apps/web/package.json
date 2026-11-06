@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@hkbus/core": "*",
+    "@hkbus/domain": "*",
     "@tanstack/react-query": "^5.62.7",
     "dexie": "^4.0.10",
     "react": "^19.0.0",
