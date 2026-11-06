@@ -184,6 +184,21 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
   };
 }
 
+/**
+ * The region a minibus route is published under, for a catalogue row.
+ *
+ * A row from `routes.index.json` carries only the numeric ids its feed accepts, so the region
+ * is looked up in the stop index, which is where the build records it. Null means the
+ * catalogue could not place the route — never a guess at a region.
+ */
+export function gmbRegionOf(
+  index: StopIndex | undefined,
+  entry: { routeId?: number; routeSeq?: number },
+): GmbRegion | null {
+  if (!index || entry.routeId === undefined || entry.routeSeq === undefined) return null;
+  return index.gmbByKey.get(`${entry.routeId}:${entry.routeSeq}`)?.region ?? null;
+}
+
 /** Resolver handed to `parseGmbStopEta`, which only knows numeric route ids. */
 export function gmbResolver(index: StopIndex) {
   return (routeId: number, routeSeq: number) => {

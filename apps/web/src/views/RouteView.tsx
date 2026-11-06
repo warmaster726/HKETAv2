@@ -19,6 +19,7 @@ import {
 import { isCircularRoute } from "@hkbus/domain";
 import { BackBar, Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
 import { useLanguage, useT } from "../i18n.js";
+import { entryMarks } from "../lineLabels.js";
 import {
   clockOf,
   displayName,
@@ -26,17 +27,16 @@ import {
   entryCode,
   money,
   operatorNames,
+  regionName,
+  MarkPills,
   pickName,
-  RemarkMessages,
   RouteBadge,
-  SpecialTag,
   stopLabel,
   useIsClipped,
   variantName,
-  VariantTag,
 } from "../ui.js";
 import { fetchRouteStops, fetchRouteTimeline, fetchRunningVariants } from "../data/routes.js";
-import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
+import { gmbFareBook, gmbRegionOf, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
 /** One group of switches: a segmented control drawn with theme tokens. */
 function ToggleGroup({ label, children }: { label: string; children: React.ReactNode }) {
@@ -143,6 +143,12 @@ export function RouteView({
 }) {
   const { lang } = useLanguage();
   const t = useT();
+  // The line's own violet, built once: the pattern it is or the service it is, in the words
+  // the operator wrote, exactly as the stop screen builds it for a departure.
+  const marks = entryMarks(entry, variants, lang);
+  // A minibus is published under a region, and the region is part of its name — "新界區專線小巴"
+  // tells a rider which of the three routes numbered 69 this page is.
+  const operatorLine = regionName(gmbRegionOf(index, entry), lang);
   const key = [
     entry.operator,
     entry.code,
@@ -361,26 +367,15 @@ export function RouteView({
           </div>
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-            <span>{operatorNames([entry.operator], false, lang)}</span>
+            <span>{operatorLine ?? operatorNames([entry.operator], false, lang)}</span>
             {/*
-              The line's own pattern, in the same violet the stop screen uses: KMB's service
-              type and Citybus's numbered alternate are one concept, and a rider who opened
-              this page from a violet row should see the same violet here.
+              The line's own mark, in the same violet the stop screen uses: KMB's service type
+              and Citybus's numbered alternate are one concept, and a rider who opened this page
+              from a violet row should see the same violet here — naming the same attribute.
             */}
-            {isSpecialVariant(entry) && (
+            {marks.length > 0 && (
               <span className="normal-case tracking-normal">
-                <SpecialTag text={variantName(entry, variants, lang)} maxWidth="max-w-[14rem]" />
-              </span>
-            )}
-            {entry.operator === "GMB" && (
-              <span className="normal-case tracking-normal">
-                <VariantTag
-                  text={
-                    entry.description
-                      ? displayName(pickName(entry.description, lang))
-                      : t("stop.normalRun")
-                  }
-                />
+                <MarkPills marks={marks} compact />
               </span>
             )}
             {typeof entry.fare === "number" && (
@@ -405,19 +400,6 @@ export function RouteView({
             where they part company, so the rider who picked the second pill can see what it
             bought: "via Wilson Trail · not via Chung Hom Kok Fire Station".
           */}
-          {entry.operator === "CTB" && entry.description && pickName(entry.description, lang) && (
-            // The same violet a KMB special departure's remark gets, because it is the same
-            // kind of statement: this bus is not the plain all-day one, and here is how. The
-            // note names every stop that differs and wraps rather than truncates — it is the
-            // whole reason a rider chose this pattern over the one above it.
-            <div className="mt-2">
-              <RemarkMessages
-                labels={[
-                  t("route.pattern", { text: displayName(pickName(entry.description, lang)) }),
-                ]}
-              />
-            </div>
-          )}
           {/*
             Two switches on the line view: which way the bus runs, and which service variant
             it is. Operators that split a number by service_type get the second one.

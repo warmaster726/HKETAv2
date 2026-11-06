@@ -34,8 +34,23 @@ export type RemarkKind =
 const STATUS = /has departed|has left|no prediction|not available|temporar|suspend|cancelled/i;
 const SCHEDULE =
   /\bonly operates\b|\boperates on\b|\bmondays?\b|\btuesdays?\b|\bwednesdays?\b|\bthursdays?\b|\bfridays?\b|\bsaturdays?\b|\bsundays?\b|public holidays?|except holidays?/i;
+/**
+ * The words that mean the journey itself differs.
+ *
+ * The first six are the shapes the KMB and Citybus feeds use. The rest are the minibus
+ * catalogue's own vocabulary, which names a run rather than remarking on one: "Short working",
+ * "Express service", "Morning departure (Tai Po Market – Yuen Leng)", "Special departure (not
+ * via Kik Yeung Road)". Those are exceptions a rider needs to see marked, and without them a
+ * minibus was the one operator whose specials went unmarked — the inconsistency this list is
+ * for.
+ *
+ * What is deliberately *not* here: "Supplementary service", "Overnight service", "Night
+ * service", "Holiday Schedule", "Busy Hour". Each names when the ordinary route runs, not a
+ * journey that differs from it, so each stays unclassified — printed in the operator's words,
+ * in grey.
+ */
 const SERVICE =
-  /special departure|additional departure|extra departure|special trip|short-?working|departs? from|final bus|last bus|racecourse|school service/i;
+  /special departure|additional departure|extra departure|special trip|short[-\s]?working|departs? from|final bus|last bus|racecourse|school service|\bspecial\b|express|departures?|not via|detour/i;
 const MODE = /^\s*scheduled bus\s*$/i;
 const OPERATOR = /\b(kmb|ctb|citybus|nwfb|lwb|gmb|minibus|cycle|jointly|operated by)\b/i;
 
@@ -158,65 +173,4 @@ export function specialDepartures<T extends SpecialLike & { etaIso: string | nul
     const ordinary = ordinaryByLine.get(lineKey(departure.service)) ?? [];
     return !ordinary.some((other) => Math.abs(other - at) <= SAME_BUS_WINDOW_MS);
   });
-}
-
-/**
- * Why a line is not the plain all-day one.
- *
- * KMB and Citybus publish the same idea in two different fields, and the app used to treat them
- * as two unrelated features: KMB splits a number by `service_type`, Citybus splits it by stop
- * list (a "pattern", which the build numbers, and which the kerb can identify on its own). To a
- * rider they are one thing — *this bus is not the ordinary one* — so they get one verdict, one
- * violet, and one place to change it.
- *
- * The four reasons, in the order they are checked:
- *
- *   service-type  KMB/LWB published the departure under a `service_type` other than 1. The
- *                 operator's own structural statement, taken as given.
- *   pattern       Citybus published this number more than once, and this row is not the first
- *                 (the catalogue's `variant`).
- *   kerb          Citybus says this pattern is the only one calling at this stop, which names
- *                 the pattern without any departure having arrived yet.
- *   departure     a departure carries a remark that describes a journey which differs — the
- *                 same rule as `isSpecialDeparture`, so the two can never disagree.
- *
- * A schedule note on its own ("runs on Mondays to Fridays") is a property of the route, not of
- * a departure, and does not earn the violet. A status line ("the final bus has departed") never
- * does either.
- */
-export type SpecialReason = "service-type" | "pattern" | "kerb" | "departure";
-
-export interface SpecialVerdict {
-  special: boolean;
-  /** Every reason that applies, so a screen can explain itself rather than just turn violet. */
-  reasons: SpecialReason[];
-}
-
-export interface SpecialInput {
-  /** The feed the line came from: `kmb` (which also answers for LWB), `ctb` or `gmb`. */
-  kind: string;
-  /** KMB/LWB only: 1 is the all-day journey. */
-  serviceType?: number | null;
-  /** Citybus only: the catalogue's number for a second published pattern. */
-  variant?: number | null;
-  /** Citybus only: the kerb identifies this pattern (`onlyStops`). */
-  kerbAlternate?: boolean;
-  /** The departures on the row, for the remarks they carry. */
-  departures?: readonly SpecialLike[];
-}
-
-export function specialVerdict(input: SpecialInput): SpecialVerdict {
-  const reasons: SpecialReason[] = [];
-  if (input.kind === "kmb" && (input.serviceType ?? 1) !== 1) {
-    reasons.push("service-type");
-  }
-  // `variant` starts at 1 on the second published pattern; 0 and undefined are the ordinary one.
-  if (input.kind === "ctb" && typeof input.variant === "number" && input.variant > 0) {
-    reasons.push("pattern");
-  }
-  if (input.kind === "ctb" && input.kerbAlternate) reasons.push("kerb");
-  if ((input.departures ?? []).some((departure) => isSpecialDeparture(departure))) {
-    reasons.push("departure");
-  }
-  return { special: reasons.length > 0, reasons };
 }

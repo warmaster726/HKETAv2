@@ -54,7 +54,6 @@ export {
 
 export {
   isSpecialDeparture,
-  patternIsSpecial,
   remarkKind,
   runningServiceTypes,
   sameDepartures,

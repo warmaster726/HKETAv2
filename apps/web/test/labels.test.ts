@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import type { Arrival, LocalizedNames, ServiceRef, StopAlternate } from "@hkbus/core";
-import type { LineGroup } from "../src/data/lines.js";
-import { departureViolet, feedHighlights, patternMark, patternViolet } from "../src/lineLabels.js";
+import { isSpecialVariant } from "@hkbus/core";
+import type { Arrival, LocalizedNames, RouteEntry, ServiceRef, StopAlternate } from "@hkbus/core";
+import { entryMarks, lineMarks, unclaimedMarks, type LineMark } from "../src/lineLabels.js";
 
 /**
- * The violet, tested where it is decided.
+ * The violet marks, tested where they are decided.
  *
- * These are the rules a rider sees as a label: is this row the plain all-day bus or is it not,
- * and which words say so. They are the ones that were wrong before — a row lost its violet
- * because its *next* bus was ordinary, and a status line ("the final bus has departed") marked
- * the ordinary service special — so each case below is written as the sentence it protects.
+ * Two promises are what a rider sees, and both were broken by the old four-function model:
+ *
+ *   a mark says *which* attribute is the exception — its service, its pattern, its own remark —
+ *   so a violet pill is never a bare heading;
+ *
+ *   a mark rides on the departure it describes, so the ordinary bus three rows down a violet row
+ *   is not painted violet with it.
+ *
+ * Each case below is written as the sentence it protects.
  */
 
 const names = (en: string, tc = en): LocalizedNames => ({ en, tc, sc: null });
@@ -30,11 +35,21 @@ const ctbService = (): ServiceRef => ({
   direction: "O",
 });
 
+const gmbService = (): ServiceRef => ({
+  kind: "gmb",
+  operator: "GMB",
+  region: "NT",
+  routeId: 2000001,
+  routeSeq: 1,
+  routeCode: "54",
+});
+
 function arrival(
   service: ServiceRef,
   options: {
     at?: string;
     remark?: LocalizedNames | null;
+    description?: LocalizedNames | null;
     destination?: LocalizedNames;
     state?: Arrival["state"];
   } = {},
@@ -44,6 +59,7 @@ function arrival(
     stop: { operator: service.operator, stopId: "S1" },
     etaSeq: 1,
     etaIso: options.at ?? null,
+    ...(options.description ? { routeDescription: options.description } : {}),
     destination: options.destination ?? names("Sham Shui Po"),
     remark: options.remark ?? null,
     state: options.state ?? "live",
@@ -52,72 +68,42 @@ function arrival(
   };
 }
 
-function line(service: ServiceRef, arrivals: Arrival[]): LineGroup {
-  return {
-    key: `${service.operator}:${service.route}:${service.direction}`,
-    service,
-    operator: service.operator,
-    stop: { operator: service.operator, stopId: "S1" },
-    destination: names("Sham Shui Po"),
-    description: null,
-    arrivals,
-    state: arrivals[0]?.state ?? "no-signal",
-    operators: [service.operator],
-  };
-}
+/** The marks of one departure, by index — the shape the departure rows draw. */
+const marksAt = (marks: { departures: LineMark[][] }, index: number): LineMark[] =>
+  marks.departures[index] ?? [];
 
-test("a row is special when any bus on it is, not only the next one", () => {
-  // 07:40 is the ordinary bus, 08:10 is the school-day trip. The row must not look ordinary
-  // just because the bus arriving first is.
-  const special = arrival(kmbService(2), {
-    at: "2026-11-06T08:10:00+08:00",
-    remark: names("Special departure"),
-  });
+const reasons = (marks: readonly LineMark[]): string[] => marks.map((mark) => mark.reason);
+const texts = (marks: readonly LineMark[]): string[] => marks.map((mark) => mark.text);
+
+/* --------------------------------------------------- a mark names its attribute -- */
+
+test("a KMB service type is a service mark, in the app's plain wording", () => {
+  // KMB publishes the fact in `service_type` and no words for it, so the label is the plain
+  // wording — but it is labelled: the pill reads "Service · Special trip", not "Special".
+  const special = arrival(kmbService(2), { at: "2026-11-06T08:10:00+08:00" });
+  const marks = lineMarks({ service: kmbService(1), description: null, arrivals: [special] });
+
+  assert.deepEqual(reasons(marksAt(marks, 0)), ["service"]);
+  assert.equal(marksAt(marks, 0)[0]?.text, "Special trip");
+  assert.equal(marksAt(marks, 0)[0]?.special, true);
+});
+
+test("a third service type keeps its number, because two pills would read alike", () => {
+  const third = arrival(kmbService(3), { at: "2026-11-06T09:00:00+08:00" });
+  const marks = lineMarks({ service: kmbService(3), description: null, arrivals: [third] });
+  assert.equal(marksAt(marks, 0)[0]?.text, "Special trip 3");
+});
+
+test("the ordinary KMB service earns nothing at all", () => {
   const ordinary = arrival(kmbService(1), { at: "2026-11-06T07:40:00+08:00" });
-  const highlights = feedHighlights(line(kmbService(1), [ordinary, special]), ordinary, null);
-
-  assert.equal(highlights.special, true);
-  assert.equal(highlights.pill, "Special departure");
+  const marks = lineMarks({ service: kmbService(1), description: null, arrivals: [ordinary] });
+  assert.deepEqual(marksAt(marks, 0), []);
+  // Nor does the row: an unmarked row *is* the ordinary journey, and a grey pill saying so on
+  // every row is the noise the violet was accused of.
+  assert.deepEqual(marks.row, []);
 });
 
-test("the operator's own words are the label, not ours", () => {
-  const special = arrival(kmbService(2), {
-    at: "2026-11-06T08:10:00+08:00",
-    remark: names("ROUTE 104 VIA WATERLOO ROAD"),
-    destination: names("Hung Hom Station"),
-  });
-  const highlights = feedHighlights(line(kmbService(2), [special]), special, null);
-  // A shouted remark is de-shouted, and nothing else about it is rewritten: the build may fix
-  // the casing of the operator's sentence, never the sentence.
-  assert.equal(highlights.pill, "Route 104 via waterloo road");
-});
-
-test("a status remark is never violet", () => {
-  // "The final bus has departed from this stop" is the feed saying nothing more is coming —
-  // a statement about the ordinary service, which must not be marked as a special one.
-  const last = arrival(kmbService(1), {
-    at: "2026-11-06T23:50:00+08:00",
-    remark: names("The final bus has departed from this stop"),
-  });
-  const highlights = feedHighlights(line(kmbService(1), [last]), last, null);
-  assert.equal(highlights.special, false);
-  assert.equal(highlights.pill, null);
-  // And nothing is printed beside the row either — a violet-free row with a violet sentence
-  // on it is the same mistake with the colour moved one element to the right.
-  assert.equal(highlights.remark, null);
-});
-
-test("a service type that is not the all-day one is special even with no prediction", () => {
-  // A line listed at the kerb with nothing reported yet: there is no departure to ask, and the
-  // row still knows what it is. No words are invented for it.
-  const highlights = feedHighlights(line(kmbService(2), []), null, null);
-  assert.equal(highlights.special, true);
-  assert.equal(highlights.pill, null);
-});
-
-test("a Citybus pattern the kerb names is violet, whatever its destination says", () => {
-  // Citybus reports one destination per direction, so the destination is never evidence that a
-  // row is the ordinary one. The kerb is.
+test("a Citybus pattern the kerb names is a pattern mark carrying the operator's name", () => {
   const alternate: StopAlternate = {
     entry: {
       operator: "CTB",
@@ -147,15 +133,37 @@ test("a Citybus pattern the kerb names is violet, whatever its destination says"
     ],
   };
   const bus = arrival(ctbService(), { at: "2026-11-06T09:00:00+08:00" });
-  const highlights = feedHighlights(line(ctbService(), [bus]), bus, alternate);
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: [bus] },
+    { alternate },
+  );
 
-  assert.equal(highlights.special, true);
-  // One alternate of one number needs no number: "Alternate route", not "Alternate 1".
-  assert.equal(highlights.pill, "Alternate route");
-  assert.deepEqual(highlights.notes, [
-    "This pattern: Sundays & public holidays, not via Chater Road",
-  ]);
+  assert.deepEqual(reasons(marksAt(marks, 0)), ["pattern"]);
+  assert.equal(marksAt(marks, 0)[0]?.text, "Sundays & public holidays, not via Chater Road");
 });
+
+test("an unnamed Citybus alternate falls back to the plain wording, never an em dash", () => {
+  const entry = (variant?: number): StopAlternate["entry"] => ({
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    ...(variant !== undefined ? { variant } : {}),
+  });
+  const alternate: StopAlternate = {
+    entry: entry(1),
+    siblings: [entry(), entry(1), entry(2)],
+  };
+  const bus = arrival(ctbService(), { at: "2026-11-06T09:00:00+08:00" });
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: [bus] },
+    { alternate },
+  );
+  assert.equal(marksAt(marks, 0)[0]?.text, "Alternate 1");
+});
+
+/* ------------------------------------------------ a mark rides on its departure -- */
 
 test("a remark belongs to the bus that carries it", () => {
   const school = arrival(kmbService(2), {
@@ -163,20 +171,43 @@ test("a remark belongs to the bus that carries it", () => {
     remark: names("Runs on Mondays to Fridays only"),
   });
   const plain = arrival(kmbService(1), { at: "2026-11-06T08:10:00+08:00" });
-  const violets = departureViolet([school, plain]);
+  const marks = lineMarks({ service: kmbService(1), description: null, arrivals: [school, plain] });
 
-  assert.equal(violets[0]?.special, true);
-  assert.equal(violets[1]?.special, false);
-  // A schedule note still marks the bus — a rider on Sunday needs to know it does not run —
-  // but it is the bus's remark, not a label for the whole row.
-  assert.equal(violets[0]?.text, "Runs on Mondays to Fridays only");
-  assert.equal(violets[1]?.text, null);
+  // The special bus carries both attributes, in that order: its service, then its own remark.
+  assert.deepEqual(reasons(marksAt(marks, 0)), ["service", "departure"]);
+  assert.deepEqual(texts(marksAt(marks, 0)), ["Special trip", "Runs on Mondays to Fridays only"]);
+  // The ordinary bus behind it carries nothing — the row is not a heading.
+  assert.deepEqual(marksAt(marks, 1), []);
+});
+
+test("a row's violet does not depend on which bus arrives first", () => {
+  const ordinary = arrival(kmbService(1), { at: "2026-11-06T07:40:00+08:00" });
+  const special = arrival(kmbService(2), { at: "2026-11-06T08:10:00+08:00" });
+  const marks = lineMarks({
+    service: kmbService(1),
+    description: null,
+    arrivals: [ordinary, special],
+  });
+
+  assert.deepEqual(marksAt(marks, 0), []);
+  assert.equal(marksAt(marks, 1)[0]?.reason, "service");
+});
+
+test("a status remark is never a mark", () => {
+  // "The final bus has departed from this stop" is the feed saying nothing more is coming — a
+  // statement about the ordinary service, which must not be dressed as a special one.
+  const gone = arrival(kmbService(1), {
+    at: "2026-11-06T23:50:00+08:00",
+    remark: names("The final bus has departed from this stop"),
+  });
+  const marks = lineMarks({ service: kmbService(1), description: null, arrivals: [gone] });
+  assert.deepEqual(marksAt(marks, 0), []);
 });
 
 test("a weekday note is the route's business, unless the bus is special", () => {
-  // The same sentence, twice. On the ordinary bus of a weekday-only route it describes the
+  // The same sentence twice. On the ordinary bus of a weekday-only route it describes the
   // route, not the departure, so it is not mentioned; on the special journey it explains why
-  // that journey exists, so it is the label.
+  // that journey exists, so it is the mark.
   const weekdayOnly = "Runs on Mondays to Fridays only";
   const ordinary = arrival(kmbService(1), {
     at: "2026-11-06T08:10:00+08:00",
@@ -187,160 +218,361 @@ test("a weekday note is the route's business, unless the bus is special", () => 
     remark: names(weekdayOnly),
   });
 
-  const plain = departureViolet([ordinary])[0];
-  assert.equal(plain?.special, false);
-  assert.equal(plain?.text, null);
+  const plain = lineMarks({ service: kmbService(1), description: null, arrivals: [ordinary] });
+  assert.deepEqual(marksAt(plain, 0), []);
 
-  const marked = departureViolet([special])[0];
-  assert.equal(marked?.special, true);
-  assert.equal(marked?.text, weekdayOnly);
+  const marked = lineMarks({ service: kmbService(2), description: null, arrivals: [special] });
+  assert.deepEqual(texts(marksAt(marked, 0)), ["Special trip", weekdayOnly]);
 });
 
-test("a status remark prints nothing at all", () => {
-  const gone = arrival(kmbService(1), {
-    at: "2026-11-06T23:50:00+08:00",
-    remark: names("The final bus has departed from this stop"),
+/* ----------------------------------------------- a line with nothing predicted yet -- */
+
+test("a row marks what it is when no bus carries the mark", () => {
+  // A saved line with nothing in the next twenty minutes: its service type is still the
+  // special one, and the row says so even though there is no departure to attach it to.
+  const marks = lineMarks({ service: kmbService(2), description: null, arrivals: [] });
+  assert.deepEqual(marks.departures, []);
+  assert.deepEqual(reasons(marks.row), ["service"]);
+  assert.equal(marks.row[0]?.text, "Special trip");
+});
+
+test("the saved board asks the same question as the stop screen", () => {
+  // A pin taken from a shared kerb keeps the violet on the board, where there is no departures
+  // list to read it off.
+  const entry = (variant?: number): StopAlternate["entry"] => ({
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    ...(variant !== undefined ? { variant } : {}),
   });
-  const [violet] = departureViolet([gone]);
-  assert.equal(violet?.special, false);
-  assert.equal(violet?.text, null);
+  const serving: StopAlternate = {
+    entry: { ...entry(1), description: names("Via Big Wave Bay & Cape D'Aguilar") },
+    siblings: [entry(), entry(1), entry(2)],
+  };
+
+  const shared = lineMarks(
+    { service: ctbService(), description: null, arrivals: [] },
+    { serving: [serving] },
+  );
+  assert.deepEqual(reasons(shared.row), ["pattern"]);
+  assert.equal(shared.row[0]?.text, "Via Big Wave Bay & Cape D'Aguilar");
+
+  // No alternate calls here: the pin is the ordinary line and says nothing.
+  assert.deepEqual(
+    lineMarks({ service: ctbService(), description: null, arrivals: [] }, { serving: [] }).row,
+    [],
+  );
 });
 
-/* --------------------------------------------- one mark for both operators */
-
-test("a KMB service type and a Citybus alternate earn the same violet", () => {
-  // Different fields, one idea: this bus is not the ordinary all-day one.
-  const kmb = patternMark(kmbService(2), null);
-  const ctb = patternMark(ctbService(), {
-    entry: {
-      operator: "CTB",
-      code: "104",
-      direction: "O",
-      origin: names("Kennedy Town"),
-      destination: names("Sham Shui Po"),
-      variant: 1,
-      description: names("Sundays & public holidays, not via Chater Road"),
+test("two alternates at one kerb are two marks, not one guess", () => {
+  const entry = (variant: number, description: string): StopAlternate["entry"] => ({
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    variant,
+    description: names(description),
+  });
+  const siblings = [entry(1, "Via Cape D'Aguilar"), entry(2, "Sundays, not via Cape D'Aguilar")];
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: [] },
+    {
+      serving: siblings.map((one) => ({ entry: one, siblings })),
     },
-    siblings: [
-      {
-        operator: "CTB",
-        code: "104",
-        direction: "O",
-        origin: names("Kennedy Town"),
-        destination: names("Sham Shui Po"),
-      },
-      {
-        operator: "CTB",
-        code: "104",
-        direction: "O",
-        origin: names("Kennedy Town"),
-        destination: names("Sham Shui Po"),
-        variant: 1,
-      },
-    ],
+  );
+
+  // Each pattern is named once, on the row: the app knows both call here and cannot tell which
+  // bus is which, so no departure is labelled. Three departures repeating both names said the
+  // same thing three times.
+  assert.deepEqual(texts(marks.row), ["Via Cape D'Aguilar", "Sundays, not via Cape D'Aguilar"]);
+  const buses = [arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" })];
+  const withBuses = lineMarks(
+    { service: ctbService(), description: null, arrivals: buses },
+    { serving: siblings.map((one) => ({ entry: one, siblings })) },
+  );
+  assert.deepEqual(marksAt(withBuses, 0), []);
+});
+
+test("a kerb only one pattern calls at names every bus standing there", () => {
+  // The catalogue's `onlyStops` says no other pattern of the number calls here, so every
+  // departure at this kerb is that pattern and each one carries its name.
+  const entry: StopAlternate["entry"] = {
+    operator: "CTB",
+    code: "11",
+    direction: "O",
+    origin: names("Central (Ferry Piers)"),
+    destination: names("Jardine's Lookout"),
+    variant: 1,
+    description: names("Mon–Fri morning departure, terminates at Tai Hang Road"),
+  };
+  const alternate: StopAlternate = { entry, siblings: [entry] };
+  const buses = [
+    arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" }),
+    arrival(ctbService(), { at: "2026-11-06T08:40:00+08:00" }),
+  ];
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: buses },
+    { alternate },
+  );
+
+  assert.deepEqual(texts(marksAt(marks, 0)), ["Mon–Fri morning departure, terminates at Tai Hang Road"]);
+  assert.deepEqual(texts(marksAt(marks, 1)), texts(marksAt(marks, 0)));
+});
+
+test("two sources saying the same thing print one pill", () => {
+  const bus = arrival(ctbService(), {
+    at: "2026-11-06T09:00:00+08:00",
+    remark: names("Special departure"),
   });
-
-  assert.equal(kmb.special, true);
-  assert.equal(ctb.special, true);
-  // KMB publishes no name for its service types; the caller prints 「特別班次」 rather than
-  // inventing one, so the mark carries no label.
-  assert.equal(kmb.label, null);
-  assert.equal(ctb.label, "Alternate route");
-  assert.equal(ctb.note, "This pattern: Sundays & public holidays, not via Chater Road");
+  const marks = lineMarks({ service: ctbService(), description: null, arrivals: [bus] });
+  assert.equal(marksAt(marks, 0).length, 1);
 });
 
-test("the ordinary journey of either operator earns nothing", () => {
-  assert.equal(patternMark(kmbService(1), null).special, false);
-  assert.equal(patternMark(ctbService(), null).special, false);
-});
-
-test("a saved line knows it is special before any bus is predicted", () => {
-  // The saved board renders from the pin, not from arrivals: a KMB service type with no
-  // prediction in the next twenty minutes is still the special bus, and the row must say so.
-  const highlights = feedHighlights(line(kmbService(2), []), null, null);
-  assert.equal(highlights.special, true);
-  assert.equal(highlights.pill, null);
-});
-
-/* ------------------------------------------------- alternates that call here --- */
-
-const ctbEntry = (options: {
-  variant?: number;
-  description?: LocalizedNames;
-}): StopAlternate["entry"] => ({
-  operator: "CTB",
+const routeEntry = (over: Partial<RouteEntry>): RouteEntry => ({
+  operator: "KMB",
   code: "104",
   direction: "O",
   origin: names("Kennedy Town"),
   destination: names("Sham Shui Po"),
-  ...(options.variant !== undefined ? { variant: options.variant } : {}),
-  ...(options.description ? { description: options.description } : {}),
-  stops: ["S1"],
+  ...over,
 });
 
-const serving = (options: { variant?: number; description?: LocalizedNames }): StopAlternate => ({
-  entry: ctbEntry(options),
-  siblings: [ctbEntry({}), ctbEntry({ variant: 1 }), ctbEntry({ variant: 2 })],
-});
+/* ------------------------------------------- what the old four functions said -- */
 
-test("an alternate that merely calls here still labels the row", () => {
-  /*
-   * The kerb identifies a pattern only where *nothing else* calls, which is the one stop a rider
-   * of the ordinary service never stands at. Everywhere else on the alternate's road the bus can
-   * still turn up, and the row used to say nothing at all about it.
-   */
-  const one = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
-  const highlights = feedHighlights(line(ctbService(), [one]), one, null, "en", [
-    serving({ variant: 1, description: names("Mon–Fri morning departure, from Wing Wo Street") }),
-  ]);
+/*
+ * The app used to answer these questions four times over — `patternMark`, `patternViolet`,
+ * `departureViolet`, `feedHighlights` — and the answers drifted. Everything they asserted is
+ * asserted here against the one producer, so removing them removed no coverage.
+ */
 
-  assert.equal(highlights.special, true);
-  // One alternate, so the pill can name it.
-  assert.equal(highlights.pill, "Alternate 1");
-  // The operator's sentence about the pattern, in the same words a named kerb uses: this
-  // pattern calls here, and that is the whole of what the app knows.
-  assert.deepEqual(highlights.notes, [
-    "This pattern: Mon–Fri morning departure, from Wing Wo Street",
-  ]);
-});
-
-test("two alternates at one kerb share the tag and both print their sentence", () => {
-  const one = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
-  const highlights = feedHighlights(line(ctbService(), [one]), one, null, "en", [
-    serving({ variant: 1, description: names("Via Cape D'Aguilar") }),
-    serving({ variant: 2, description: names("Sundays & public holidays, not via Cape D'Aguilar") }),
-  ]);
-
-  assert.equal(highlights.special, true);
-  // Naming one of the two in the tag would be a guess, and the multi-alternate pill was dropped:
-  // the tag says what is true of both of them, and the panel names neither.
-  assert.equal(highlights.pill, "Alternate route");
-  assert.equal(highlights.notes.length, 2);
-});
-
-test("nothing is claimed at a kerb no alternate calls at", () => {
-  // `serving` empty is the ordinary case: an all-day Citybus number, a KMB stop, a minibus.
-  const one = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
-  const highlights = feedHighlights(line(ctbService(), [one]), one, null, "en", []);
-  assert.equal(highlights.special, false);
-  assert.equal(highlights.pill, null);
-  assert.deepEqual(highlights.notes, []);
-});
-
-test("the saved board answers the same question as the stop screen", () => {
-  // A pin taken from a shared kerb has to keep the violet on the board, where there is no
-  // departures list to read it off.
-  const mark = patternViolet(ctbService(), null, [
-    serving({ variant: 1, description: names("Via Big Wave Bay & Cape D'Aguilar") }),
-  ]);
-  assert.equal(mark.special, true);
-  assert.equal(mark.label, "Alternate 1");
-  assert.deepEqual(mark.notes, ["This pattern: Via Big Wave Bay & Cape D'Aguilar"]);
-  // With no alternate serving the kerb, the pin is the ordinary line and says nothing.
-  assert.deepEqual(patternViolet(ctbService(), null, []), {
-    special: false,
-    label: null,
-    note: null,
-    notes: [],
+test("the operator's own words are the label, de-shouted and otherwise untouched", () => {
+  // The old `feedHighlights` test asked for exactly this sentence. The build may fix the casing
+  // of a shouted remark; it may not rewrite the sentence, and it must not de-shout "104".
+  const shouted = arrival(kmbService(2), {
+    at: "2026-11-06T08:10:00+08:00",
+    remark: names("ROUTE 104 VIA WATERLOO ROAD"),
+    destination: names("Hung Hom Station"),
   });
+  const marks = lineMarks({ service: kmbService(2), description: null, arrivals: [shouted] });
+  assert.deepEqual(texts(marksAt(marks, 0)), ["Special trip", "Route 104 via waterloo road"]);
+});
+
+test("two attributes on one bus are two pills, service first", () => {
+  // `specialVerdict` used to report `["pattern", "kerb", "departure"]` for this bus: one verdict
+  // with a list of reasons. The reasons are now the pills themselves, in the order they print.
+  const entry: StopAlternate["entry"] = {
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    variant: 2,
+    description: names("Sundays & public holidays"),
+  };
+  const bus = arrival(ctbService(), {
+    at: "2026-11-06T08:10:00+08:00",
+    remark: names("Special departure"),
+  });
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: [bus] },
+    { alternate: { entry, siblings: [entry] } },
+  );
+
+  assert.deepEqual(reasons(marksAt(marks, 0)), ["pattern", "departure"]);
+  assert.deepEqual(texts(marksAt(marks, 0)), ["Sundays & public holidays", "Special departure"]);
+});
+
+test("an alternate that merely calls here is named when it is the only one", () => {
+  // The kerb identifies nothing, but one alternate calls, so the row can name it — the case
+  // the old `patternViolet` handled with an "Alternate 1" tag.
+  const entry = (variant?: number): StopAlternate["entry"] => ({
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    ...(variant !== undefined ? { variant } : {}),
+  });
+  const only: StopAlternate = { entry: entry(1), siblings: [entry(), entry(1), entry(2)] };
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: [] },
+    { serving: [only] },
+  );
+  assert.deepEqual(texts(marks.row), ["Alternate 1"]);
+  assert.equal(marks.row[0]?.reason, "pattern");
+  assert.equal(marks.row[0]?.special, true);
+});
+
+test("two unnamed alternates print both plain wordings, never one guess", () => {
+  const noName = (variant: number): StopAlternate["entry"] => ({
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    variant,
+  });
+  const siblings = [noName(1), noName(2)];
+  const marks = lineMarks(
+    { service: ctbService(), description: null, arrivals: [] },
+    { serving: siblings.map((entry) => ({ entry, siblings })) },
+  );
+  assert.deepEqual(texts(marks.row), ["Alternate 1", "Alternate 2"]);
+});
+
+test("a catalogue row is marked exactly when the line is special", () => {
+  /*
+   * `patternIsSpecial` was the catalogue-row form of the verdict, deleted with `specialVerdict`.
+   * The row now answers by producing marks, and the two vocabularies must not disagree: a row
+   * that `isSpecialVariant` calls the ordinary one prints nothing, and every row it calls
+   * special prints at least one pill.
+   */
+  const busRows: RouteEntry[] = [
+    routeEntry({}),
+    routeEntry({ serviceType: 2 }),
+    routeEntry({ serviceType: 3 }),
+    routeEntry({ operator: "CTB" }),
+    routeEntry({ operator: "CTB", variant: 1 }),
+    routeEntry({ operator: "CTB", variant: 2 }),
+  ];
+  for (const row of busRows) {
+    const marks = entryMarks(row, [row]);
+    assert.equal(
+      marks.length > 0,
+      isSpecialVariant(row),
+      `${row.operator} ${row.code} type=${row.serviceType ?? "-"} v=${row.variant ?? "-"}`,
+    );
+  }
+
+  /*
+   * A minibus is the case that test cannot cover, and the reason the rule is written as two
+   * rules rather than one: it has no service type and no numbered patterns — `isSpecialVariant`
+   * is false for every minibus row — and what tells a rider it is special is the name the
+   * operator gave the run. A row that named nothing prints nothing; a row that named something
+   * prints it, violet only when the name itself says the journey differs.
+   */
+  const gmb = (description?: LocalizedNames): RouteEntry =>
+    routeEntry({ operator: "GMB", routeId: 2000001, routeSeq: 1, ...(description ? { description } : {}) });
+
+  assert.equal(isSpecialVariant(gmb(names("Short working"))), false);
+  assert.deepEqual(entryMarks(gmb()), []);
+  assert.deepEqual(texts(entryMarks(gmb(names("Short working")))), ["Short working"]);
+  assert.equal(entryMarks(gmb(names("Short working")))[0]?.special, true);
+  assert.equal(entryMarks(gmb(names("Supplementary service")))[0]?.special, false);
+});
+
+/* ------------------------------------------------------------ green minibuses -- */
+
+test("a minibus run the operator named is a service mark in its own words", () => {
+  const run = arrival(gmbService(), {
+    at: "2026-11-06T09:00:00+08:00",
+    description: names("Short working"),
+  });
+  const line = { service: gmbService(), description: names("Short working"), arrivals: [run] };
+  const marks = lineMarks(line);
+
+  assert.deepEqual(reasons(marksAt(marks, 0)), ["service"]);
+  assert.equal(marksAt(marks, 0)[0]?.text, "Short working");
+  // "Short working" describes a journey that differs, so it earns the violet.
+  assert.equal(marksAt(marks, 0)[0]?.special, true);
+  // The name is the line's too, and it prints once on the row as it does on the departure.
+  assert.deepEqual(texts(marks.row), ["Short working"]);
+});
+
+test("a minibus name that describes an ordinary run is grey, not violet", () => {
+  // "Overnight service" is how that route always runs. The name is worth printing; a warning
+  // colour is not, and painting it violet is what the old tag got wrong.
+  const run = arrival(gmbService(), {
+    at: "2026-11-06T23:30:00+08:00",
+    description: names("Overnight service"),
+  });
+  const marks = lineMarks({
+    service: gmbService(),
+    description: names("Overnight service"),
+    arrivals: [run],
+  });
+
+  assert.equal(marksAt(marks, 0)[0]?.reason, "service");
+  assert.equal(marksAt(marks, 0)[0]?.special, false);
+});
+
+test("a minibus with no published name prints nothing", () => {
+  const run = arrival(gmbService(), { at: "2026-11-06T09:00:00+08:00" });
+  const marks = lineMarks({ service: gmbService(), description: null, arrivals: [run] });
+  assert.deepEqual(marksAt(marks, 0), []);
+  assert.deepEqual(marks.row, []);
+});
+
+/* ---------------------------------------------------------- catalogue rows -- */
+test("a catalogue row is marked by the same two attributes as a departure", () => {
+  // The line page has no departures, so it asks the row-shaped question — and gets the same
+  // answers: a KMB service type is a service, a Citybus alternate is a pattern.
+  const kmb = entryMarks(routeEntry({ serviceType: 2 }), [routeEntry({ serviceType: 2 })]);
+  assert.deepEqual(reasons(kmb), ["service"]);
+  assert.equal(kmb[0]?.text, "Special trip");
+
+  const ctb = entryMarks(
+    routeEntry({
+      operator: "CTB",
+      variant: 1,
+      description: names("Sundays & public holidays, not via Chater Road"),
+    }),
+    [routeEntry({ operator: "CTB" }), routeEntry({ operator: "CTB", variant: 1 })],
+  );
+  assert.deepEqual(reasons(ctb), ["pattern"]);
+  assert.equal(ctb[0]?.text, "Sundays & public holidays, not via Chater Road");
+});
+
+test("a catalogue row the operator never distinguished earns nothing", () => {
+  assert.deepEqual(entryMarks(routeEntry({})), []);
+  assert.deepEqual(entryMarks(routeEntry({ operator: "CTB" })), []);
+  // A minibus "Normal run" pill is not a thing either: unmatched rows are the normal run.
+  assert.deepEqual(entryMarks(routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1 })), []);
+});
+
+test("a minibus catalogue row carries its run's name, grey or violet by the same test", () => {
+  const short = entryMarks(
+    routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Special departure") }),
+  );
+  assert.equal(short[0]?.special, true);
+
+  const overnight = entryMarks(
+    routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Overnight service") }),
+  );
+  assert.equal(overnight[0]?.text, "Overnight service");
+  assert.equal(overnight[0]?.special, false);
+});
+
+test("a mark no departure carries is still printable", () => {
+  // The expanded panel prints the row's own marks — the ones no bus could be labelled with —
+  // and would print a named kerb's pattern twice if it did not ask what was already claimed.
+  const entry = (variant: number, description: string): StopAlternate["entry"] => ({
+    operator: "CTB",
+    code: "104",
+    direction: "O",
+    origin: names("Kennedy Town"),
+    destination: names("Sham Shui Po"),
+    variant,
+    description: names(description),
+  });
+  const siblings = [entry(1, "Via Cape D'Aguilar"), entry(2, "Sundays, not via Cape D'Aguilar")];
+  const bus = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
+  const shared = lineMarks(
+    { service: ctbService(), description: null, arrivals: [bus] },
+    { serving: siblings.map((one) => ({ entry: one, siblings })) },
+  );
+  assert.deepEqual(texts(unclaimedMarks(shared)), [
+    "Via Cape D'Aguilar",
+    "Sundays, not via Cape D'Aguilar",
+  ]);
+
+  const named = lineMarks(
+    { service: ctbService(), description: null, arrivals: [bus] },
+    { alternate: { entry: siblings[0]!, siblings } },
+  );
+  // Its departure carries the pattern, so the panel has nothing left to say about the line.
+  assert.deepEqual(unclaimedMarks(named), []);
 });
