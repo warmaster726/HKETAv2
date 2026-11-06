@@ -72,6 +72,7 @@ export {
   entryKey,
   isSpecialVariant,
   oppositeDirection,
+  patternNote,
   routeVariants,
   variantChoices,
   variantLabel,

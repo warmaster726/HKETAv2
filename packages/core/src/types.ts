@@ -75,8 +75,16 @@ export type ServiceRef =
  */
 /** One service pattern of a Citybus number, in the operator's own words. */
 export interface RoutePattern {
-  /** "Monday to Friday only, Morning Peak only", "Express, School Days only". */
+  /** "Mon–Fri only, morning peak only", "Express, school days only". */
   note: string;
+  /**
+   * The same remark in Chinese — 「只限星期一至五早上繁忙時間」.
+   *
+   * Absent when the operator's remark falls outside the vocabulary the build can render (it
+   * publishes these in English only, on a page that no longer exists). The app then shows the
+   * English rather than a translation nobody published.
+   */
+  noteTc?: string;
   /** The adult fare of this pattern, when it differs from the number's own. */
   fare?: number;
 }

@@ -41,6 +41,12 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  citybusRemark,
+  refineEnglishLabel,
+  refineMinibusDescription,
+  tidyChineseLabel,
+} from "./lib/journey-labels.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_DIR = join(ROOT, ".cache", "td");
@@ -652,9 +658,11 @@ function gmbCatalogue(gmbRoutes) {
     orig: r.orig ?? ["", "", ""],
     dest: r.dest,
     ...(r.fare ? { fare: r.fare } : {}),
-    // The operator's own word for this variant ("Busy Hour", "Special Service"); normal
-    // runs are left without one, because "Normal Route" adds nothing to a destination.
-    ...(r.desc && !/^normal/i.test(r.desc[0]) ? { desc: r.desc } : {}),
+    // The operator's own word for this variant ("Busy Hour", "Special Service"), put into one
+    // vocabulary: the feed says 短程班次 four different ways in English and 額外班次 three
+    // different ways in Chinese, and a rider comparing two minibus rows is comparing labels.
+    // Normal runs are left without one, because "Normal Route" adds nothing to a destination.
+    ...(r.desc && !/^normal/i.test(r.desc[0]) ? { desc: refineMinibusDescription(r.desc) } : {}),
   }));
 }
 
@@ -690,7 +698,7 @@ function operatorVariantSections(sections, feed = {}) {
 
   const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
   const added = new Map();
-  let dropped = { normal: 0, temporary: 0, duplicate: 0 };
+  let dropped = { normal: 0, temporary: 0, duplicate: 0, unconfirmed: 0 };
   const temporary = /臨時|改路|改道/;
 
   /**
@@ -733,11 +741,13 @@ function operatorVariantSections(sections, feed = {}) {
       list.push({
         ids,
         f,
-        name: journey.name,
-        // The operator's own English sentence for this journey ("Departure via Chi Fu Fa
-        // Yuen"), carried through so the catalogue can print it instead of a sentence this
-        // build wrote about the stop difference.
-        nameEn: typeof journey.nameEn === "string" && journey.nameEn.trim() ? journey.nameEn.trim() : null,
+        // The operator's own name for this journey, in both languages — 「經鶴咀班次」 and
+        // "Via Cape D'Aguilar". The English arrives in timetable shorthand ("Sun & PH
+        // Routeing (omit Chater Rd)") and the Chinese with a half-width bracket, so both are
+        // put into the words a rider reads; see scripts/lib/journey-labels.mjs. Nothing about
+        // the journey changes — only how the operator's own sentence is punctuated.
+        name: tidyChineseLabel(journey.name),
+        nameEn: refineEnglishLabel(journey.nameEn),
         key: journey.key,
       });
       added.set(key, list);
@@ -752,33 +762,97 @@ function operatorVariantSections(sections, feed = {}) {
   }
 
   /*
+   * Retire the tables the operator no longer lists.
+   *
+   * `data/fare-stops.json` holds stop tables scraped from Citybus's desktop route page, which
+   * was retired years ago. Its tables are real journeys — the stop ids resolve — but some of
+   * them are journeys the operator has since stopped running, and there was no way to tell
+   * which: 65 rows shipped with no name at all, because the operator's current list has no
+   * entry with that stop sequence, so nothing could be printed beside them but "Alternate 3".
+   * A rider choosing between two identical-looking rows, one of which is a journey the
+   * operator withdrew, is the listing error CTB 9 was the visible half of.
+   *
+   * So the operator's current list decides. Where it names the number and direction at all,
+   * a page table that is not one of its journeys is dropped; where it says nothing about the
+   * number (six rows), the table is kept, because dropping it would be this build's opinion
+   * rather than the operator's. `npm run audit:routes` prints both sets.
+   */
+  const covered = new Set();
+  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
+    if (!Array.isArray(journeys)) continue;
+    for (const journey of journeys) {
+      if (journey.dir === "O" || journey.dir === "I") covered.add(`${code}|${journey.dir}`);
+    }
+  }
+  for (const [key, list] of Object.entries(merged)) {
+    if (!covered.has(key)) continue;
+    const kept = list.filter((section) => Boolean(section.key));
+    dropped.unconfirmed += list.length - kept.length;
+    merged[key] = kept;
+  }
+
+  /*
    * Give the sections that came from the operator's page the name the operator uses for them.
    *
    * `data/fare-stops.json` keeps the desktop page's stop tables, which say which stops a
    * pattern calls at and nothing about what to call it. Half of those tables are the same
    * journeys the mobile list names, so they are matched here by their exact stop sequence —
-   * the one comparison that means "this is that journey" — and take its English name. A table
-   * with no twin keeps no name, and the build falls back to describing the difference.
+   * the one comparison that means "this is that journey" — and take its name in both
+   * languages. A table with no twin keeps no name rather than one this build made up.
    */
+  const labels = operatorJourneyLabels();
   for (const [key, list] of Object.entries(merged)) {
-    const named = new Map();
-    for (const journey of census.numbers?.[key.split("|")[0]] ?? []) {
-      if (!Array.isArray(journey.stops) || journey.dir !== key.split("|")[1]) continue;
-      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) {
-        named.set(journey.stops.map((stop) => stop[0]).join(), journey.nameEn.trim());
-      }
-    }
-    if (named.size === 0) continue;
-    merged[key] = list.map((section) =>
-      section.nameEn ? section : { ...section, nameEn: named.get(section.ids.join()) ?? null },
-    );
+    merged[key] = list.map((section) => {
+      if (section.name || section.nameEn) return section;
+      const label = labels.get(`${key}|${section.ids.join()}`);
+      return label
+        ? { ...section, name: label.name, nameEn: label.nameEn, ordinary: label.ordinary }
+        : section;
+    });
   }
   const rows = [...added.values()].reduce((sum, list) => sum + list.length, 0);
   console.log(
     `Operator variants: +${rows} journeys across ${added.size} number-directions ` +
-      `(dropped ${dropped.normal} ordinary, ${dropped.temporary} temporary, ${dropped.duplicate} already held)`,
+      `(dropped ${dropped.normal} ordinary, ${dropped.temporary} temporary, ` +
+      `${dropped.duplicate} already held, ${dropped.unconfirmed} no longer listed)`,
   );
   return merged;
+}
+
+/**
+ * Every journey the operator names, by number, direction and exact stop sequence.
+ *
+ * One lookup, used twice: to name the stop tables that came from the operator's desktop page
+ * (which print no name), and to name a *plain* row whose stop list turns out to be one of the
+ * operator's own journeys. The second case is why this exists at all. A number whose feed list
+ * matches a census journey exactly loses that journey to the "already held" rule — correct, one
+ * row per journey — but the row that survives then carries no name: CTB 9's outbound row *is*
+ * 「經鶴咀及大浪灣班次」/「Via Cape D'Aguilar & Big Wave Bay」, and without the name a rider saw
+ * an unlabelled default row next to three labelled alternates.
+ *
+ * The Chinese and the English are both put into the words a rider reads. Neither is invented:
+ * see `scripts/lib/journey-labels.mjs`, which only rewrites the operator's own timetable
+ * shorthand.
+ */
+function operatorJourneyLabels() {
+  const out = new Map();
+  if (!existsSync(CTB_VARIANTS_FILE)) return out;
+  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
+  for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
+    if (!Array.isArray(journeys)) continue;
+    for (const journey of journeys) {
+      if (journey.dir !== "O" && journey.dir !== "I") continue;
+      if (!Array.isArray(journey.stops)) continue;
+      const ids = journey.stops.map((stop) => stop[0]);
+      if (new Set(ids).size < 2) continue;
+      out.set(`${code}|${journey.dir}|${ids.join()}`, {
+        name: tidyChineseLabel(journey.name),
+        nameEn: refineEnglishLabel(journey.nameEn),
+        ordinary: /正常/.test(journey.name ?? ""),
+      });
+    }
+  }
+  return out;
 }
 
 /* -------------------------------------- the operator's ordinary journeys -- */
@@ -892,6 +966,26 @@ function citybusVariantRows(rows) {
     }
   }
 
+  /*
+   * Name a plain row that *is* one of the operator's own journeys.
+   *
+   * A number whose ordinary journey the census also lists keeps one row, and it is this one.
+   * When its stop list is a journey the operator has named, the row carries that name — the
+   * alternative is what CTB 9 shipped: an unlabelled row showing 20 kerbs, next to three
+   * alternates, with nothing saying which journey the plain row is or that one of the
+   * operator's four patterns had gone missing. The name is only attached when the operator
+   * did not call the journey 正常路線, because then the name *is* the row's own.
+   */
+  const journeyLabels = operatorJourneyLabels();
+  for (const [key, primary] of primaryByKey) {
+    if (primary.desc) continue;
+    const seq = Array.isArray(primary.stops) ? primary.stops : feedTables[key]?.ids;
+    if (!seq) continue;
+    const label = journeyLabels.get(`${key}|${seq.join()}`);
+    if (!label || label.ordinary) continue;
+    primary.desc = [label.nameEn, label.name, ""];
+  }
+
   const extra = [];
   for (const [key, list] of Object.entries(sections)) {
     const primary = primaryByKey.get(key);
@@ -983,10 +1077,18 @@ function citybusVariantRows(rows) {
        *                             argue with the pill, so nothing is printed.
        */
       const official = typeof section.nameEn === "string" ? section.nameEn.trim() : "";
+      const officialZh = typeof section.name === "string" ? section.name.trim() : "";
       // Nothing is printed for a journey the operator calls "Normal Routeing": the row is
       // marked "Alternate" because its stops differ, and the operator's word for the run
       // argues with the marker rather than explaining it.
-      const note = official && !/^normal/i.test(official) ? [official, "", ""] : null;
+      const ordinary = section.ordinary === true || /^normal/i.test(official) || /^正常/.test(officialZh);
+      // Both languages or nothing: the note is the operator's own name for the journey, and a
+      // Chinese-mode row that printed the English one would be the untranslated row this
+      // round is fixing. Where the operator published only one of the two — it does, on the
+      // desktop page's tables — the one it published is used and the other slot stays empty
+      // rather than being filled with a translation this build invented.
+      const note =
+        ordinary || (!official && !officialZh) ? null : [official, officialZh, ""];
       const onlyStops = section.ids.filter((id) => callers.get(id) === 1);
       extra.push({
         o: "CTB",
@@ -1087,9 +1189,24 @@ function applyFares(routes) {
           );
 
     // A note that only names the brand ("Cityflyer") says nothing about when the bus runs.
+    //
+    // The remarks come from the operator's retired desktop page, in English, and they are the
+    // only wording it ever published for "this bus runs when". They are built from a closed
+    // vocabulary of days and periods, so `citybusRemark` renders the same statement in
+    // Chinese and leaves the Chinese slot empty for anything outside that vocabulary — a
+    // remark half in Chinese would be worse than the operator's own English.
     const patterns = mine
       .filter((p) => p.note && !/^(cityflyer|cityflyer,? ?)$/i.test(p.note))
-      .map((p) => ({ note: p.note, ...(Number.isFinite(p.fare) ? { fare: p.fare } : {}) }));
+      .map((p) => {
+        const remark = citybusRemark(p.note);
+        if (!remark) return null;
+        return {
+          note: remark.en,
+          ...(remark.tc ? { noteTc: remark.tc } : {}),
+          ...(Number.isFinite(p.fare) ? { fare: p.fare } : {}),
+        };
+      })
+      .filter((pattern) => pattern !== null);
     const fare = mine.find((p) => Number.isFinite(p.fare))?.fare ?? entry.fare;
 
     if (!Number.isFinite(fare) && patterns.length === 0) {
