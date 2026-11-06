@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   alternateIndex,
+  cycleOperator,
   serviceBoardingFare,
   type Arrival,
   type Operator,
@@ -319,10 +320,15 @@ function LineRow({
           })}
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
+          {/*
+            The plate takes the colour of the company working this number *now* — the one whose
+            bus is next, or whose bus was last out. A joint number is worked in cycles, and the
+            row already names both companies in words, so the colour is free to answer the
+            question a rider asks at a glance: whose bus am I waiting for.
+          */}
           <RouteBadge
             label={routeLabel(line.service)}
-            operator={line.operator}
-            operators={line.operators}
+            operator={cycleOperator(line.arrivals, line.operator)}
           />
 
           {/* A hard edge: the caption and its pills belong to this column, and a pill that

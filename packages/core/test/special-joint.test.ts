@@ -16,6 +16,7 @@ import {
   isSpecialDeparture,
   jointGroups,
   jointOperatorsForRoute,
+  cycleOperator,
   jointOperatorsOf,
   normalizeTerminus,
   operatedByRemark,
@@ -530,5 +531,56 @@ describe("jointOperatorsOf", () => {
     assert.deepEqual(jointOperatorsOf("KMB", "5C"), ["KMB"]);
     assert.deepEqual(jointOperatorsOf("CTB", "780"), ["CTB"]);
     assert.deepEqual(jointOperatorsOf("KMB", null), ["KMB"]);
+  });
+});
+
+describe("cycleOperator", () => {
+  /*
+   * A joint number is worked in cycles: KMB runs a stretch of the timetable, then Citybus does.
+   * The plate is painted for whoever is working it now, so the row answers "whose bus am I
+   * waiting for" without the number's characters having to change colour to suit a two-tone
+   * ground.
+   */
+  const bus = (operator: "KMB" | "CTB", etaIso: string | null, remark?: string) => ({
+    service: { kind: "kmb" as const, operator },
+    etaIso,
+    remark: remark ? names(remark) : null,
+  });
+
+  it("takes the company of the next bus", () => {
+    assert.equal(
+      cycleOperator([bus("CTB", "2026-11-06T20:10:00+08:00"), bus("KMB", "2026-11-06T20:40:00+08:00")], "KMB"),
+      "CTB",
+    );
+  });
+
+  it("reads the cycle off the remark, which is how the feed marks the other company's buses", () => {
+    // Citybus publishes KMB's buses on its own feed, marked "KMB Cycle".
+    assert.equal(
+      cycleOperator([bus("CTB", "2026-11-06T20:10:00+08:00", "KMB Cycle")], "CTB"),
+      "KMB",
+    );
+  });
+
+  it("keeps the last cycle when nothing is still to come", () => {
+    // Every row is a "no prediction" placeholder: the final bus has gone, and the company that
+    // ran it is still the one the row is about.
+    assert.equal(
+      cycleOperator([bus("KMB", null), bus("CTB", null), bus("CTB", null)], "KMB"),
+      "CTB",
+    );
+  });
+
+  it("falls back to the row's own company when the feed lists nothing", () => {
+    assert.equal(cycleOperator([], "KMB"), "KMB");
+  });
+
+  it("prefers a bus with a time over a placeholder listed before it", () => {
+    // Timed rows sort ahead of untimed ones everywhere in the app, but a caller that does not
+    // sort still gets the answer about a real bus rather than about a placeholder.
+    assert.equal(
+      cycleOperator([bus("KMB", null), bus("CTB", "2026-11-06T20:10:00+08:00")], "KMB"),
+      "CTB",
+    );
   });
 });
