@@ -120,7 +120,7 @@ journey it is. (`lines.onePerTime`)
    by another one.
 3. **Different minutes are different buses**, including a special trip at its own time.
 
-## 5. Special departures and alternates — one idea, two fields
+## 5. Special departures and alternates — one idea, three attributes
 
 "Special" arrives in the feeds in three unrelated shapes, and treating them as one is what put
 violet badges on ordinary buses. (`specials.remarkKindOf`, `isSpecialDeparture`, `specialWords`)
@@ -135,19 +135,46 @@ The remark is classified before it is used:
 | `status` | "The final bus has departed from this stop", "Scheduled bus" | **no** |
 | `null` | anything else | no |
 
-KMB and Citybus publish the same idea in different fields, and the app used to answer "is this
-the ordinary bus?" once for each of them, in different files, for different screens. It is now
-one verdict, `specialVerdict` in `@hkbus/domain/specials`, asked through `patternIsSpecial` in
-`@hkbus/core`:
+That is the whole of the classification, and it is the only place it happens. There used to be a
+second answer beside it — `specialVerdict`, with four reasons of its own (`service-type`,
+`pattern`, `kerb`, `departure`) — which the app no longer asked. Two vocabularies for one
+question is where the answers drift apart, so it is gone.
 
-| reason | what the operator published |
-| --- | --- |
-| `service-type` | KMB/LWB `service_type` other than 1 |
-| `pattern` | Citybus's second, third… published stop list (the build numbers it) |
-| `kerb` | Citybus says this pattern is the only one calling at this stop |
-| `departure` | a departure's own remark describes a journey that differs — not a weekday note, which describes the route |
+### 5.1 A label names the attribute it is about
 
-Rules:
+A violet pill that says only *that* something is different leaves the rider guessing whether the
+bus, the route or the timetable is the exception. Every label therefore prints its attribute
+first: 「班次」/“Service”, 「走線」/“Pattern”, 「備註」/“Note”, then the operator's own words.
+(`lineLabels.lineMarks`, `ui.MarkPills`)
+
+| reason | what the operator published | example label |
+| --- | --- | --- |
+| `service` | KMB/LWB `service_type` other than 1; a minibus run the operator named | 班次 · 特別班次 / Service · Special trip |
+| `pattern` | Citybus's second, third… published stop list | 走線 · 經鶴咀班次 / Pattern · via Cape D'Aguilar |
+| `departure` | the remark on *this* trip | 備註 · 由交易廣場開出 / Note · Departs from Exchange Square |
+
+Where the operator named nothing (every KMB service type), the plain wording is used —
+「特別班次」/“Special trip”, numbered only where two pills would otherwise read alike. No name
+is ever invented.
+
+### 5.2 A label rides on the departure it describes
+
+A stop is a list of times, and a heading above them says the wrong thing about the ordinary bus
+three rows down. So the marks belong to departures: the next bus's label sits inside its own row,
+under the destination, and each later row in the opened panel carries its own.
+
+Three cases the feed forces:
+
+1. **The whole line is the exception** — a minibus run the operator named for the route, a Citybus
+   kerb only one pattern calls at. Every departure carries the mark, because every departure is
+   that run.
+2. **The feed cannot say which departure it is** — two Citybus patterns sharing one kerb. No bus
+   can be labelled without a guess, so the marks stay on the row and the opened panel prints them
+   once; each departure carries only what is true of that bus.
+3. **There is nothing predicted at all** — a saved line, a kerb before the next bus. The row shows
+   what it is, so the label does not wait for an arrival.
+
+### 5.3 The rules, in the order they apply
 
 1. **A `service_type` other than 1 is special, taken as given.** It is the operator's own
    structural statement, not our reading of a sentence. A Citybus numbered pattern is the same
@@ -167,31 +194,51 @@ Rules:
 4. **A service type that ends at the same place is one row.** Route 5C at TST Star Ferry lists
    service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts
    on them); only the row is merged. (`lines.mergeSameTerminus` — internal)
-5. **The words are the operator's.** The violet label and its wording are shown every time the
-   departure is special, including when the destination differs from the row's. Where the
-   operator named the pattern, that name is the label (`Alternate 1`); where it named nothing
-   (every KMB service type), the label is 「特別班次」/“Special trip” rather than an invented name.
+5. **The words are the operator's.** Where the operator named the pattern, that name is the
+   label; where it named nothing, the plain wording. A shouted remark is de-shouted and nothing
+   else about it is rewritten.
 5a. **An alternate that merely calls here is still marked.** Only a kerb no other pattern
    serves can *name* a pattern, and that is the kerb a rider of the ordinary service never
    stands at. Everywhere else on the alternate's own road the ordinary bus calls too, so no
    single departure can be picked out — but the alternate does stop here, and a row that said
    nothing hid a bus the rider can board. The catalogue publishes each pattern's full sequence
    (`stops`), so the line is marked at every kerb the alternate calls at
-   (`variants.alternatesServing`), named `Alternate 1` when one alternate calls, 「替代走線」/
-   “Alternate route” when two do — never two names in one tag. Its sentence uses the one wording
-   there is, 「此走線：…」/“This pattern: …”: the app says what the catalogue says, whichever kerb
-   the row stands at. The **departures** stay unmarked at a shared kerb, because marking them all
-   would call the ordinary bus special; where the feed identifies a departure itself (KMB's
-   `service_type`) that departure's own row carries the mark.
-6. **The violet appears wherever a row about that line appears**, not only where the bus is:
-   * the **stop view** — a tag on the row, and the full sentence in the opened panel, whether or
-     not a bus has been predicted yet;
-   * the **saved board** — the same tag on the saved line, computed from the pin and the
-     catalogue so it does not wait for an arrival, and the operator's pattern sentence when the
-     row is opened;
-   * the **line view** — a tag beside the operator name saying which pattern this is, replacing
-     the grey text it used to be;
-   * the **variant pills** — the pill for a special pattern is violet, and the ordinary one is not.
+   (`variants.alternatesServing`), each pattern named once. The **departures** at a shared kerb
+   carry the pattern's mark without claiming it belongs to one bus in particular; where the feed
+   identifies a departure itself (KMB's `service_type`) that departure's row carries its own.
+6. **One attribute, one pill.** Two sources saying the same thing (a kerb naming a pattern the
+   feed also remarks on) print one label, deduped by attribute and words.
+
+### 5.4 One provision for the three operators
+
+The minibuses are the operator whose specials used to go unmarked, because their runs are named
+rather than numbered and the remark classifier only knew the franchised buses' vocabulary. The
+classifier now carries the minibus words too (`Short working`, `Express service`, `Morning
+departure (…)`, `Special departure (not via …)`), so a minibus special gets the same violet, in
+the same shape, as a KMB one.
+
+What stays grey, in the operator's words, is a name that says *when* the ordinary route runs
+rather than what is different about the journey: “Supplementary service”, “Overnight service”,
+“Night service”, “Holiday Schedule”, “Busy Hour”. A named attribute is printed; only an exception
+is violet.
+
+### 5.5 A minibus is named by its region
+
+The department publishes a green minibus route under one of three regions — 港島區專線小巴,
+九龍區專線小巴, 新界區專線小巴 — and the region is part of the number's identity: three regions
+publish a route “69”. Wherever the app names the operator of a minibus it names the region
+instead of the bare word “Minibus”: the stop view, the saved board, the line page, the search
+results. (`ui.operatorName`, `ui.regionName`, `stopIndex.gmbRegionOf`)
+
+### 5.6 The violet appears wherever a row about that line appears
+
+* the **stop view** — under the next bus's countdown, and on every later departure's row;
+* the **saved board** — the same labels, computed from the pin and the catalogue so they do not
+  wait for an arrival, and shown on the row when nothing is predicted;
+* the **line view** — beside the operator name, saying which pattern or service this row is;
+* the **search results** — under the destination, so two patterns of one number are tellable
+  apart before the rider opens either;
+* the **variant pills** — the pill for a special pattern is violet, and the ordinary one is not.
 
 ## 6. Building the rows a stop screen shows
 

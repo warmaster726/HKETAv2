@@ -18,7 +18,7 @@ import {
   type StopCluster,
   type StopInfo,
 } from "@hkbus/core";
-import { patternViolet } from "./lineLabels.js";
+import { lineMarks } from "./lineLabels.js";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, SettingsBar, TopProgress } from "./components.js";
@@ -27,6 +27,7 @@ import {
   loadRouteIndex,
   loadStopIndex,
   gmbFareBook,
+  gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
@@ -200,16 +201,23 @@ export default function App() {
       route: pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
       direction: "direction" in pin.service ? pin.service.direction : undefined,
     };
+    const line = lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null;
     return {
       pinId: pin.id,
-      line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
-      // The violet of the saved row: the same verdict the stop screen asks, asked of the pin's
+      line,
+      // The labels of the saved row: the same marks the stop screen draws, built from the pin's
       // own service and kerb, so a special that has no prediction yet is still marked.
-      pattern: patternViolet(
-        pin.service,
-        alternateAt(pinLine, pin.stop.stopId),
-        servingAt(pinLine, pin.stop.stopId),
-        lang,
+      marks: lineMarks(
+        {
+          service: pin.service,
+          description: line?.description ?? null,
+          arrivals: line?.arrivals ?? [],
+        },
+        {
+          alternate: alternateAt(pinLine, pin.stop.stopId),
+          serving: servingAt(pinLine, pin.stop.stopId),
+          lang,
+        },
       ),
       stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),
       // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
@@ -498,6 +506,7 @@ export default function App() {
         onSelectStop={(cluster) => push({ kind: "stop", cluster })}
         onRetry={retryIndex}
         onClearCache={clearAndRetry}
+        regionOf={(entry) => gmbRegionOf(index, entry)}
       />
 
       {indexQuery.isLoading && (

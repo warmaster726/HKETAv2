@@ -13,14 +13,13 @@ import {
 import { onePerTime } from "@hkbus/domain";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
-import { feedHighlights } from "../lineLabels.js";
+import { lineMarks, unclaimedMarks, type LineMark } from "../lineLabels.js";
 import { useLanguage, useT, type Lang, type Translate } from "../i18n.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
   displayName,
   distanceLabel,
-  ellipsize,
   englishOrdinal,
   etaDescription,
   etaDisplay,
@@ -30,17 +29,13 @@ import {
   specialDepartures,
   LiveSignal,
   money,
-  operatorNames,
   pickName,
-  RemarkMessages,
-  SpecialWords,
-  SpecialTag,
-  VariantTag,
+  MarkPill,
+  MarkPills,
+  lineOperatorName,
   OperatorBadge,
-  remarkTag,
   RouteBadge,
   routeLabel,
-  sentenceCase,
   stopLabel,
   toneClasses,
 } from "../ui.js";
@@ -275,30 +270,23 @@ function LineRow({
   // the expanded list with three identical lines; the line itself is still shown.
   const withTime = arrivals.filter((a) => Boolean(a.etaIso));
 
-  // Only departures that are special in their own right — not the same bus re-published
-  // under a variant code — get a badge.
   /*
-   * What the violet labels say, once there is room to say it.
+   * The violet labels, one list per departure, each naming the attribute it speaks about.
    *
-   * `remarks` already holds every remark the operator attaches to this line at this stop. A
-   * departure can be special without carrying any remark at all — the feed marks the service
-   * type, not the trip — and in the collapsed row that is the pill reading "Special trip".
-   * The open panel has to say the same thing, or opening the row would lose it.
+   * They belong to the buses, not to the row: a heading above the list says the same thing about
+   * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
+   * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  /*
-   * The violet: the feed's remarks, a Citybus pattern the kerb identifies, and the operator's
-   * own sentence for it. Shared with the saved-lines board so a pinned line is marked the way
-   * the stop it came from marks it (see `lineLabels.ts`).
-   */
-  const highlights = feedHighlights(line, first, alternate, lang, serving);
-  // The row's verdict comes from the same place as its words: `feedHighlights` asks whether
-  // *any* departure in the row is special and whether the row's own service type says so, not
-  // whether the next bus happens to be one.
-  const special = highlights.special;
-  const specialText = special ? highlights.pill : null;
-  const alternateLabel = alternate ? highlights.pill : null;
-  const firstRemark = highlights.remark;
-  const labels = highlights.notes;
+  const marks = lineMarks(line, { alternate, serving, lang });
+  /** The marks of the departure a row is counting down to, in the order the row shows them. */
+  const marksOf = (arrival: Arrival | null): LineMark[] => {
+    if (arrival === null) return marks.row;
+    const index = arrivals.indexOf(arrival);
+    return index >= 0 ? (marks.departures[index] ?? []) : [];
+  };
+  const nextMarks = marksOf(first);
+  /** The marks of the line that no departure carries (see `unclaimedMarks`). */
+  const unclaimed = unclaimedMarks(marks);
   const joint = line.operators.length > 1;
   const fare = serviceBoardingFare(
     stopFareBook(),
@@ -360,19 +348,13 @@ function LineRow({
               <span className="min-w-0 truncate">{displayName(pickName(line.destination, lang))}</span>
               {/* On a joint route the rider needs to know whose bus the next one is. */}
               {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
-              {/* The pill is the collapsed row's whole answer to "why is this one violet":
-                  one line, cut to fit. Open, the panel prints those labels in full, so the
-                  pill would be a second, worse copy of the same sentence. */}
-              {(special || alternate) && !expanded && (
-                <SpecialTag text={special ? specialText : alternateLabel} maxWidth="max-w-full" />
-              )}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
                 "Minibus · Special Se…" hides exactly the information it was added for. */}
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-faint">
               <span className={joint ? "font-medium text-muted" : undefined}>
-                {operatorNames(line.operators, joint, lang)}
+                {lineOperatorName(line.operators, line.service, joint, lang)}
               </span>
               {/*
                 What boarding this line here costs. A section fare is common — 112 is $9.3
@@ -380,29 +362,9 @@ function LineRow({
                 rider standing at the pole actually pays, not the end-to-end fare.
               */}
               {fare !== null && <span className="num font-medium text-muted"> · {money(fare)}</span>}
-              {/* Every minibus run says which service it is, in one neutral voice: the
-                  operator's own word for a variant ("Busy Hour", "Express Service"), or
-                  "Normal" for the ordinary run. Red is kept for the departures the feed
-                  itself marks special — a service name is not a warning, and when both
-                  kinds were printed in red a rider could no longer tell them apart. */}
-              {line.service.kind === "gmb" && (
-                <>
-                  <VariantTag
-                    maxWidth="max-w-[10rem]"
-                    text={
-                      line.description
-                        ? displayName(pickName(line.description, lang))
-                        : t("stop.normalRun")
-                    }
-                  />
-                  {" "}
-                </>
-              )}
-              {/* The open panel carries this remark in full as its own message, so the
-                  truncated copy goes with the pill: one sentence, printed once. */}
-              {firstRemark && !expanded && (
-                <span className="font-medium text-special"> · {ellipsize(firstRemark)}</span>
-              )}
+              {/* A minibus run the operator named is a mark like any other — grey while the
+                  name describes how the route always runs, violet when the name is the reason
+                  this journey differs. It rides on the departures, not here. */}
               {later.length > 0 && (
                 <>
                   {t("stop.then")}
@@ -429,6 +391,17 @@ function LineRow({
                 </>
               )}
             </p>
+            {/*
+              The label of the bus this row is counting down to: it is that bus's attribute, not
+              a heading for the row, so it sits inside the row — under the caption, where the
+              column can wrap it, rather than in the countdown's ~100 px. One pill here; the
+              opened list prints every mark of every departure in full.
+            */}
+            {!expanded && nextMarks.length > 0 && (
+              <div className="mt-1">
+                <MarkPill mark={nextMarks[0]!} />
+              </div>
+            )}
           </div>
 
           <div className="shrink-0 text-right">
@@ -480,28 +453,24 @@ function LineRow({
             <p className="break-words text-[13px] font-semibold leading-snug text-text">
               {displayName(pickName(line.destination, lang))}
             </p>
-            {/* Every remark the operator makes about this line here, each its own message. */}
-            <RemarkMessages labels={labels} />
             <p>
-              {operatorNames(line.operators, joint)}
+              {lineOperatorName(line.operators, line.service, joint, lang)}
               {fare !== null && (
                 <span className="num font-medium text-muted">
                   {t("stop.boardingHere", { fare: money(fare) })}
                 </span>
               )}
-              {line.service.kind === "gmb" && (
-                <>
-                  {" "}
-                  <VariantTag
-                    text={
-                      line.description
-                        ? displayName(pickName(line.description, lang))
-                        : t("stop.normalRun")
-                    }
-                  />
-                </>
-              )}
             </p>
+            {/*
+              What is true of the line rather than of one bus — the patterns that call at this
+              kerb without any one of them being identified by it. The departures carry their
+              own marks; this is the part no departure can claim.
+            */}
+            {unclaimed.length > 0 && (
+              <div>
+                <MarkPills marks={unclaimed} />
+              </div>
+            )}
           </div>
 
           {types.length > 1 && (
@@ -545,7 +514,7 @@ function LineRow({
                   index={i}
                   now={now}
                   lineOperator={joint ? line.operator : null}
-                  special={specials.has(arrival)}
+                  marks={marksOf(arrival)}
                   onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))}
                 />
               ))}
@@ -605,7 +574,7 @@ function DepartureRow({
   index,
   now,
   lineOperator,
-  special,
+  marks,
   onTrace,
 }: {
   arrival: Arrival;
@@ -613,8 +582,8 @@ function DepartureRow({
   now: number;
   /** Set only on a jointly operated line: who runs *this* bus, if the feed says. */
   lineOperator: Operator | null;
-  /** Marked by the line, which knows whether a normal bus runs at the same time. */
-  special: boolean;
+  /** This departure's violet labels, each naming its attribute. */
+  marks: readonly LineMark[];
   /** Follow this bus down the route. Absent when the departure has no time to follow. */
   onTrace?: () => void;
 }) {
@@ -631,7 +600,10 @@ function DepartureRow({
 
   const body = (
     <>
-      <span className="w-10 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-faint">
+      {/* Wide enough for the longest word of the label (「DEPARTURE」), two lines deep: the
+          countdown column starts in the same place on every row, and the label no longer prints
+          over the time beside it. */}
+      <span className="w-[4.5rem] shrink-0 text-[11px] font-semibold uppercase leading-tight tracking-wider text-faint">
         {ordinal}
       </span>
       <span className={`flex min-w-0 flex-1 items-center gap-1 ${tone.text}`}>
@@ -640,10 +612,9 @@ function DepartureRow({
           {display.primary}
         </span>
         <span className="sr-only">{etaDescription(display, lang)}</span>
-        {/* This bus's label, in the operator's words, on this departure's own row. */}
-        {(special || remarkTag(arrival, lang)) && (
-          <SpecialWords text={sentenceCase(remarkTag(arrival, lang)) || t("special.trip")} />
-        )}
+        {/* This bus's own labels — 「走線 · 中環交易廣場開出」, 「備註 · 只限星期一至五」 — on the row
+            of the bus they describe, each naming the attribute that makes it different. */}
+        <MarkPills marks={marks} />
         {showRunner && <OperatorBadge operator={runner} compact />}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
