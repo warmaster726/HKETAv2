@@ -130,6 +130,22 @@ prices the fare side too: the per-variant tables, and how many stops in them dis
 one-table-per-direction in `data/fare-stops.json`. See [citybus-mobile-api.md](citybus-mobile-api.md) for the endpoints, the token
 format, the measured census and the caveats.
 
+## Refreshing the data
+
+Two commands, and the difference between them is what the operator's servers are asked for.
+
+`npm run data:refresh` is the routine one. It rebuilds the operator's journey list from the
+cache the census fetcher leaves behind (`variants:build`), re-reads the fare and pattern pages,
+rebuilds the route catalogue from them (`data:routes`, the fast path), and then refuses to call
+the job done unless `data:check`, `npm run audit:routes` and the test suite all pass. It does not
+re-enumerate Citybus stops, which is thousands of requests and only changes when the operator
+moves a stop.
+
+`npm run refresh:data` is that slow one: a full `build-stop-index.mjs --include-ctb`. Run it when
+Citybus has added or moved a stop, not on a routine refresh. `npm run variants:ctb -- --all` comes
+before either when the operator has published new journeys; it is the only step that reads their
+mobile census, and it takes minutes.
+
 ## Audits
 
 `npm run audit:routes` asks whether every row in the catalogue is a journey a rider could pick.
