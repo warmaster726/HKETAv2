@@ -264,11 +264,6 @@ export const MESSAGES = {
     tc: "現正行駛：正常班次及 {n} 條特別走線。",
   },
   "route.pattern": { en: "This pattern: {text}", tc: "此走線：{text}" },
-  "stop.alternatesOnly": {
-    en: "The ordinary service does not call at this stop",
-    tc: "此站不經正常班次",
-  },
-  "stop.alternateHere": { en: "{variant}: {text}", tc: "{variant}：{text}" },
   "route.fromHere": { en: "From here", tc: "由此站起" },
   "route.jumpToDeparture": { en: "Jump to the departure you tapped", tc: "跳至你點按的班次" },
   "route.noStops": { en: "This direction has no published stop list.", tc: "此方向沒有公布車站列表。" },

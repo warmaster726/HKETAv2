@@ -261,49 +261,6 @@ test("every catalogue row has its own identity key", { skip }, () => {
   assert.ok(seen.size > 3000, `expected the whole catalogue, keyed ${seen.size} rows`);
 });
 
-test("a kerb two Citybus alternates call at names both, and says no ordinary bus stops there", { skip }, () => {
-  /*
-   * 9's 大浪灣 (002954) is called at by both Big Wave Bay runnings outbound and by neither of
-   * the other two — no ordinary bus goes there. Standing at that kerb a rider could see a 9
-   * arrive and the app said nothing at all: the index only fired when exactly one pattern
-   * called there, so every kerb with two alternates behind it was silent. 51 kerbs in the
-   * catalogue are like that.
-   */
-  const entries = all.map((row) => expandRouteRow(row as unknown as Parameters<typeof expandRouteRow>[0]));
-  const at = alternateIndex(entries);
-  const bigWave = at({ operator: "CTB", route: "9", direction: "O" }, "002954");
-  assert.ok(bigWave, "9's 大浪灣 said nothing");
-  assert.deepEqual(
-    bigWave.entries.map((row) => row.variant),
-    [1, 3],
-    "the two runnings that call at 大浪灣 are not the ones named",
-  );
-  // …and the claim the note prints — that the ordinary service does not call here — is checkable.
-  const ordinary = entries.find(
-    (row) => row.operator === "CTB" && row.code === "9" && row.direction === "O" && row.variant === undefined,
-  )!;
-  assert.ok(!(ordinary.stops ?? []).includes("002954"), "the ordinary 9 does call at 大浪灣");
-
-  // Every kerb a pattern claims is one the ordinary run skips: the whole point of the label.
-  for (const row of entries) {
-    if (row.operator !== "CTB" || row.variant === undefined) continue;
-    const plain = entries.find(
-      (other) =>
-        other.operator === "CTB" &&
-        other.code === row.code &&
-        other.direction === row.direction &&
-        other.variant === undefined,
-    );
-    if (!plain?.stops?.length) continue;
-    for (const stopId of row.altStops ?? []) {
-      assert.ok(
-        !plain.stops.includes(stopId),
-        `${row.code} ${row.direction} v${row.variant} marks ${stopId} as alternate-only, and the ordinary run calls there`,
-      );
-    }
-  }
-});
-
 test("a kerb only one Citybus pattern calls at names that pattern", { skip }, () => {
   const entries = all.map((row) => expandRouteRow(row as unknown as Parameters<typeof expandRouteRow>[0]));
   const at = alternateIndex(entries);
@@ -312,10 +269,7 @@ test("a kerb only one Citybus pattern calls at names that pattern", { skip }, ()
     if (entry.operator !== "CTB" || entry.variant === undefined) continue;
     for (const stopId of entry.onlyStops ?? []) {
       const found = at({ operator: "CTB", route: entry.code, direction: entry.direction }, stopId);
-      assert.ok(
-        found?.entries.some((row) => row.variant === entry.variant),
-        `${entry.code} ${entry.direction} at ${stopId} did not name variant ${entry.variant}`,
-      );
+      assert.equal(found?.entry.variant, entry.variant, `${entry.code} ${entry.direction} at ${stopId}`);
       marked += 1;
     }
   }
