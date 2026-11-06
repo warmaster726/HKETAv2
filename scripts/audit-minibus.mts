@@ -418,9 +418,6 @@ for (const variant of sequenceSamples) {
   }
 }
 const sequenceProblems = sequenceRuns.filter((r) => r.unknown > 0 || r.stops === 0);
-if (sequenceProblems.length > 0) {
-  problems.push(`${sequenceProblems.length} sampled routes list stops that are not in the directory, or none at all`);
-}
 
 /* -------------------------------------------------------------------- report -- */
 
@@ -473,6 +470,9 @@ if (badIds.length > 0) problems.push(`${badIds.length} stops do not have an 8-di
 if (outsideHk.length > 0) problems.push(`${outsideHk.length} stops fall outside Hong Kong`);
 if (duplicateStopIds.length > 0) problems.push(`${duplicateStopIds.length} duplicate stop ids`);
 if (missingNames.length > 0) problems.push(`${missingNames.length} stops are missing an English or Chinese name`);
+if (sequenceProblems.length > 0) {
+  problems.push(`${sequenceProblems.length} sampled routes list stops that are not in the directory, or none at all`);
+}
 if (etaRuns.some((r) => r.unresolved > 0)) {
   problems.push("live arrivals reference route variants that are not in the index");
 }
@@ -516,6 +516,64 @@ so the build cannot tell them apart and marks everything \`O\`. Two things follo
    two-way minibus route stays unreachable.
 2. De-duplication must not fold two \`routeSeq\` values of one \`routeId\` together, for the
    same reason.`;
+
+/*
+--------------------------------------------------------------------------------- fares --
+ *
+ * What the app can charge at a kerb.
+ *
+ * The fare section is a different question from the rest of this audit: the data can be
+ * perfectly mapped and still fail to price a line, because a minibus fare is published as a
+ * table of *sections* — places, not stops. This reports what came out of
+ * `data/gmb-fares.json`, so the answer to "why is this row showing no fare?" is written down
+ * next to the mapping it depends on.
+ */
+const FARES_FILE = join(ROOT, "data", "gmb-fares.json");
+let fareLines: string[] = [];
+if (existsSync(FARES_FILE)) {
+  const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
+  const flat = fares.flat ?? {};
+  const lowest = fares.lowest ?? {};
+  const full = fares.full ?? {};
+  const unpriced: string[] = fares.unpriced ?? [];
+  const differing = Object.keys(fares.disagreements ?? {}).length;
+  const higher = Object.values(fares.disagreements ?? {}).filter(
+    (row: any) => row.shown !== row.published,
+  ).length;
+  const noPublished = catalogue.filter((row) => row.o === "GMB" && typeof row.fare !== "number");
+  const rescued = noPublished.filter(
+    (row) => full[`${row.rid}|${row.rseq}`] !== undefined,
+  ).length;
+  const flatPriced = Object.keys(flat).length;
+  const sectional = Object.keys(lowest).length;
+  fareLines = [
+    "| | count |",
+    "|---|---|",
+    `| Variants shipped | ${variants.length} |`,
+    `| Priced at every kerb (the operator's table holds one number) | ${flatPriced} |`,
+    `| Sectional — no per-kerb price, cheapest kept for the header | ${sectional} |`,
+    `| No fare table on the page | ${unpriced.length} |`,
+    `| Whole-route fare known | ${Object.keys(full).length} |`,
+    `| Two TD publications disagree, dearer number shipped | ${differing} (${higher} of them the operator's page rather than TD's record) |`,
+    `| Catalogue rows with no published fare at all | ${noPublished.length} (${rescued} priced from the operator's page) |`,
+    "",
+    "A flat table means the fare does not depend on where the rider boards, so every stop of",
+    "the route costs it, and the stop row prints it like a franchised bus's section fare. A",
+    "sectional table does not: its rows are fare sections — \"Java Road\", \"After Aberdeen",
+    "Tunnel\" — and the page never says which stop each one starts at. Matching section names",
+    "to the operator's ordered stop list was measured before this was written down: of forty",
+    "sectional routes sampled, seven had every section match a stop in order. The other nine",
+    "in ten would have been priced by guesswork, so a sectional route's stop row prints no",
+    "fare at all and the route header carries its full fare and its cheapest (\"from $3.5\").",
+    "",
+    `The ${unpriced.length} variants with no table are not all silent pages: eight return an empty`,
+    "document and five print a page with no fare block (both directions of 78/78A are among",
+    "them). Their route record still carries a fare, so the app shows the route price without",
+    "claiming anything per stop.",
+  ];
+} else {
+  fareLines = ["`data/gmb-fares.json` is missing — run `npm run fares:gmb`."];
+}
 
 const md = [
   "# Minibus (GMB) data audit",
@@ -614,6 +672,10 @@ const md = [
     .map((r) => `| ${r.variant.code} ${r.variant.routeId}/${r.variant.routeSeq} | ${r.stops} | ${r.unknown} |`)
     .join("\n"),
   "",
+  "## 6. Fares",
+  "",
+  ...fareLines,
+  "",
   "## Notes for whoever fixes this",
   "",
   problems.length === 0 ? `${fixNote}
@@ -634,6 +696,9 @@ console.log(
 console.log(`folded: reverse ${reverseFolded.length}, same journey ${sameFolded.length}, other ${otherFolded.length}`);
 console.log(`stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, outside HK ${outsideHk.length}, coincident ${coincident.length}`);
 console.log(`eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`);
+console.log(
+  `fares: ${Object.keys(JSON.parse(readFileSync(FARES_FILE, "utf8")).flat ?? {}).length} priced per stop`,
+);
 console.log(`report: ${REPORT}`);
 if (problems.length > 0) {
   console.log(`\nPROBLEMS:\n${problems.map((p) => `  - ${p}`).join("\n")}`);

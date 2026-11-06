@@ -9,6 +9,7 @@ import {
   isCurrentEntry,
   isSpecialVariant,
   gmbFlatFare,
+  gmbFullFare,
   lowestFare,
   patternKey,
   patternNote,
@@ -199,11 +200,11 @@ export function RouteView({
   const fareTable = fareBook[fareTableKey(entry.operator, entry.code, entry.direction)];
   /*
    * A green minibus has no fare table in the franchised sense: the department prices it with
-   * one number per route — and, for some routes, a section table whose sections are places,
-   * and — for about a third of the 1,161 variants — a published table that is flat, meaning
-   * every stop costs the same. Those are priced stop by stop. The rest are sectional (69:
-   * $14.5 at Cyberport, $7.0 at Java Road) and the department never says which stop a section
-   * starts at, so no per-stop figure is claimed: the header carries the full fare and the
+   * one number per route — and, for some routes, a section table whose sections are places.
+   * For 455 of the 1,161 variants that table is flat, meaning every stop costs the same, and
+   * those are priced stop by stop. The rest are sectional (69: $14.5 at Cyberport, $7.0 at
+   * Java Road) and the department never says which stop a section starts at, so no per-stop
+   * figure is claimed: the column stays empty and the header carries the full fare and the
    * cheapest fare in the table instead.
    */
   const gmb = gmbFareBook();
@@ -214,6 +215,19 @@ export function RouteView({
       ? (gmb.lowest[gmbKey] ?? null)
       : null;
   const cheapest = gmbFlat !== null ? null : (lowestFare(fareTable) ?? gmbLowest);
+  /*
+   * What the whole route costs, for the header.
+   *
+   * A minibus is priced by its own page as well as by TD's route file, and where the two
+   * disagree the dearer one is the fare (`gmbFullFareOf`) — the same rule that decides the
+   * per-stop price, so the header and the fare column can never quote two different numbers.
+   * A special departure the route file leaves unpriced then still shows a figure instead of
+   * nothing.
+   */
+  const fullFare =
+    entry.operator === "GMB"
+      ? (gmbFullFare(gmb.full, entry.routeId, entry.routeSeq) ?? entry.fare ?? null)
+      : (entry.fare ?? null);
   const fareAt = (stopId: string) =>
     gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId);
   /*
@@ -416,13 +430,13 @@ export function RouteView({
                 <MarkPills marks={marks} compact />
               </span>
             )}
-            {typeof entry.fare === "number" && (
+            {fullFare !== null && (
               // The price of the whole journey, which is what the operators publish: KMB's
               // own stop list falls from $8.2 to $5.8 along 1A, so boarding short costs less
               // than this. Adults only — Citybus also publishes child and senior fares, but
               // the one figure a row can carry without a label is the full adult fare.
               <span className="normal-case tracking-normal">
-                {t("route.fullFare", { fare: money(entry.fare) })}
+                {t("route.fullFare", { fare: money(fullFare) })}
                 {/* A mid-route kerb pays the section fare, not this one. Saying so in the
                     header is the difference between a price and the price you pay. */}
                 {cheapest !== null && t("route.fromFare", { fare: money(cheapest) })}

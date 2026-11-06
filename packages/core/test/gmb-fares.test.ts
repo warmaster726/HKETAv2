@@ -62,7 +62,13 @@ test("a flat table certifies the fare for every stop of the route", () => {
     "Kowloon City (Wyler Gardens)",
     "Ho Man Tin Station",
   ]);
-  assert.deepEqual(classifyGmbFares(table, 6.2), { kind: "flat", fare: 6.2 });
+  assert.deepEqual(classifyGmbFares(table, 6.2), {
+    kind: "flat",
+    fare: 6.2,
+    basis: "agrees",
+    table: 6.2,
+    published: 6.2,
+  });
 });
 
 test("a sectional table certifies nothing per stop", () => {
@@ -72,18 +78,57 @@ test("a sectional table certifies nothing per stop", () => {
   assert.equal(kind.low, 3.5);
   assert.equal(kind.high, 14.5);
   assert.equal(kind.sections, 9);
+  assert.equal(kind.published, 14.5);
 });
 
-test("two TD publications that disagree leave the route unpriced", () => {
+test("where the two TD publications disagree, the dearer number is the fare", () => {
   const table = parseGmbFareTable(route28MS);
-  // The published `fullFare` is not the table's number: one of them is out of date.
+  // The published `fullFare` is not the table's number: one of them is out of date, and a
+  // rider quoted the cheaper of two official prices can be charged more at the kerb.
   assert.deepEqual(classifyGmbFares(table, 5.2), {
-    kind: "disagrees",
+    kind: "flat",
+    fare: 6.2,
+    basis: "higher",
     table: 6.2,
     published: 5.2,
   });
-  // ...and a missing published fare is no better than a wrong one.
-  assert.deepEqual(classifyGmbFares(table, null), { kind: "none" });
+  // The same rule the other way round: the route record is the dearer one.
+  assert.deepEqual(classifyGmbFares(table, 6.8), {
+    kind: "flat",
+    fare: 6.8,
+    basis: "higher",
+    table: 6.2,
+    published: 6.8,
+  });
+});
+
+test("a special departure the route record leaves unpriced is priced from the page alone", () => {
+  const table = parseGmbFareTable(route28MS);
+  assert.deepEqual(classifyGmbFares(table, null), {
+    kind: "flat",
+    fare: 6.2,
+    basis: "table-only",
+    table: 6.2,
+    published: null,
+  });
+  // A route record with no fare is not a disagreement, and "unpriced" would leave a minibus
+  // line with nothing to print.
+  assert.equal(classifyGmbFares(table, undefined).kind, "flat");
+});
+
+test("the whole-route fare is the dearest publication, and the table's top cell", async () => {
+  const { gmbFullFareOf } = await import("../src/gmbFares.js");
+  const sectional = classifyGmbFares(parseGmbFareTable(route69), 14.5);
+  // A sectional route costs its dearest cell end to end.
+  assert.equal(gmbFullFareOf(sectional, 14.5), 14.5);
+  // Where the route record is the dearer of the two, it wins — the header and the fare column
+  // must never quote two different numbers for the same route.
+  assert.equal(gmbFullFareOf(sectional, 16), 16);
+  // A special departure with no route record: the page's top cell is the whole-route fare.
+  assert.equal(gmbFullFareOf(sectional, null), 14.5);
+  // No table at all: only the route record can speak.
+  assert.equal(gmbFullFareOf({ kind: "none" }, 7.2), 7.2);
+  assert.equal(gmbFullFareOf({ kind: "none" }, null), null);
 });
 
 test("the flat fares are keyed by the operator's route identity", () => {
@@ -157,4 +202,15 @@ test("a flat minibus fare is the fare at every stop, and a sectional one is not 
     amount: 6.2,
     basis: "boarding",
   });
+
+  // A special departure TD's route file leaves unpriced still shows a price: the operator's
+  // page carries one, so the row reads "$5.2 full fare" rather than nothing at all.
+  const unpriced = { ...entry, routeId: 2006612, routeSeq: 1, code: "15A", fare: undefined };
+  const special = { ...minibus, routeId: 2006612, routeSeq: 1, routeCode: "15A" };
+  assert.deepEqual(serviceFareAtStop({}, [unpriced], special, "20003337", {}, { "2006612|1": 5.2 }), {
+    amount: 5.2,
+    basis: "route",
+  });
+  // Without the page's figure there is still nothing to say.
+  assert.equal(serviceFareAtStop({}, [unpriced], special, "20003337", {}), null);
 });
