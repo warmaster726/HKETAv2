@@ -29,14 +29,19 @@ running step 3 alone rebuilds yesterday's prices into today's catalogue.
 catalogue and the fare book in about fifteen seconds without touching the stop directory,
 which is the right move after a fare change.
 
-Every Citybus pattern row also carries the operator's own description of that pattern in
-English — 「繞經置富花園班次」 is "Departure via Chi Fu Fa Yuen" — and that sentence, not any
-wording this build derives from comparing stop lists, is what the app prints under a violet
-"Alternate" label. Nothing is printed for the 65 of 318 patterns the operator leaves unnamed
-(mostly the ones whose stop table comes from its desktop page, which names nothing), and nothing
-for a journey it calls "Normal Routeing", because that would argue with the label. Naming a
-pattern is the operator's job; `npm run data:check` fails if a note appears that it did not
-write.
+Every Citybus pattern row also carries the operator's own name for the journey, in **both**
+languages — 「繞經置富花園班次」/「Via Chi Fu Fa Yuen」 — and that name, not any wording this
+build derives from comparing stop lists, is what the app prints under a violet "Alternate"
+label. The operator writes its names for a timetable column ("Sun & PH Routeing (omit Chater
+Rd)", 「星期日及假日路線 (不經遮打道)」), so `scripts/lib/journey-labels.mjs` rewrites the
+shorthand into a rider's words and tidies the Chinese punctuation before either is written. It
+changes the wording only: every place name, day and direction stays the operator's, and a label
+whose class word is outside the rewrite table is printed as published. Nothing is printed for a
+journey the operator calls 「正常路線」/"Normal routeing", because that would argue with the
+label; 251 of the 257 named patterns carry a label, and the 6 that do not belong to two numbers
+(A12, A22) whose journeys the current list does not enumerate. `npm run data:check` fails on a
+label that is missing its Chinese or still reads like a timetable column, and
+`npm run audit:routes` is the wider check.
 
 Step 4 also reads `data/ctb-variants.json`, for two different jobs. It gives a Citybus number
 its extra rows, and — the newer one — it puts the operator's own **ordinary** journey on the
@@ -61,7 +66,7 @@ the feed because the operator publishes no journey for them.
 | `data/gmb-fares.json` | Green minibus fares that can be stated per stop: for 397 of the 1,161 variants the operator's own fare table holds one number for every origin and destination, so boarding anywhere on the route costs it. Also records the cheapest fare of the 693 sectional routes (`lowest`) for the route header's "from" | TD's GMB route pages, `https://h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?lang=EN&route_id=…` (the "Faretable" block), against `fullFare` in `data/stops.index.json`'s `gmbRoutes` | `npm run fares:gmb` (`--refresh` to re-read every page; pages are cached in `.cache/gmb-fares/`) | `generatedAt` in the file. A flat route is only written when the page's table and TD's route record agree on the number — the 58 routes where they differ are listed under `disagreements` and left unpriced |
 | `data/stops.index.json` | The stop directory: 14,128 stops, Citybus stop→route relations, GMB patterns and names | TD `JSON_BUS.json`, KMB `route-list`, Citybus `route-list`, TD `JSON_GMB.json` / GMB GeoJSON | `npm run index:stops` (`--include-ctb` for stop names, `--routes-only` to skip stops) | TD publishes a new directory most months; `tdBuiltAt` records the one that was used |
 | `data/ctb-variants.json` | The operator's own journey list: every Citybus number the operator answers for, every journey each one runs, with its stop sequence, per-stop adult/child/elderly fares, and the operator's own name for the journey in Chinese and English | `https://mobile.citybus.com.hk/nwp3/` — `routesearch.php`, `getvariance.php`, `getstopinroute.php` | `npm run variants:ctb -- --all` fills `.cache/ctb-mobile/variants.json`; `npm run variants:names -- --all` adds the English names (two calls per number, no stop lists); `npm run variants:build` turns that into this file (`--check` reports without writing) | built from the same session-based endpoints as `data/ctb-fares.json`; `generatedAt` in the file. It is a **build input, not shipped to the browser** — `npm run index:stops` folds it into the catalogue's extra rows |
-| `data/routes.index.json` | The searchable catalogue: 3,904 route entries, per-row fares and pattern notes, plus the per-stop fare book the views read | the two operator route lists, `data/fares.json`, `data/fare-stops.json` | `npm run index:stops -- --routes-only` | rebuild whenever any of the three is rebuilt; the app loads it in the background after first paint |
+| `data/routes.index.json` | The searchable catalogue: 3,715 route entries, per-row fares and pattern notes, plus the per-stop fare book the views read | the two operator route lists, `data/fares.json`, `data/fare-stops.json` | `npm run index:stops -- --routes-only` | rebuild whenever any of the three is rebuilt; the app loads it in the background after first paint |
 | `packages/core/src/data/jointRoutes.ts` | The 40-odd cross-harbour numbers that KMB and Citybus both operate, so a row can say so instead of guessing | operation of the franchised network | edit by hand | changes when a joint number is introduced or withdrawn; `packages/core/test/special-joint.test.ts` pins the list |
 
 ## Things that are deliberately not data files
@@ -103,6 +108,14 @@ one-table-per-direction in `data/fare-stops.json`. See [citybus-mobile-api.md](c
 format, the measured census and the caveats.
 
 ## Audits
+
+`npm run audit:routes` asks whether every row in the catalogue is a journey a rider could pick.
+It reports four things and exits 1 on the first three: a number that lists the same stop sequence
+twice (two rows nobody can tell apart), a label published in one language only, a label still
+written in the operator's timetable shorthand ("Sun & PH", "omit", "Terminate at"), and — for
+information only — the Citybus variants the operator has not named, which carry no label rather
+than one this build made up. Round 53 was all four at once on CTB 9, whose seven rows read as
+「Alternate 1」/「Alternate 2」/「Alternate 3」 with the Chinese slot empty.
 
 `npm run audit:ctb-standard` answers "do the standard Citybus routes follow the operator's own
 website?". It compares every ordinary row against the `正常路線` journey in

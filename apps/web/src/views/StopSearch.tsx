@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   entryKey,
   isSpecialVariant,
+  patternNote,
   stopKind,
   stopNameBase,
   type RouteEntry,
@@ -388,22 +389,33 @@ function RouteRow({
             : [
                 operatorNames([entry.operator], false, lang),
                 directionLabel(entry, lang),
-                // Citybus has no service types, so the operator's own words for when the
-                // pattern runs belong on the row a rider is choosing between, not only on the
-                // screen behind it. Which pattern it is — "Alternate 1" — is the violet tag
-                // below, the same one KMB's special trips carry, so it is not repeated here.
-                entry.operator === "CTB" ? entry.patterns?.[0]?.note : null,
+                // Citybus has no service types, so the operator's own words for this journey
+                // belong on the row a rider is choosing between, not only on the screen behind
+                // it. Its name for the journey comes first — 「經鶴咀班次」 — because that is
+                // what the timetable prints; the pattern remark ("Mon–Fri only, morning peak
+                // only") is the fallback for a number whose journey the operator never named.
+                entry.operator === "CTB"
+                  ? (entry.description && displayName(pickName(entry.description, lang))) ||
+                    patternNote(entry.patterns?.[0], lang)
+                  : null,
               ]
                 .filter(Boolean)
                 .join(" · ")}
           {/* The label sits under the name, not beside it: at 390 px a pill on the title
               line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
               destination is the one thing a rider is reading the row for. */}
-          {isSpecialVariant(entry) && (
-            <span className="ml-1.5 inline-block align-middle">
-              <SpecialTag text={variantName(entry, siblings, lang)} />
-            </span>
-          )}
+          {/*
+            The violet tag says *that* this is not the plain all-day run. When the operator has
+            named the journey, the name already says so — and on a 390 px row "經鶴咀班次" plus
+            "Alternate 1" is one label too many, while a row the operator never named still
+            needs the tag to be tellable from the ordinary one.
+          */}
+          {isSpecialVariant(entry) &&
+            !(entry.description && pickName(entry.description, lang)) && (
+              <span className="ml-1.5 inline-block align-middle">
+                <SpecialTag text={variantName(entry, siblings, lang)} />
+              </span>
+            )}
         </p>
       </div>
       <Arrow />
@@ -442,7 +454,7 @@ function StopRow({
     >
       <div className="min-w-0 flex-1">
         <p className="truncate text-[14px] font-semibold leading-tight">
-          {clusterTitle(cluster, ambiguous)}
+          {clusterTitle(cluster, ambiguous, lang)}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
           {cluster.operators.map((op) => (

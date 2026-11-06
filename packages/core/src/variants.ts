@@ -1,5 +1,6 @@
+import type { Lang } from "./i18n.js";
 import { SAME_BUS_WINDOW_MS, sameDepartures } from "./specials.js";
-import type { RouteEntry, ServiceRef } from "./types.js";
+import type { RouteEntry, RoutePattern, ServiceRef } from "./types.js";
 
 /**
  * Variants of one bus line.
@@ -34,6 +35,22 @@ import type { RouteEntry, ServiceRef } from "./types.js";
 export function isSpecialVariant(entry: RouteEntry): boolean {
   if (entry.variant !== undefined) return true;
   return (entry.serviceType ?? 1) !== 1;
+}
+
+/**
+ * The operator's remark for one service pattern, in the language on screen.
+ *
+ * A Citybus number runs the same code at different hours — 「只限星期一至五早上繁忙時間」,
+ * "Express, school days only" — and the remark is the only thing separating the two rows a
+ * rider is choosing between. It was printed as the operator wrote it, in English, whatever the
+ * language setting said; the build now carries the Chinese alongside it, and this picks the
+ * one the screen is speaking. Where no Chinese was published the English is shown: a remark a
+ * rider can read beats a blank line.
+ */
+export function patternNote(pattern: RoutePattern | undefined, lang: Lang = "en"): string {
+  if (!pattern) return "";
+  const wanted = lang === "tc" ? pattern.noteTc || pattern.note : pattern.note;
+  return (wanted ?? "").trim();
 }
 
 /**

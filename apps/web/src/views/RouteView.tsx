@@ -9,6 +9,7 @@ import {
   isSpecialVariant,
   gmbFlatFare,
   lowestFare,
+  patternNote,
   traceDeparture,
   type RouteEntry,
   type StopInfo,
@@ -382,7 +383,7 @@ export function RouteView({
             where they part company, so the rider who picked the second pill can see what it
             bought: "via Wilson Trail · not via Chung Hom Kok Fire Station".
           */}
-          {entry.operator === "CTB" && entry.variant !== undefined && entry.description && (
+          {entry.operator === "CTB" && entry.description && pickName(entry.description, lang) && (
             // The same violet a KMB special departure's remark gets, because it is the same
             // kind of statement: this bus is not the plain all-day one, and here is how. The
             // note names every stop that differs and wraps rather than truncates — it is the
@@ -464,7 +465,7 @@ export function RouteView({
               <ul className="mt-1 space-y-1 text-[12px] leading-snug text-muted">
                 {entry.patterns.map((pattern) => (
                   <li key={pattern.note}>
-                    {pattern.note}
+                    {patternNote(pattern, lang)}
                     {typeof pattern.fare === "number" && pattern.fare !== entry.fare && (
                       <span className="text-faint"> · {money(pattern.fare)}</span>
                     )}

@@ -99,29 +99,42 @@ for (const command of [...new Set(commands)].sort()) {
 const CATALOGUE = join(DATA, "routes.index.json");
 const CENSUS = join(DATA, "ctb-variants.json");
 if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
-  const published = new Set();
-  for (const journeys of Object.values(JSON.parse(readFileSync(CENSUS, "utf8")).numbers ?? {})) {
+  /*
+   * The labels on Citybus's extra journeys.
+   *
+   * This check used to insist that a note was the operator's published English name, byte for
+   * byte, and that it carried no other language. Both became wrong in round 53: the names are
+   * written for a timetable column ("Sun & PH Routeing (omit Chater Rd)"), they were shipped in
+   * English with the Chinese slot empty, and in 繁 mode that made every alternate of a number
+   * read the same. The label is still the operator's name for the journey — the build rewrites
+   * its shorthand and prints both languages — so what is worth checking here is the outcome: a
+   * label in both languages, no shorthand left, and no row carrying a label nobody can read.
+   */
+  const census = JSON.parse(readFileSync(CENSUS, "utf8"));
+  const named = new Set();
+  for (const journeys of Object.values(census.numbers ?? {})) {
     for (const journey of Array.isArray(journeys) ? journeys : []) {
-      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) published.add(journey.nameEn.trim());
+      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) named.add(journey.nameEn.trim());
     }
   }
   const patterns = (JSON.parse(readFileSync(CATALOGUE, "utf8")).routes ?? []).filter(
     (row) => row.o === "CTB" && row.v !== undefined,
   );
   const noted = patterns.filter((row) => row.desc?.[0]);
-  const foreign = noted.filter((row) => published.size > 0 && !published.has(row.desc[0]));
-  const translated = noted.filter((row) => row.desc.slice(1).some(Boolean));
+  const shorthand = noted.filter((row) => /\bSun\b|\bPH\b|[Rr]outeing|\bomit\b/.test(row.desc[0]));
+  const untranslated = noted.filter((row) => !/[\u3400-\u9fff]/.test(row.desc[1] ?? ""));
   rows.push(
-    `· ${noted.length}/${patterns.length} Citybus patterns carry the operator's own note ` +
-      `(${patterns.length - noted.length} the operator has not named)`,
+    `· ${noted.length}/${patterns.length} Citybus patterns carry the operator's own name, ` +
+      `in both languages (${patterns.length - noted.length} the operator has not named; ` +
+      `${named.size} names published)`,
   );
-  if (foreign.length > 0) {
+  if (shorthand.length > 0) {
     failures += 1;
-    rows.push(`  ✗ ${foreign.length} not written by the operator, e.g. "${foreign[0].desc[0]}"`);
+    rows.push(`  ✗ ${shorthand.length} still read like a timetable column, e.g. "${shorthand[0].desc[0]}"`);
   }
-  if (translated.length > 0) {
+  if (untranslated.length > 0) {
     failures += 1;
-    rows.push(`  ✗ ${translated.length} pattern note(s) carry a language the operator did not publish`);
+    rows.push(`  ✗ ${untranslated.length} carry a label with no Chinese, e.g. "${untranslated[0].desc[0]}"`);
   }
 }
 
