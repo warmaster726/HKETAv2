@@ -14,6 +14,7 @@ import {
   patternNote,
   routeRowKey,
   traceDeparture,
+  type Operator,
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
@@ -116,6 +117,7 @@ export function RouteView({
   index,
   origin,
   variants,
+  operators,
   directions,
   anchor,
   backLabel,
@@ -130,6 +132,14 @@ export function RouteView({
   origin: { lat: number; lng: number };
   /** Every published variant of this line, ordinary service first. */
   variants: RouteEntry[];
+  /**
+   * Every company that runs this number, when it is a jointly operated one.
+   *
+   * A cross-harbour number is one line to a rider and two companies' data to us, so the page is
+   * one page: it is painted in both companies' colours, it names both, and it does not ask the
+   * rider which company's bus they meant.
+   */
+  operators: readonly Operator[];
   /** The same line in each direction, for the direction switch. */
   directions: { O: RouteEntry | null; I: RouteEntry | null };
   onBack: () => void;
@@ -353,7 +363,7 @@ export function RouteView({
 
         <div className="px-4 pb-4 pt-1">
           <div className="flex items-center gap-3">
-            <RouteBadge label={entryCode(entry)} operator={entry.operator} />
+            <RouteBadge label={entryCode(entry)} operator={entry.operator} operators={operators} />
             <div className="min-w-0">
               {/*
                 Both names come from the operator and can be long — "Kowloon Bay (Zero Carbon
@@ -389,7 +399,13 @@ export function RouteView({
           </div>
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-            <span>{operatorLine ?? operatorNames([entry.operator], false, lang)}</span>
+            {/*
+              A minibus's region comes first; a joint number names both companies. The three
+              sentences further down that speak for a *feed* — "publishes no time beyond here",
+              "publishes no stop list" — keep naming one company, because that is all they know:
+              the page is one page for both companies, but only one of their feeds is behind it.
+            */}
+            <span>{operatorLine ?? operatorNames(operators, false, lang)}</span>
             {/*
               The line's own mark, in the same violet the stop screen uses: KMB's service type
               and Citybus's numbered alternate are one concept, and a rider who opened this page

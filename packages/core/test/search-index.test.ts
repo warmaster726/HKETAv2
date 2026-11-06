@@ -142,8 +142,11 @@ test("the two companies number their bounds independently, so the terminus pairs
   assert.equal(hits.length, 2);
   const towards = hits.find((hit) => hit.entry.destination.en === "Sham Shui Po");
   assert.deepEqual(towards?.operators, ["KMB", "CTB"]);
+  // One row each way — but both are 104s, and 104 is a number two companies run, so both rows
+  // are painted joint even where only one company's row survived this fixture's pairing.
   const back = hits.find((hit) => hit.entry.destination.en === "Kennedy Town");
-  assert.deepEqual(back?.operators, ["CTB"], "no KMB row runs that way in this fixture");
+  assert.deepEqual(back?.operators, ["KMB", "CTB"]);
+  assert.equal(back?.entry.operator, "CTB", "the row still is one company's bus");
 });
 
 test("a different number with the same terminus stays its own row", () => {
@@ -171,7 +174,11 @@ test("a numbered pattern is a journey of its own and is never folded into the pl
   ];
   const hits = searchRoutes(catalogue, "307", 12);
   assert.equal(hits.length, 2);
-  assert.deepEqual(hits.map((hit) => hit.operators).sort(), [["CTB"], ["KMB"]]);
+  // …and both rows are still 307, a number both companies run.
+  assert.deepEqual(hits.map((hit) => hit.operators), [
+    ["KMB", "CTB"],
+    ["KMB", "CTB"],
+  ]);
 });
 
 test("a service type is a journey of its own too", () => {
@@ -182,7 +189,25 @@ test("a service type is a journey of its own too", () => {
   ];
   const hits = searchRoutes(catalogue, "104", 12);
   assert.equal(hits.length, 2, "the short-working keeps its row; the two plain rows are one");
-  assert.equal(hits.filter((hit) => hit.operators.length === 2).length, 1);
+  assert.deepEqual(
+    new Set(hits.map((hit) => hit.entry.serviceType ?? 1)),
+    new Set([1, 2]),
+    "one plain 104 and one short-working, not two plains",
+  );
+});
+
+test("a number two companies run is painted joint even on a single company's row", () => {
+  /*
+   * Jointness belongs to the number, not to whichever row matched the query: a rider
+   * standing at a Citybus pole of 104 is on a route KMB runs, and the plate has to say so.
+   */
+  const solo = jointRow("104", "CTB", "Kennedy Town", "Sham Shui Po");
+  const hits = searchRoutes([solo], "104", 12);
+  assert.deepEqual(hits[0]?.operators, ["KMB", "CTB"]);
+
+  // A number no one runs jointly keeps its own single colour.
+  const plain = route("5", "KMB", "Star Ferry");
+  assert.deepEqual(searchRoutes([plain], "5", 12)[0]?.operators, ["KMB"]);
 });
 
 test("a minibus is never paired with a bus of the same number", () => {

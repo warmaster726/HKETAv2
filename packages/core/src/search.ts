@@ -1,7 +1,7 @@
 import { samePlace } from "@hkbus/domain";
 import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
-import { isJointRoute } from "./joint.js";
+import { isJointRoute, jointOperatorsOf } from "./joint.js";
 import type { Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
@@ -480,7 +480,13 @@ export function searchRoutes(
         score,
         match: score < 3 ? "code" : "name",
         code,
-        operators: [prepared.entry.operator],
+        // The plate and the "KMB + Citybus" label are the route table's answer, so a joint
+        // number is painted joint even where only one company's row matched the query. In one
+        // order, whatever row represents it: a plate that painted itself blue-then-red for
+        // Citybus's copy of 104 and red-then-blue for KMB's would be two designs for one line.
+        operators: jointOperatorsOf(prepared.entry.operator, prepared.entry.code).sort(
+          (a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b],
+        ),
       });
     }
   }
