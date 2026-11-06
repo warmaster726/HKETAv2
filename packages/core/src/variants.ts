@@ -50,14 +50,23 @@ export function isSpecialVariant(entry: RouteEntry): boolean {
  * `siblings` is every entry of the same operator, number and direction, which is what makes
  * that collision check possible.
  */
-export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] = []): string {
-  // Citybus publishes no service types; what it does publish is a second stop list for a
-  // number, which the build turns into a second row. Calling it a "special trip" would claim
-  // a reason the data does not give — all that is known is that the stops differ, so that is
-  // what the label says, and the build names the stop that differs when it can. Two patterns
-  // of one number that call at the *same* termini differ only in the middle, so "Alternate
-  // route" twice over would leave a rider with two identical pills and no way to tell which
-  // one passes their stop: the number stays as a fallback.
+/** A variant's identity, before it is put into words. */
+export type VariantKind =
+  | { kind: "standard" }
+  | { kind: "alternate"; n?: number }
+  | { kind: "special"; n?: number };
+
+/**
+ * Which kind of variant an entry is, and whether it needs its number to stay distinguishable.
+ *
+ * Separated from the wording because the wording is now said in more than one language: the
+ * app translates these three cases rather than parsing `variantLabel`'s English back out. The
+ * classification — and its collision rule — lives here once, so both languages agree.
+ */
+export function variantKind(
+  entry: RouteEntry,
+  siblings: readonly RouteEntry[] = [],
+): VariantKind {
   if (entry.variant !== undefined) {
     const alternates = siblings.filter(
       (r) =>
@@ -66,15 +75,13 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
         r.direction === entry.direction &&
         r.variant !== undefined,
     );
-    // Two patterns of one number can differ in ways a pill cannot hold — 6 outbound runs
-    // Central to Stanley either way, and its two alternates diverge on both sides of the
-    // island. Numbering them keeps the switcher usable; `description` says what the number
-    // means, and the line screen prints it once the pattern is chosen.
-    return alternates.length > 1 ? `Alternate ${entry.variant}` : "Alternate route";
+    return alternates.length > 1
+      ? { kind: "alternate", n: entry.variant }
+      : { kind: "alternate" };
   }
 
   const type = entry.serviceType ?? 1;
-  if (type === 1) return "Standard";
+  if (type === 1) return { kind: "standard" };
 
   const dest = entry.destination?.en ?? "";
   const sameLine = siblings.filter(
@@ -94,7 +101,37 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
           (r) => (r.serviceType ?? 1) !== type && (r.destination?.en ?? "") === dest,
         );
 
-  return clash ? `Special trip ${type}` : "Special trip";
+  return clash ? { kind: "special", n: type } : { kind: "special" };
+}
+
+/**
+ * What to call this variant, in words a rider can act on.
+ *
+ * "Special" and "Special 3" told nobody anything, and on a phone they were the only content
+ * of a violet pill. "Special trip" is the plain wording. The destination is *not* repeated
+ * in the label: a variant's row already ends at the variant's own terminus ("Kai Tak Cruise
+ * Terminal"), so a tag reading "To Kai Tak Cruise Terminal" beside it is noise.
+ *
+ * Where the operator publishes two variants that end at the same place, both keep their
+ * `service_type` number so a picker never offers two identical pills.
+ *
+ * `siblings` is every entry of the same operator, number and direction, which is what makes
+ * that collision check possible.
+ */
+export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] = []): string {
+  // Citybus publishes no service types; what it does publish is a second stop list for a
+  // number, which the build turns into a second row. Calling it a "special trip" would claim
+  // a reason the data does not give — all that is known is that the stops differ, so that is
+  // what the label says, and the build names the stop that differs when it can. Two patterns
+  // of one number that call at the *same* termini differ only in the middle, so "Alternate
+  // route" twice over would leave a rider with two identical pills and no way to tell which
+  // one passes their stop: the number stays as a fallback.
+  const kind = variantKind(entry, siblings);
+  if (kind.kind === "alternate") {
+    return kind.n !== undefined ? `Alternate ${kind.n}` : "Alternate route";
+  }
+  if (kind.kind === "standard") return "Standard";
+  return kind.n !== undefined ? `Special trip ${kind.n}` : "Special trip";
 }
 
 /**
