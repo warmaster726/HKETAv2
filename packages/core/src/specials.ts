@@ -18,7 +18,6 @@ import {
   sameDepartures as ruleSameDepartures,
   specialDepartures as ruleSpecialDepartures,
   specialWords as ruleSpecialWords,
-  specialVerdict,
   SAME_BUS_WINDOW_MS,
 } from "@hkbus/domain";
 import type { LocalizedNames } from "./types.js";
@@ -88,26 +87,6 @@ export function specialDepartures<T extends Remarked & { etaIso: string | null }
   arrivals: readonly T[],
 ): T[] {
   return ruleSpecialDepartures(arrivals as never) as unknown as T[];
-}
-
-/**
- * Is this catalogue row a special pattern?
- *
- * The same verdict the stop screen and the saved board use, asked of a route row rather than of
- * a departure: KMB's `service_type`, Citybus's numbered pattern, and — when a kerb is given —
- * a pattern only that kerb calls at. `kerbAlternate` is what lets a saved line say "this is the
- * alternate" before any bus has been predicted for it.
- */
-export function patternIsSpecial(
-  row: { operator: string; variant?: number | null; serviceType?: number | null },
-  options: { kerbAlternate?: boolean } = {},
-): boolean {
-  return specialVerdict({
-    kind: row.operator === "CTB" ? "ctb" : row.operator === "GMB" ? "gmb" : "kmb",
-    serviceType: row.serviceType,
-    variant: row.variant,
-    kerbAlternate: options.kerbAlternate,
-  }).special;
 }
 
 /**

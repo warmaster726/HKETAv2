@@ -5,6 +5,7 @@ import {
   patternNote,
   stopKind,
   stopNameBase,
+  type GmbRegion,
   type RouteEntry,
   type RouteSearchHit,
   type StopCluster,
@@ -19,12 +20,13 @@ import {
   distanceLabel,
   entryCode,
   duplicatedNames,
+  MarkPills,
   OperatorBadge,
   operatorNames,
+  regionName,
   RouteBadge,
-  SpecialTag,
-  variantName,
 } from "../ui.js";
+import { entryMarks } from "../lineLabels.js";
 
 /**
  * One search field for two kinds of answer.
@@ -47,6 +49,7 @@ export function SearchBox({
   onSelectStop,
   onRetry,
   onClearCache,
+  regionOf,
 }: {
   query: string;
   onQueryChange: (next: string) => void;
@@ -61,6 +64,12 @@ export function SearchBox({
   onSelectStop: (cluster: StopCluster) => void;
   onRetry: () => void;
   onClearCache: () => void;
+  /**
+   * The published region of a minibus route, when the catalogue knows it. A search result is
+   * the one list where all three operators sit together, so "Minibus" alone left a rider
+   * unable to tell which of the three "69"s the row was.
+   */
+  regionOf: (entry: RouteEntry) => GmbRegion | null;
 }) {
   const t = useT();
   const hasQuery = query.trim().length > 0;
@@ -263,6 +272,7 @@ export function SearchBox({
                   key={entryKey(hit.entry)}
                   entry={hit.entry}
                   siblings={codeMatches.map((m) => m.entry)}
+                  regionOf={regionOf}
                   active={current === i}
                   index={i}
                   onHover={() => setActive(i)}
@@ -310,6 +320,7 @@ export function SearchBox({
                     key={`name:${entryKey(hit.entry)}`}
                     entry={hit.entry}
                     siblings={nameMatches.map((m) => m.entry)}
+                    regionOf={regionOf}
                     active={current === index}
                     index={index}
                     onHover={() => setActive(index)}
@@ -340,6 +351,7 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 function RouteRow({
   entry,
   siblings,
+  regionOf,
   active,
   index,
   onHover,
@@ -348,6 +360,7 @@ function RouteRow({
   entry: RouteEntry;
   /** Every entry of this number in the list, so a variant can name what it changes. */
   siblings: RouteEntry[];
+  regionOf: (entry: RouteEntry) => GmbRegion | null;
   active: boolean;
   index: number;
   onHover: () => void;
@@ -384,7 +397,7 @@ function RouteRow({
         <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
           {entry.operator === "GMB"
             ? [
-                t("search.minibus"),
+                regionName(regionOf(entry), lang) ?? t("search.minibus"),
                 // Every minibus entry says which service it is: the operator's own word for a
                 // variant ("Busy Hour"), or "Normal" — 54's busy-hour and night services end
                 // at the same place as its ordinary one, so silence cannot mean "normal".
@@ -422,7 +435,7 @@ function RouteRow({
           {isSpecialVariant(entry) &&
             !(entry.description && pickName(entry.description, lang)) && (
               <span className="ml-1.5 inline-block align-middle">
-                <SpecialTag text={variantName(entry, siblings, lang)} />
+                <MarkPills marks={entryMarks(entry, siblings, lang)} compact />
               </span>
             )}
         </p>

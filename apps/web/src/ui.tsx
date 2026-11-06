@@ -5,10 +5,13 @@ import {
   poleCodeOf,
   stopNameBase,
   type Arrival,
+  type GmbRegion,
   type Operator,
   type RouteEntry,
+  type ServiceRef,
 } from "@hkbus/core";
 import { remarkKindOf } from "@hkbus/domain";
+import type { LineMark } from "./lineLabels.js";
 import {
   pickName,
   translate,
@@ -173,6 +176,45 @@ export function operatorNames(
   return names.join(" + ");
 }
 
+/**
+ * Who runs one service, as the row should print it.
+ *
+ * A franchised bus is run by a company and that is the whole name. A green minibus is not: the
+ * department publishes it under a region — 港島區專線小巴, 九龍區專線小巴, 新界區專線小巴 — and the
+ * region is part of what distinguishes one "69" from another. "Minibus" alone was the only
+ * operator label in the app that named no place, so a rider could not tell which of the routes
+ * with that number was at their pole.
+ */
+export function operatorName(service: ServiceRef, short = false, lang: Lang = "en"): string {
+  if (service.kind === "gmb") {
+    const region = regionName(service.region, lang);
+    if (region) return region;
+  }
+  return operatorNames([service.operator], short, lang);
+}
+
+/**
+ * The department's name for a minibus region — 港島區專線小巴 / 九龍區專線小巴 / 新界區專線小巴 —
+ * or null when the catalogue could not place the route.
+ *
+ * The region is not decoration: three regions publish a route "69", and the name is the only
+ * thing on a row that says which of them is at this pole.
+ */
+export function regionName(region: GmbRegion | null | undefined, lang: Lang = "en"): string | null {
+  return region ? translate(lang, `region.${region}` as const) : null;
+}
+
+/** The same name for a line's operators, one of which may be the minibus. */
+export function lineOperatorName(
+  operators: readonly Operator[],
+  service: ServiceRef | null,
+  short = false,
+  lang: Lang = "en",
+): string {
+  if (service && service.kind === "gmb") return operatorName(service, short, lang);
+  return operatorNames(operators, short, lang);
+}
+
 /** Marks a departure that does not run the plain all-day pattern. */
 export { isSpecialDeparture } from "@hkbus/core";
 
@@ -207,106 +249,58 @@ export function englishOrdinal(n: number): string {
   }
 }
 
-export function SpecialTag({
-  text,
-  maxWidth = "max-w-[9rem]",
-}: {
-  text?: string | null;
-  /** How wide the pill may get before it truncates. A caption column is narrower than a row. */
-  maxWidth?: string;
-}) {
+/**
+ * One violet (or grey) label, naming its attribute.
+ *
+ * `◆ 走線 · 中環交易廣場開出` — the diamond and the colour say "not the ordinary bus", the first
+ * word says *which* attribute is the exception, and the rest is the operator's own words. A grey
+ * pill is the same shape for an attribute that is merely named (a minibus run called "Overnight
+ * service"), because a name is not a warning.
+ *
+ * It wraps rather than truncates, except where the caller says the space is a caption column: a
+ * label that hides the fact that it is a label is worse than one that takes two lines.
+ */
+export function MarkPill({ mark, compact = false }: { mark: LineMark; compact?: boolean }) {
   const t = useT();
-  return (
-    // `max-w-full` on the pill: an inline-flex box sizes to its content unless the container
-    // says otherwise, and the inner `truncate` can only cut text once the box has a limit.
-    <span className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[10.5px] font-semibold leading-snug text-special">
-      <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5 shrink-0" fill="currentColor">
-        <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
-      </svg>
-      {/* One line: an operator remark can be a sentence, and a three-line pill is not a tag. */}
-      <span className={`${maxWidth} truncate`}>{text || t("special.trip")}</span>
-    </span>
-  );
-}
-
-/**
- * The violet label of one departure: the operator's own words, on the row they belong to.
- *
- * It used to be a sparkle beside the clock, with the sentence printed in full somewhere else —
- * above the departure list on a stop, never at all on the saved-lines board. Neither is what a
- * rider needs. The words are the whole point of the label: "school days only" is a fact about
- * *this* bus, and a mark that means "see above" makes the reader go and find it.
- *
- * So the words ride on the departure row itself, in one pill that wraps instead of truncating
- * and never takes a line of its own. `min-w-0` is what lets it wrap inside the row's flex line;
- * without it the text widens the row until the clock is pushed off the panel.
- */
-export function SpecialWords({ text }: { text?: string | null }) {
-  const t = useT();
-  return (
-    <span className="inline-flex max-w-full min-w-0 items-start gap-1 rounded-md bg-special-soft px-1.5 py-0.5 text-[11px] font-semibold leading-snug text-special">
-      <svg
-        viewBox="0 0 12 12"
-        aria-hidden="true"
-        className="mt-[3px] h-2.5 w-2.5 shrink-0"
-        fill="currentColor"
-      >
-        <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
-      </svg>
-      <span className="min-w-0 break-words">{text || t("special.trip")}</span>
-    </span>
-  );
-}
-
-/**
- * The violet labels of a line, as a row of messages.
- *
- * A collapsed row has one pill and about a hundred pixels to spend on it, so an operator
- * remark arrives cut — "Special trip", "This route only operates on Mon…". Opening the row is
- * where the whole sentence has to be readable, and a row of separate messages says it better
- * than one run-on violet paragraph: two remarks are two things, and the boundary between
- * them should not be a middot.
- *
- * Each message wraps rather than truncates. That is the whole point of the panel.
- */
-export function RemarkMessages({ labels }: { labels: readonly string[] }) {
-  if (labels.length === 0) return null;
-  return (
-    <ul className="flex flex-wrap items-start gap-1.5">
-      {labels.map((label, i) => (
-        <li
-          key={`${i}:${label}`}
-          className="flex max-w-full items-start gap-1 rounded-md bg-special-soft px-1.5 py-1 text-[11px] font-semibold leading-snug text-special"
-        >
-          <svg
-            viewBox="0 0 12 12"
-            aria-hidden="true"
-            className="mt-[3px] h-2.5 w-2.5 shrink-0"
-            fill="currentColor"
-          >
-            <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
-          </svg>
-          <span className="min-w-0 break-words">{label}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/**
- * The operator's own name for a service variant ("Busy Hour", "Special Service").
- *
- * Deliberately quiet: it is not a warning and not a departure remark, it is the difference
- * between two rows that would otherwise read identically — 54 runs Central to Queen Mary
- * Hospital as a normal service, a busy-hour service and a night service.
- */
-export function VariantTag({ text, maxWidth = "max-w-full" }: { text: string; maxWidth?: string }) {
   return (
     <span
-      className={`inline-flex ${maxWidth} shrink-0 items-center rounded-md bg-sunken px-1.5 py-0.5 align-middle text-[10px] font-semibold text-muted`}
+      className={`inline-flex max-w-full min-w-0 items-start gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold leading-snug ${
+        mark.special ? "bg-special-soft text-special" : "bg-sunken text-muted"
+      }`}
     >
-      {/* One line, always: a tag that wraps to three lines is not a label any more. */}
-      <span className="truncate">{text}</span>
+      {mark.special && (
+        <svg
+          viewBox="0 0 12 12"
+          aria-hidden="true"
+          className="mt-[3px] h-2.5 w-2.5 shrink-0"
+          fill="currentColor"
+        >
+          <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
+        </svg>
+      )}
+      <span className={compact ? "min-w-0 truncate" : "min-w-0 break-words"}>
+        <span className="font-medium opacity-70">{t(`mark.${mark.reason}` as const)}</span>
+        {" · "}
+        {mark.text}
+      </span>
+    </span>
+  );
+}
+
+/** The marks of one departure, or of a row that has no departure to carry them. */
+export function MarkPills({
+  marks,
+  compact = false,
+}: {
+  marks: readonly LineMark[];
+  compact?: boolean;
+}) {
+  if (marks.length === 0) return null;
+  return (
+    <span className="flex flex-wrap items-start gap-1">
+      {marks.map((mark) => (
+        <MarkPill key={`${mark.reason}:${mark.text}`} mark={mark} compact={compact} />
+      ))}
     </span>
   );
 }

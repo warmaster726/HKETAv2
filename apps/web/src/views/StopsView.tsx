@@ -9,20 +9,19 @@ import {
   etaDisplay,
   LiveSignal,
   money,
-  operatorNames,
   runnerOf,
   OperatorBadge,
   RouteBadge,
   routeLabel,
-  SpecialTag,
-  SpecialWords,
+  MarkPills,
+  lineOperatorName,
   clusterTitle,
   duplicatedNames,
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
 import { onePerTime } from "@hkbus/domain";
-import { departureViolet, type PatternMark } from "../lineLabels.js";
+import { unclaimedMarks, type LineMark, type LineMarks } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
 
 export interface PinRow {
@@ -30,11 +29,11 @@ export interface PinRow {
   line: LineGroup | null;
   stopName: string;
   /**
-   * Why this saved line is not the ordinary one — KMB's service type or Citybus's pattern —
-   * decided by the same rule the stop screen uses. Computed from the pin rather than the
-   * arrivals, so a special with nothing predicted yet is marked too.
+   * Every violet label this saved line carries, one list per departure plus the row's own —
+   * decided by the same rule the stop screen uses, and built from the pin as well as the
+   * arrivals so a special with nothing predicted yet is marked too.
    */
-  pattern: PatternMark;
+  marks: LineMarks;
   /**
    * What boarding this saved line at this kerb costs, and which question the number answers —
    * a section fare for a franchised bus, the route's own price for a minibus. Null while the
@@ -334,14 +333,15 @@ export function StopsView({
             {board.rows.map((row, index) => {
               const { pinId, line, stopName, fare, loading: pinLoading } = row;
               /*
-               * The violet of one bus, not of the number.
+               * The labels of one bus, not of the number.
                *
                * A remark belongs to the departure that carries it — the 07:40 school-day trip is
                * not the 08:10 — so the board reads the marks off the arrivals it is about to
                * show, and a saved line with nothing marked looks exactly like the ordinary
                * service it is.
                */
-              const violets = line ? departureViolet(line.arrivals, lang) : [];
+              const marks = row.marks;
+              const arrivals = line?.arrivals ?? [];
               /*
                * One row per bus, not one row per listing.
                *
@@ -351,18 +351,18 @@ export function StopsView({
                * the rule now lives once, in `onePerTime`.
                */
               const departures = line ? onePerTime(line.arrivals) : [];
-              /* Each surviving row keeps its own remark: the marks were read per arrival. */
-              const violetOf = new Map(
-                line ? line.arrivals.map((arrival, i) => [arrival, violets[i]] as const) : [],
-              );
-              /*
-               * The saved row's violet, from both sources and in that order: the next bus's own
-               * remark ("Departs from Exchange Square") when it carries one, otherwise the
-               * pattern's name — KMB's service type has none, so the tag falls back to
-               * 「特別班次」/"Special trip", and a Citybus alternate says which alternate.
+              /* Each surviving bus keeps its own labels: the marks were read per arrival. */
+              const marksOf = (arrival: (typeof arrivals)[number]): LineMark[] => {
+                const index = arrivals.indexOf(arrival);
+                return index >= 0 ? (marks.departures[index] ?? []) : [];
+              };
+              /**
+               * The marks of the line no bus can carry: its own service, a pattern the kerb does
+               * not identify. On the saved board these describe the row itself, so they are
+               * printed beside the next bus's own labels — and alone when nothing is predicted.
                */
-              const patternViolet =
-                row.pattern.special || (violets[0]?.special ?? false) || Boolean(violets[0]?.text);
+              const rowMarks = unclaimedMarks(marks);
+              const nextMarks = departures[0] ? [...marksOf(departures[0]), ...rowMarks] : rowMarks;
               const display = etaDisplay(departures[0] ?? null, now, lang);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -471,17 +471,6 @@ export function StopsView({
                           <div className="min-w-0 flex-1">
                             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                               <span className="min-w-0 truncate">{destination}</span>
-                              {/*
-                                The next bus's own remark, and only that: this row is counting
-                                down to one departure, so the label describes that one. A line
-                                whose next bus is ordinary shows no pill at all.
-                              */}
-                              {!open && patternViolet && (
-                                <SpecialTag
-                                  text={violets[0]?.text ?? row.pattern.label}
-                                  maxWidth="max-w-full"
-                                />
-                              )}
                               {line && line.operators.length > 1 && departures[0] && (
                                 <OperatorBadge operator={runnerOf(departures[0])} compact />
                               )}
@@ -490,6 +479,13 @@ export function StopsView({
                               <FareLabel fare={fare} />
                               <span className="min-w-0 truncate">{displayName(stopName)}</span>
                             </p>
+                            {/* The label of the bus this row counts down to, on the row itself:
+                                it is that bus's attribute, not a heading for the saved line. */}
+                            {!pinLoading && !open && !board.arranging && nextMarks.length > 0 && (
+                              <div className="mt-1">
+                                <MarkPills marks={nextMarks} />
+                              </div>
+                            )}
                           </div>
                           <span className="shrink-0 text-right">
                             <span
@@ -541,7 +537,7 @@ export function StopsView({
                       </p>
                       <p className="mt-1 text-[12px] leading-snug text-faint break-words">
                         {line
-                          ? `${operatorNames(line.operators, line.operators.length === 1, lang)} · `
+                          ? `${lineOperatorName(line.operators, line.service, line.operators.length === 1, lang)} · `
                           : null}
                         {fare !== null ? (
                           <span className="num font-medium text-muted">
@@ -556,15 +552,13 @@ export function StopsView({
                       </p>
 
                       {/*
-                        The whole reason this saved line is the special one, in the operator's
-                        own sentence — "Sundays & public holidays, not via Chater Road". The
-                        collapsed row can only carry a tag; opened, there is room to say it.
+                        What is true of the saved line rather than of one bus — its own service,
+                        a pattern the kerb does not identify. A line with nothing predicted says
+                        it here, where there is no departure to carry it.
                       */}
-                      {row.pattern.notes.length > 0 && (
-                        <div className="mt-2 space-y-1">
-                          {row.pattern.notes.map((note) => (
-                            <SpecialWords key={note} text={note} />
-                          ))}
+                      {rowMarks.length > 0 && (
+                        <div className="mt-2">
+                          <MarkPills marks={rowMarks} />
                         </div>
                       )}
 
@@ -573,19 +567,17 @@ export function StopsView({
                           {departures.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
                             const when = etaDisplay(arrival, now, lang);
                             const whenTone = toneClasses(when.tone);
-                            const violet = violetOf.get(arrival);
-                            // The words themselves: a sparkle beside the clock would leave the
-                            // one thing the remark is for — "school days only" — unreadable.
-                            const words = violet
-                              ? violet.text ?? (violet.special ? t("special.trip") : null)
-                              : null;
+                            // The labels themselves, each naming its attribute: a sparkle beside
+                            // the clock would leave the one thing the remark is for — "school
+                            // days only" — unreadable.
+                            const busMarks = marksOf(arrival);
                             return (
                               <li
                                 key={`${arrival.etaIso ?? "none"}-${i}`}
                                 className="flex items-baseline justify-between gap-3 text-[13px]"
                               >
                                 <span className="flex min-w-0 items-baseline gap-1.5">
-                                  <span className="num shrink-0 text-faint">
+                                  <span className="num shrink-0 whitespace-nowrap text-faint">
                                     {i === 0 ? t("eta.next") : i === 1 ? t("eta.then") : ""}
                                   </span>
                                   <span className={`num shrink-0 font-semibold ${whenTone.text}`}>
@@ -597,7 +589,7 @@ export function StopsView({
                                     where the sentence the collapsed row had to cut off becomes
                                     readable, and it does not need a line of its own to do it.
                                   */}
-                                  {words && <SpecialWords text={words} />}
+                                  <MarkPills marks={busMarks} />
                                 </span>
                                 {when.secondary && (
                                   <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>

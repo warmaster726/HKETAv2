@@ -79,7 +79,6 @@ export const MESSAGES = {
   "eta.then": { en: "Then", tc: "再下一班" },
   "eta.live": { en: "live prediction", tc: "實時預測" },
   "eta.scheduled": { en: "scheduled timetable time", tc: "時間表預定時間" },
-  "eta.lastSeen": { en: "last seen {time}", tc: "最後於 {time} 見到" },
   "eta.ordinal": { en: "{ordinal} departure", tc: "第 {ordinal} 班" },
 
   /* ------------------------------------------------------------------- fare -- */
@@ -87,8 +86,6 @@ export const MESSAGES = {
   "fare.full": { en: "Full fare", tc: "全程收費" },
   "fare.noBoarding": { en: "No fare when boarding here", tc: "此站不設上車" },
   "fare.noPublished": { en: "No published fare for this stop", tc: "此站沒有公布收費" },
-  "fare.header": { en: "Full fare {full}", tc: "全程 {full}" },
-  "fare.headerFrom": { en: "Full fare {full} · from {from}", tc: "全程 {full} · 由 {from}" },
 
   /* ------------------------------------------------------------- saved lines -- */
   "saved.title": { en: "Saved lines", tc: "已儲存路線" },
@@ -131,10 +128,6 @@ export const MESSAGES = {
     tc: "定位需要安全（https）連線 — 現以預設車站為中心。",
   },
   "location.keepDefault": { en: "Keep the default stop and browse from there", tc: "以預設車站繼續瀏覽" },
-  "location.denied": {
-    en: "Location is off for this site. The board is centred on the default stop.",
-    tc: "此網站已停用定位。現以預設車站為中心。",
-  },
   "location.noService": {
     en: "This browser has no location service, so the board is centred on the default stop.",
     tc: "此瀏覽器沒有定位服務，現以預設車站為中心。",
@@ -156,8 +149,6 @@ export const MESSAGES = {
   "location.finding": { en: "Finding your location", tc: "正在定位" },
   "location.asking": { en: "Asking your device…", tc: "正在向裝置查詢…" },
   "location.following": { en: "Following", tc: "定位中" },
-  "location.waiting": { en: "Finding you…", tc: "正在定位…" },
-  "location.retry": { en: "Try again", tc: "再試一次" },
 
   /* ------------------------------------------------------------------ stops -- */
   "stop.back": { en: "Stops", tc: "車站" },
@@ -194,7 +185,6 @@ export const MESSAGES = {
     en: "No special departure for this line right now.",
     tc: "此路線暫時沒有特別班次。",
   },
-  "stop.normalRun": { en: "Normal", tc: "正常" },
   "stop.more": { en: "+{n} more later", tc: "其後還有 {n} 班" },
   "stop.boardingHere": { en: " · {fare} boarding here", tc: " · 此站上車 {fare}" },
   "stop.then": { en: " · then ", tc: " · 之後 " },
@@ -207,8 +197,6 @@ export const MESSAGES = {
   "route.outbound": { en: "Outbound", tc: "去程" },
   "route.inbound": { en: "Inbound", tc: "回程" },
   "route.circular": { en: "Circular", tc: "循環線" },
-  "route.runningNone": { en: "Running now: nothing answers for this route.", tc: "現正行駛：此路線暫無回應。" },
-  "route.runningStandard": { en: "Running now: the standard service.", tc: "現正行駛：正常班次。" },
   "route.runningStandardOnly": {
     en: "Running now: the standard service only — no special bus is out.",
     tc: "現正行駛：只有正常班次 — 沒有特別班次在行駛。",
@@ -270,10 +258,6 @@ export const MESSAGES = {
    * Both are the same statement — this pattern calls here — and the app does not word them
    * differently just because one kerb can also name the individual bus.
    */
-  "route.pattern": { en: "This pattern: {text}", tc: "此走線：{text}" },
-  "route.fromHere": { en: "From here", tc: "由此站起" },
-  "route.jumpToDeparture": { en: "Jump to the departure you tapped", tc: "跳至你點按的班次" },
-  "route.noStops": { en: "This direction has no published stop list.", tc: "此方向沒有公布車站列表。" },
   "route.variant.alternate": { en: "Alternate route", tc: "替代走線" },
   "route.variant.alternateN": { en: "Alternate {n}", tc: "替代走線 {n}" },
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
@@ -302,21 +286,9 @@ export const MESSAGES = {
   "search.minibus": { en: "Minibus", tc: "小巴" },
   "search.normal": { en: "Normal", tc: "正常" },
   "search.from": { en: "from {origin}", tc: "由 {origin} 開出" },
-  "search.hint": {
-    en: "Type a stop name or a route number.",
-    tc: "輸入車站名稱或路線號碼。",
-  },
-  "search.loading": { en: "Loading the directory…", tc: "正在載入目錄…" },
 
   /* ----------------------------------------------------------------- errors -- */
-  "error.title": { en: "Could not load the stop directory", tc: "無法載入車站目錄" },
   "error.offline": { en: "You appear to be offline.", tc: "似乎沒有網絡連線。" },
-  "error.notFound": { en: "The stop directory is missing from this build.", tc: "此版本缺少車站目錄。" },
-  "error.cors": {
-    en: "The server refused this origin.",
-    tc: "伺服器拒絕了此來源。",
-  },
-  "error.network": { en: "The request did not complete.", tc: "請求未能完成。" },
   "error.data": { en: "The app could not read its data files.", tc: "應用程式無法讀取其資料檔案。" },
   "error.http": {
     en: "The stop directory returned HTTP {status}.",
@@ -336,8 +308,26 @@ export const MESSAGES = {
   "error.clearCache": { en: "Clear the cache and retry", tc: "清除快取後重試" },
 
   /* --------------------------------------------------------------- specials -- */
-  "special.trip": { en: "Special trip", tc: "特別班次" },
-  "special.departure": { en: "Special departure", tc: "特別班次" },
+  /*
+   * Which attribute a violet label is speaking about.
+   *
+   * The pill says the attribute first and the operator's words second — 「走線 · 中環交易廣場開出」
+   * — because a violet mark on its own leaves the rider guessing: is the *bus* an extra one, is
+   * the *route* different today, or is the operator just telling them something about the
+   * journey? Three attributes, three words, and the same three for every company.
+   */
+  "mark.service": { en: "Service", tc: "班次" },
+  "mark.pattern": { en: "Pattern", tc: "走線" },
+  "mark.departure": { en: "Note", tc: "備註" },
+
+  /*
+   * A green minibus route belongs to one of the three regions the department publishes it
+   * under, and the region is part of the number's name: 新界區專線小巴 69 is not 港島區專線小巴 69.
+   * "Minibus" alone was the one operator label that named no place.
+   */
+  "region.HKI": { en: "HK Island Minibus", tc: "港島區專線小巴" },
+  "region.KLN": { en: "Kowloon Minibus", tc: "九龍區專線小巴" },
+  "region.NT": { en: "NT Minibus", tc: "新界區專線小巴" },
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES;
