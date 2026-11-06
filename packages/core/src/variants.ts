@@ -70,6 +70,8 @@ export function patternNote(pattern: RoutePattern | undefined, lang: Lang = "en"
 /** A variant's identity, before it is put into words. */
 export type VariantKind =
   | { kind: "standard" }
+  /** The number's published stop list: it has runnings, but no ordinary one to be standard. */
+  | { kind: "allStops" }
   | { kind: "alternate"; n?: number }
   | { kind: "special"; n?: number };
 
@@ -84,6 +86,16 @@ export function variantKind(
   entry: RouteEntry,
   siblings: readonly RouteEntry[] = [],
 ): VariantKind {
+  /*
+   * Before anything else: some numbers have no ordinary running to be standard to.
+   *
+   * Citybus publishes 9 as four conditional runnings and a 20-kerb list that is their union;
+   * every one of its rows is a choice, so there is nothing for "Standard" to mean. The build
+   * marks that row `allStops`, and the app says where it stops rather than pretending it is
+   * the normal bus — which, on a Sunday, would send a rider to 鶴咀 to wait for a service that
+   * does not call there.
+   */
+  if (entry.allStops) return { kind: "allStops" };
   if (entry.variant !== undefined) {
     const alternates = siblings.filter(
       (r) =>
@@ -144,6 +156,7 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
   // route" twice over would leave a rider with two identical pills and no way to tell which
   // one passes their stop: the number stays as a fallback.
   const kind = variantKind(entry, siblings);
+  if (kind.kind === "allStops") return "All stops";
   if (kind.kind === "alternate") {
     return kind.n !== undefined ? `Alternate ${kind.n}` : "Alternate route";
   }
