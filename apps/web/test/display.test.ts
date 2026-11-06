@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { distanceLabel, ellipsize, englishOrdinal, sentenceCase } from "../src/ui.js";
+import { distanceLabel, ellipsize, englishOrdinal, plateCompanies, sentenceCase } from "../src/ui.js";
 
 /**
  * The two pure formatters a rider reads on almost every row.
@@ -78,4 +78,27 @@ test("a truncated remark counts characters, not code units", () => {
   assert.equal(ellipsize("Runs on Mondays to Fridays only", 12), "Runs on…");
   assert.equal(ellipsize("Runs on Mondays to Fridays only", 30), "Runs on Mondays to Fridays…");
   assert.equal(ellipsize("FINAL BUS"), "FINAL BUS");
+});
+
+/*
+ * The route plate's bottom line: who runs the number.
+ *
+ * The plate's own colour is one company — the one working the number now — so the fact that a
+ * second company runs it too lives in this line. It has to be stable (the same number must not
+ * paint its segments red-then-blue for one company's row and blue-then-red for the other's) and
+ * it has to be absent when there is nothing to say.
+ */
+test("a joint number's plate line names both companies, in one order", () => {
+  assert.deepEqual(plateCompanies(["KMB", "CTB"]), ["KMB", "CTB"]);
+  assert.deepEqual(plateCompanies(["CTB", "KMB"]), ["KMB", "CTB"], "same order either way round");
+  // LWB is its own company and is drawn before Citybus, but after KMB names nothing of it.
+  assert.deepEqual(plateCompanies(["LWB", "CTB"]), ["LWB", "CTB"]);
+  assert.deepEqual(plateCompanies(["CTB", "LWB", "CTB"]), ["LWB", "CTB"], "no company twice");
+});
+
+test("one company is a plate of one colour, with no line under it", () => {
+  assert.equal(plateCompanies(["KMB"]), null);
+  assert.equal(plateCompanies(["KMB", "KMB"]), null);
+  assert.equal(plateCompanies([]), null);
+  assert.equal(plateCompanies(undefined), null);
 });
