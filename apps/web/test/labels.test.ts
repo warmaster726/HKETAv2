@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { test } from "vitest";
+import type { Arrival, LocalizedNames, ServiceRef, StopAlternate } from "@hkbus/core";
+import type { LineGroup } from "../src/data/lines.js";
+import { departureViolet, feedHighlights } from "../src/lineLabels.js";
+
+/**
+ * The violet, tested where it is decided.
+ *
+ * These are the rules a rider sees as a label: is this row the plain all-day bus or is it not,
+ * and which words say so. They are the ones that were wrong before — a row lost its violet
+ * because its *next* bus was ordinary, and a status line ("the final bus has departed") marked
+ * the ordinary service special — so each case below is written as the sentence it protects.
+ */
+
+const names = (en: string, tc = en): LocalizedNames => ({ en, tc, sc: null });
+
+const kmbService = (serviceType = 1): ServiceRef => ({
+  kind: "kmb",
+  operator: "KMB",
+  route: "104",
+  direction: "O",
+  serviceType,
+});
+
+const ctbService = (): ServiceRef => ({
+  kind: "ctb",
+  operator: "CTB",
+  route: "104",
+  direction: "O",
+});
+
+function arrival(
+  service: ServiceRef,
+  options: {
+    at?: string;
+    remark?: LocalizedNames | null;
+    destination?: LocalizedNames;
+    state?: Arrival["state"];
+  } = {},
+): Arrival {
+  return {
+    service,
+    stop: { operator: service.operator, stopId: "S1" },
+    etaSeq: 1,
+    etaIso: options.at ?? null,
+    destination: options.destination ?? names("Sham Shui Po"),
+    remark: options.remark ?? null,
+    state: options.state ?? "live",
+    seq: 1,
+    dataTimestamp: null,
+  };
+}
+
+function line(service: ServiceRef, arrivals: Arrival[]): LineGroup {
+  return {
+    key: `${service.operator}:${service.route}:${service.direction}`,
+    service,
+    operator: service.operator,
+    stop: { operator: service.operator, stopId: "S1" },
+    destination: names("Sham Shui Po"),
+    description: null,
+    arrivals,
+    state: arrivals[0]?.state ?? "no-signal",
+    operators: [service.operator],
+  };
+}
+
+test("a row is special when any bus on it is, not only the next one", () => {
+  // 07:40 is the ordinary bus, 08:10 is the school-day trip. The row must not look ordinary
+  // just because the bus arriving first is.
+  const special = arrival(kmbService(2), {
+    at: "2026-11-06T08:10:00+08:00",
+    remark: names("Special departure"),
+  });
+  const ordinary = arrival(kmbService(1), { at: "2026-11-06T07:40:00+08:00" });
+  const highlights = feedHighlights(line(kmbService(1), [ordinary, special]), ordinary, null);
+
+  assert.equal(highlights.special, true);
+  assert.equal(highlights.pill, "Special departure");
+});
+
+test("the operator's own words are the label, not ours", () => {
+  const special = arrival(kmbService(2), {
+    at: "2026-11-06T08:10:00+08:00",
+    remark: names("ROUTE 104 VIA WATERLOO ROAD"),
+    destination: names("Hung Hom Station"),
+  });
+  const highlights = feedHighlights(line(kmbService(2), [special]), special, null);
+  // A shouted remark is de-shouted, and nothing else about it is rewritten: the build may fix
+  // the casing of the operator's sentence, never the sentence.
+  assert.equal(highlights.pill, "Route 104 via waterloo road");
+});
+
+test("a status remark is never violet", () => {
+  // "The final bus has departed from this stop" is the feed saying nothing more is coming —
+  // a statement about the ordinary service, which must not be marked as a special one.
+  const last = arrival(kmbService(1), {
+    at: "2026-11-06T23:50:00+08:00",
+    remark: names("The final bus has departed from this stop"),
+  });
+  const highlights = feedHighlights(line(kmbService(1), [last]), last, null);
+  assert.equal(highlights.special, false);
+  assert.equal(highlights.pill, null);
+  // And nothing is printed beside the row either — a violet-free row with a violet sentence
+  // on it is the same mistake with the colour moved one element to the right.
+  assert.equal(highlights.remark, null);
+});
+
+test("a service type that is not the all-day one is special even with no prediction", () => {
+  // A line listed at the kerb with nothing reported yet: there is no departure to ask, and the
+  // row still knows what it is. No words are invented for it.
+  const highlights = feedHighlights(line(kmbService(2), []), null, null);
+  assert.equal(highlights.special, true);
+  assert.equal(highlights.pill, null);
+});
+
+test("a Citybus pattern the kerb names is violet, whatever its destination says", () => {
+  // Citybus reports one destination per direction, so the destination is never evidence that a
+  // row is the ordinary one. The kerb is.
+  const alternate: StopAlternate = {
+    entry: {
+      operator: "CTB",
+      code: "104",
+      direction: "O",
+      origin: names("Kennedy Town"),
+      destination: names("Sham Shui Po"),
+      variant: 1,
+      description: names("Sundays & public holidays, not via Chater Road"),
+    },
+    siblings: [
+      {
+        operator: "CTB",
+        code: "104",
+        direction: "O",
+        origin: names("Kennedy Town"),
+        destination: names("Sham Shui Po"),
+      },
+      {
+        operator: "CTB",
+        code: "104",
+        direction: "O",
+        origin: names("Kennedy Town"),
+        destination: names("Sham Shui Po"),
+        variant: 1,
+      },
+    ],
+  };
+  const bus = arrival(ctbService(), { at: "2026-11-06T09:00:00+08:00" });
+  const highlights = feedHighlights(line(ctbService(), [bus]), bus, alternate);
+
+  assert.equal(highlights.special, true);
+  // One alternate of one number needs no number: "Alternate route", not "Alternate 1".
+  assert.equal(highlights.pill, "Alternate route");
+  assert.deepEqual(highlights.notes, [
+    "This pattern: Sundays & public holidays, not via Chater Road",
+  ]);
+});
+
+test("a remark belongs to the bus that carries it", () => {
+  const school = arrival(kmbService(2), {
+    at: "2026-11-06T07:40:00+08:00",
+    remark: names("Runs on Mondays to Fridays only"),
+  });
+  const plain = arrival(kmbService(1), { at: "2026-11-06T08:10:00+08:00" });
+  const violets = departureViolet([school, plain]);
+
+  assert.equal(violets[0]?.special, true);
+  assert.equal(violets[1]?.special, false);
+  // A schedule note still marks the bus — a rider on Sunday needs to know it does not run —
+  // but it is the bus's remark, not a label for the whole row.
+  assert.equal(violets[0]?.text, "Runs on Mondays to Fridays only");
+  assert.equal(violets[1]?.text, null);
+});
+
+test("a status remark prints nothing at all", () => {
+  const gone = arrival(kmbService(1), {
+    at: "2026-11-06T23:50:00+08:00",
+    remark: names("The final bus has departed from this stop"),
+  });
+  const [violet] = departureViolet([gone]);
+  assert.equal(violet?.special, false);
+  assert.equal(violet?.text, null);
+});
