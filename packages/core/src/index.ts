@@ -110,6 +110,7 @@ export {
   isJointRoute,
   jointGroups,
   jointOperatorsForRoute,
+  jointOperatorsOf,
   normalizeTerminus,
   operatedByRemark,
   orderedOperators,
