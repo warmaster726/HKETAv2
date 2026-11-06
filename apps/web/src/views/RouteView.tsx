@@ -14,6 +14,7 @@ import {
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
+import { isCircularRoute } from "@hkbus/domain";
 import { BackBar, Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
 import { useLanguage, useT } from "../i18n.js";
 import {
@@ -157,6 +158,20 @@ export function RouteView({
   });
   const rows = data?.rows ?? [];
   const published = data?.published ?? 0;
+
+  /*
+   * Is this line a loop?
+   *
+   * Asked of the published route, not of a list: the two ends naming the same place, or the
+   * stop list coming back to the stop it started at (Citybus 12A, whose ends name different
+   * places and whose sixteenth stop is its first). Until the list arrives the catalogue decides,
+   * so the switch never appears for a loop and then disappears.
+   */
+  const circular = isCircularRoute({
+    origin: entry.origin,
+    destination: entry.destination,
+    stops: rows.map((row) => `${row.stop.operator}:${row.stop.stopId}`),
+  });
 
   // What boarding costs, stop by stop. One table per (operator, number, direction); the
   // stops not listed in it cost the full fare, which is why most rows repeat one number.
@@ -397,27 +412,40 @@ export function RouteView({
             </div>
           )}
           {/*
-            Two switches, both always present on the line view: which way the bus runs, and
-            which service variant it is. Operators that split a number by service_type get
-            the second one; every operator gets the first.
+            Two switches on the line view: which way the bus runs, and which service variant
+            it is. Operators that split a number by service_type get the second one.
+
+            A loop gets no direction switch at all. There is nothing to switch to — its second
+            bound does not exist — so the pill reading "Inbound" on Citybus 12A is a button that
+            either sits disabled or leads to an empty screen. The chip says what the route is
+            instead, which is the answer the rider wanted when they reached for the switch.
           */}
           <div className="mt-2 space-y-2">
-            <ToggleGroup label={t("route.direction")}>
-              <TogglePill
-                active={entry.direction === "O"}
-                disabled={!directions.O}
-                onClick={() => directions.O && onSwitchDirection(directions.O)}
-              >
-                {t("route.outbound")}
-              </TogglePill>
-              <TogglePill
-                active={entry.direction === "I"}
-                disabled={!directions.I}
-                onClick={() => directions.I && onSwitchDirection(directions.I)}
-              >
-                {t("route.inbound")}
-              </TogglePill>
-            </ToggleGroup>
+            {circular ? (
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] text-muted">{t("route.direction")}</span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
+                  {t("route.circular")}
+                </span>
+              </div>
+            ) : (
+              <ToggleGroup label={t("route.direction")}>
+                <TogglePill
+                  active={entry.direction === "O"}
+                  disabled={!directions.O}
+                  onClick={() => directions.O && onSwitchDirection(directions.O)}
+                >
+                  {t("route.outbound")}
+                </TogglePill>
+                <TogglePill
+                  active={entry.direction === "I"}
+                  disabled={!directions.I}
+                  onClick={() => directions.I && onSwitchDirection(directions.I)}
+                >
+                  {t("route.inbound")}
+                </TogglePill>
+              </ToggleGroup>
+            )}
 
             {variants.length > 1 && (
               <ToggleGroup label={t("stop.variant")}>

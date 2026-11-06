@@ -127,7 +127,7 @@ export function feedHighlights(
   return {
     special: special || alternate !== null,
     pill: special ? specialText : alternateLabel,
-    remark: special ? null : sentenceCase(remarkTag(first, lang)),
+    remark: special ? null : sentenceCase(remarkTag(first, lang)) || null,
     notes: alternateNote ? [alternateNote] : [],
   };
 }

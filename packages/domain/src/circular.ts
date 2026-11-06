@@ -57,9 +57,20 @@ export function isCircularRoute(input: {
   origin?: Names | null;
   destination?: Names | null;
   remark?: string | null;
+  /**
+   * The stop list as the operator publishes it, in order.
+   *
+   * Citybus 12A is the case this exists for: its ordinary journey is titled "Admiralty (Tamar
+   * Street) → MacDonnell Road", so the two ends name different places, and it is still a loop —
+   * the sixteenth stop is the first one again. The list says so where the names do not.
+   */
+  stops?: readonly string[];
 }): boolean {
   if (input.remark && /循環|circular|loop/i.test(input.remark)) return true;
-  return samePlace(input.origin ?? null, input.destination ?? null);
+  if (samePlace(input.origin ?? null, input.destination ?? null)) return true;
+  const stops = input.stops ?? [];
+  // Two stops are never a loop: a return trip ends where it started only when it went away.
+  return stops.length > 2 && stops[0] === stops[stops.length - 1];
 }
 
 /**
