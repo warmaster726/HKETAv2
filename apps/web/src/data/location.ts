@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { shouldRecentre } from "@hkbus/core";
+import { acceptedFix } from "@hkbus/core";
 
 /** Where the board is centred: a GPS fix, a remembered one, or the built-in fallback. */
 export type LocationSource = "gps" | "cached" | "default";
@@ -132,14 +132,18 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
         const lng = pos.coords.longitude;
         const accuracyM = pos.coords.accuracy ?? 0;
         const next = { lat, lng, accuracyM };
-        // A fix that says nothing new (the phone on the table, reporting jitter) is not worth
-        // re-clustering the directory for. See `shouldRecentre`.
-        const news = shouldRecentre(lastAccepted.current, next, MOVE_EPSILON_M);
-        lastAccepted.current = next;
-        if (!news) {
+        /*
+         * A fix that says nothing new (the phone on the table, reporting jitter) is not worth
+         * re-clustering the directory for — and it must not become the new baseline either, or
+         * a rider moving a few metres per report would never cross the threshold and the board
+         * would quietly stop following them. `acceptedFix` answers both halves at once.
+         */
+        const accepted = acceptedFix(lastAccepted.current, next, MOVE_EPSILON_M);
+        if (!accepted) {
           setStatus("ready");
           return;
         }
+        lastAccepted.current = accepted;
         setPosition({ lat, lng, label: fixLabel(accuracyM), source: "gps", accuracyM });
         writeCache({ lat, lng, accuracyM, at: Date.now() });
         setStatus("ready");

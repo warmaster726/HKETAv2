@@ -108,6 +108,15 @@ export function SearchBox({
   );
 
   useEffect(() => setActive(0), [query]);
+  /*
+   * The highlighted row has to exist.
+   *
+   * The list shrinks under the cursor — the catalogue finishes loading, a GPS fix re-ranks the
+   * stops, a query narrows — and an index left past the end points `aria-activedescendant` at
+   * an element that is not rendered and makes Enter do nothing at all. Clamped on read rather
+   * than corrected in an effect, so the wrong index is never painted for a frame.
+   */
+  const current = items.length === 0 ? 0 : Math.min(active, items.length - 1);
 
   /*
    * Tapping elsewhere closes the panel but keeps the words in the box. The query is the
@@ -148,7 +157,7 @@ export function SearchBox({
       setActive((i) => (i - 1 + items.length) % items.length);
     } else if (event.key === "Enter") {
       event.preventDefault();
-      choose(active);
+      choose(current);
     }
   };
 
@@ -201,7 +210,7 @@ export function SearchBox({
           aria-expanded={open}
           aria-controls="search-results"
           aria-autocomplete="list"
-          aria-activedescendant={open && items.length > 0 ? `search-item-${active}` : undefined}
+          aria-activedescendant={open && items.length > 0 ? `search-item-${current}` : undefined}
           onChange={(e) => {
             onQueryChange(e.target.value);
             onOpenChange(true);
@@ -254,7 +263,7 @@ export function SearchBox({
                   key={entryKey(hit.entry)}
                   entry={hit.entry}
                   siblings={codeMatches.map((m) => m.entry)}
-                  active={active === i}
+                  active={current === i}
                   index={i}
                   onHover={() => setActive(i)}
                   onSelect={() => choose(i)}
@@ -269,7 +278,7 @@ export function SearchBox({
                     key={hit.cluster.id}
                     cluster={hit.cluster}
                     ambiguous={ambiguous.has(stopNameBase(hit.cluster.name))}
-                    active={active === index}
+                    active={current === index}
                     index={index}
                     onHover={() => setActive(index)}
                     onSelect={() => choose(index)}
@@ -285,7 +294,7 @@ export function SearchBox({
                     key={hit.cluster.id}
                     cluster={hit.cluster}
                     ambiguous={ambiguous.has(stopNameBase(hit.cluster.name))}
-                    active={active === index}
+                    active={current === index}
                     index={index}
                     onHover={() => setActive(index)}
                     onSelect={() => choose(index)}
@@ -301,7 +310,7 @@ export function SearchBox({
                     key={`name:${entryKey(hit.entry)}`}
                     entry={hit.entry}
                     siblings={nameMatches.map((m) => m.entry)}
-                    active={active === index}
+                    active={current === index}
                     index={index}
                     onHover={() => setActive(index)}
                     onSelect={() => choose(index)}

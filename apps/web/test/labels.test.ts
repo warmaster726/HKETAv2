@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { Arrival, LocalizedNames, ServiceRef, StopAlternate } from "@hkbus/core";
 import type { LineGroup } from "../src/data/lines.js";
-import { departureViolet, feedHighlights, patternMark } from "../src/lineLabels.js";
+import { departureViolet, feedHighlights, patternMark, patternViolet } from "../src/lineLabels.js";
 
 /**
  * The violet, tested where it is decided.
@@ -260,4 +260,87 @@ test("a saved line knows it is special before any bus is predicted", () => {
   const highlights = feedHighlights(line(kmbService(2), []), null, null);
   assert.equal(highlights.special, true);
   assert.equal(highlights.pill, null);
+});
+
+/* ------------------------------------------------- alternates that call here --- */
+
+const ctbEntry = (options: {
+  variant?: number;
+  description?: LocalizedNames;
+}): StopAlternate["entry"] => ({
+  operator: "CTB",
+  code: "104",
+  direction: "O",
+  origin: names("Kennedy Town"),
+  destination: names("Sham Shui Po"),
+  ...(options.variant !== undefined ? { variant: options.variant } : {}),
+  ...(options.description ? { description: options.description } : {}),
+  stops: ["S1"],
+});
+
+const serving = (options: { variant?: number; description?: LocalizedNames }): StopAlternate => ({
+  entry: ctbEntry(options),
+  siblings: [ctbEntry({}), ctbEntry({ variant: 1 }), ctbEntry({ variant: 2 })],
+});
+
+test("an alternate that merely calls here still labels the row", () => {
+  /*
+   * The kerb identifies a pattern only where *nothing else* calls, which is the one stop a rider
+   * of the ordinary service never stands at. Everywhere else on the alternate's road the bus can
+   * still turn up, and the row used to say nothing at all about it.
+   */
+  const one = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
+  const highlights = feedHighlights(line(ctbService(), [one]), one, null, "en", [
+    serving({ variant: 1, description: names("Mon–Fri morning departure, from Wing Wo Street") }),
+  ]);
+
+  assert.equal(highlights.special, true);
+  // One alternate, so the pill can name it.
+  assert.equal(highlights.pill, "Alternate 1");
+  // The operator's sentence about the pattern, in the same words a named kerb uses: this
+  // pattern calls here, and that is the whole of what the app knows.
+  assert.deepEqual(highlights.notes, [
+    "This pattern: Mon–Fri morning departure, from Wing Wo Street",
+  ]);
+});
+
+test("two alternates at one kerb share the tag and both print their sentence", () => {
+  const one = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
+  const highlights = feedHighlights(line(ctbService(), [one]), one, null, "en", [
+    serving({ variant: 1, description: names("Via Cape D'Aguilar") }),
+    serving({ variant: 2, description: names("Sundays & public holidays, not via Cape D'Aguilar") }),
+  ]);
+
+  assert.equal(highlights.special, true);
+  // Naming one of the two in the tag would be a guess, and the multi-alternate pill was dropped:
+  // the tag says what is true of both of them, and the panel names neither.
+  assert.equal(highlights.pill, "Alternate route");
+  assert.equal(highlights.notes.length, 2);
+});
+
+test("nothing is claimed at a kerb no alternate calls at", () => {
+  // `serving` empty is the ordinary case: an all-day Citybus number, a KMB stop, a minibus.
+  const one = arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" });
+  const highlights = feedHighlights(line(ctbService(), [one]), one, null, "en", []);
+  assert.equal(highlights.special, false);
+  assert.equal(highlights.pill, null);
+  assert.deepEqual(highlights.notes, []);
+});
+
+test("the saved board answers the same question as the stop screen", () => {
+  // A pin taken from a shared kerb has to keep the violet on the board, where there is no
+  // departures list to read it off.
+  const mark = patternViolet(ctbService(), null, [
+    serving({ variant: 1, description: names("Via Big Wave Bay & Cape D'Aguilar") }),
+  ]);
+  assert.equal(mark.special, true);
+  assert.equal(mark.label, "Alternate 1");
+  assert.deepEqual(mark.notes, ["This pattern: Via Big Wave Bay & Cape D'Aguilar"]);
+  // With no alternate serving the kerb, the pin is the ordinary line and says nothing.
+  assert.deepEqual(patternViolet(ctbService(), null, []), {
+    special: false,
+    label: null,
+    note: null,
+    notes: [],
+  });
 });

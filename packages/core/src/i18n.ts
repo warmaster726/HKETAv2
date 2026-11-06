@@ -264,6 +264,12 @@ export const MESSAGES = {
     en: "Running now: the standard service and {n} special variants.",
     tc: "現正行駛：正常班次及 {n} 條特別走線。",
   },
+  /*
+   * One wording for the operator's sentence about a pattern, wherever the row stands: the kerb
+   * that only this pattern calls at, and the mid-way stops it shares with the ordinary service.
+   * Both are the same statement — this pattern calls here — and the app does not word them
+   * differently just because one kerb can also name the individual bus.
+   */
   "route.pattern": { en: "This pattern: {text}", tc: "此走線：{text}" },
   "route.fromHere": { en: "From here", tc: "由此站起" },
   "route.jumpToDeparture": { en: "Jump to the departure you tapped", tc: "跳至你點按的班次" },

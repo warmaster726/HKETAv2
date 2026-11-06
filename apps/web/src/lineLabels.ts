@@ -97,6 +97,13 @@ export interface PatternMark {
   label: string | null;
   /** The operator's sentence about the pattern, when it wrote one. */
   note: string | null;
+  /**
+   * Every sentence there is to print, in reading order.
+   *
+   * One kerb can be on two alternates of the same number, and each has its own words; `note`
+   * stays the first of them so a single-note caller reads the same as before.
+   */
+  notes: readonly string[];
 }
 
 export function patternMark(
@@ -112,14 +119,57 @@ export function patternMark(
     },
     { kerbAlternate: alternate !== null },
   );
+  const note = alternate?.entry.description
+    ? translate(lang, "route.pattern", {
+        text: displayName(pickName(alternate.entry.description, lang)),
+      })
+    : null;
   return {
     special,
     label: alternate ? variantName(alternate.entry, alternate.siblings, lang) : null,
-    note: alternate?.entry.description
-      ? translate(lang, "route.pattern", {
-          text: displayName(pickName(alternate.entry.description, lang)),
-        })
-      : null,
+    note,
+    notes: note ? [note] : [],
+  };
+}
+
+/**
+ * What to call a set of alternates in one tag.
+ *
+ * One alternate is named ("Alternate 1"). Two at the same kerb are not: naming one of them in
+ * the tag would be a guess, and a tag with two names in it is the multi-alternate pill this app
+ * dropped on purpose. They are still alternates of this number, so the tag says that much —
+ * 「替代走線」/"Alternate route" — and the opened panel prints both sentences.
+ */
+function servingLabel(marks: readonly PatternMark[], lang: Lang): string | null {
+  if (marks.length === 0) return null;
+  if (marks.length === 1) return marks[0]?.label ?? null;
+  return translate(lang, "route.variant.alternate");
+}
+
+/**
+ * The violet of a *line at one kerb*, whichever way the catalogue names the pattern.
+ *
+ * The saved-lines board and the stop screen both need this answer, and it has two sources: the
+ * kerb that identifies a pattern, and the alternates that merely call here. The first wins when
+ * both apply — a kerb only that pattern calls at says more than "the alternate stops here too".
+ */
+export function patternViolet(
+  service: ServiceRef,
+  alternate: StopAlternate | null,
+  serving: readonly StopAlternate[],
+  lang: Lang = "en",
+): PatternMark {
+  if (alternate) return patternMark(service, alternate, lang);
+  const marks = serving
+    .map((entry) => patternMark(service, entry, lang))
+    .filter((mark) => mark.special);
+  if (marks.length === 0) return { special: false, label: null, note: null, notes: [] };
+  const notes = marks.flatMap((mark) => mark.notes);
+  return {
+    special: true,
+    label: servingLabel(marks, lang),
+    note: notes[0] ?? null,
+    notes,
   };
 }
 
@@ -134,6 +184,11 @@ export function feedHighlights(
   first: Arrival | null,
   alternate: StopAlternate | null,
   lang: Lang = "en",
+  /**
+   * Alternates of this number that *call* at this kerb, whether or not the kerb names one
+   * (`alternatesServing`). Empty on KMB, on the minibuses, and at any stop no alternate serves.
+   */
+  serving: readonly StopAlternate[] = [],
 ): LineHighlights {
   const arrivals = line.arrivals;
   const violets = departureViolet(arrivals, lang);
@@ -153,7 +208,26 @@ export function feedHighlights(
    * direction, the destination a row is titled with is never evidence either way.
    */
   const pattern = patternMark(line.service, alternate, lang);
-  const special = pattern.special || violets.some((violet) => violet.special);
+  /*
+   * The alternates that stop here without the kerb naming them.
+   *
+   * A kerb only identifies a pattern when *only* that pattern calls there — the point where the
+   * data stops being ambiguous, and also the stop only the alternate visits. Everywhere else on
+   * the alternate's own road the ordinary service calls too, so no single departure can be
+   * picked out: the bus the rider is waiting for may be the alternate, and the feed will not
+   * say which.
+   *
+   * Staying silent there hid a bus that does stop at this kerb. What the catalogue publishes is
+   * a statement about the line — the alternate calls here — so the row carries it, in the
+   * operator's own sentence. The departures themselves stay unmarked: marking them all would
+   * call the ordinary bus special, which is the mistake this whole feature exists to avoid.
+   */
+  const servingMarks = alternate
+    ? []
+    : serving.map((entry) => patternMark(line.service, entry, lang));
+  const servingSpecial = servingMarks.filter((mark) => mark.special);
+  const special =
+    pattern.special || servingSpecial.length > 0 || violets.some((violet) => violet.special);
   // The operator's own words for the special bus in this row — the first one that carries a
   // remark, rather than the first bus's. Where it wrote none, the pill falls back to
   // "Special trip"/「特別班次」, which is still a violet label with words in it.
@@ -173,7 +247,11 @@ export function feedHighlights(
    * nothing — the pill already says which alternate this is, and repeating it tells nobody
    * anything twice.
    */
-  const alternateNote = pattern.note;
+  const alternateNotes = alternate
+    ? pattern.note
+      ? [pattern.note]
+      : []
+    : servingSpecial.flatMap((mark) => (mark.note ? [mark.note] : []));
 
   /*
    * The opened row prints only what is about the *line* here — the Citybus pattern the kerb
@@ -185,8 +263,11 @@ export function feedHighlights(
     // The bus's own remark first — the operator's sentence about *this* departure — and the
     // pattern's name when there is none, so a KMB service type that came with no words still
     // shows a violet with a label in it.
-    pill: specialText ?? pattern.label,
+    // A shared kerb can be on two alternates of the same number: the pill names one only when
+    // the data names one, and the panel prints both sentences. Two names in a tag is the
+    // multi-alternate pill this app dropped on purpose.
+    pill: specialText ?? pattern.label ?? servingLabel(servingSpecial, lang),
     remark: special ? null : sentenceCase(remarkTag(first, lang)) || null,
-    notes: alternateNote ? [alternateNote] : [],
+    notes: alternateNotes,
   };
 }

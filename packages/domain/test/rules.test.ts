@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { lineKey, patternKey, numberOf } from "../src/identity.js";
+import { lineKey, patternKey, numberOf, type ServiceLike } from "../src/identity.js";
 import { isCircularRoute, boundsOf, boundLabel, samePlace } from "../src/circular.js";
 import { boardingFare, minibusFare, cheapestFare } from "../src/fares.js";
 import { jointOperatorsFor, pairsJointly, jointGroups } from "../src/joint.js";
@@ -12,7 +12,7 @@ import {
   sameDepartures,
   specialVerdict,
 } from "../src/specials.js";
-import { buildLines, dropCopies, type DepartureLike } from "../src/lines.js";
+import { buildLines, dropCopies, onePerTime, type DepartureLike } from "../src/lines.js";
 
 const kmb = (over: Partial<Record<string, unknown>> = {}) => ({
   kind: "kmb" as const,
@@ -298,4 +298,55 @@ test("two reasons are reported as two, not as one", () => {
     departures: [{ service: { kind: "ctb", operator: "CTB" }, remark: { en: "Special departure" } }],
   });
   assert.deepEqual(both.reasons, ["pattern", "kerb", "departure"]);
+});
+
+/* ------------------------------------------------------------------ one bus, one row -- */
+
+/*
+ * The 5C feeds the same vehicle under service_type 1 and 2 at Star Ferry, and the saved board
+ * used to print it as two buses: "3 min, 3 min". Both screens that list departures now ask
+ * `onePerTime`, so the rule is tested where every screen can rely on it.
+ */
+
+type Bus = { etaIso: string | null; service: ServiceLike };
+const bus = (serviceType: number, etaIso: string | null): Bus => ({
+  etaIso,
+  service: kmb({ serviceType }) as ServiceLike,
+});
+
+test("the same bus published under two service types is one row", () => {
+  const list = [bus(1, "2026-11-06T21:40:00+08:00"), bus(2, "2026-11-06T21:40:00+08:00")];
+  const rows = onePerTime(list);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.service.serviceType, 1, "the ordinary service wins the slot");
+});
+
+test("the ordinary bus keeps its place even when listed second", () => {
+  const rows = onePerTime([bus(2, "2026-11-06T21:40:00+08:00"), bus(1, "2026-11-06T21:40:00+08:00")]);
+  assert.deepEqual(rows.map((r) => r.service.serviceType), [1]);
+});
+
+test("different times are different buses", () => {
+  const rows = onePerTime([
+    bus(1, "2026-11-06T21:40:00+08:00"),
+    bus(2, "2026-11-06T21:54:00+08:00"),
+    bus(1, "2026-11-06T22:05:00+08:00"),
+  ]);
+  assert.equal(rows.length, 3, "a special trip at its own time is its own row");
+});
+
+test("departures with no prediction never collide", () => {
+  // Two "no prediction yet" placeholders share the key `null`, and swallowing one would hide
+  // a special departure the operator has listed but not timed.
+  const rows = onePerTime([bus(1, null), bus(2, null)]);
+  assert.equal(rows.length, 2);
+});
+
+test("a Citybus departure has only one service type to be", () => {
+  const ctbBus = (etaIso: string): Bus => ({
+    etaIso,
+    service: ctb({ route: "720" }) as ServiceLike,
+  });
+  const rows = onePerTime([ctbBus("2026-11-06T21:40:00+08:00")]);
+  assert.equal(rows.length, 1);
 });

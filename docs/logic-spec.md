@@ -55,6 +55,13 @@ A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 
    printed on a row is where the rider boards.
 5. **The boarding fare of a late kerb on a loop is not a section fare** merely because the kerb
    is late in the sequence (`fares`, `circular.boundsOf`).
+6. **A stop list is not a list of places.** A loop calls at its terminus twice — 37B at Chi Fu
+   置富 first and last — and both calls are real, because the last one is the ride home. So a row
+   on the line view is identified by its **call**, not by its stop (`routeStops.routeRowKey`),
+   and a tap is resolved to a call by the stop key plus the feed's own sequence number
+   (`routeStops.callAtStop`). Identified by stop, the two calls were one identity to React, which
+   then duplicated the terminus once per re-render — switch to an alternate routeing and back and
+   it spawned another copy.
 
 ## 3. Fares: what you pay to get on *here*
 
@@ -99,6 +106,19 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    in" follow the bus the rider can actually catch, not whoever sorted first.
 5. **The joint-route table is data, and it is the caller's.** The package ships no list of its
    own; the app passes the generated table in, a test passes three numbers.
+
+## 4a. One bus is one row
+
+KMB lists a vehicle once under each service type it could be counted as, so 5C at the Tsz Wan
+Shan terminus answers with the same minute twice. Two departures on the same minute are one bus:
+the ordinary service keeps the slot, because that is the one a rider boards without asking which
+journey it is. (`lines.onePerTime`)
+
+1. **Every screen that lists departures asks this**, the stop view and the saved board alike —
+   the rule used to live in one component, and the other screen printed the pair twice.
+2. **Departures with no prediction never collide**, so a "no time yet" special is not swallowed
+   by another one.
+3. **Different minutes are different buses**, including a special trip at its own time.
 
 ## 5. Special departures and alternates — one idea, two fields
 
@@ -151,6 +171,18 @@ Rules:
    departure is special, including when the destination differs from the row's. Where the
    operator named the pattern, that name is the label (`Alternate 1`); where it named nothing
    (every KMB service type), the label is 「特別班次」/“Special trip” rather than an invented name.
+5a. **An alternate that merely calls here is still marked.** Only a kerb no other pattern
+   serves can *name* a pattern, and that is the kerb a rider of the ordinary service never
+   stands at. Everywhere else on the alternate's own road the ordinary bus calls too, so no
+   single departure can be picked out — but the alternate does stop here, and a row that said
+   nothing hid a bus the rider can board. The catalogue publishes each pattern's full sequence
+   (`stops`), so the line is marked at every kerb the alternate calls at
+   (`variants.alternatesServing`), named `Alternate 1` when one alternate calls, 「替代走線」/
+   “Alternate route” when two do — never two names in one tag. Its sentence uses the one wording
+   there is, 「此走線：…」/“This pattern: …”: the app says what the catalogue says, whichever kerb
+   the row stands at. The **departures** stay unmarked at a shared kerb, because marking them all
+   would call the ordinary bus special; where the feed identifies a departure itself (KMB's
+   `service_type`) that departure's own row carries the mark.
 6. **The violet appears wherever a row about that line appears**, not only where the bus is:
    * the **stop view** — a tag on the row, and the full sentence in the opened panel, whether or
      not a bus has been predicted yet;
