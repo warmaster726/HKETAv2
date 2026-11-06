@@ -72,12 +72,12 @@ const OPERATOR_STYLE: Record<Operator, string> = {
   GMB: "bg-sunken text-muted",
 };
 
-/** The same colours as ink, for the joint-service stripe on a route badge. */
-const OPERATOR_INK: Record<Operator, string> = {
+/** …and as a plate's own ground, for the half of a joint plate a company owns. */
+const OPERATOR_PLATE: Record<Operator, string> = {
   KMB: "var(--danger)",
   LWB: "var(--warn)",
   CTB: "var(--accent)",
-  GMB: "var(--muted)",
+  GMB: "var(--surface-sunken)",
 };
 
 export function OperatorBadge({ operator, compact = false }: { operator: Operator; compact?: boolean }) {
@@ -94,11 +94,13 @@ export function OperatorBadge({ operator, compact = false }: { operator: Operato
 }
 
 /**
- * The route number.
+ * The route number on its plate.
  *
- * When a route is jointly operated the badge carries a stripe along its bottom edge split
- * into one segment per company, so the number reads as one line run by two operators
- * instead of as a coincidence of two separate rows.
+ * A jointly operated number is one line run by two companies, and the plate says so by being
+ * painted in both companies' colours — half each, solid, not a hairline stripe under the number
+ * that reads as decoration at 15 px and not a blend from one to the other, which would name a
+ * third colour that belongs to nobody. The number itself takes `--plate-ink`, because the two
+ * company inks cannot both be the text: on the KMB half it would be red-on-red.
  */
 export function RouteBadge({
   label,
@@ -109,28 +111,33 @@ export function RouteBadge({
   operator: Operator;
   operators?: readonly Operator[];
 }) {
-  const joint = operators && new Set(operators).size > 1 ? [...new Set(operators)] : null;
+  const companies = operators ? [...new Set(operators)].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]) : [];
+  const joint = companies.length > 1 ? companies : null;
 
   return (
     <span
       className={`relative flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${
-        OPERATOR_STYLE[operator]
-      } ${joint ? "pb-2" : ""}`}
+        joint ? "" : OPERATOR_STYLE[operator]
+      }`}
+      style={joint ? { backgroundImage: jointPaints(joint), color: "var(--plate-ink)" } : undefined}
     >
       {label}
-      {joint && (
-        <span aria-hidden="true" className="absolute inset-x-0 bottom-0 flex h-[3px]">
-          {joint.map((op, i) => (
-            <span
-              key={op}
-              className="h-full flex-1"
-              style={{ background: OPERATOR_INK[op], opacity: i === 0 ? 0.95 : 0.62 }}
-            />
-          ))}
-        </span>
-      )}
     </span>
   );
+}
+
+/**
+ * The bands of a joint plate: one per company, hard-edged, filling the whole plate.
+ *
+ * Hard stops rather than a blend: a gradient from red to blue through purple would name a third
+ * company that does not exist, and the seam is the point — two operators, one line.
+ */
+function jointPaints(companies: readonly Operator[]): string {
+  const share = 100 / companies.length;
+  const stops = companies.map(
+    (company, i) => `${OPERATOR_PLATE[company]} ${i * share}% ${(i + 1) * share}%`,
+  );
+  return `linear-gradient(90deg, ${stops.join(", ")})`;
 }
 
 /**

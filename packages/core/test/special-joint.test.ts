@@ -16,6 +16,7 @@ import {
   isSpecialDeparture,
   jointGroups,
   jointOperatorsForRoute,
+  jointOperatorsOf,
   normalizeTerminus,
   operatedByRemark,
   sameJointLine,
@@ -498,5 +499,36 @@ describe("runnerOf", () => {
   it("falls back to the feed operator for ordinary remarks", () => {
     assert.equal(runnerOf(arrival(ctb("102"), "Final Bus")), "CTB");
     assert.equal(runnerOf(arrival(kmb("102"), "Scheduled Bus")), "KMB");
+  });
+});
+
+describe("jointOperatorsOf", () => {
+  /*
+   * What a route plate is painted with, and what the line page names. Jointness is a property
+   * of the number: two rows of 104 used to be two rows because each company published it, and on
+   * one plate the number has to say both names even where only one company's row is in hand.
+   */
+  it("names both companies for a joint number, whatever row asks", () => {
+    assert.deepEqual(jointOperatorsOf("KMB", "104"), ["KMB", "CTB"]);
+    assert.deepEqual(jointOperatorsOf("CTB", "104"), ["CTB", "KMB"]);
+    assert.deepEqual(jointOperatorsOf("KMB", "n171"), ["KMB", "CTB"], "the number is not case sensitive");
+  });
+
+  it("keeps LWB as the company it is, rather than relabelling its airport routes KMB", () => {
+    // S1 is LWB's and Citybus's. The table names KMB because KMB publishes the other long-haul
+    // numbers, and an LWB row that inherited that name would be labelled with a company that
+    // does not run it.
+    assert.deepEqual(jointOperatorsOf("LWB", "S1"), ["LWB", "CTB"]);
+  });
+
+  it("never joins a minibus to a bus that happens to share its number", () => {
+    assert.deepEqual(jointOperatorsOf("GMB", "104"), ["GMB"]);
+    assert.deepEqual(jointOperatorsOf("GMB", "69"), ["GMB"]);
+  });
+
+  it("leaves a number no two companies run alone", () => {
+    assert.deepEqual(jointOperatorsOf("KMB", "5C"), ["KMB"]);
+    assert.deepEqual(jointOperatorsOf("CTB", "780"), ["CTB"]);
+    assert.deepEqual(jointOperatorsOf("KMB", null), ["KMB"]);
   });
 });
