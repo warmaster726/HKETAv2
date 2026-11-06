@@ -835,14 +835,12 @@ function operatorVariantSections(sections, feed = {}) {
  * shorthand.
  */
 /**
- * Names that say *when* a journey runs rather than where it goes.
+ * Every journey the operator names, by number, direction and exact stop sequence.
  *
- * Used only for the default row's label: a variant row is something a rider picks on purpose,
- * so its own occasion is the point of it, while the default row stands for the whole day.
+ * Used to name the stop tables that came from the operator's desktop page, which print no name:
+ * half of those tables are the same journeys the mobile list names, and the exact stop sequence
+ * is the one comparison that means "this is that journey".
  */
-const OCCASION =
-  /晨早|早上|上午|下午|黃昏|傍晚|深夜|晚間|凌晨|繁忙|星期日|假日|假期|賽馬日|指定日子|特別交通安排|改路|臨時|上課日|星期一|星期二|星期三|星期四|星期五|星期六|每朝|通宵/;
-
 function operatorJourneyLabels() {
   const out = new Map();
   if (!existsSync(CTB_VARIANTS_FILE)) return out;
@@ -859,10 +857,9 @@ function operatorJourneyLabels() {
       /*
        * Two journeys can publish the same stop sequence — 11 outbound's 正常路線 and its
        * 深夜班次 are both 31 stops in the same order — and this map is keyed by the sequence,
-       * so one of them has to win. The ordinary one does: the row this map names is the
-       * number's *default* row, and calling that row "late night departure" because a
-       * late-night run happens to share its stops is exactly the sort of claim the rest of
-       * this build refuses to make. First non-ordinary name still wins over the others.
+       * so one of them has to win. The ordinary one does: a table that is the ordinary run is
+       * not an exception to it, and printing "late night departure" over the plain pattern
+       * would be a claim about *which departures* the app cannot check.
        */
       const seen = out.get(key);
       if (seen && (seen.ordinary || !ordinary)) continue;
@@ -877,16 +874,12 @@ function operatorJourneyLabels() {
 }
 
 /**
- * How many runnings the operator publishes for a number, and whether one of them is ordinary.
+ * What the operator publishes per number and direction: how many runnings, whether one of them
+ * is its ordinary (正常路線) journey, and the first one as it printed it.
  *
- * The count is what decides whether the number has a *normal departure* at all. Citybus names
- * one journey per direction 正常路線 for most of its numbers; for 48 directions it does not, and
- * 9 is the one a rider notices, because its four published runnings are all conditional —
- * 經鶴咀班次, 經鶴咀及大浪灣班次, and two Sunday-and-holiday routeings that skip 鶴咀 entirely.
- * There is no ordinary 9 for those four to be alternatives to, and the stop list the government
- * feed publishes for it is the *union* of all four: 20 kerbs, including 鶴咀 and 大浪灣, which
- * no Sunday bus calls at. Calling that row "Normal departure" was the app inventing a service
- * the operator does not run.
+ * This is what lets a row be the normal *without* the app inventing one. 607 of the 655
+ * number-directions name an ordinary run; the other 48 name none, and for those the operator's
+ * own order decides — the first running listed is the normal.
  */
 function operatorRunnings() {
   const out = new Map();
@@ -897,11 +890,15 @@ function operatorRunnings() {
     for (const journey of journeys) {
       if (journey.dir !== "O" && journey.dir !== "I") continue;
       if (!Array.isArray(journey.stops)) continue;
-      if (new Set(journey.stops.map((stop) => stop[0])).size < 2) continue;
+      const ids = journey.stops.map((stop) => stop[0]);
+      if (new Set(ids).size < 2) continue;
       const key = `${code}|${journey.dir}`;
-      const info = out.get(key) ?? { count: 0, ordinary: false };
+      const info = out.get(key) ?? { count: 0, ordinary: false, first: null };
       info.count += 1;
       if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
+      // The order is the operator's own: the census holds the runnings as the mobile site
+      // prints them, and nothing in this build re-sorts them.
+      info.first ??= { ids, name: journey.name ?? "", nameEn: journey.nameEn ?? "" };
       out.set(key, info);
     }
   }
@@ -1020,49 +1017,31 @@ function citybusVariantRows(rows) {
   }
 
   /*
-   * Name a plain row that *is* one of the operator's own journeys.
+   * Where the operator publishes no 正常路線, the first running it publishes is the normal.
    *
-   * A number whose ordinary journey the census also lists keeps one row, and it is this one.
-   * When its stop list is a journey the operator has named, the row carries that name — the
-   * alternative is what CTB 9 shipped: an unlabelled row showing 20 kerbs, next to three
-   * alternates, with nothing saying which journey the plain row is or that one of the
-   * operator's four patterns had gone missing. The name is only attached when the operator
-   * did not call the journey 正常路線, because then the name *is* the row's own.
-   */
-  /*
-   * A number with several runnings and no ordinary one has no normal departure to show.
+   * Citybus names one journey per direction 正常路線 for 607 of the 655 number-directions it
+   * lists; for 48 it names none. 9 is the one a rider notices: four conditional runnings —
+   * 經鶴咀班次, 經鶴咀及大浪灣班次, and two Sunday-and-holiday routeings that skip 鶴咀 — and
+   * no ordinary run behind them. The stop list the government feed publishes for such a
+   * direction is the *union* of the runnings (20 kerbs for 9, including 鶴咀 and 大浪灣, which
+   * no Sunday bus calls at), so taking the feed at its word showed a row no bus runs and then
+   * labelled it "Normal departure".
    *
-   * Its plain row keeps the operator's published stop list — the union of every running, which
-   * is the honest answer to "where does this number stop" — but it is marked `as` ("all stops")
-   * so the app says that instead of "Normal". 9 is the case: four conditional runnings, a
-   * 20-kerb union, and no 正常路線 anywhere in the operator's data. A number with a single
-   * running keeps its own name if the operator gave one, because there is nothing to choose
-   * between and the name is then the whole service rather than a choice of pattern.
+   * The operator's own order settles it: the first running it lists is the one the row is, and
+   * it is the normal — the rest become the alternates, exactly as they do for a number that
+   * names its ordinary run. So the row takes that running's stop list and that running's name,
+   * which is why 9 outbound opens on 經鶴咀班次 (19 kerbs) rather than on a 20-kerb list that is
+   * four journeys at once. A number published with a single running is the same case with
+   * nothing left over: 388's 指定日子提供服務 is the row, name and all.
    */
   const runnings = operatorRunnings();
   for (const [key, primary] of primaryByKey) {
     const info = runnings.get(key);
-    if (info && info.count > 1 && !info.ordinary) primary.as = true;
-  }
-
-  const journeyLabels = operatorJourneyLabels();
-  for (const [key, primary] of primaryByKey) {
-    if (primary.desc || primary.as) continue;
-    const seq = Array.isArray(primary.stops) ? primary.stops : feedTables[key]?.ids;
-    if (!seq) continue;
-    const label = journeyLabels.get(`${key}|${seq.join()}`);
-    if (!label || label.ordinary) continue;
-    /*
-     * …and only when the name says *where the journey goes*. "經鶴咀及大灣灣班次" is a
-     * routeing, so it describes the 20 kerbs the default row lists. "深夜班次，經渣甸山後以
-     * 銅鑼灣為終站" is a claim about *which departures* are this, and the app has no field
-     * that says which departures those are — no feed, for Citybus, carries a journey id on an
-     * arrival. Printing it over the whole-day row would tell a rider at noon that 11 only runs
-     * at night. So an occasion name stays on the variant row that can be chosen by hand, and
-     * the default row keeps its silence.
-     */
-    if (OCCASION.test(label.name)) continue;
-    primary.desc = [label.nameEn, label.name, ""];
+    if (!info?.first || info.ordinary) continue;
+    primary.stops = [...info.first.ids];
+    const name = tidyChineseLabel(info.first.name);
+    const nameEn = refineEnglishLabel(info.first.nameEn);
+    if (name || nameEn) primary.desc = [nameEn, name, ""];
   }
 
   const extra = [];
@@ -1077,7 +1056,14 @@ function citybusVariantRows(rows) {
      * journey the census was fetched for.
      */
     const standard = standards.get(key);
-    const primaryIds = standard?.ids ?? feedTables[key]?.ids ?? list[0].ids;
+    /*
+     * The row's own stop list comes first, because it is now the authority on which journey is
+     * the normal: the ordinary run where the operator names one, and its first running where it
+     * does not. Reading the feed's list here instead is what put 9's first running back into the
+     * list as an "alternate" beside the very row that already was it — two rows, one journey.
+     */
+    const primaryIds =
+      primary.stops?.length ? primary.stops : (standard?.ids ?? feedTables[key]?.ids ?? list[0].ids);
 
     /*
      * The kerbs that belong to exactly one of this number's patterns.
