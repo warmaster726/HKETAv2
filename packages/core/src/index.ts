@@ -71,6 +71,7 @@ export {
   isCurrentEntry,
   dropShadowVariants,
   alternateIndex,
+  alternatesServing,
   entryKey,
   isSpecialVariant,
   oppositeDirection,
@@ -119,6 +120,7 @@ export {
 
 export {
   CLUSTER_DEFAULTS,
+  acceptedFix,
   clusterNearbyStops,
   dedupeStopsByProximity,
   haversineMeters,
@@ -146,6 +148,8 @@ export {
 
 export {
   assembleRouteRows,
+  callAtStop,
+  routeRowKey,
   type AssembledRouteRow,
   type PublishedRouteStop,
 } from "./routeStops.js";

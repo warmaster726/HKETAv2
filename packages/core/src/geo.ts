@@ -41,6 +41,20 @@ export function shouldRecentre(last: Fix | null, next: Fix, moveM = 12): boolean
   return next.accuracyM > 0 && next.accuracyM < last.accuracyM * 0.75;
 }
 
+/**
+ * The fix to remember as the place the board was last moved to, or null when this one is
+ * jitter and should be ignored.
+ *
+ * `last` here is the *baseline*, not the previous report: the one the list was last re-centred
+ * on. The difference is the whole point of a threshold. Measured against the previous report,
+ * a rider walking 3 m between fixes never crosses a 12 m threshold and the board silently stops
+ * following them after the first step — which is what this app used to do. Measured over a
+ * distance already covered, the fifth step crosses it.
+ */
+export function acceptedFix(last: Fix | null, next: Fix, moveM = 12): Fix | null {
+  return shouldRecentre(last, next, moveM) ? next : null;
+}
+
 export interface NearbyStop extends StopInfo {
   distanceM: number;
 }

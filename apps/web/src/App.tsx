@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
+  alternatesServing,
   clusterNearbyStops,
   directionChoices,
   pinKey,
@@ -17,7 +18,7 @@ import {
   type StopCluster,
   type StopInfo,
 } from "@hkbus/core";
-import { patternMark } from "./lineLabels.js";
+import { patternViolet } from "./lineLabels.js";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, SettingsBar, TopProgress } from "./components.js";
@@ -187,25 +188,27 @@ export default function App() {
    * nothing here: its service type is already on the saved service.
    */
   const alternateAt = useMemo(() => alternateIndex(routeCatalogue), [routeCatalogue]);
+  // The wider question, for the same reason as on the stop screen: an alternate that calls at
+  // a shared kerb still stops there, even though the kerb cannot name the individual bus.
+  const servingAt = useMemo(() => alternatesServing(routeCatalogue), [routeCatalogue]);
 
   const pinRows: PinRow[] = pins.map((pin, i) => {
     const lines = pinQueries[i]?.data ?? [];
+    // What the catalogue knows about this pin's number and direction at this kerb.
+    const pinLine = {
+      operator: pin.service.operator,
+      route: pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
+      direction: "direction" in pin.service ? pin.service.direction : undefined,
+    };
     return {
       pinId: pin.id,
       line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
       // The violet of the saved row: the same verdict the stop screen asks, asked of the pin's
       // own service and kerb, so a special that has no prediction yet is still marked.
-      pattern: patternMark(
+      pattern: patternViolet(
         pin.service,
-        alternateAt(
-          {
-            operator: pin.service.operator,
-            route:
-              pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
-            direction: "direction" in pin.service ? pin.service.direction : undefined,
-          },
-          pin.stop.stopId,
-        ),
+        alternateAt(pinLine, pin.stop.stopId),
+        servingAt(pinLine, pin.stop.stopId),
         lang,
       ),
       stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),

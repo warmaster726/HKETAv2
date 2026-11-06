@@ -83,3 +83,42 @@ export function assembleRouteRows(
 
   return rows;
 }
+
+/** What identifies one call of a stop on a route: the stop *and* the numbered call there. */
+export function routeRowKey(row: {
+  seq: number;
+  stop: { operator: Operator; stopId: string };
+}): string {
+  return `${row.stop.operator}:${row.stop.stopId}:${row.seq}`;
+}
+
+/**
+ * Which of a route's calls at a stop the rider meant.
+ *
+ * A list of stops is not a list of places. A circular route ends where it began — Citybus 37B
+ * calls at Chi Fu 置富 first and last — and `assembleRouteRows` keeps both calls on purpose,
+ * because the ride back to the terminus is a stop you can get off at. Anything that assumes a
+ * stop appears once in a route is therefore wrong on every loop in the network: two rows of
+ * the list then share one identity, and React duplicates the child it cannot tell apart, so
+ * the terminus reappears once per re-render.
+ *
+ * So a row is keyed by its call (`routeRowKey`), and a tap is resolved to a call: the stop key
+ * names the place, and the feed's own sequence number picks which visit, when the feed gave
+ * one. The stop key still wins over the number when the two disagree about the whole route —
+ * the ETA feed and the route-stop list number a route differently when a stop is missing from
+ * the directory — because a single call at that stop can only be the one that was tapped.
+ */
+export function callAtStop<R extends { seq: number; stop: { operator: Operator; stopId: string } }>(
+  rows: readonly R[],
+  stopKey: string,
+  publishedSeq: number | null = null,
+): R | null {
+  const atStop = rows.filter((row) => `${row.stop.operator}:${row.stop.stopId}` === stopKey);
+  const first = atStop[0];
+  if (first === undefined || atStop.length === 1 || publishedSeq === null) return first ?? null;
+  // The visit the feed numbered. `reduce` without a seed keeps the earliest of two equally near
+  // calls, which is the one a rider scrolling the list reaches first.
+  return atStop.reduce((best, row) =>
+    Math.abs(row.seq - publishedSeq) < Math.abs(best.seq - publishedSeq) ? row : best,
+  );
+}

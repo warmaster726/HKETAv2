@@ -250,3 +250,34 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
 
 /** Re-exported so a caller can ask the same question the builder asks. */
 export { isSpecialDeparture };
+
+/**
+ * One row per arrival time: the same bus published twice is one bus.
+ *
+ * KMB lists a vehicle under each service type it could be counted as — 5C at Star Ferry answers
+ * service_type 1 and 2 with identical times — and a screen that prints both reads "20:38,
+ * 20:38". Where two departures land on the same minute the ordinary one wins the slot: it is
+ * the bus a rider can board without asking which journey it is. Two genuinely different buses
+ * on the same minute are a rarity at a kerb, and showing one of them is a smaller error than
+ * showing the same one twice.
+ *
+ * Departures with no prediction keep their own place (there is no time to collide on), so a
+ * "final bus, no prediction" line is not swallowed by another one.
+ */
+export function onePerTime<D extends { etaIso: string | null; service: ServiceLike }>(
+  departures: readonly D[],
+): D[] {
+  const byTime = new Map<string, D>();
+  for (const departure of departures) {
+    const key = departure.etaIso ?? `none:${byTime.size}`;
+    const existing = byTime.get(key);
+    const isOrdinary = (row: D) => serviceTypeOf(row.service) === 1;
+    if (!existing || (!isOrdinary(existing) && isOrdinary(departure))) byTime.set(key, departure);
+  }
+  return [...byTime.values()];
+}
+
+/** KMB/LWB's split of a number; 1 is the all-day service, and every other operator has one. */
+function serviceTypeOf(service: ServiceLike): number {
+  return service.kind === "kmb" ? (service.serviceType ?? 1) : 1;
+}

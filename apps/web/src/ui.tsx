@@ -185,6 +185,28 @@ export { specialDepartures } from "@hkbus/core";
 /** Which service_type a departure belongs to, and which ones a list holds. */
 export { arrivalServiceType, arrivalServiceTypes } from "@hkbus/core";
 
+/**
+ * 3 → "3rd", 11 → "11th", 21 → "21st".
+ *
+ * The expanded departure list numbers itself — "Next", "Then", then "3rd departure" — and the
+ * third row read "3 departure" because the number was dropped straight into an English sentence.
+ * Chinese wants the bare number there (第 3 班), so the caller chooses; this only knows English.
+ */
+export function englishOrdinal(n: number): string {
+  const teens = n % 100;
+  if (teens >= 11 && teens <= 13) return `${n}th`;
+  switch (n % 10) {
+    case 1:
+      return `${n}st`;
+    case 2:
+      return `${n}nd`;
+    case 3:
+      return `${n}rd`;
+    default:
+      return `${n}th`;
+  }
+}
+
 export function SpecialTag({
   text,
   maxWidth = "max-w-[9rem]",
@@ -345,8 +367,26 @@ export function sentenceCase(text: string | null | undefined): string {
   const titleCased = words.every((word) => /^[A-Z]/.test(word));
   if (!shouted && !titleCased) return value;
 
-  const lowered = value.toLowerCase();
-  return lowered.charAt(0).toUpperCase() + lowered.slice(1);
+  /*
+   * Word by word, so the codes inside a sentence survive it.
+   *
+   * Lower-casing the whole string turned 「KMB Cycle」 into "Kmb cycle", "N21A Overnight
+   * Service" into "N21a overnight service" and "HZMB PORT" into "Hzmb port" — the operator's
+   * own words, reprinted with its own identifiers misspelled. A word that is a code, an
+   * abbreviation or an operator's name keeps its capitals; every other word is lowered, and
+   * the first one is capitalised like a sentence.
+   */
+  const keepCapitals = (word: string) =>
+    TITLE_CASE_EXCEPTIONS.has(word.toUpperCase()) || looksLikeCode(word);
+  return value
+    .split(/\s+/)
+    .map((word, index) => {
+      if (keepCapitals(word)) return word.toUpperCase();
+      const lower = word.toLowerCase();
+      if (index === 0) return lower.charAt(0).toUpperCase() + lower.slice(1);
+      return lower;
+    })
+    .join(" ");
 }
 
 /**
@@ -355,7 +395,8 @@ export function sentenceCase(text: string | null | undefined): string {
  * properly-cased names from Citybus and the minibus feed are left untouched.
  */
 const TITLE_CASE_EXCEPTIONS = new Set([
-  "MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "NWFB", "CTB", "GMB", "BBI",
+  // The operators' own names are three letters and would fail `looksLikeCode`'s length test.
+  "MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "LWB", "NWFB", "CTB", "GMB", "BBI",
   "HK", "KLN", "NT", "TST", "HKCEC",
 ]);
 
@@ -479,9 +520,21 @@ export function duplicatedNames(
  */
 export function distanceLabel(metres: number): string {
   if (!Number.isFinite(metres)) return "—";
-  if (metres < 1000) return `${Math.round(metres)} m`;
-  if (metres < 10_000) return `${(metres / 1000).toFixed(1)} km`;
-  return `${Math.round(metres / 1000)} km`;
+  /*
+   * Each unit is chosen by the number that will be printed, not by the one measured.
+   *
+   * 999.6 m rounds to "1000 m", which no sign in Hong Kong says — the next unit starts before
+   * the rounding can produce a four-digit metre reading. The kilometre branch rounds first for
+   * the same reason: 9,999.6 m is "10 km", not "10.0 km", because one decimal place stops
+   * being information once the figure is that large.
+   */
+  const value = Math.max(0, metres);
+  const roundedMetres = Math.round(value);
+  if (roundedMetres < 1000) return `${roundedMetres} m`;
+  const km = value / 1000;
+  const oneDecimal = Math.round(km * 10) / 10;
+  if (oneDecimal < 10) return `${oneDecimal.toFixed(1)} km`;
+  return `${Math.round(km)} km`;
 }
 
 /* --------------------------------------------------------------------- time --- */
@@ -630,12 +683,23 @@ export function remarkTag(arrival: Arrival | null | undefined, lang: Lang = "en"
   return pickName(arrival?.remark, lang) || en;
 }
 
-/** "This route only operates on Mondays to Fridays (Except Public Holidays)" -> "This route only operates on Mon…" */
+/**
+ * "This route only operates on Mondays to Fridays (Except Public Holidays)" -> "This route only
+ * operates on Mond…"
+ *
+ * Counted in characters a reader sees, not in UTF-16 units: 38 of those is 19 Chinese characters,
+ * and cutting a surrogate pair in half leaves a replacement glyph on the screen. English is cut
+ * at a word boundary where one is close enough to the limit; Chinese has no spaces, so the cut is
+ * where the count runs out.
+ */
 export function ellipsize(text: string, max = 38): string {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
+  const chars = [...text];
+  if (chars.length <= max) return text;
+  const cut = chars.slice(0, max).join("");
   const lastSpace = cut.lastIndexOf(" ");
-  return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+  // A word boundary more than a third of the way back is worth taking: "Runs on…" reads and
+  // "Runs on Mond…" does not, and the fragment that is left is still most of the sentence.
+  return `${(lastSpace > max * 0.35 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
 
 /**

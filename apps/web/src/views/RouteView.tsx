@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
   boardingFareStatus,
+  callAtStop,
   entryKey,
   fareTableKey,
   isCurrentEntry,
@@ -10,6 +11,7 @@ import {
   gmbFlatFare,
   lowestFare,
   patternNote,
+  routeRowKey,
   traceDeparture,
   type RouteEntry,
   type StopInfo,
@@ -225,9 +227,8 @@ export function RouteView({
    * jointly operated route the two companies number their own directions in opposite ways.
    * The tapped stop's key is the one identifier both sides agree on.
    */
-  const anchorSeq = anchor
-    ? (rows.find((row) => `${row.stop.operator}:${row.stop.stopId}` === anchor.stopKey)?.seq ?? anchor.seq)
-    : null;
+  const anchorRow = anchor ? callAtStop(rows, anchor.stopKey, anchor.seq) : null;
+  const anchorSeq = anchorRow?.seq ?? anchor?.seq ?? null;
 
   const timeline = useQuery({
     queryKey: ["route-timeline", key, anchorSeq],
@@ -281,9 +282,7 @@ export function RouteView({
     (lastTraced !== null && seq > lastTraced) || (firstTraced !== null && seq < firstTraced);
 
   const anchorLabel = anchor ? clockOf(new Date(anchor.atMs).toISOString()) : "";
-  const anchorName = anchor
-    ? (rows.find((row) => `${row.stop.operator}:${row.stop.stopId}` === anchor.stopKey)?.stop.name ?? null)
-    : null;
+  const anchorName = anchorRow?.stop.name ?? null;
 
   /**
    * One sentence saying which service variants have buses on the road now.
@@ -577,7 +576,10 @@ export function RouteView({
             </li>
           )}
           {rows.map((row, position) => (
-            <Fragment key={`${row.stop.operator}:${row.stop.stopId}`}>
+            // A loop calls its terminus twice, so the row's identity is the call — `routeRowKey`
+            // — and not the stop. Keyed by stop, the two Chi Fu rows of 37B were one identity to
+            // React, which then duplicated the child it could not tell apart: once per switch.
+            <Fragment key={routeRowKey(row)}>
             {anchor &&
               lastTraced !== null &&
               row.seq > lastTraced &&
@@ -591,7 +593,7 @@ export function RouteView({
                 type="button"
                 onClick={() => onOpenStop(row.stop)}
                 className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken ${
-                  `${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey ? "bg-accent-soft" : ""
+                  row === anchorRow ? "bg-accent-soft" : ""
                 }`}
               >
                 <span className="num w-6 shrink-0 text-right text-[11px] text-faint">{row.seq}</span>
@@ -600,7 +602,7 @@ export function RouteView({
                     {stopLabel(row.stop.name, { lang })}
                   </p>
                   <p className="num mt-0.5 text-[11px] text-faint">
-                    {`${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey
+                    {row === anchorRow
                       ? t("route.youTapped")
                       : Number.isFinite(row.distanceM)
                         ? t("stop.away", { distance: distanceLabel(row.distanceM) })
