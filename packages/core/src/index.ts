@@ -75,8 +75,20 @@ export {
   routeVariants,
   variantChoices,
   variantLabel,
+  variantKind,
+  type VariantKind,
   type StopAlternate,
 } from "./variants.js";
+
+export {
+  LANGUAGES,
+  MESSAGES,
+  pickName,
+  translate,
+  type Lang,
+  type MessageKey,
+  type Translate,
+} from "./i18n.js";
 
 export {
   isJointGroup,

@@ -1,11 +1,7 @@
-import {
-  specialDepartures,
-  variantLabel,
-  type Arrival,
-  type StopAlternate,
-} from "@hkbus/core";
+import { specialDepartures, type Arrival, type StopAlternate } from "@hkbus/core";
 import type { LineGroup } from "./data/lines.js";
-import { displayName, remarkTag, sentenceCase } from "./ui.js";
+import { displayName, pickName, remarkTag, sentenceCase, variantName } from "./ui.js";
+import { translate, type Lang } from "./i18n.js";
 
 /**
  * The violet: what makes this line not the plain all-day one, in the operator's own words.
@@ -65,22 +61,26 @@ export function feedHighlights(
   line: LineGroup,
   first: Arrival | null,
   alternate: StopAlternate | null,
+  lang: Lang = "en",
 ): LineHighlights {
   const arrivals = line.arrivals;
   const specials = new Set(specialDepartures(arrivals));
   const special = first ? specials.has(first) : false;
-  const specialText = special ? sentenceCase(remarkTag(first)) : null;
+  const specialText = special ? sentenceCase(remarkTag(first, lang)) : null;
   /*
    * A Citybus pattern the kerb identifies: the pill names the pattern, and the operator's own
    * sentence for it is the message. Where the operator wrote no sentence, the panel says
    * nothing — the pill already says which alternate this is, and repeating it tells nobody
    * anything twice.
    */
-  const alternateLabel = alternate ? variantLabel(alternate.entry, alternate.siblings) : null;
-  const alternateNote =
-    alternate?.entry.description && (alternate.entry.description.en || alternate.entry.description.tc)
-      ? `This pattern: ${displayName(alternate.entry.description.en || alternate.entry.description.tc)}`
-      : null;
+  const alternateLabel = alternate
+    ? variantName(alternate.entry, alternate.siblings, lang)
+    : null;
+  const alternateNote = alternate?.entry.description
+    ? translate(lang, "route.pattern", {
+        text: displayName(pickName(alternate.entry.description, lang)),
+      })
+    : null;
 
   /*
    * The opened row prints only what is about the *line* here — the Citybus pattern the kerb
@@ -89,7 +89,7 @@ export function feedHighlights(
    */
   return {
     pill: special ? specialText : alternateLabel,
-    remark: special ? null : sentenceCase(remarkTag(first)),
+    remark: special ? null : sentenceCase(remarkTag(first, lang)),
     notes: alternateNote ? [alternateNote] : [],
   };
 }

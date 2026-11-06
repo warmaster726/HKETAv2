@@ -9,22 +9,24 @@ import {
   isSpecialVariant,
   lowestFare,
   traceDeparture,
-  variantLabel,
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
 import { BackBar, Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
+import { useLanguage, useT } from "../i18n.js";
 import {
   clockOf,
   displayName,
   distanceLabel,
   entryCode,
   money,
-  OPERATOR_NAME,
+  operatorNames,
+  pickName,
   RemarkMessages,
   RouteBadge,
   stopLabel,
   useIsClipped,
+  variantName,
   VariantTag,
 } from "../ui.js";
 import { fetchRouteStops, fetchRouteTimeline, fetchRunningVariants } from "../data/routes.js";
@@ -133,6 +135,8 @@ export function RouteView({
   anchor?: DepartureAnchor | null;
   onClearAnchor?: () => void;
 }) {
+  const { lang } = useLanguage();
+  const t = useT();
   const key = [
     entry.operator,
     entry.code,
@@ -257,10 +261,12 @@ export function RouteView({
     const standard = runningTypes.includes(1);
     const specials = runningTypes.filter((type) => type !== 1);
     if (specials.length > 0 && standard) {
-      return `Running now: the standard service and ${specials.length === 1 ? "one special" : `${specials.length} special`} variant${specials.length === 1 ? "" : "s"}.`;
+      return specials.length === 1
+        ? t("route.runningOne")
+        : t("route.runningMany", { n: specials.length });
     }
-    if (specials.length > 0) return "Running now: the special service only — no standard bus is out.";
-    return "Running now: the standard service only — no special bus is out.";
+    if (specials.length > 0) return t("route.runningSpecialOnly");
+    return t("route.runningStandardOnly");
   })();
 
   /**
@@ -298,13 +304,13 @@ export function RouteView({
                   headerOpen ? "break-words" : "truncate"
                 }`}
               >
-                {displayName(entry.destination.en || entry.destination.tc) || "—"}
+                {displayName(pickName(entry.destination, lang))}
               </h1>
               <p
                 ref={originRef}
                 className={`mt-0.5 text-[12px] text-muted ${headerOpen ? "break-words" : "truncate"}`}
               >
-                from {displayName(entry.origin.en || entry.origin.tc) || "—"}
+                {t("route.from", { origin: displayName(pickName(entry.origin, lang)) })}
               </p>
               {(headerOpen || clipped) && (
                 <button
@@ -313,22 +319,24 @@ export function RouteView({
                   aria-expanded={headerOpen}
                   className="mt-1 rounded text-[11.5px] font-semibold text-accent hover:underline"
                 >
-                  {headerOpen ? "Show less" : "Show full name"}
+                  {t(headerOpen ? "route.hideFullName" : "route.showFullName")}
                 </button>
               )}
             </div>
           </div>
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
-            <span>{OPERATOR_NAME[entry.operator]}</span>
-            {isSpecialVariant(entry) && <span>· {variantLabel(entry, variants)}</span>}
+            <span>{operatorNames([entry.operator], false, lang)}</span>
+            {isSpecialVariant(entry) && (
+              <span>· {variantName(entry, variants, lang)}</span>
+            )}
             {entry.operator === "GMB" && (
               <span className="normal-case tracking-normal">
                 <VariantTag
                   text={
-                    entry.description && (entry.description.en || entry.description.tc)
-                      ? displayName(entry.description.en || entry.description.tc)
-                      : "Normal"
+                    entry.description
+                      ? displayName(pickName(entry.description, lang))
+                      : t("stop.normalRun")
                   }
                 />
               </span>
@@ -339,10 +347,10 @@ export function RouteView({
               // than this. Adults only — Citybus also publishes child and senior fares, but
               // the one figure a row can carry without a label is the full adult fare.
               <span className="normal-case tracking-normal">
-                · Full fare {money(entry.fare)}
+                {t("route.fullFare", { fare: money(entry.fare) })}
                 {/* A mid-route kerb pays the section fare, not this one. Saying so in the
                     header is the difference between a price and the price you pay. */}
-                {cheapest !== null && ` · from ${money(cheapest)}`}
+                {cheapest !== null && t("route.fromFare", { fare: money(cheapest) })}
               </span>
             )}
           </p>
@@ -362,7 +370,9 @@ export function RouteView({
             // whole reason a rider chose this pattern over the one above it.
             <div className="mt-2">
               <RemarkMessages
-                labels={[`This pattern: ${displayName(entry.description.en || entry.description.tc)}`]}
+                labels={[
+                  t("route.pattern", { text: displayName(pickName(entry.description, lang)) }),
+                ]}
               />
             </div>
           )}
@@ -372,25 +382,25 @@ export function RouteView({
             the second one; every operator gets the first.
           */}
           <div className="mt-2 space-y-2">
-            <ToggleGroup label="Direction">
+            <ToggleGroup label={t("route.direction")}>
               <TogglePill
                 active={entry.direction === "O"}
                 disabled={!directions.O}
                 onClick={() => directions.O && onSwitchDirection(directions.O)}
               >
-                Outbound
+                {t("route.outbound")}
               </TogglePill>
               <TogglePill
                 active={entry.direction === "I"}
                 disabled={!directions.I}
                 onClick={() => directions.I && onSwitchDirection(directions.I)}
               >
-                Inbound
+                {t("route.inbound")}
               </TogglePill>
             </ToggleGroup>
 
             {variants.length > 1 && (
-              <ToggleGroup label="Service variant">
+              <ToggleGroup label={t("stop.variant")}>
                 {variants.map((variant) => (
                   <TogglePill
                     key={entryKey(variant)}
@@ -400,7 +410,7 @@ export function RouteView({
                       !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
                     }
                   >
-                    {variantLabel(variant, variants)}
+                    {variantName(variant, variants, lang)}
                   </TogglePill>
                 ))}
               </ToggleGroup>
@@ -430,7 +440,7 @@ export function RouteView({
           {entry.patterns && entry.patterns.length > 0 && (
             <div className="mt-2.5 rounded-lg bg-sunken px-2.5 py-2">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-faint">
-                Service patterns
+                {t("route.patternBlock")}
               </p>
               <ul className="mt-1 space-y-1 text-[12px] leading-snug text-muted">
                 {entry.patterns.map((pattern) => (
@@ -452,14 +462,14 @@ export function RouteView({
           <div className="flex items-start gap-3 p-4">
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold">
-                Following the <span className="num">{anchorLabel}</span> departure
-                {anchorName ? ` from ${stopLabel(anchorName)}` : ""}
+                {t("route.followingDeparture", {
+                  time: anchorLabel,
+                  from: anchorName
+                    ? t("route.followingFrom", { stop: stopLabel(anchorName, { lang }) })
+                    : "",
+                })}
               </p>
-              <p className="mt-1 text-[11px] leading-snug text-muted">
-                Each stop shows when <em>this bus</em> is predicted to reach it, from the
-                operator’s own predictions. A dash means no time is listed for it there — it is
-                not a guess.
-              </p>
+              <p className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingNote")}</p>
             </div>
             {onClearAnchor && (
               <button
@@ -467,7 +477,7 @@ export function RouteView({
                 onClick={onClearAnchor}
                 className="shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold text-accent hover:bg-sunken"
               >
-                Stop
+                {t("route.stopTracing")}
               </button>
             )}
           </div>
@@ -476,19 +486,19 @@ export function RouteView({
 
       <Card>
         <SectionHeader
-          title="Stops on this route"
+          title={t("route.stops")}
           hint={
             isLoading
-              ? "Loading…"
+              ? t("app.loading")
               : anchor && timeline.isLoading
-                ? "Tracing…"
-                : `${rows.length} stops`
+                ? t("route.tracing")
+                : t("route.stopsCount", { n: rows.length })
           }
         />
 
         {isError && (
           <p className="px-4 py-4 text-sm text-danger">
-            Could not load this route’s stops. Check your connection and try again.
+            {t("route.stopsError")}
           </p>
         )}
         {isLoading && <SkeletonRows rows={6} showBadge={false} />}
@@ -497,16 +507,17 @@ export function RouteView({
           // as "our directory is out of date", and the rider's next move differs.
           <p className="px-4 py-4 text-sm text-muted">
             {published === 0
-              ? `${OPERATOR_NAME[entry.operator]} publishes no stop list for this route, so there is nothing to show. You can still see arrivals by opening the stop itself.`
-              : "This route's stops are missing from the local stop directory. Reload the app to fetch a newer directory."}
+              ? t("route.noPublished", {
+                  operator: operatorNames([entry.operator], false, lang),
+                })
+              : t("route.stopsMissing")}
           </p>
         )}
 
         <ul className="divide-y divide-border">
           {earlierUnknown && (
             <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
-              {OPERATOR_NAME[entry.operator]} lists no time for this bus at the stops before here —
-              open a stop to see the buses it lists now.
+              {t("route.noEarlier", { operator: operatorNames([entry.operator], false, lang) })}
             </li>
           )}
           {rows.map((row, position) => (
@@ -516,8 +527,7 @@ export function RouteView({
               row.seq > lastTraced &&
               (position === 0 || (rows[position - 1]?.seq ?? 0) <= lastTraced) && (
                 <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
-                  {OPERATOR_NAME[entry.operator]} lists no time for this bus at the stops after here
-                  — open a stop to see the buses it lists now.
+                  {t("route.noLater", { operator: operatorNames([entry.operator], false, lang) })}
                 </li>
               )}
             <li>
@@ -531,20 +541,20 @@ export function RouteView({
                 <span className="num w-6 shrink-0 text-right text-[11px] text-faint">{row.seq}</span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] font-semibold leading-tight">
-                    {stopLabel(row.stop.name)}
+                    {stopLabel(row.stop.name, { lang })}
                   </p>
                   <p className="num mt-0.5 text-[11px] text-faint">
                     {`${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey
-                      ? "You tapped this stop"
+                      ? t("route.youTapped")
                       : Number.isFinite(row.distanceM)
-                        ? `${distanceLabel(row.distanceM)} away`
-                        : "distance unavailable"}
+                        ? t("stop.away", { distance: distanceLabel(row.distanceM, lang) })
+                        : t("route.distanceUnknown")}
                   </p>
                 </div>
                 {typeof fareAt(row.stop.stopId) === "number" ? (
                   <span
                     className="num shrink-0 text-right text-[12px] font-semibold text-muted"
-                    title="Fare when boarding here"
+                    title={t("route.fareHere")}
                   >
                     {money(fareAt(row.stop.stopId) as number)}
                   </span>
@@ -554,8 +564,8 @@ export function RouteView({
                     // says "checked, nothing here" where an empty cell says "we forgot".
                     <span
                       className="num shrink-0 text-right text-[12px] font-semibold text-faint"
-                      title="No fare when boarding here"
-                      aria-label="No fare when boarding here"
+                      title={t("fare.noBoarding")}
+                      aria-label={t("fare.noBoarding")}
                     >
                       —
                     </span>

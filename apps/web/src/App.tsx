@@ -18,7 +18,7 @@ import {
 } from "@hkbus/core";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
-import { LogoMark, ThemeSwitch, TopProgress } from "./components.js";
+import { LogoMark, SettingsBar, TopProgress } from "./components.js";
 import {
   clearStopIndexCache,
   loadRouteIndex,
@@ -31,7 +31,8 @@ import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
 import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
-import { stopLabel } from "./ui.js";
+import { positionLabel, stopLabel } from "./ui.js";
+import { pickName, useLanguage, useT } from "./i18n.js";
 import { useNavigationStack } from "./navigation.js";
 import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
@@ -40,7 +41,11 @@ import { useSwipeBack } from "./useSwipeBack.js";
 const EMPTY_ROUTES: RouteEntry[] = [];
 
 /** Central Ferry Piers — a sensible default so the app is useful before GPS. */
-const DEFAULT_LOCATION = { lat: 22.286355, lng: 114.159735, label: "Central Ferry Piers" };
+const DEFAULT_LOCATION = {
+  lat: 22.286355,
+  lng: 114.159735,
+  label: "location.central" as const,
+};
 const SEARCH_RADIUS_M = 500;
 const MAX_STOPS = 8;
 const POLL_MS = 30_000;
@@ -55,6 +60,8 @@ const ROOT: View = { kind: "stops" };
 
 export default function App() {
   const { pref, setPref } = useTheme();
+  const { lang } = useLanguage();
+  const t = useT();
 
   // The board opens where you are and follows you: the browser starts reporting the device's
   // position on first paint, with the last known fix (or a default) as the instant centre while
@@ -148,6 +155,13 @@ export default function App() {
     [index, position],
   );
 
+  // The centre's name follows the interface language; the default's label is a table key, and
+  // a GPS fix is described by its own accuracy rather than by a sentence frozen in English.
+  const centre = useMemo(
+    () => ({ ...position, label: positionLabel(position, t) }),
+    [position, t],
+  );
+
   const { pins, add: addPin, remove: removePin, move: movePin, has: hasPin } = usePins();
 
   /* ---------------------------------------------------------------- saved lines */
@@ -167,7 +181,7 @@ export default function App() {
     return {
       pinId: pin.id,
       line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
-      stopName: pin.stopName.en || pin.stopName.tc || "Saved stop",
+      stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),
       // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
       // known as soon as the catalogue is, even while the line is still being fetched.
       fare: serviceFareAtStop(stopFareBook(), routeCatalogue, pin.service, pin.stop.stopId),
@@ -383,11 +397,11 @@ export default function App() {
    * opened from a stop returned to the nearby list, not to the stop you were reading.
    */
   const backLabel = useMemo(() => {
-    if (!canGoBack || !previous) return "Stops";
-    if (previous.kind === "stop") return stopLabel(previous.cluster.name) || "Stop";
-    if (previous.kind === "route") return previous.entry.code.toUpperCase() || "Line";
-    return "Stops";
-  }, [canGoBack, previous]);
+    if (!canGoBack || !previous) return t("stop.back");
+    if (previous.kind === "stop") return stopLabel(previous.cluster.name, { lang }) || t("stop.one");
+    if (previous.kind === "route") return previous.entry.code.toUpperCase() || t("stop.line");
+    return t("stop.back");
+  }, [canGoBack, previous, lang, t]);
 
   const retryIndex = useCallback(() => {
     void indexQuery.refetch();
@@ -409,21 +423,28 @@ export default function App() {
       }`}
       style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
     >
-      <header className="flex items-start justify-between gap-3">
+      {/*
+        The header is a wrapping row: the title keeps a readable width, and the settings —
+        language and appearance, never separated — move to their own line rather than
+        squeezing the name of the app into two characters at a time.
+      */}
+      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         {/* The title is the way home: tap it to drop every screen and the search text. */}
         <button
           type="button"
           onClick={goHome}
-          aria-label="Back to nearby stops and clear the search"
-          className="-m-1 flex items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          aria-label={t("app.home")}
+          className="-m-1 flex min-w-[10rem] flex-1 basis-40 items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
           <LogoMark size={30} />
           <div>
-            <h1 className="text-[22px] font-semibold leading-tight tracking-tight">HK Bus ETA</h1>
-            <p className="mt-0.5 text-[13px] text-muted">Real-time arrivals at nearby stops</p>
+            <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{t("app.title")}</h1>
+            <p className="mt-0.5 text-[13px] text-muted">{t("app.subtitle")}</p>
           </div>
         </button>
-        <ThemeSwitch value={pref} onChange={setPref} />
+        {/* Language and appearance in one place: a reader who cannot read the page should not
+            have to hunt for the control that fixes that. */}
+        <SettingsBar theme={pref} onThemeChange={setPref} />
       </header>
 
       <SearchBox
@@ -444,7 +465,7 @@ export default function App() {
       />
 
       {indexQuery.isLoading && (
-        <TopProgress label="Loading the stop directory (3.2 MB) — cached for 12 hours after this" />
+        <TopProgress label={t("app.loadingDirectory")} />
       )}
 
       {view.kind === "route" && index ? (
@@ -485,7 +506,7 @@ export default function App() {
           clusters={nearby}
           loading={indexQuery.isLoading || waitingForFix}
           error={indexQuery.error}
-          position={position}
+          position={centre}
           locationStatus={locationStatus}
           onTrack={track}
           onUseDefault={pinToFallback}
@@ -506,19 +527,19 @@ export default function App() {
       {newVersion && (
         <div className="fixed inset-x-0 bottom-3 z-40 mx-auto flex w-[min(34rem,calc(100%-1.5rem))] items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] shadow-lg">
           <span className="min-w-0 flex-1 leading-snug">
-            A newer version of the app is ready.
+            {t("app.newVersion")}
           </span>
           <button
             type="button"
             onClick={() => void reloadOntoLatest()}
             className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-[12px] font-semibold text-white"
           >
-            Reload
+            {t("app.reload")}
           </button>
           <button
             type="button"
             onClick={() => setNewVersion(null)}
-            aria-label="Dismiss"
+            aria-label={t("app.dismiss")}
             className="shrink-0 rounded-lg px-1.5 py-1 text-muted hover:text-text"
           >
             ✕
@@ -527,13 +548,12 @@ export default function App() {
       )}
 
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
-        <p>
-          Data from DATA.GOV.HK (KMB, LWB, Citybus, Green Minibus). Unofficial client — arrivals
-          are indicative; always check the operator&apos;s own display.
-        </p>
+        <p>{t("app.footer")}</p>
         {/* The build on screen, so "did the update land?" has an answer without devtools. */}
         {shortVersion(runningVersion()) && (
-          <p className="text-[10px] text-faint">Build {shortVersion(runningVersion())}</p>
+          <p className="text-[10px] text-faint">
+            {t("app.build", { version: shortVersion(runningVersion()) ?? "" })}
+          </p>
         )}
       </footer>
     </div>

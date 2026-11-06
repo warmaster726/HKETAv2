@@ -1,5 +1,52 @@
 import { describeLoadError } from "./api.js";
 import type { ThemePreference } from "./theme.js";
+import { LANGUAGES, useLanguage, useT, type Lang } from "./i18n.js";
+
+/** One segmented control. The two switches share it so they cannot drift apart. */
+function Segmented({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex shrink-0 rounded-lg border border-border bg-sunken p-0.5"
+    >
+      {children}
+    </div>
+  );
+}
+
+function SegmentedOption({
+  active,
+  title,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  title: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      title={title}
+      onClick={onClick}
+      className={`rounded-[7px] px-2 py-1 text-xs font-medium transition-colors ${
+        active ? "bg-raised text-text shadow-card" : "text-muted hover:text-text"
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
 
 export function ThemeSwitch({
   value,
@@ -8,34 +55,71 @@ export function ThemeSwitch({
   value: ThemePreference;
   onChange: (v: ThemePreference) => void;
 }) {
+  const t = useT();
   const options: Array<{ id: ThemePreference; label: string; title: string }> = [
-    { id: "system", label: "Auto", title: "Follow system appearance" },
-    { id: "light", label: "Light", title: "Light appearance" },
-    { id: "dark", label: "Dark", title: "Dark appearance" },
+    { id: "system", label: t("theme.system"), title: t("theme.system.title") },
+    { id: "light", label: t("theme.light"), title: t("theme.light.title") },
+    { id: "dark", label: t("theme.dark"), title: t("theme.dark.title") },
   ];
   return (
-    <div
-      role="radiogroup"
-      aria-label="Appearance"
-      className="flex shrink-0 rounded-lg border border-border bg-sunken p-0.5"
-    >
+    <Segmented label={t("settings.appearance")}>
       {options.map((o) => (
-        <button
+        <SegmentedOption
           key={o.id}
-          role="radio"
-          aria-checked={value === o.id}
+          active={value === o.id}
           title={o.title}
           onClick={() => onChange(o.id)}
-          className={`rounded-[7px] px-2.5 py-1 text-xs font-medium transition-colors ${
-            value === o.id ? "bg-raised text-text shadow-card" : "text-muted hover:text-text"
-          }`}
         >
           {o.label}
-        </button>
+        </SegmentedOption>
       ))}
+    </Segmented>
+  );
+}
+
+/** The language switch. Same control, same row as the appearance one. */
+export function LanguageSwitch() {
+  const { lang, setLang } = useLanguage();
+  const t = useT();
+  return (
+    <Segmented label={t("settings.language")}>
+      {LANGUAGES.map((l) => (
+        <SegmentedOption
+          key={l.id}
+          active={lang === l.id}
+          title={l.title}
+          onClick={() => setLang(l.id as Lang)}
+        >
+          {l.label}
+        </SegmentedOption>
+      ))}
+    </Segmented>
+  );
+}
+
+/**
+ * The one place settings live.
+ *
+ * Language and appearance are two answers to the same question — how the screen should look
+ * to *this* reader — so they sit in one row, in the header, and stay there on every screen.
+ * Splitting them (appearance in the header, language in a menu) is how a Chinese reader ends
+ * up hunting for the switch that turns the interface Chinese.
+ */
+export function SettingsBar({
+  theme,
+  onThemeChange,
+}: {
+  theme: ThemePreference;
+  onThemeChange: (v: ThemePreference) => void;
+}) {
+  return (
+    <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <LanguageSwitch />
+      <ThemeSwitch value={theme} onChange={onThemeChange} />
     </div>
   );
 }
+
 
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -95,12 +179,13 @@ export function Chevron({ open = false }: { open?: boolean }) {
  * already drifted apart in padding before this.
  */
 export function BackBar({ label, onBack }: { label: string; onBack: () => void }) {
+  const t = useT();
   return (
     <div className="flex items-start gap-2 p-4 pb-0">
       <button
         type="button"
         onClick={onBack}
-        aria-label={`Back to ${label}`}
+        aria-label={`${t("app.home")} — ${label}`}
         className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
       >
         <svg
@@ -135,7 +220,8 @@ export function LoadErrorCard({
   onRetry: () => void;
   onClearCache: () => void;
 }) {
-  const { message, detail } = describeLoadError(error);
+  const t = useT();
+  const { message, detail } = describeLoadError(error, t);
   return (
     <div className="px-4 py-4">
       <p className="text-[14px] font-semibold text-danger">{message}</p>
@@ -146,14 +232,14 @@ export function LoadErrorCard({
           onClick={onRetry}
           className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-accent-contrast hover:opacity-90"
         >
-          Try again
+          {t("error.retry")}
         </button>
         <button
           type="button"
           onClick={onClearCache}
           className="rounded-lg border border-border bg-raised px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-text"
         >
-          Clear cached data
+          {t("error.clearCache")}
         </button>
       </div>
     </div>
@@ -168,13 +254,14 @@ export function LoadErrorCard({
  * legible down to a 16 px favicon.
  */
 export function LogoMark({ size = 26 }: { size?: number }) {
+  const t = useT();
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 512 512"
       role="img"
-      aria-label="HK Bus ETA"
+      aria-label={t("app.title")}
       className="shrink-0"
     >
       <rect width="512" height="512" rx="116" fill="var(--accent)" />
