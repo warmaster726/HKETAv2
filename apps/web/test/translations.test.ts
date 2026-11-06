@@ -71,11 +71,12 @@ test("no label is written inline where the table should speak", () => {
 });
 
 test("Chinese lives in the table and in detection, nowhere else", () => {
-  // Two legitimate exceptions, both listed rather than pattern-matched: the distance units,
-  // because a unit is not a sentence and the table would only hold two words; and Citybus's
-  // 「循環」, which is matched out of the operator's own remark, not printed.
-  const allowed = [/^ui\.tsx$/, /^i18n\.tsx$/];
-  const allowedLines = [/const unit = lang === "tc"/];
+  // No exceptions in the app: the message table is the only place Chinese is written. Units are
+  // not a case — `m` and `km` are printed in both languages, as Hong Kong's own signs do. (The
+  // one Chinese literal that is matched rather than printed, the 循環 that marks a loop, is in
+  // `@hkbus/domain`, which this test does not read.)
+  const allowed: RegExp[] = [];
+  const allowedLines: RegExp[] = [];
   const cjk = /[\u4e00-\u9fff]/;
   const found: string[] = [];
   for (const { path, text } of files) {

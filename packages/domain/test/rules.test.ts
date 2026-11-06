@@ -5,7 +5,13 @@ import { lineKey, patternKey, numberOf } from "../src/identity.js";
 import { isCircularRoute, boundsOf, boundLabel, samePlace } from "../src/circular.js";
 import { boardingFare, minibusFare, cheapestFare } from "../src/fares.js";
 import { jointOperatorsFor, pairsJointly, jointGroups } from "../src/joint.js";
-import { remarkKindOf, isSpecialDeparture, specialDepartures, sameDepartures } from "../src/specials.js";
+import {
+  remarkKindOf,
+  isSpecialDeparture,
+  specialDepartures,
+  sameDepartures,
+  specialVerdict,
+} from "../src/specials.js";
 import { buildLines, dropCopies, type DepartureLike } from "../src/lines.js";
 
 const kmb = (over: Partial<Record<string, unknown>> = {}) => ({
@@ -145,10 +151,10 @@ test("status lines are not special departures; service and schedule notes are", 
   assert.equal(remarkKindOf("KMB Cycle"), "operator");
   assert.equal(remarkKindOf(""), null);
 
-  assert.equal(isSpecialDeparture({ service: { kind: "kmb", serviceType: 2 } }), true);
-  assert.equal(isSpecialDeparture({ service: { kind: "kmb", serviceType: 1 } }), false);
+  assert.equal(isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 2 } }), true);
+  assert.equal(isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 1 } }), false);
   assert.equal(
-    isSpecialDeparture({ service: { kind: "kmb", serviceType: 1 }, remark: names("The final bus has departed") }),
+    isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 1 }, remark: names("The final bus has departed") }),
     false,
     "a status line never marks the ordinary bus violet",
   );
@@ -219,4 +225,77 @@ test("a Citybus short-working to another terminus is its own row", () => {
     ],
   });
   assert.equal(rows.length, 2, "Citybus has no variant field: the terminus is the variant");
+});
+
+/* ------------------------------------------------- one verdict for two operators */
+
+test("KMB's service type and Citybus's pattern are the same answer", () => {
+  // The two operators publish the idea in different fields; a screen should not care which.
+  const kmb = specialVerdict({ kind: "kmb", serviceType: 2 });
+  const ctbPattern = specialVerdict({ kind: "ctb", variant: 1 });
+  const ctbKerb = specialVerdict({ kind: "ctb", kerbAlternate: true });
+
+  assert.equal(kmb.special, true);
+  assert.equal(ctbPattern.special, true);
+  assert.equal(ctbKerb.special, true);
+  assert.deepEqual(kmb.reasons, ["service-type"]);
+  assert.deepEqual(ctbPattern.reasons, ["pattern"]);
+  assert.deepEqual(ctbKerb.reasons, ["kerb"]);
+});
+
+test("the ordinary journey of either operator is not special", () => {
+  assert.equal(specialVerdict({ kind: "kmb", serviceType: 1 }).special, false);
+  assert.equal(specialVerdict({ kind: "ctb", variant: null }).special, false);
+  // A minibus has no service type and no numbered patterns: its variants are named, not
+  // numbered, and are carried by the row's description instead.
+  assert.equal(specialVerdict({ kind: "gmb", routeSeq: 2 } as never).special, false);
+});
+
+test("a departure's own remark makes the row special, whichever operator runs it", () => {
+  const marked = specialVerdict({
+    kind: "ctb",
+    departures: [{ service: { kind: "ctb", operator: "CTB" }, remark: { en: "Departs from Exchange Square" } }],
+  });
+  const schedule = specialVerdict({
+    kind: "kmb",
+    serviceType: 1,
+    departures: [{ service: { kind: "kmb", operator: "KMB", serviceType: 1 }, remark: { en: "Mondays to Fridays only" } }],
+  });
+  const specialWithSchedule = specialVerdict({
+    kind: "kmb",
+    serviceType: 2,
+    departures: [
+      {
+        service: { kind: "kmb", operator: "KMB", serviceType: 2 },
+        remark: { en: "Special departure, Mondays to Fridays only" },
+      },
+    ],
+  });
+  const status = specialVerdict({
+    kind: "kmb",
+    serviceType: 1,
+    departures: [
+      { service: { kind: "kmb", operator: "KMB", serviceType: 1 }, remark: { en: "The final bus has departed from this stop" } },
+    ],
+  });
+
+  assert.deepEqual(marked.reasons, ["departure"]);
+  // A weekday-only route is not a special bus on a weekday: the note describes the route, not
+  // the departure, and on its own it earns nothing.
+  assert.deepEqual(schedule.reasons, []);
+  // A note about a *special* journey keeps its words, because the journey test runs first.
+  assert.deepEqual(specialWithSchedule.reasons, ["service-type", "departure"]);
+  assert.equal(status.special, false, "a status line is not a special departure");
+});
+
+test("two reasons are reported as two, not as one", () => {
+  // A Citybus pattern the kerb names, whose bus also carries a remark: the screen prints the
+  // remark, but the row is special for both reasons and a test can see both.
+  const both = specialVerdict({
+    kind: "ctb",
+    variant: 2,
+    kerbAlternate: true,
+    departures: [{ service: { kind: "ctb", operator: "CTB" }, remark: { en: "Special departure" } }],
+  });
+  assert.deepEqual(both.reasons, ["pattern", "kerb", "departure"]);
 });

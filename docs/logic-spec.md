@@ -100,7 +100,7 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
 5. **The joint-route table is data, and it is the caller's.** The package ships no list of its
    own; the app passes the generated table in, a test passes three numbers.
 
-## 5. Special departures
+## 5. Special departures and alternates — one idea, two fields
 
 "Special" arrives in the feeds in three unrelated shapes, and treating them as one is what put
 violet badges on ordinary buses. (`specials.remarkKindOf`, `isSpecialDeparture`, `specialWords`)
@@ -110,17 +110,35 @@ The remark is classified before it is used:
 | class | example | special? |
 | --- | --- | --- |
 | `operator` | "Operated by KMB" | no — an operator mark, never text |
-| `schedule` | "Runs on Mondays to Fridays only" | **yes** — a rider on Sunday must know |
+| `schedule` | "Runs on Mondays to Fridays only" | only on a bus that is special for another reason |
 | `service` | "Special Departure", "Departs from Exchange Square", racecourse, short-working | **yes** |
 | `status` | "The final bus has departed from this stop", "Scheduled bus" | **no** |
 | `null` | anything else | no |
 
+KMB and Citybus publish the same idea in different fields, and the app used to answer "is this
+the ordinary bus?" once for each of them, in different files, for different screens. It is now
+one verdict, `specialVerdict` in `@hkbus/domain/specials`, asked through `patternIsSpecial` in
+`@hkbus/core`:
+
+| reason | what the operator published |
+| --- | --- |
+| `service-type` | KMB/LWB `service_type` other than 1 |
+| `pattern` | Citybus's second, third… published stop list (the build numbers it) |
+| `kerb` | Citybus says this pattern is the only one calling at this stop |
+| `departure` | a departure's own remark describes a journey that differs — not a weekday note, which describes the route |
+
 Rules:
 
 1. **A `service_type` other than 1 is special, taken as given.** It is the operator's own
-   structural statement, not our reading of a sentence.
+   structural statement, not our reading of a sentence. A Citybus numbered pattern is the same
+   statement made the only way Citybus can make it, and gets the same treatment.
 2. **A status remark is never special.** Marking the ordinary service violet is worse than
    printing nothing.
+2a. **A note about the days is a property of the route, not of a departure.** A weekday-only
+   route is not a special one on a weekday, so "runs on Mondays to Fridays" on its own earns no
+   violet and is not printed. On a departure that *is* special — a `service_type`, a Citybus
+   pattern — the same sentence is the operator explaining why that journey exists, and there it
+   is the label.
 3. **A copy is not a special.** When a variant publishes the same buses as the ordinary service
    — equal list length, every time within 60 s, spread within 15 s — it is the ordinary service
    listed twice and is folded in. KMB does this for 60 of its 288 special variants. The survivor
@@ -130,7 +148,18 @@ Rules:
    service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts
    on them); only the row is merged. (`lines.mergeSameTerminus` — internal)
 5. **The words are the operator's.** The violet label and its wording are shown every time the
-   departure is special, including when the destination differs from the row's.
+   departure is special, including when the destination differs from the row's. Where the
+   operator named the pattern, that name is the label (`Alternate 1`); where it named nothing
+   (every KMB service type), the label is 「特別班次」/“Special trip” rather than an invented name.
+6. **The violet appears wherever a row about that line appears**, not only where the bus is:
+   * the **stop view** — a tag on the row, and the full sentence in the opened panel, whether or
+     not a bus has been predicted yet;
+   * the **saved board** — the same tag on the saved line, computed from the pin and the
+     catalogue so it does not wait for an arrival, and the operator's pattern sentence when the
+     row is opened;
+   * the **line view** — a tag beside the operator name saying which pattern this is, replacing
+     the grey text it used to be;
+   * the **variant pills** — the pill for a special pattern is violet, and the ordinary one is not.
 
 ## 6. Building the rows a stop screen shows
 

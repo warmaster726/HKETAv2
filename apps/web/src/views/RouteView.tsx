@@ -27,6 +27,7 @@ import {
   pickName,
   RemarkMessages,
   RouteBadge,
+  SpecialTag,
   stopLabel,
   useIsClipped,
   variantName,
@@ -362,8 +363,15 @@ export function RouteView({
 
           <p className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
             <span>{operatorNames([entry.operator], false, lang)}</span>
+            {/*
+              The line's own pattern, in the same violet the stop screen uses: KMB's service
+              type and Citybus's numbered alternate are one concept, and a rider who opened
+              this page from a violet row should see the same violet here.
+            */}
             {isSpecialVariant(entry) && (
-              <span>· {variantName(entry, variants, lang)}</span>
+              <span className="normal-case tracking-normal">
+                <SpecialTag text={variantName(entry, variants, lang)} maxWidth="max-w-[14rem]" />
+              </span>
             )}
             {entry.operator === "GMB" && (
               <span className="normal-case tracking-normal">
@@ -595,7 +603,7 @@ export function RouteView({
                     {`${row.stop.operator}:${row.stop.stopId}` === anchor?.stopKey
                       ? t("route.youTapped")
                       : Number.isFinite(row.distanceM)
-                        ? t("stop.away", { distance: distanceLabel(row.distanceM, lang) })
+                        ? t("stop.away", { distance: distanceLabel(row.distanceM) })
                         : t("route.distanceUnknown")}
                   </p>
                 </div>

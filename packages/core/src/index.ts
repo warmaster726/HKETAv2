@@ -54,11 +54,13 @@ export {
 
 export {
   isSpecialDeparture,
+  patternIsSpecial,
   remarkKind,
   runningServiceTypes,
   sameDepartures,
   SAME_BUS_WINDOW_MS,
   specialDepartures,
+  specialWords,
   type RemarkKind,
 } from "./specials.js";
 

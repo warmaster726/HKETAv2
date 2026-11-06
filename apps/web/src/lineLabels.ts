@@ -1,4 +1,11 @@
-import { specialDepartures, type Arrival, type StopAlternate } from "@hkbus/core";
+import {
+  patternIsSpecial,
+  specialDepartures,
+  specialWords,
+  type Arrival,
+  type ServiceRef,
+  type StopAlternate,
+} from "@hkbus/core";
 import type { LineGroup } from "./data/lines.js";
 import { displayName, pickName, remarkTag, sentenceCase, variantName } from "./ui.js";
 import { translate, type Lang } from "./i18n.js";
@@ -50,13 +57,70 @@ export interface DepartureViolet {
  * the board marks departures, one at a time — the same rule the stop screen applies, which is
  * why the derivation lives here rather than in either view.
  */
-export function departureViolet(arrivals: readonly Arrival[]): DepartureViolet[] {
+export function departureViolet(
+  arrivals: readonly Arrival[],
+  lang: Lang = "en",
+): DepartureViolet[] {
   const specials = new Set(specialDepartures(arrivals));
-  return arrivals.map((arrival) => ({
-    special: specials.has(arrival),
-    // Empty and absent mean the same thing here, and `null` is the one that reads as "none".
-    text: sentenceCase(remarkTag(arrival)) || null,
-  }));
+  return arrivals.map((arrival) => {
+    const special = specials.has(arrival);
+    return {
+      special,
+      /*
+       * Only a special bus gets words.
+       *
+       * "Runs on Mondays to Fridays only" on an ordinary bus is a property of the *route* — a
+       * weekday route is not a special one on a weekday — so it is not mentioned anywhere. The
+       * same sentence on a special journey is the operator explaining why that journey exists,
+       * which is exactly what a violet label is for. `specialWords` draws that line; the row's
+       * own verdict decides which side of it a bus is on.
+       */
+      text: special ? sentenceCase(specialWords(arrival, lang)) || null : null,
+    };
+  });
+}
+
+/**
+ * The violet a *pattern* earns, whichever operator published it.
+ *
+ * KMB and Citybus say the same thing in different fields — a `service_type` other than 1, or a
+ * second stop list the build numbers — and the app used to answer "is this special?" once for
+ * each of them, in different files, for different screens. This is that answer, once:
+ * `patternIsSpecial` in `@hkbus/core`, which asks `specialVerdict` in `@hkbus/domain`.
+ *
+ * `label` is what to call the pattern when the operator named it (a Citybus alternate); a
+ * KMB service type has no name of its own, so the caller falls back to 「特別班次」/"Special
+ * trip" rather than inventing one.
+ */
+export interface PatternMark {
+  special: boolean;
+  label: string | null;
+  /** The operator's sentence about the pattern, when it wrote one. */
+  note: string | null;
+}
+
+export function patternMark(
+  service: ServiceRef,
+  alternate: StopAlternate | null,
+  lang: Lang = "en",
+): PatternMark {
+  const special = patternIsSpecial(
+    {
+      operator: service.operator,
+      serviceType: "serviceType" in service ? service.serviceType : undefined,
+      variant: alternate?.entry.variant,
+    },
+    { kerbAlternate: alternate !== null },
+  );
+  return {
+    special,
+    label: alternate ? variantName(alternate.entry, alternate.siblings, lang) : null,
+    note: alternate?.entry.description
+      ? translate(lang, "route.pattern", {
+          text: displayName(pickName(alternate.entry.description, lang)),
+        })
+      : null,
+  };
 }
 
 /**
@@ -72,7 +136,7 @@ export function feedHighlights(
   lang: Lang = "en",
 ): LineHighlights {
   const arrivals = line.arrivals;
-  const violets = departureViolet(arrivals);
+  const violets = departureViolet(arrivals, lang);
   /*
    * A row is special if *any* bus in it is, not only the soonest one.
    *
@@ -88,9 +152,8 @@ export function feedHighlights(
    * `alternateIndex` answers separately — and, since Citybus reports one destination per
    * direction, the destination a row is titled with is never evidence either way.
    */
-  const serviceTypeSpecial =
-    line.service.kind === "kmb" && (line.service.serviceType ?? 1) !== 1;
-  const special = serviceTypeSpecial || violets.some((violet) => violet.special);
+  const pattern = patternMark(line.service, alternate, lang);
+  const special = pattern.special || violets.some((violet) => violet.special);
   // The operator's own words for the special bus in this row — the first one that carries a
   // remark, rather than the first bus's. Where it wrote none, the pill falls back to
   // "Special trip"/「特別班次」, which is still a violet label with words in it.
@@ -110,14 +173,7 @@ export function feedHighlights(
    * nothing — the pill already says which alternate this is, and repeating it tells nobody
    * anything twice.
    */
-  const alternateLabel = alternate
-    ? variantName(alternate.entry, alternate.siblings, lang)
-    : null;
-  const alternateNote = alternate?.entry.description
-    ? translate(lang, "route.pattern", {
-        text: displayName(pickName(alternate.entry.description, lang)),
-      })
-    : null;
+  const alternateNote = pattern.note;
 
   /*
    * The opened row prints only what is about the *line* here — the Citybus pattern the kerb
@@ -125,8 +181,11 @@ export function feedHighlights(
    * on the board), so repeating the list above it would say every sentence twice.
    */
   return {
-    special: special || alternate !== null,
-    pill: special ? specialText : alternateLabel,
+    special,
+    // The bus's own remark first — the operator's sentence about *this* departure — and the
+    // pattern's name when there is none, so a KMB service type that came with no words still
+    // shows a violet with a label in it.
+    pill: specialText ?? pattern.label,
     remark: special ? null : sentenceCase(remarkTag(first, lang)) || null,
     notes: alternateNote ? [alternateNote] : [],
   };

@@ -149,7 +149,7 @@ export function StopDetailView({
               <OperatorBadge key={op} operator={op} />
             ))}
             <span className="font-mono text-[11px] tabular-nums text-faint">
-              {t("stop.away", { distance: distanceLabel(cluster.distanceM, lang) })}
+              {t("stop.away", { distance: distanceLabel(cluster.distanceM) })}
             </span>
             {updated && (
               <span className="text-[11px] text-faint">· {t("stop.updated", { time: updated })}</span>

@@ -472,13 +472,16 @@ export function duplicatedNames(
 /**
  * Metres up close, kilometres once it stops being a walk. Search results can be on
  * the other side of the harbour, so "18420 m away" would be useless.
+ *
+ * `m` and `km` in both languages: a unit is a symbol, not a word, and Hong Kong prints
+ * distances this way on its own signs. It also keeps the number and the unit one token, so a
+ * Chinese row does not have to choose a character width for it.
  */
-export function distanceLabel(metres: number, lang: Lang = "en"): string {
+export function distanceLabel(metres: number): string {
   if (!Number.isFinite(metres)) return "—";
-  const unit = lang === "tc" ? { m: "米", km: "公里" } : { m: "m", km: "km" };
-  if (metres < 1000) return `${Math.round(metres)} ${unit.m}`;
-  if (metres < 10_000) return `${(metres / 1000).toFixed(1)} ${unit.km}`;
-  return `${Math.round(metres / 1000)} ${unit.km}`;
+  if (metres < 1000) return `${Math.round(metres)} m`;
+  if (metres < 10_000) return `${(metres / 1000).toFixed(1)} km`;
+  return `${Math.round(metres / 1000)} km`;
 }
 
 /* --------------------------------------------------------------------- time --- */
@@ -611,7 +614,8 @@ export function toneClasses(tone: EtaDisplay["tone"]): ToneClasses {
  * two can never disagree about whether a sentence is about the bus or about the timetable:
  *
  *   service   printed — "Final Bus", "Departs from Exchange Square"
- *   schedule  dropped — a note about the days, which the row shows elsewhere
+ *   schedule  dropped here — a weekday note describes the route, not this bus; it is printed
+ *             only on a departure that is special for another reason (`departureViolet`)
  *   operator  dropped — "KMB Cycle" names the company, drawn as an operator marker
  *   status    dropped — "Scheduled Bus" is the amber state; "the final bus has departed" is
  *             the absence of a bus, not a property of one
@@ -620,7 +624,7 @@ export function remarkTag(arrival: Arrival | null | undefined, lang: Lang = "en"
   const en = arrival?.remark?.en?.trim();
   if (!en) return null;
   const kind = remarkKindOf(en);
-  if (kind === "schedule" || kind === "operator" || kind === "status") return null;
+  if (kind === "operator" || kind === "status" || kind === "schedule") return null;
   // The operator wrote this sentence in both languages, so it is printed in the one on
   // screen rather than translated here — the casing rule below is English-only anyway.
   return pickName(arrival?.remark, lang) || en;
