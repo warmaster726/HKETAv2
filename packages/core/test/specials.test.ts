@@ -54,7 +54,10 @@ describe("isSpecialDeparture", () => {
     assert.equal(isSpecialDeparture(at("Special Departure")), true);
     assert.equal(isSpecialDeparture(at("Departs from Central (Exchange Square)")), true);
     assert.equal(isSpecialDeparture(at("Final Bus")), true);
-    assert.equal(isSpecialDeparture(at("This route only operates on Mondays to Fridays")), true);
+    // A weekday note is an attribute of the *route*, not of one bus: a weekday-only route is
+    // not a special departure on a weekday, so on its own it earns nothing. The words are still
+    // available to a departure that is special for another reason (`specialWords`).
+    assert.equal(isSpecialDeparture(at("This route only operates on Mondays to Fridays")), false);
     assert.equal(isSpecialDeparture(at("The final bus has departed from this stop")), false);
     assert.equal(isSpecialDeparture(at("Scheduled Bus")), false);
   });

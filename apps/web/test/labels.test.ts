@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import type { Arrival, LocalizedNames, ServiceRef, StopAlternate } from "@hkbus/core";
 import type { LineGroup } from "../src/data/lines.js";
-import { departureViolet, feedHighlights } from "../src/lineLabels.js";
+import { departureViolet, feedHighlights, patternMark } from "../src/lineLabels.js";
 
 /**
  * The violet, tested where it is decided.
@@ -173,6 +173,29 @@ test("a remark belongs to the bus that carries it", () => {
   assert.equal(violets[1]?.text, null);
 });
 
+test("a weekday note is the route's business, unless the bus is special", () => {
+  // The same sentence, twice. On the ordinary bus of a weekday-only route it describes the
+  // route, not the departure, so it is not mentioned; on the special journey it explains why
+  // that journey exists, so it is the label.
+  const weekdayOnly = "Runs on Mondays to Fridays only";
+  const ordinary = arrival(kmbService(1), {
+    at: "2026-11-06T08:10:00+08:00",
+    remark: names(weekdayOnly),
+  });
+  const special = arrival(kmbService(2), {
+    at: "2026-11-06T08:40:00+08:00",
+    remark: names(weekdayOnly),
+  });
+
+  const plain = departureViolet([ordinary])[0];
+  assert.equal(plain?.special, false);
+  assert.equal(plain?.text, null);
+
+  const marked = departureViolet([special])[0];
+  assert.equal(marked?.special, true);
+  assert.equal(marked?.text, weekdayOnly);
+});
+
 test("a status remark prints nothing at all", () => {
   const gone = arrival(kmbService(1), {
     at: "2026-11-06T23:50:00+08:00",
@@ -181,4 +204,60 @@ test("a status remark prints nothing at all", () => {
   const [violet] = departureViolet([gone]);
   assert.equal(violet?.special, false);
   assert.equal(violet?.text, null);
+});
+
+/* --------------------------------------------- one mark for both operators */
+
+test("a KMB service type and a Citybus alternate earn the same violet", () => {
+  // Different fields, one idea: this bus is not the ordinary all-day one.
+  const kmb = patternMark(kmbService(2), null);
+  const ctb = patternMark(ctbService(), {
+    entry: {
+      operator: "CTB",
+      code: "104",
+      direction: "O",
+      origin: names("Kennedy Town"),
+      destination: names("Sham Shui Po"),
+      variant: 1,
+      description: names("Sundays & public holidays, not via Chater Road"),
+    },
+    siblings: [
+      {
+        operator: "CTB",
+        code: "104",
+        direction: "O",
+        origin: names("Kennedy Town"),
+        destination: names("Sham Shui Po"),
+      },
+      {
+        operator: "CTB",
+        code: "104",
+        direction: "O",
+        origin: names("Kennedy Town"),
+        destination: names("Sham Shui Po"),
+        variant: 1,
+      },
+    ],
+  });
+
+  assert.equal(kmb.special, true);
+  assert.equal(ctb.special, true);
+  // KMB publishes no name for its service types; the caller prints 「特別班次」 rather than
+  // inventing one, so the mark carries no label.
+  assert.equal(kmb.label, null);
+  assert.equal(ctb.label, "Alternate route");
+  assert.equal(ctb.note, "This pattern: Sundays & public holidays, not via Chater Road");
+});
+
+test("the ordinary journey of either operator earns nothing", () => {
+  assert.equal(patternMark(kmbService(1), null).special, false);
+  assert.equal(patternMark(ctbService(), null).special, false);
+});
+
+test("a saved line knows it is special before any bus is predicted", () => {
+  // The saved board renders from the pin, not from arrivals: a KMB service type with no
+  // prediction in the next twenty minutes is still the special bus, and the row must say so.
+  const highlights = feedHighlights(line(kmbService(2), []), null, null);
+  assert.equal(highlights.special, true);
+  assert.equal(highlights.pill, null);
 });

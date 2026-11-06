@@ -460,7 +460,7 @@ function StopRow({
           {cluster.operators.map((op) => (
             <OperatorBadge key={op} operator={op} compact />
           ))}
-          <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM, lang)}</span>
+          <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
         </div>
       </div>
       <Arrow />
