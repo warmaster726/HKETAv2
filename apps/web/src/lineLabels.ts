@@ -64,9 +64,31 @@ export function feedHighlights(
   lang: Lang = "en",
 ): LineHighlights {
   const arrivals = line.arrivals;
-  const specials = new Set(specialDepartures(arrivals));
-  const special = first ? specials.has(first) : false;
-  const specialText = special ? sentenceCase(remarkTag(first, lang)) : null;
+  const violets = departureViolet(arrivals);
+  /*
+   * A row is special if *any* bus in it is, not only the soonest one.
+   *
+   * The verdict used to be taken from `first` — the next departure — and that is a statement
+   * about one bus being asked to stand for the whole row. It failed both ways round: a row
+   * whose next bus is the ordinary one lost the violet while a special was still to come, and
+   * a row with no prediction at all (a line listed at the kerb, no bus reported yet) could
+   * never be marked, because there was no departure to ask.
+   *
+   * The row's own service type covers the second case: KMB and LWB name a non-all-day journey
+   * in `service_type`, and that number belongs to the row whatever the feed has said so far.
+   * A Citybus alternate has no service type at all and is identified by the kerb, which
+   * `alternateIndex` answers separately — and, since Citybus reports one destination per
+   * direction, the destination a row is titled with is never evidence either way.
+   */
+  const serviceTypeSpecial =
+    line.service.kind === "kmb" && (line.service.serviceType ?? 1) !== 1;
+  const special = serviceTypeSpecial || violets.some((violet) => violet.special);
+  // The operator's own words for the special bus in this row — the first one that carries a
+  // remark, rather than the first bus's. Where it wrote none, the pill falls back to
+  // "Special trip"/「特別班次」, which is still a violet label with words in it.
+  const specialText =
+    violets.find((violet) => violet.special && violet.text)?.text ??
+    (special ? sentenceCase(remarkTag(first, lang)) : null);
   /*
    * A Citybus pattern the kerb identifies: the pill names the pattern, and the operator's own
    * sentence for it is the message. Where the operator wrote no sentence, the panel says
