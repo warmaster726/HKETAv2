@@ -9,8 +9,9 @@ import { fareTableKey, serviceFareAtStop, type FareBook, type RouteEntry } from 
  * operators that answer it differently. A franchised bus is priced by section: the number has
  * to come from the table for that stop, and if the table does not mention the stop there is no
  * answer — quoting the end-to-end fare at a mid-route pole would overcharge on paper. A green
- * minibus has one price for the whole route, published on the route, and that is what the
- * rider pays.
+ * minibus publishes one price for the whole route, and that is what the rider pays — unless its
+ * fare table is flat, in which case the same number is the fare at every stop and the row can
+ * say so (`gmb-fares.test.ts` covers that half).
  *
  * These pin the three cases that matter: the section fare wins, the minibus price is used when
  * there is no table, and a bus with no table says nothing at all.

@@ -10,7 +10,7 @@ import {
   type StopCluster,
 } from "@hkbus/core";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
-import { stopFareBook, type StopIndex } from "../data/stopIndex.js";
+import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { feedHighlights } from "../lineLabels.js";
 import { useLanguage, useT, type Translate } from "../i18n.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
@@ -270,7 +270,12 @@ function LineRow({
   const firstRemark = highlights.remark;
   const labels = highlights.notes;
   const joint = line.operators.length > 1;
-  const fare = serviceBoardingFare(stopFareBook(), line.service, line.stop.stopId);
+  const fare = serviceBoardingFare(
+    stopFareBook(),
+    line.service,
+    line.stop.stopId,
+    gmbFareBook().flat,
+  );
 
   /*
    * A line at a stop can be published under more than one service_type — a short-working

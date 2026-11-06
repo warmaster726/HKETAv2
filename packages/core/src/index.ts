@@ -81,6 +81,17 @@ export {
 } from "./variants.js";
 
 export {
+  classifyGmbFares,
+  gmbFareKey,
+  gmbFlatFare,
+  parseGmbFareTable,
+  type GmbFareKind,
+  type GmbFareSection,
+  type GmbFareTable,
+  type GmbFlatFares,
+} from "./gmbFares.js";
+
+export {
   LANGUAGES,
   MESSAGES,
   pickName,
