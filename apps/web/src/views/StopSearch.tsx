@@ -395,16 +395,8 @@ function RouteRow({
                 // what the timetable prints; the pattern remark ("Mon–Fri only, morning peak
                 // only") is the fallback for a number whose journey the operator never named.
                 entry.operator === "CTB"
-                  ? [
-                      // A number with several runnings and no ordinary one: this row is where
-                      // it stops, not a departure — 9's 20 kerbs are the union of four
-                      // conditional routeings, so the row says so rather than "Normal".
-                      entry.allStops && t("stop.allStops"),
-                      (entry.description && displayName(pickName(entry.description, lang))) ||
-                        patternNote(entry.patterns?.[0], lang),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || null
+                  ? (entry.description && displayName(pickName(entry.description, lang))) ||
+                    patternNote(entry.patterns?.[0], lang)
                   : null,
               ]
                 .filter(Boolean)

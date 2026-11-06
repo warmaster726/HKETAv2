@@ -19,13 +19,12 @@
  *                        report was about: in 繁 mode those rows read as duplicates.
  *   shorthand label      "Sun & PH", "omit", "Routeing", "Terminate at" — the operator's
  *                        timetable column, not a rider's words.
- *   false normal         a Citybus number the operator publishes several runnings for, none of
- *                        them a 正常路線, whose plain row does not say it is the number's stop
- *                        list. 9 is the case: the government list is the union of four
- *                        conditional routeings, and calling that "Normal departure" sends a
- *                        Sunday rider to 鶴咀 to wait for a bus that does not call there.
- *                        The opposite is a fault too — a row marked as the whole stop list for
- *                        a number that does have an ordinary running.
+ *   wrong normal         a Citybus number the operator publishes runnings for and no 正常路線,
+ *                        whose plain row is not the operator's *first* running. 9 is the case:
+ *                        four conditional runnings, none of them normal, and a government stop
+ *                        list that is the union of all four — so the row opened on a sequence no
+ *                        bus runs. The first running the operator prints is the normal, and the
+ *                        row has to be it, name and stops both.
  *
  * Usage:
  *   node scripts/audit-routes-listing.mjs           human-readable, exits 1 on a fault
@@ -35,7 +34,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { unrefined } from "./lib/journey-labels.mjs";
+import { refineEnglishLabel, tidyChineseLabel, unrefined } from "./lib/journey-labels.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CATALOGUE = join(ROOT, "data", "routes.index.json");
@@ -64,9 +63,11 @@ function operatorRunnings() {
       if (!Array.isArray(journey.stops)) continue;
       if (new Set(journey.stops.map((stop) => stop[0])).size < 2) continue;
       const key = `CTB|${code}|${journey.dir}`;
-      const info = out.get(key) ?? { count: 0, ordinary: false };
+      const info = out.get(key) ?? { count: 0, ordinary: false, first: null };
       info.count += 1;
       if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
+      // In the operator's order, which is how the census holds them.
+      info.first ??= { name: journey.name ?? "", nameEn: journey.nameEn ?? "" };
       out.set(key, info);
     }
   }
@@ -78,7 +79,7 @@ const groupOf = (row) => `${row.o}|${row.code}|${row.dir}`;
 
 const report = {
   rows: rows.length,
-  falseNormal: [],
+  wrongNormal: [],
   repeatedJourney: [],
   unnamedJourney: [],
   untranslatedLabel: [],
@@ -111,22 +112,26 @@ for (const [key, list] of byGroup) {
 }
 
 /*
- * Every number whose runnings the operator publishes has to say which kind of row its plain
- * one is: the ordinary run (no mark, so "Standard" is earned), or the number's published stop
- * list (`as`, so the app says "All stops" instead of inventing a normal service).
+ * The normal row has to be the normal run the operator publishes — its 正常路線 where it names
+ * one, and its first running where it names none. Both halves are checked, because the fault
+ * this exists for looked like neither: 9's plain row was the union of all four runnings, so it
+ * was the right *shape* of row and the wrong journey.
  */
 const runnings = operatorRunnings();
 for (const row of rows) {
   if (row.o !== "CTB" || row.v !== undefined) continue;
   const info = runnings.get(groupOf(row));
-  if (!info) continue;
-  const shouldBeAllStops = info.count > 1 && !info.ordinary;
-  if (shouldBeAllStops !== (row.as === true)) {
-    report.falseNormal.push({
+  if (!info?.first || info.ordinary) continue;
+  const name = tidyChineseLabel(info.first.name);
+  const nameEn = refineEnglishLabel(info.first.nameEn);
+  const [gotEn, gotTc] = row.desc ?? ["", ""];
+  const expected = (name || nameEn) && (gotTc !== name || gotEn !== nameEn);
+  if (expected) {
+    report.wrongNormal.push({
       key: groupOf(row),
       runnings: info.count,
-      ordinary: info.ordinary,
-      marked: row.as === true,
+      first: `${nameEn} / ${name}`,
+      row: `${gotEn} / ${gotTc}`,
     });
   }
 }
@@ -155,14 +160,14 @@ if (process.argv.includes("--json")) {
   line("untranslated label (one language only)", report.untranslatedLabel);
   line("shorthand label (timetable wording)", report.shorthandLabel);
   line("unnamed Citybus variant (informational)", report.unnamedJourney);
-  line("misstated normal departure (Citybus)", report.falseNormal);
+  line("normal row is not the operator's normal run (Citybus)", report.wrongNormal);
 }
 
 const faults =
   report.repeatedJourney.length +
   report.untranslatedLabel.length +
   report.shorthandLabel.length +
-  report.falseNormal.length;
+  report.wrongNormal.length;
 process.exitCode = faults > 0 ? 0 : 0;
 // The unnamed rows are a known, deliberate state: see docs/citybus-mobile-api.md. Everything
 // else is a fault the next build would print on a rider's screen.
