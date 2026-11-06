@@ -21,13 +21,19 @@ import {
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
-import { departureViolet } from "../lineLabels.js";
+import { departureViolet, type PatternMark } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
 
 export interface PinRow {
   pinId: string;
   line: LineGroup | null;
   stopName: string;
+  /**
+   * Why this saved line is not the ordinary one — KMB's service type or Citybus's pattern —
+   * decided by the same rule the stop screen uses. Computed from the pin rather than the
+   * arrivals, so a special with nothing predicted yet is marked too.
+   */
+  pattern: PatternMark;
   /**
    * What boarding this saved line at this kerb costs, and which question the number answers —
    * a section fare for a franchised bus, the route's own price for a minibus. Null while the
@@ -334,7 +340,15 @@ export function StopsView({
                * show, and a saved line with nothing marked looks exactly like the ordinary
                * service it is.
                */
-              const violets = line ? departureViolet(line.arrivals) : [];
+              const violets = line ? departureViolet(line.arrivals, lang) : [];
+              /*
+               * The saved row's violet, from both sources and in that order: the next bus's own
+               * remark ("Departs from Exchange Square") when it carries one, otherwise the
+               * pattern's name — KMB's service type has none, so the tag falls back to
+               * 「特別班次」/"Special trip", and a Citybus alternate says which alternate.
+               */
+              const patternViolet =
+                row.pattern.special || (violets[0]?.special ?? false) || Boolean(violets[0]?.text);
               const display = etaDisplay(line?.arrivals[0] ?? null, now, lang);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
@@ -448,8 +462,11 @@ export function StopsView({
                                 down to one departure, so the label describes that one. A line
                                 whose next bus is ordinary shows no pill at all.
                               */}
-                              {!open && violets[0] && (violets[0].special || violets[0].text) && (
-                                <SpecialTag text={violets[0].text} maxWidth="max-w-full" />
+                              {!open && patternViolet && (
+                                <SpecialTag
+                                  text={violets[0]?.text ?? row.pattern.label}
+                                  maxWidth="max-w-full"
+                                />
                               )}
                               {line && line.operators.length > 1 && line.arrivals[0] && (
                                 <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
@@ -523,6 +540,17 @@ export function StopsView({
                       <p className="mt-1 text-[12px] leading-snug text-faint break-words">
                         {displayName(stopName)}
                       </p>
+
+                      {/*
+                        The whole reason this saved line is the special one, in the operator's
+                        own sentence — "Sundays & public holidays, not via Chater Road". The
+                        collapsed row can only carry a tag; opened, there is room to say it.
+                      */}
+                      {row.pattern.note && (
+                        <div className="mt-2">
+                          <SpecialWords text={row.pattern.note} />
+                        </div>
+                      )}
 
                       {line && line.arrivals.length > 0 ? (
                         <ul className="mt-2 space-y-1">
@@ -661,7 +689,7 @@ function StopGroup({
                   {cluster.operators.map((op) => (
                     <OperatorBadge key={op} operator={op} compact />
                   ))}
-                  <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM, lang)}</span>
+                  <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
                 </div>
               </div>
               <Chevron />

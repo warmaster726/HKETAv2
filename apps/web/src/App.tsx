@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
+  alternateIndex,
   clusterNearbyStops,
   directionChoices,
   pinKey,
@@ -16,6 +17,7 @@ import {
   type StopCluster,
   type StopInfo,
 } from "@hkbus/core";
+import { patternMark } from "./lineLabels.js";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, SettingsBar, TopProgress } from "./components.js";
@@ -177,11 +179,35 @@ export default function App() {
     })),
   });
 
+  /*
+   * Which Citybus pattern calls at a kerb, from the catalogue.
+   *
+   * A saved line is one bus at one stop, and a Citybus kerb can be the only place this pattern
+   * calls — a statement the catalogue carries and no departure needs to repeat. KMB needs
+   * nothing here: its service type is already on the saved service.
+   */
+  const alternateAt = useMemo(() => alternateIndex(routeCatalogue), [routeCatalogue]);
+
   const pinRows: PinRow[] = pins.map((pin, i) => {
     const lines = pinQueries[i]?.data ?? [];
     return {
       pinId: pin.id,
       line: lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null,
+      // The violet of the saved row: the same verdict the stop screen asks, asked of the pin's
+      // own service and kerb, so a special that has no prediction yet is still marked.
+      pattern: patternMark(
+        pin.service,
+        alternateAt(
+          {
+            operator: pin.service.operator,
+            route:
+              pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
+            direction: "direction" in pin.service ? pin.service.direction : undefined,
+          },
+          pin.stop.stopId,
+        ),
+        lang,
+      ),
       stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),
       // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
       // known as soon as the catalogue is, even while the line is still being fetched.

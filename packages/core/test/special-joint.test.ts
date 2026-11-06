@@ -76,9 +76,11 @@ describe("isSpecialDeparture", () => {
     assert.equal(isSpecialDeparture({ service: kmb("N21"), remark: names("Final Bus") }), true);
     assert.equal(isSpecialDeparture({ service: kmb("N21"), remark: names("Last Bus") }), true);
     assert.equal(isSpecialDeparture({ service: kmb("70"), remark: names("Special Departure") }), true);
+    // The route's own days are not a special departure; see `specialWords` for the case where
+    // the same sentence belongs to a journey that is special in its own right.
     assert.equal(
       isSpecialDeparture({ service: ctb("25A"), remark: names("Only operates on Mondays to Fridays") }),
-      true,
+      false,
     );
     assert.equal(
       isSpecialDeparture({ service: ctb("25A"), remark: names("Departs from Central (Exchange Square)") }),
