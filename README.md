@@ -108,6 +108,21 @@ npm run data:refresh    # the four steps above, in the order they have to run
   fare and the cheapest fare in the table ("from $3.5"), and the rows keep their silence.
   Another **58** are left unpriced because TD's two publications disagree on the number
   (N51S: table $5.6, route record $5.2) — a disagreement is a question, not a fare.
+- **A special departure says what it is, in the language you are reading.** Every alternate
+  journey a bus number runs is a row of its own, labelled with the operator's own name for it —
+  「經鶴咀班次」/"Via Cape D'Aguilar" for CTB 9's Cape D'Aguilar departures,
+  「星期日及假日班次（不經鶴咀）」/"Sundays & public holidays, not via Cape D'Aguilar" for the
+  ones that run the other way. The names are the operator's, but its English is written for a
+  timetable column ("Sun & PH Routeing (omit Cape D'Aguilar)"), so the shorthand is rewritten
+  and the Chinese punctuation tidied at build time; the Chinese slot used to be empty, which
+  made every alternate of a number read the same in 繁 mode. Minibus descriptions are put into
+  one vocabulary the same way — the feed says 短程班次 seven different ways — and a journey the
+  operator has not named keeps no label rather than a made-up one.
+- **Chinese mode reads Chinese, whatever you type.** Searching matches a query against all three
+  name fields (English, Traditional, Simplified): type `shau kei wan`, `筲箕灣` or `筲箕湾` and
+  the same rows come back. What changes with the setting is only how they are
+  *rendered* — in 繁 mode the result list, the stop names, the pattern remarks and the journey
+  labels are all Chinese, even for a query typed in English.
 - **Each saved line shows what it costs to board there** — the section fare from the
   operator's own table, not the end-to-end price, so a line joined halfway along a route
   reads the number actually charged at that kerb. A green minibus shows its route price,
@@ -116,7 +131,8 @@ npm run data:refresh    # the four steps above, in the order they have to run
   card turns on dragging (by the row handle) and Move up / Move down buttons, so the
   line checked every morning can sit on top of the one saved first. The order is
   stored with the pins, so it survives a reload and works offline.
-- **English throughout**, system-light/dark, numeric columns that never jitter.
+- **English or Chinese throughout** — one switch, and every screen speaks it — plus
+  system-light/dark and numeric columns that never jitter.
 - **Bus stops and minibus stops are completely separate** — franchised buses (KMB, LWB,
   Citybus) and green minibus are different kerbs, different names and different decisions,
   so they are never combined: separate sections in the nearby list, separate groups in the
@@ -286,6 +302,7 @@ header, with PNG icons for apple-touch and the web app manifest.
 | One departure can be followed down its route | Tapping a departure in a stop list opens the line view showing when *that bus* reaches each stop, not the route's generic stop list. No feed publishes a vehicle id, so the bus is identified by consistency: it cannot reach stop 12 before stop 11, so a forward pass takes the earliest prediction at each stop that is not before the previous stop, and a backward pass the latest that is not after the next one (`packages/core/src/timeline.ts`, bounded by a 90-minute horizon). Unmatched stops say so instead of being interpolated. KMB answers the whole route in **one** call (`route-eta/{route}/{service_type}` — 142 rows for 102/1, both directions, three buses per stop); Citybus has no route-level feed, so it costs one relayed request per stop, and GMB one per stop too. |
 | The tap names the stop; the feed's `seq` does not | Anchoring the trace on the `seq` that came with the arrival put Citybus 7's bus one stop early: the ETA feed says the Central Ferry terminus is seq 1, the route-stop list says 2, and on a joint route the two companies number their own directions in opposite ways. The tapped stop's `operator:stopId` is the identifier both sides agree on, so it decides where the bus is and the feed's number is only a fallback. |
 | Following a bus stops where the predictions stop | Each operator lists only the next two or three buses per stop, which is roughly twenty-five minutes of insight: measured on live feeds, KMB 102 traced **16 of 31 stops (29 minutes ahead) in 2 requests**, KMB 968 **11 of 20 (23 minutes)**, Citybus 11 **18 of 31 (38 minutes) in 32 requests** (`node_modules/.bin/tsx scripts/measure-trace.mts`). Past that point the list says so in one line — *"Citybus lists no time for this bus at the stops after here"* — rather than filling the screen with dashes or inventing a time. |
+| A journey label is the operator's, and it is in both languages | Citybus names every journey it runs, but names it in a timetable column: seven CTB 9 rows shipped as "Alternate 1/2/3" over "Sun & PH Routeing (omit Cape D'Aguilar)" with an empty Chinese slot, so in 繁 mode they were indistinguishable, and the row the feed's stop list actually *is* (「經鶴咀及大浪灣班次」) had no label at all because the operator's copy of it had been dropped as a duplicate. The label is now the operator's own name for that journey, in both languages, with the shorthand rewritten ("Sundays & public holidays, not via Cape D'Aguilar") and the Chinese punctuation fixed; the build matches labels to journeys by stop **sequence**, not by English text, so a rewritten label still belongs to the row that runs it. A journey the operator does not name carries no label, and 82 page-scraped patterns the operator's current list no longer contains were retired rather than shown as unnamed rows. |
 | The index URL carries a content hash | One stable filename plus `max-age=86400` let an old v2 file outlive a v3 build. The build inlines a sha256 of the file into `?v=`, so new data is a new URL, the Worker can mark it `immutable`, and a stale copy can never be served again. |
 | A minibus fare is per stop only when the table is flat | The app had always shown a minibus route's price as one number, because TD's `JSON_GMB.json` carries exactly one (`fullFare` per variant) — and its fare *table*, on the route page at `h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?route_id=…`, was never read. It settles the question the app could not answer: when every origin-to-destination cell holds one number, the fare does not depend on where the rider boards, so every stop of the route costs it, and the number is provable rather than inferred (**397 of 1,161 variants**). When the table holds several numbers the fare depends on the journey, and the sections are places, not stops — "After Aberdeen Tunnel" is not a kerb — so anchoring them to the stop list would be a guess dressed as data. Those **693** keep the honest blank, with the full fare and the table's cheapest in the header ("Full fare $14.5 · from $3.5"); the route's `fare` is never copied down onto stops it does not describe. A flat route is only written when the two TD publications agree (**58 disagree**, one of them because the page announces a promotional $5.90 while the route record carries $5.90 against a standard $6.50 table), and a disagreement is left unpriced rather than resolved by preferring one department page over the other. Cost: 28 kB in the catalogue, no extra request — the fare map rides in `routes.index.json` beside the franchised fare book. |
 

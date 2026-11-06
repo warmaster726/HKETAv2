@@ -87,9 +87,11 @@ test("patterns sharing both termini are told apart in words", { skip }, () => {
     assert.equal(new Set(labels).size, labels.length, `${row.code} ${row.dir} repeats a pill: ${labels.join(" / ")}`);
     if (row.desc?.[0]) {
       named += 1;
+      // Named in both languages: the pill says which pattern this is, and the note under it
+      // has to say so in whichever language the rider is reading.
       assert.ok(
-        published.size === 0 || published.has(row.desc[0]),
-        `${row.code} ${row.dir} v${row.v} explains itself with something the operator did not write`,
+        /[\u3400-\u9fff]/.test(row.desc[1] ?? ""),
+        `${row.code} ${row.dir} v${row.v} explains itself in English only: ${JSON.stringify(row.desc)}`,
       );
     }
   }
