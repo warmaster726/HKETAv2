@@ -1,0 +1,161 @@
+# The logic, written down
+
+This is the app's rule book. It was written from what the buses actually do — what the operators
+publish, and what a rider standing at the kerb needs — and then the code in `packages/domain`
+was written to match it. It is not a description of the previous program, which is why the
+package that implements it has no imports from it.
+
+Read this file when you want to change a rule. Every rule below names the module that owns it
+and the test that pins it. Nothing else in the repository is allowed to decide the same thing a
+second time — that duplication is what made the old logic impossible to change.
+
+Package: `packages/domain` (`@hkbus/domain`), pure functions, no network, no data files.
+The app (`apps/web`) fetches the feeds and hands the departures over; the views are unchanged.
+
+---
+
+## 1. Identity: number, line, pattern
+
+A rider says a **number** ("104"). A screen shows a **line**. A feed publishes a **pattern**.
+
+| level | what it is | key |
+| --- | --- | --- |
+| number | what you say out loud; shared between companies and, on minibuses, between unrelated routes | `numberOf` |
+| line | one company running one number in one direction | `lineKey` — `operator:number:bound` |
+| pattern | a line plus the operator's own variant field (KMB `service_type`, minibus route/sequence) | `patternKey` |
+
+Rules:
+
+1. **Two lines are the same row only if operator, number and bound all match.** A 104 outbound
+   and a 104 inbound are two lines.
+2. **A minibus number is not an identity.** 69 is a Cyberport–Quarry Bay service *and* a Laguna
+   City–Kowloon City one, run by different operators, so minibuses are keyed by the operator's
+   own ids (`routeId:routeSeq`), never by the number. (`identity.lineKey`)
+3. **Citybus has no variant field.** Its second journey is a second stop table, which the build
+   numbers; that number identifies a pattern and never changes which line a row belongs to.
+4. **A blank number never matches.** An empty number is "we do not know", not a wildcard.
+
+## 2. Circular routes
+
+A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 5M, most minibus
+`CIRCULAR` services. (`circular.isCircularRoute`)
+
+1. **Decided from the published shape, not from a list.** A route is circular when its two ends
+   name the same place, or when the operator's own remark for the pattern says 循環 / Circular.
+   A hand-maintained list of loops is the thing that goes stale.
+2. **Same place means the same whole name**, compared with case, spacing, width and a trailing
+   "(Circular)" folded away — never by substring. Two different "Central" piers are two places.
+3. **No direction switch on a loop.** There is nothing to switch to, so no dead button.
+4. **"Inbound" is not the return trip** on a loop, because there is no return trip. The terminus
+   printed on a row is where the rider boards.
+5. **The boarding fare of a late kerb on a loop is not a section fare** merely because the kerb
+   is late in the sequence (`fares`, `circular.boundsOf`).
+
+## 3. Fares: what you pay to get on *here*
+
+The number that matters is the fare for the kerb the rider is standing at, not the end-to-end
+fare. KMB's own stop list for 1A falls from $8.2 to $5.8 along the route. (`fares.boardingFare`)
+
+Four states reach the screen, because they are four different things:
+
+| state | meaning | shown as |
+| --- | --- | --- |
+| `full` | board here, pay the whole fare | the price |
+| `section` | board here, pay less than the whole fare | the price, marked as a section fare |
+| `no-boarding` | the operator sells no ticket at this kerb | a dash — a statement, not a blank |
+| `unpriced` | nobody has told us | nothing — never a guess |
+
+Rules:
+
+1. **`no-boarding` is checked first.** It is a statement about this kerb; `full` is a statement
+   about the whole pattern. Printing the full fare at a no-boarding kerb tells the rider they can
+   board a bus that will not open its doors.
+2. **The book is keyed by pattern**, because two patterns of one number price the same kerb
+   differently — 970X's Tin Wan peak departure charges the section fare where the full-length
+   trip charges the whole fare.
+3. **A minibus fare is read from its own table** (`minibusFare`), and where the operator
+   publishes a range the cheapest honest number is shown (`cheapestFare`), never an average.
+
+## 4. Jointly operated routes
+
+Cross-harbour numbers — 102, 104, 106, 112, 118, 171 and about a hundred more — are run by KMB
+and Citybus together. To a rider that is **one** line: a 104 is a 104 whoever's bus it is.
+Two rows both reading "104" at the same minute is the bug this rule exists to prevent.
+(`joint.pairsJointly`, `joint.jointGroups`, `joint.isJointGroup`)
+
+1. **The pair needs the same number and the same bound.** Otherwise a bus going the other way
+   lands on the rider's row.
+2. **Only franchised buses pair.** A green minibus carrying the same number is a different
+   service run by a different company; pairing it invents a through service.
+3. **One row, both names on it**, and each departure keeps the operator that actually runs it.
+4. **The row belongs to whoever runs the next bus** — the badge, the saved pin and the "departs
+   in" follow the bus the rider can actually catch, not whoever sorted first.
+5. **The joint-route table is data, and it is the caller's.** The package ships no list of its
+   own; the app passes the generated table in, a test passes three numbers.
+
+## 5. Special departures
+
+"Special" arrives in the feeds in three unrelated shapes, and treating them as one is what put
+violet badges on ordinary buses. (`specials.remarkKindOf`, `isSpecialDeparture`, `specialWords`)
+
+The remark is classified before it is used:
+
+| class | example | special? |
+| --- | --- | --- |
+| `operator` | "Operated by KMB" | no — an operator mark, never text |
+| `schedule` | "Runs on Mondays to Fridays only" | **yes** — a rider on Sunday must know |
+| `service` | "Special Departure", "Departs from Exchange Square", racecourse, short-working | **yes** |
+| `status` | "The final bus has departed from this stop", "Scheduled bus" | **no** |
+| `null` | anything else | no |
+
+Rules:
+
+1. **A `service_type` other than 1 is special, taken as given.** It is the operator's own
+   structural statement, not our reading of a sentence.
+2. **A status remark is never special.** Marking the ordinary service violet is worse than
+   printing nothing.
+3. **A copy is not a special.** When a variant publishes the same buses as the ordinary service
+   — equal list length, every time within 60 s, spread within 15 s — it is the ordinary service
+   listed twice and is folded in. KMB does this for 60 of its 288 special variants. The survivor
+   is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
+   `lines.dropCopies`)
+4. **A service type that ends at the same place is one row.** Route 5C at TST Star Ferry lists
+   service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts
+   on them); only the row is merged. (`lines.mergeSameTerminus` — internal)
+5. **The words are the operator's.** The violet label and its wording are shown every time the
+   departure is special, including when the destination differs from the row's.
+
+## 6. Building the rows a stop screen shows
+
+One builder for every path — KMB/LWB, Citybus, minibus, the saved board and the merged kerb.
+The old app had four, so a rule fixed in one left the other three wrong. (`lines.buildLines`)
+
+Applied in this order:
+
+1. copies go (§5.3);
+2. one row per line — plus, for Citybus, per terminus, because the terminus a departure is
+   actually going to is the only variant Citybus publishes;
+3. two service types ending at the same place are one row (§5.4);
+4. a joint line is one row with both companies on it (§4);
+5. a line published at the kerb with no prediction **still gets a row** — "this bus stops here
+   and we have no prediction" is different from the line being absent;
+6. rows sort by the next bus, then by number — never by the order the feed happened to send.
+
+## 7. Where the data comes from
+
+The package contains no data. Numbers it cannot get from the operators do not exist: a blank is
+better than a guess. Labels, place names, days and directions are the operator's own words; the
+build may rewrite phrasing, never a place name, a day or a direction. English and Chinese are
+both present wherever a label shows.
+
+---
+
+## Changing a rule
+
+1. Change the paragraph above first, in the words a rider would use.
+2. Change the rule in `packages/domain`, one place.
+3. Add or adjust the test in `packages/domain/test`.
+4. `npm test` (core + domain), `npm run -s typecheck`, `npm run -s data:check`,
+   `node scripts/audit-routes-listing.mjs`, `npm run build`.
+
+If a change needs the same rule written twice, the design is wrong — say so before writing it.
