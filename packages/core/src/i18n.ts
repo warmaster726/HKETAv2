@@ -174,7 +174,6 @@ export const MESSAGES = {
   "stop.unsave": { en: "Remove saved line", tc: "移除已儲存路線" },
   "stop.variant": { en: "Service variant", tc: "服務類型" },
   "stop.standard": { en: "Standard", tc: "正常班次" },
-  "stop.allStops": { en: "All stops", tc: "所有車站" },
   "stop.special": { en: "Special", tc: "特別班次" },
   "stop.specialN": { en: "Special {n}", tc: "特別班次 {n}" },
   "stop.follow": {

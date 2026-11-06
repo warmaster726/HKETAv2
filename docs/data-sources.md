@@ -43,26 +43,28 @@ label; 251 of the 257 named patterns carry a label, and the 6 that do not belong
 label that is missing its Chinese or still reads like a timetable column, and
 `npm run audit:routes` is the wider check.
 
-### The row that is not a departure
+### When the operator prints no 正常路線
 
-The operator names one journey per direction 正常路線 for 607 of the 655 Citybus number-directions
-it lists. For **48 of them it does not**, and 9 is the one a rider notices: four runnings, all
-conditional — 經鶴咀班次, 經鶴咀及大浪灣班次, and two Sunday-and-holiday routeings that skip 鶴咀
-— with no ordinary run for them to be alternatives to. What the government feed publishes for such
-a direction is the *union* of the runnings: 20 kerbs for 9, including 鶴咀 and 大浪灣, which no
-Sunday bus calls at.
+Citybus names one journey per direction 正常路線 for 607 of the 655 number-directions it lists. For
+**48 of them it names none**, and 9 is the one a rider notices: four runnings, all conditional —
+經鶴咀班次, 經鶴咀及大浪灣班次, and two Sunday-and-holiday routeings that skip 鶴咀. What the
+government feed publishes for such a direction is the *union* of the runnings: 20 kerbs for 9,
+including 鶴咀 and 大浪灣, which no Sunday bus calls at. Showing that as the row — under the label
+"Normal departure" — was the app inventing a service.
 
-Calling that row "Normal departure" was the app inventing a service. The build now marks it `as`
-("all stops"), the app prints 「所有車站」/"All stops" instead, and every one of the number's
-runnings becomes something a rider can choose between. 37 rows across the catalogue carry the
-mark. `npm run audit:routes` fails both ways round — a row that claims a normal service for a
-number that has none, and a row marked as a stop list for a number that does have an ordinary run.
+The operator's own order settles it: **the first running it prints is the normal**, and the row
+takes that running's stop list and name. So 9 outbound opens on 經鶴咀班次 (19 kerbs) with the
+other three as alternates, exactly as a number that names its ordinary run does. A number printed
+with a single running is the same case with nothing left over — 101R's 跑馬地馬場賽馬日提供服務 and
+388's 指定日子提供服務 are the row, name and all.
 
-A default row still takes the operator's own name when the number has a single running (H2's
-文化之旅, H3's 海岸之旅): with nothing to choose between, the name is the whole service rather
-than one pattern among several. Where two journeys publish the same sequence — 11 outbound's
-正常路線 and its 深夜班次 are both 31 stops in the same order — the ordinary one wins, and a name
-that says *when* the bus runs is never printed over the default row.
+`npm run audit:routes` checks it: for every such direction the plain row's name must be the
+operator's first running, in both languages. Swapping 9's back to the via-both-branches name — the
+state that shipped for a round — fails the audit by name.
+
+A default row also takes the operator's own name when the number has a single running, and where
+two journeys publish the same sequence — 11 outbound's 正常路線 and its 深夜班次 are both 31 stops
+in the same order — the ordinary one wins.
 
 Step 4 also reads `data/ctb-variants.json`, for two different jobs. It gives a Citybus number
 its extra rows, and — the newer one — it puts the operator's own **ordinary** journey on the
@@ -131,9 +133,10 @@ format, the measured census and the caveats.
 ## Audits
 
 `npm run audit:routes` asks whether every row in the catalogue is a journey a rider could pick.
-It reports four things and exits 1 on the first three: a number that lists the same stop sequence
+It reports five things and exits 1 on four of them: a number that lists the same stop sequence
 twice (two rows nobody can tell apart), a label published in one language only, a label still
-written in the operator's timetable shorthand ("Sun & PH", "omit", "Terminate at"), and — for
+written in the operator's timetable shorthand ("Sun & PH", "omit", "Terminate at"), a Citybus
+number whose normal row is not the normal run the operator publishes (see above), and — for
 information only — the Citybus variants the operator has not named, which carry no label rather
 than one this build made up. Round 53 was all four at once on CTB 9, whose seven rows read as
 「Alternate 1」/「Alternate 2」/「Alternate 3」 with the Chinese slot empty.
