@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
     "build": "npm run build -w @hkbus/web",
-    "test": "npm test -w @hkbus/core",
+    "test": "npm test -w @hkbus/core && npm test -w @hkbus/domain",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "index:stops": "node scripts/build-stop-index.mjs",
     "fares:ctb": "node scripts/build-ctb-fares.mjs",
