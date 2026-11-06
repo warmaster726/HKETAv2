@@ -329,6 +329,7 @@ function LineRow({
           <RouteBadge
             label={routeLabel(line.service)}
             operator={cycleOperator(line.arrivals, line.operator)}
+            operators={line.operators}
           />
 
           {/* A hard edge: the caption and its pills belong to this column, and a pill that

@@ -363,7 +363,7 @@ export function RouteView({
 
         <div className="px-4 pb-4 pt-1">
           <div className="flex items-center gap-3">
-            <RouteBadge label={entryCode(entry)} operator={entry.operator} />
+            <RouteBadge label={entryCode(entry)} operator={entry.operator} operators={operators} />
             <div className="min-w-0">
               {/*
                 Both names come from the operator and can be long — "Kowloon Bay (Zero Carbon
