@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { test } from "vitest";
+import { distanceLabel, ellipsize, englishOrdinal, sentenceCase } from "../src/ui.js";
+
+/**
+ * The two pure formatters a rider reads on almost every row.
+ *
+ * Both were quietly wrong. `sentenceCase` de-shouts an operator remark by lower-casing the
+ * whole string, which also lower-cased the codes inside it; `distanceLabel` picked its unit
+ * from the measured number rather than from the one it was about to print, so a stop 999.6 m
+ * away read "1000 m".
+ */
+
+test("a de-shouted remark keeps the codes inside it", () => {
+  // The operator's own name, inside its own sentence.
+  assert.equal(sentenceCase("KMB Cycle"), "KMB cycle");
+  assert.equal(sentenceCase("LWB CYCLE"), "LWB cycle");
+  // A route number with a digit is never a word.
+  assert.equal(sentenceCase("N21A Overnight Service"), "N21A overnight service");
+  // A dotted abbreviation, and a four-letter one with no vowel.
+  assert.equal(sentenceCase("From H.K.U.S.T. TO HZMB PORT"), "From H.K.U.S.T. to HZMB port");
+});
+
+test("a shouted remark becomes a sentence with its proper nouns intact", () => {
+  assert.equal(sentenceCase("SPECIAL DEPARTURE"), "Special departure");
+  assert.equal(sentenceCase("FINAL BUS"), "Final bus");
+});
+
+test("a remark already written as a sentence is left alone", () => {
+  // The rule only fires on shouted or Title Cased text; anything else survives untouched, so
+  // "MacDonnell Road" does not become "Macdonnell road".
+  const sentence = "Runs on Mondays to Fridays, from MacDonnell Road";
+  assert.equal(sentenceCase(sentence), sentence);
+});
+
+test("a distance picks its unit from the number it prints", () => {
+  assert.equal(distanceLabel(0), "0 m");
+  assert.equal(distanceLabel(999.4), "999 m");
+  // 999.6 m rounds to a thousand metres, which is a kilometre spelled wrongly.
+  assert.equal(distanceLabel(999.6), "1.0 km");
+  assert.equal(distanceLabel(1000), "1.0 km");
+  assert.equal(distanceLabel(8550), "8.6 km");
+  // Ten kilometres is "10 km": a decimal place there is noise, not precision.
+  assert.equal(distanceLabel(9999.6), "10 km");
+  assert.equal(distanceLabel(18_420), "18 km");
+  // A negative distance is a bug upstream, not a direction.
+  assert.equal(distanceLabel(-40), "0 m");
+  assert.equal(distanceLabel(Number.NaN), "—");
+});
+
+test("an ordinal is spelled, not just numbered", () => {
+  // The expanded departure list said "3 departure": a number dropped into a sentence.
+  assert.equal(englishOrdinal(3), "3rd");
+  assert.equal(englishOrdinal(4), "4th");
+  assert.equal(englishOrdinal(21), "21st");
+  assert.equal(englishOrdinal(22), "22nd");
+  assert.equal(englishOrdinal(23), "23rd");
+  // The teens are the exception every English speaker knows and every naive rule gets wrong.
+  assert.equal(englishOrdinal(11), "11th");
+  assert.equal(englishOrdinal(12), "12th");
+  assert.equal(englishOrdinal(13), "13th");
+  assert.equal(englishOrdinal(111), "111th");
+});
+
+test("a truncated remark counts characters, not code units", () => {
+  // Chinese has no spaces: 38 UTF-16 units used to mean 19 characters, and a remark cut in
+  // half that way is not the sentence the operator wrote.
+  const chinese = "此路線只於星期一至星期五提供服務，星期日及公眾假期暫停服務，敬請留意。";
+  const cutCn = ellipsize(chinese, 20);
+  assert.equal([...cutCn].length, 21, "twenty characters plus the ellipsis");
+  assert.ok([...chinese].join("").startsWith(cutCn.slice(0, -1)));
+
+  // A surrogate pair is one character; half of one is a replacement glyph on the screen.
+  const emoji = "🚌".repeat(40);
+  assert.equal(ellipsize(emoji, 5), "🚌🚌🚌🚌🚌…");
+
+  // English still cuts at a word — "Runs on Mond…" is not a sentence anyone wrote.
+  assert.equal(ellipsize("Runs on Mondays to Fridays only", 12), "Runs on…");
+  assert.equal(ellipsize("Runs on Mondays to Fridays only", 30), "Runs on Mondays to Fridays…");
+  assert.equal(ellipsize("FINAL BUS"), "FINAL BUS");
+});

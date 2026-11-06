@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { assembleRouteRows } from "../src/routeStops.js";
+import { assembleRouteRows, callAtStop, routeRowKey } from "../src/routeStops.js";
 import { names } from "../src/normalize.js";
 import type { StopInfo } from "../src/types.js";
 
@@ -111,4 +111,52 @@ test("rows come out in the order the vehicle calls, whatever order they arrived"
     [1, 2, 3],
   );
   assert.ok(rows.every((r) => Number.isNaN(r.distanceM)), "no origin means no distance");
+});
+
+/*
+ * A stop list is not a list of places.
+ *
+ * Citybus 37B is a loop: it calls at Chi Fu 置富 first and again last, and both calls are real
+ * — the last one is the ride back to the terminus. Two rows therefore described the same stop,
+ * and the screen keyed them by that stop, so React saw two children with one identity and
+ * duplicated the terminus on every re-render (switch to an alternate routeing and back, and it
+ * had spawned another copy). The row's identity is the call.
+ */
+test("a row's identity is the call, not the stop", () => {
+  const rows = [
+    { seq: 1, stop: { operator: "CTB" as const, stopId: "002186" }, name: "Chi Fu" },
+    { seq: 2, stop: { operator: "CTB" as const, stopId: "002187" }, name: "Tennis Court" },
+    { seq: 3, stop: { operator: "CTB" as const, stopId: "002186" }, name: "Chi Fu" },
+  ];
+
+  const keys = rows.map(routeRowKey);
+  assert.equal(new Set(keys).size, 3, "every call gets its own key");
+  assert.deepEqual(keys, ["CTB:002186:1", "CTB:002187:2", "CTB:002186:3"]);
+});
+
+test("the two calls at a terminus are told apart by the feed's sequence number", () => {
+  const rows = [
+    { seq: 1, stop: { operator: "CTB" as const, stopId: "002186" } },
+    { seq: 20, stop: { operator: "CTB" as const, stopId: "001030" } },
+    { seq: 43, stop: { operator: "CTB" as const, stopId: "002186" } },
+  ];
+
+  // Tapped the departure the feed numbered 43 — the bus arriving back at the terminus.
+  assert.equal(callAtStop(rows, "CTB:002186", 43)?.seq, 43);
+  // Tapped at the start of the loop.
+  assert.equal(callAtStop(rows, "CTB:002186", 1)?.seq, 1);
+  // A stop the route calls once needs no number at all.
+  assert.equal(callAtStop(rows, "CTB:001030", 7)?.seq, 20);
+  // A stop this route does not call at.
+  assert.equal(callAtStop(rows, "CTB:999999", 5), null);
+});
+
+test("when the number and the list disagree, the stop still decides the call", () => {
+  // Citybus 7 at Central Ferry: the ETA feed says seq 1, the stop list says seq 2, because the
+  // directory does not know one of the calls. One call at that stop can only be the tapped one.
+  const rows = [
+    { seq: 1, stop: { operator: "CTB" as const, stopId: "001030" } },
+    { seq: 2, stop: { operator: "CTB" as const, stopId: "002770" } },
+  ];
+  assert.equal(callAtStop(rows, "CTB:002770", 1)?.seq, 2);
 });

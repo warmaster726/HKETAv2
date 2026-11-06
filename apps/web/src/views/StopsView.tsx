@@ -21,6 +21,7 @@ import {
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
+import { onePerTime } from "@hkbus/domain";
 import { departureViolet, type PatternMark } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
 
@@ -342,6 +343,19 @@ export function StopsView({
                */
               const violets = line ? departureViolet(line.arrivals, lang) : [];
               /*
+               * One row per bus, not one row per listing.
+               *
+               * KMB answers a stop for 5C under service_type 1 and 2 with identical times, so
+               * the board could count down to the same vehicle twice ("3 min, 3 min"). The
+               * stop screen has collapsed those pairs for a long time; this list did not, and
+               * the rule now lives once, in `onePerTime`.
+               */
+              const departures = line ? onePerTime(line.arrivals) : [];
+              /* Each surviving row keeps its own remark: the marks were read per arrival. */
+              const violetOf = new Map(
+                line ? line.arrivals.map((arrival, i) => [arrival, violets[i]] as const) : [],
+              );
+              /*
                * The saved row's violet, from both sources and in that order: the next bus's own
                * remark ("Departs from Exchange Square") when it carries one, otherwise the
                * pattern's name — KMB's service type has none, so the tag falls back to
@@ -349,7 +363,7 @@ export function StopsView({
                */
               const patternViolet =
                 row.pattern.special || (violets[0]?.special ?? false) || Boolean(violets[0]?.text);
-              const display = etaDisplay(line?.arrivals[0] ?? null, now, lang);
+              const display = etaDisplay(departures[0] ?? null, now, lang);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
               const destination = displayName(pickName(line?.destination, lang));
@@ -468,8 +482,8 @@ export function StopsView({
                                   maxWidth="max-w-full"
                                 />
                               )}
-                              {line && line.operators.length > 1 && line.arrivals[0] && (
-                                <OperatorBadge operator={runnerOf(line.arrivals[0])} compact />
+                              {line && line.operators.length > 1 && departures[0] && (
+                                <OperatorBadge operator={runnerOf(departures[0])} compact />
                               )}
                             </p>
                             <p className="flex items-baseline gap-1.5 text-xs text-faint">
@@ -546,18 +560,20 @@ export function StopsView({
                         own sentence — "Sundays & public holidays, not via Chater Road". The
                         collapsed row can only carry a tag; opened, there is room to say it.
                       */}
-                      {row.pattern.note && (
-                        <div className="mt-2">
-                          <SpecialWords text={row.pattern.note} />
+                      {row.pattern.notes.length > 0 && (
+                        <div className="mt-2 space-y-1">
+                          {row.pattern.notes.map((note) => (
+                            <SpecialWords key={note} text={note} />
+                          ))}
                         </div>
                       )}
 
-                      {line && line.arrivals.length > 0 ? (
+                      {departures.length > 0 ? (
                         <ul className="mt-2 space-y-1">
-                          {line.arrivals.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
+                          {departures.slice(0, SAVED_LINE_DEPARTURES).map((arrival, i) => {
                             const when = etaDisplay(arrival, now, lang);
                             const whenTone = toneClasses(when.tone);
-                            const violet = violets[i];
+                            const violet = violetOf.get(arrival);
                             // The words themselves: a sparkle beside the clock would leave the
                             // one thing the remark is for — "school days only" — unreadable.
                             const words = violet

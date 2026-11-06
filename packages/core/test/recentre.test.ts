@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { shouldRecentre, type Fix } from "../src/index.js";
+import { acceptedFix, shouldRecentre, type Fix } from "../src/index.js";
 
 /**
  * When a fix is worth re-centring the board for.
@@ -51,5 +51,49 @@ describe("shouldRecentre", () => {
     // A caller that wants a coarser board — a metro trip, say — can say so.
     assert.equal(shouldRecentre(at(0), at(20), 100), false);
     assert.equal(shouldRecentre(at(0), at(150), 100), true);
+  });
+});
+
+describe("acceptedFix", () => {
+  /**
+   * Which fix becomes the next baseline — the place the board was last moved to.
+   *
+   * The app got this wrong in a way no single-call test could see: it compared each fix with the
+   * one before it and then threw the old one away, so the threshold was measured between two
+   * reports a second apart rather than between the board and the rider. A rider walking at
+   * 1.5 m/s crosses 12 m every eight seconds and the board followed them exactly once.
+   */
+  it("returns the fix to remember, not the last one seen", () => {
+    assert.deepEqual(acceptedFix(null, at(0)), at(0));
+    assert.equal(acceptedFix(at(0), at(3)), null);
+  });
+
+  it("keeps a walking rider's baseline until they have really moved", () => {
+    // 5 m per report, out to 50 m. Measured against the previous report the board would follow
+    // once and never again; measured against the baseline it follows every third step.
+    let baseline: Fix | null = null;
+    const followed: number[] = [];
+    for (let step = 0; step <= 10; step++) {
+      const accepted = acceptedFix(baseline, at(step * 5));
+      if (accepted) {
+        followed.push(step * 5);
+        baseline = accepted;
+      }
+    }
+    // The first fix is always taken (there is no baseline yet); after that, every 15 m of walk.
+    assert.deepEqual(followed, [0, 15, 30, 45], "the board must keep up with a walking rider");
+    assert.ok(followed.length >= 3, `expected three re-centres over 50 m, got ${followed.length}`);
+    assert.deepEqual(baseline, at(45));
+  });
+
+  it("does not drift: a standing phone never becomes the baseline", () => {
+    const start = at(0);
+    let baseline: Fix | null = start;
+    for (const jitter of [2, -3, 4, -2, 3]) {
+      const accepted = acceptedFix(baseline, at(jitter));
+      assert.equal(accepted, null);
+      if (accepted) baseline = accepted;
+    }
+    assert.deepEqual(baseline, start, "jitter must not move the reference point");
   });
 });
