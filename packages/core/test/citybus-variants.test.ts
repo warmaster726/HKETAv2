@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { expandRouteRow } from "../src/catalogue.js";
 import {
   alternateIndex,
+  alternatesServing,
   entryKey,
   isCurrentEntry,
   isSpecialVariant,
@@ -38,6 +39,7 @@ interface Row {
   dest: [string, string, string];
   v?: number;
   stops?: string[];
+  onlyStops?: string[];
   fare?: number;
   serviceType?: number;
   desc?: [string, string, string];
@@ -60,6 +62,7 @@ const entry = (row: Row): RouteEntry => ({
   destination: { en: row.dest[0], tc: row.dest[1], sc: row.dest[2] || null },
   ...(row.v ? { variant: row.v } : {}),
   ...(row.stops ? { stops: row.stops } : {}),
+  ...(row.onlyStops ? { onlyStops: row.onlyStops } : {}),
 });
 
 test("a Citybus number with extra journeys is listed once per journey", { skip }, () => {
@@ -315,3 +318,42 @@ test("a variant carries a fare, and its stops are priced", { skip }, () => {
   assert.equal(typeof alternate.fare, "number");
 });
 
+
+test("an alternate is known at every kerb it calls at, not only the ones it owns", { skip }, () => {
+  /*
+   * The kerb that identifies a pattern is also the kerb only that pattern serves — so the stops
+   * a rider is most likely to be standing at, the ones the alternate shares with the ordinary
+   * service, were the ones the app said nothing about. The catalogue carries the alternate's
+   * whole sequence (`stops`), so the answer exists; what it cannot say is which *departure* is
+   * the alternate. This test pins the wider answer without letting it claim the narrower one.
+   */
+  const entries = all.filter((row) => row.o === "CTB").map(entry);
+  const alternate = all.find(
+    (row) =>
+      row.o === "CTB" &&
+      row.v !== undefined &&
+      (row.stops?.length ?? 0) > 2 &&
+      (row.onlyStops?.length ?? 0) > 0,
+  );
+  assert.ok(alternate, "expected a Citybus alternate with both stop lists");
+  const line = { operator: "CTB", route: alternate.code, direction: alternate.dir };
+  const serving = alternatesServing(entries);
+  const exclusive = alternateIndex(entries);
+
+  const shared = alternate.stops!.find((id) => !alternate.onlyStops!.includes(id));
+  assert.ok(shared, "expected the alternate to call somewhere the ordinary service also calls");
+  assert.ok(
+    serving(line, shared).some((found) => found.entry.variant === alternate.v),
+    `the alternate of ${alternate.code} does not call at its own stop ${shared}`,
+  );
+  // The kerb still cannot name a departure there: the exclusive question stays unanswered.
+  assert.equal(exclusive(line, shared), null, "a shared kerb must not be claimed as the pattern");
+
+  // Where only the pattern calls, both answers agree.
+  const owned = alternate.onlyStops![0]!;
+  assert.ok(serving(line, owned).some((found) => found.entry.variant === alternate.v));
+  assert.equal(exclusive(line, owned)?.entry.variant, alternate.v);
+
+  // KMB publishes no per-pattern stop lists, so this index never speaks for it.
+  assert.deepEqual(serving({ operator: "KMB", route: "104", direction: "O" }, owned), []);
+});

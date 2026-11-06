@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   alternateIndex,
+  alternatesServing,
   serviceBoardingFare,
   type Arrival,
   type Operator,
@@ -9,16 +10,18 @@ import {
   type StopAlternate,
   type StopCluster,
 } from "@hkbus/core";
+import { onePerTime } from "@hkbus/domain";
 import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
 import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { feedHighlights } from "../lineLabels.js";
-import { useLanguage, useT, type Translate } from "../i18n.js";
+import { useLanguage, useT, type Lang, type Translate } from "../i18n.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
 import {
   clockOf,
   displayName,
   distanceLabel,
   ellipsize,
+  englishOrdinal,
   etaDescription,
   etaDisplay,
   arrivalServiceType,
@@ -105,6 +108,12 @@ export function StopDetailView({
    * because "not loaded" and "this kerb says nothing" must not look the same on screen.
    */
   const alternateAt = useMemo(() => alternateIndex(routes), [routes]);
+  /*
+   * The alternates that *call* here, which is a wider question than the one above: a stop in
+   * the middle of an alternate's route is shared with the ordinary service, so no departure can
+   * be named — but the alternate does stop here, and the row says so.
+   */
+  const servingAt = useMemo(() => alternatesServing(routes), [routes]);
   const alternateOf = useCallback(
     (line: LineGroup): StopAlternate | null =>
       alternateAt(
@@ -116,6 +125,18 @@ export function StopDetailView({
         line.stop.stopId,
       ),
     [alternateAt],
+  );
+  const servingOf = useCallback(
+    (line: LineGroup): StopAlternate[] =>
+      servingAt(
+        {
+          operator: line.service.operator,
+          route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
+          direction: "direction" in line.service ? line.service.direction : undefined,
+        },
+        line.stop.stopId,
+      ),
+    [servingAt],
   );
 
   const toggle = useCallback((key: string) => {
@@ -200,6 +221,7 @@ export function StopDetailView({
                 onToggle={() => toggle(line.key)}
                 pinned={hasPin(pinIdFor(line))}
                 alternate={alternateOf(line)}
+                serving={servingOf(line)}
                 onPin={() => onTogglePin(line)}
                 onTraceDeparture={onTraceDeparture}
               />
@@ -220,6 +242,7 @@ function LineRow({
   onToggle,
   pinned,
   alternate,
+  serving,
   onPin,
   onTraceDeparture,
 }: {
@@ -230,6 +253,8 @@ function LineRow({
   pinned: boolean;
   /** Set when this kerb is called at by one Citybus pattern only. */
   alternate: StopAlternate | null;
+  /** Every alternate of this number that calls here, named by the kerb or not. */
+  serving: readonly StopAlternate[];
   onPin: () => void;
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
@@ -248,7 +273,7 @@ function LineRow({
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
   // Rows the operator listed but has no time for ("no prediction" placeholders) would fill
   // the expanded list with three identical lines; the line itself is still shown.
-  const listed = arrivals.filter((a) => Boolean(a.etaIso)).slice(0, MAX_LISTED_DEPARTURES);
+  const withTime = arrivals.filter((a) => Boolean(a.etaIso));
 
   // Only departures that are special in their own right — not the same bus re-published
   // under a variant code — get a badge.
@@ -265,7 +290,7 @@ function LineRow({
    * own sentence for it. Shared with the saved-lines board so a pinned line is marked the way
    * the stop it came from marks it (see `lineLabels.ts`).
    */
-  const highlights = feedHighlights(line, first, alternate, lang);
+  const highlights = feedHighlights(line, first, alternate, lang, serving);
   // The row's verdict comes from the same place as its words: `feedHighlights` asks whether
   // *any* departure in the row is special and whether the row's own service type says so, not
   // whether the next bus happens to be one.
@@ -288,11 +313,27 @@ function LineRow({
    * departures are filterable by variant here, in the line itself, rather than only being
    * marked with a badge you cannot act on.
    */
-  const types = arrivalServiceTypes(listed);
+  /*
+   * The service types present at this kerb *now*, and the one being looked at.
+   *
+   * The choice is a view of the departures, so it has to follow them: a filter for service
+   * type 2 kept pointing at a type that had stopped running, which left the panel saying "no
+   * special buses" with no chip lit to press and no way back to the list — the ordinary buses
+   * were still arriving above it. A selection that no longer names anything falls back to
+   * showing everything.
+   */
   const [variant, setVariant] = useState<number | null>(null);
-  const shown = collapseByTime(
-    variant === null ? listed : listed.filter((a) => arrivalServiceType(a) === variant),
-  );
+  const types = arrivalServiceTypes(withTime);
+  const activeVariant = variant !== null && types.includes(variant) ? variant : null;
+  // Filter first, then cap: capping first hid a special bus that sat beyond the fourth
+  // departure, so asking for the special variant could show fewer buses than exist.
+  const matching =
+    activeVariant === null
+      ? withTime
+      : withTime.filter((a) => arrivalServiceType(a) === activeVariant);
+  const listed = matching.slice(0, MAX_LISTED_DEPARTURES);
+  const hidden = matching.length - listed.length;
+  const shown = collapseByTime(listed);
 
   return (
     <div>
@@ -469,15 +510,15 @@ function LineRow({
               aria-label={t("stop.variant")}
               className="mb-2 flex flex-wrap items-center gap-1.5"
             >
-              <VariantChip active={variant === null} onClick={() => setVariant(null)}>
+              <VariantChip active={activeVariant === null} onClick={() => setVariant(null)}>
                 {t("stop.all")}
               </VariantChip>
               {types.map((type) => (
                 <VariantChip
                   key={type}
-                  active={variant === type}
+                  active={activeVariant === type}
                   special={type !== 1}
-                  onClick={() => setVariant(variant === type ? null : type)}
+                  onClick={() => setVariant(activeVariant === type ? null : type)}
                 >
                   {type === 1
                     ? t("stop.standard")
@@ -493,7 +534,7 @@ function LineRow({
             <p className="text-[13px] text-muted">{t("stop.noPrediction")}</p>
           ) : shown.length === 0 ? (
             <p className="text-[13px] text-muted">
-              {t(variant === 1 ? "stop.noneStandard" : "stop.noneSpecial")}
+              {t(activeVariant === 1 ? "stop.noneStandard" : "stop.noneSpecial")}
             </p>
           ) : (
             <ul className="space-y-1.5">
@@ -505,15 +546,13 @@ function LineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   special={specials.has(arrival)}
-                  onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i, t))}
+                  onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))}
                 />
               ))}
             </ul>
           )}
-          {arrivals.length > MAX_LISTED_DEPARTURES && (
-            <p className="mt-2 text-[11px] text-faint">
-              {t("stop.more", { n: arrivals.length - MAX_LISTED_DEPARTURES })}
-            </p>
+          {hidden > 0 && (
+            <p className="mt-2 text-[11px] text-faint">{t("stop.more", { n: hidden })}</p>
           )}
         </div>
       )}
@@ -521,26 +560,11 @@ function LineRow({
   );
 }
 
-/**
- * One row per arrival time.
- *
- * A route published under two service types carries the same bus twice at the same minute.
- * Showing both would read as two buses, so the ordinary service wins the slot — unless the
- * rider has filtered to the special variant, in which case they are asking for exactly that
- * row and it is shown.
+/*
+ * One row per arrival time: `onePerTime` in @hkbus/domain, because the saved board needs the
+ * same rule and two copies of it had already drifted apart.
  */
-function collapseByTime(list: readonly Arrival[]): Arrival[] {
-  const byTime = new Map<string, Arrival>();
-  for (const arrival of list) {
-    const key = arrival.etaIso ?? `none:${byTime.size}`;
-    const existing = byTime.get(key);
-    if (!existing || (arrivalServiceType(existing) !== 1 && arrivalServiceType(arrival) === 1)) {
-      byTime.set(key, arrival);
-    }
-  }
-  return [...byTime.values()];
-}
-
+const collapseByTime = onePerTime;
 /** One variant filter pill. The special ones carry the same diamond as the badge. */
 function VariantChip({
   active,
@@ -598,7 +622,7 @@ function DepartureRow({
   const t = useT();
   const display = etaDisplay(arrival, now, lang);
   const tone = toneClasses(display.tone);
-  const ordinal = ordinalOf(index, t);
+  const ordinal = ordinalOf(index, t, lang);
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
@@ -646,7 +670,7 @@ function DepartureRow({
         type="button"
         onClick={onTrace}
         aria-label={t("stop.follow", {
-          when: `${ordinalOf(index, t)}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}`,
+          when: `${ordinalOf(index, t, lang)}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}`,
         })}
         className="-mx-1 flex w-full items-center gap-3 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-raised"
       >
@@ -656,9 +680,16 @@ function DepartureRow({
   );
 }
 
-/** "Next", "Then", "3rd" … as the expanded list words the order. */
-function ordinalOf(index: number, t: Translate): string {
+/**
+ * "Next", "Then", "3rd departure" … as the expanded list words the order.
+ *
+ * English needs the ordinal suffix ("3 departure" is not a sentence); Chinese writes the plain
+ * number, 第 3 班. The wording itself stays one shared key, so the two languages keep saying the
+ * same thing.
+ */
+function ordinalOf(index: number, t: Translate, lang: Lang): string {
   if (index === 0) return t("eta.next");
   if (index === 1) return t("eta.then");
-  return t("eta.ordinal", { ordinal: String(index + 1) });
+  const n = index + 1;
+  return t("eta.ordinal", { ordinal: lang === "tc" ? String(n) : englishOrdinal(n) });
 }
