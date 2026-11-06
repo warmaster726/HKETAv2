@@ -196,6 +196,29 @@ export function runnerOf(arrival: {
   return operatedByRemark(arrival.remark) ?? arrival.service.operator;
 }
 
+/**
+ * Whose operating cycle is on the road now — the company a joint number's plate is painted for.
+ *
+ * A cross-harbour number is worked in cycles: KMB runs a stretch of the timetable, then Citybus
+ * does, and the feeds say which by marking the other company's buses ("KMB Cycle" on Citybus's
+ * rows). The plate takes that company's colour, so the row answers "whose bus am I waiting for"
+ * at a glance rather than only in words.
+ *
+ * `arrivals` is expected in time order, which is how every list in the app is built. The first
+ * bus with a time is the current cycle; when the final bus has gone and nothing carries a time,
+ * the last bus listed is the one that just left, and its company is the last cycle. With no
+ * arrivals at all there is nothing to read, so the row's own company stands.
+ */
+export function cycleOperator<T extends {
+  service: { operator: Operator };
+  remark?: LocalizedNames | null;
+  etaIso?: string | null;
+}>(arrivals: readonly T[], fallback: Operator): Operator {
+  if (arrivals.length === 0) return fallback;
+  const next = arrivals.find((arrival) => arrival.etaIso) ?? arrivals[arrivals.length - 1]!;
+  return runnerOf(next);
+}
+
 /** Operators in the order their first arrival appears, for labelling a joint row. */
 export function orderedOperators(operators: readonly Operator[]): Operator[] {
   return [...new Set(operators)];

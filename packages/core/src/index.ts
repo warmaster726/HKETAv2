@@ -109,6 +109,7 @@ export {
   isJointGroup,
   isJointRoute,
   jointGroups,
+  cycleOperator,
   jointOperatorsForRoute,
   jointOperatorsOf,
   normalizeTerminus,

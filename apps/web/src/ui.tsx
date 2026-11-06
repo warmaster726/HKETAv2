@@ -72,14 +72,6 @@ const OPERATOR_STYLE: Record<Operator, string> = {
   GMB: "bg-sunken text-muted",
 };
 
-/** …and as a plate's own ground, for the half of a joint plate a company owns. */
-const OPERATOR_PLATE: Record<Operator, string> = {
-  KMB: "var(--danger)",
-  LWB: "var(--warn)",
-  CTB: "var(--accent)",
-  GMB: "var(--surface-sunken)",
-};
-
 export function OperatorBadge({ operator, compact = false }: { operator: Operator; compact?: boolean }) {
   const { lang } = useLanguage();
   return (
@@ -96,48 +88,23 @@ export function OperatorBadge({ operator, compact = false }: { operator: Operato
 /**
  * The route number on its plate.
  *
- * A jointly operated number is one line run by two companies, and the plate says so by being
- * painted in both companies' colours — half each, solid, not a hairline stripe under the number
- * that reads as decoration at 15 px and not a blend from one to the other, which would name a
- * third colour that belongs to nobody. The number itself takes `--plate-ink`, because the two
- * company inks cannot both be the text: on the KMB half it would be red-on-red.
+ * The plate is the company's colour — the tinted ground and the ink that goes with it, as the
+ * stop screen has always drawn it. One company at a time, on purpose: for a jointly operated
+ * number the caller passes the company whose *cycle* is on the road now (`cycleOperator`), so the
+ * plate answers "whose bus am I waiting for" without the number's own characters changing colour
+ * to suit a two-tone ground.
+ *
+ * Which companies run the number is a sentence, not a colour: "KMB + Citybus" is printed beside
+ * the plate wherever a joint line appears.
  */
-export function RouteBadge({
-  label,
-  operator,
-  operators,
-}: {
-  label: string;
-  operator: Operator;
-  operators?: readonly Operator[];
-}) {
-  const companies = operators ? [...new Set(operators)].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]) : [];
-  const joint = companies.length > 1 ? companies : null;
-
+export function RouteBadge({ label, operator }: { label: string; operator: Operator }) {
   return (
     <span
-      className={`relative flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${
-        joint ? "" : OPERATOR_STYLE[operator]
-      }`}
-      style={joint ? { backgroundImage: jointPaints(joint), color: "var(--plate-ink)" } : undefined}
+      className={`flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${OPERATOR_STYLE[operator]}`}
     >
       {label}
     </span>
   );
-}
-
-/**
- * The bands of a joint plate: one per company, hard-edged, filling the whole plate.
- *
- * Hard stops rather than a blend: a gradient from red to blue through purple would name a third
- * company that does not exist, and the seam is the point — two operators, one line.
- */
-function jointPaints(companies: readonly Operator[]): string {
-  const share = 100 / companies.length;
-  const stops = companies.map(
-    (company, i) => `${OPERATOR_PLATE[company]} ${i * share}% ${(i + 1) * share}%`,
-  );
-  return `linear-gradient(90deg, ${stops.join(", ")})`;
 }
 
 /**
