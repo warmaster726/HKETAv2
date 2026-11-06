@@ -185,26 +185,35 @@ test("the pattern note is the operator's own sentence", { skip }, () => {
   const censusFile = join(ROOT, "data", "ctb-variants.json");
   if (!existsSync(censusFile)) return;
   const census = JSON.parse(readFileSync(censusFile, "utf8")) as {
-    numbers: Record<string, Array<{ nameEn?: string | null }>>;
+    numbers: Record<string, Array<{ dir?: string; stops?: Array<[string, ...number[]]> }>>;
   };
-  const published = new Set<string>();
-  for (const journeys of Object.values(census.numbers)) {
-    for (const journey of journeys ?? []) {
-      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) published.add(journey.nameEn.trim());
-    }
-  }
-  assert.ok(published.size > 200, `expected the operator's journey names, found ${published.size}`);
 
   const noted = all.filter((r) => r.o === "CTB" && r.v !== undefined && r.desc?.[0]);
   assert.ok(noted.length > 200, `expected the pattern notes, found ${noted.length}`);
   for (const row of noted) {
-    const note = row.desc![0];
-    assert.ok(published.has(note), `${row.code} ${row.dir} v${row.v} does not print the operator's name: ${note}`);
-    // English only: an English row that ends in a Chinese clause tells most readers nothing.
-    const slots = [row.desc?.[0] ?? "", row.desc?.[1] ?? "", row.desc?.[2] ?? ""];
+    /*
+     * Whose sentence is this? The label is the operator's name for *a journey of this number*,
+     * which is the thing worth pinning: the note used to be matched to the census by its
+     * English text, and it no longer can be, because the operator's shorthand is rewritten
+     * into a rider's words before it is printed ("Sun & PH Routeing (omit Chater Rd)" →
+     * "Sundays & public holidays, not via Chater Rd"). The stop sequence is the stronger
+     * identity anyway: it says the label belongs to the journey the row actually runs.
+     */
+    const journeys = census.numbers[row.code] ?? [];
+    const carried = (row.stops ?? []).join();
+    const mine = journeys.some(
+      (journey) => journey.dir === row.dir && (journey.stops ?? []).map((stop) => stop[0]).join() === carried,
+    );
     assert.ok(
-      !slots.some((text) => /[\u3400-\u9fff]/.test(text)),
-      `${row.code} ${row.dir} v${row.v} still carries Chinese in its note`,
+      mine || carried === "",
+      `${row.code} ${row.dir} v${row.v} carries a label that is not a journey of that number`,
+    );
+    const note = row.desc![0];
+    // Both languages, always: this is the note that shipped in English only and left every
+    // alternate of a number looking the same in 繁 mode.
+    assert.ok(
+      /[\u3400-\u9fff]/.test(row.desc?.[1] ?? ""),
+      `${row.code} ${row.dir} v${row.v} has no Chinese label: ${JSON.stringify(row.desc)}`,
     );
     // No counting: the derived wording is gone, not merely deprioritised. ("via HSR West
     // Kowloon Station" is the operator's own name for a journey, so only the count is a tell.)
@@ -213,17 +222,26 @@ test("the pattern note is the operator's own sentence", { skip }, () => {
       `${row.code} ${row.dir} v${row.v} still describes the difference: ${note}`,
     );
   }
-  // The names are the operator's, so they keep its own words and its own encoding undone.
-  assert.ok(
-    noted.some((row) => /\bSun & (PH|Public Holiday)\b/.test(row.desc![0])),
-    "expected the operator's & wording to survive",
+  /*
+   * The names are the operator's, but the *shorthand* is the timetable's, and round 53 is what
+   * happened when the two were shipped together: "Sun & PH Routeing (omit Chater Rd)" in the
+   * English slot and nothing in the Chinese one. So the assertion is the reverse of the one
+   * this test used to make — the shorthand is gone, in every row, not merely some of them.
+   */
+  const shorthand = noted.filter((row) => /\bSun\b|\bPH\b|[Rr]outeing|\bomit\b/.test(row.desc![0]));
+  assert.deepEqual(
+    shorthand.map((row) => `${row.code} ${row.dir} v${row.v}: ${row.desc![0]}`),
+    [],
+    "a label still reads like a timetable column",
   );
   for (const row of noted) {
     assert.ok(!row.desc![0].includes("~"), `${row.code} ${row.dir} v${row.v} still carries site markup`);
   }
-  // 7's outbound second pattern is the case this round was about.
+  // 7's outbound second pattern is the case the earlier round was about, and it still carries
+  // the operator's words — now in both languages, with the verb the operator's own name needs.
   const seven = noted.find((row) => row.code === "7" && row.dir === "O" && row.v === 2);
-  assert.equal(seven?.desc?.[0], "Departure via Chi Fu Fa Yuen");
+  assert.equal(seven?.desc?.[0], "Via Chi Fu Fa Yuen");
+  assert.equal(seven?.desc?.[1], "繞經置富花園班次");
 });
 
 test("every catalogue row has its own identity key", { skip }, () => {
