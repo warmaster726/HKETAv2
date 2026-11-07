@@ -19,7 +19,7 @@
  *   all follow the bus a rider can actually catch, not the company that happens to sort first.
  */
 
-import { isFranchised, numberOf, type OperatorId, type ServiceLike } from "./identity.js";
+import { isFranchised, numberOf, type Bound, type OperatorId, type ServiceLike } from "./identity.js";
 
 /**
  * "Is this number run by more than one company?" — a lookup the caller owns.
@@ -29,6 +29,16 @@ import { isFranchised, numberOf, type OperatorId, type ServiceLike } from "./ide
  */
 export interface JointTable {
   has(code: string): boolean;
+  /**
+   * Which of the other company's bounds is the same journey as this one.
+   *
+   * Two companies letter their directions independently: KMB's outbound 101 is Citybus's
+   * inbound, and 40 of the joint numbers are lettered that way round. A caller that has measured
+   * the correspondence from the stop lists can answer this, and then a stop screen joins the two
+   * rows without a rider having to notice that the letters disagree. `null` means "not known",
+   * and the letters are compared instead.
+   */
+  bound?(code: string, operator: OperatorId, direction: Bound): Bound | null;
 }
 
 export interface JointLike<D> {
@@ -59,10 +69,37 @@ export function pairsJointly(
 ): boolean {
   if (!isFranchised(a.service) || !isFranchised(b.service)) return false;
   if (a.service.operator === b.service.operator) return false;
-  if (a.service.direction !== b.service.direction) return false;
   const number = numberOf(a.service);
   if (!number || number !== numberOf(b.service)) return false;
-  return jointOperatorsFor(number, table).length > 0;
+  if (jointOperatorsFor(number, table).length === 0) return false;
+  return sameBound(a.service, b.service, number, table);
+}
+
+/**
+ * Are these two rows going the same way?
+ *
+ * Where the table has measured a correspondence, that decides it — the letters cannot be
+ * compared across companies, and comparing them filed one joint line as two rows at every kerb
+ * two companies share (KMB's outbound 101 is Citybus's inbound; 40 of the numbers are lettered
+ * that way round). Where it has not measured one, the letters are all there is, and they have to
+ * agree.
+ */
+function sameBound(a: ServiceLike, b: ServiceLike, number: string, table: JointTable): boolean {
+  const one = a.direction;
+  const other = b.direction;
+  if (one === undefined || other === undefined) return one === other;
+  const measured = table.bound?.bind(table);
+  if (measured) {
+    // Both sides have to agree, which is what keeps a many-to-one number honest. 110 is the case:
+    // KMB publishes one circular journey where Citybus publishes two directions, so the
+    // measurement says KMB's outbound answers both of them. Asked from one side alone that would
+    // fold Citybus's two rows — one bus going each way — into one row here; asked from both, only
+    // the pair the companies actually share survives.
+    const forward = measured(number, a.operator, one);
+    const backward = measured(number, b.operator, other);
+    if (forward != null && backward != null) return forward === other && backward === one;
+  }
+  return one === other;
 }
 
 /** Rows that belong on one line, in the order they arrived. */

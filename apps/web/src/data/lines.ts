@@ -2,6 +2,7 @@ import {
   gmbUrls,
   jointOperatorsForRoute,
   jointOperatorsOf,
+  jointPartnerBound,
   kmbUrls,
   names,
   parseCtbStopEta,
@@ -24,8 +25,18 @@ import { gmbResolver, type StopIndex } from "./stopIndex.js";
  */
 export type LineGroup = LineRow<Arrival>;
 
-/** Numbers run by more than one company — the domain asks, the app answers. */
-const JOINT_TABLE: JointTable = { has: (code) => jointOperatorsForRoute(code).length > 0 };
+/**
+ * Numbers run by more than one company — the domain asks, the app answers.
+ *
+ * `bound` is the part that is easy to leave out and expensive to get wrong: the two companies
+ * letter a joint number's directions independently, so a stop screen that compares the letters
+ * shows one line twice at every kerb the two companies share. The answer is the correspondence
+ * measured from the stop lists, the same one the search list pairs rows by.
+ */
+const JOINT_TABLE: JointTable = {
+  has: (code) => jointOperatorsForRoute(code).length > 0,
+  bound: (code, operator, direction) => jointPartnerBound(code, operator, direction),
+};
 
 /**
  * Name both companies on a jointly operated line.
