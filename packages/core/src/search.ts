@@ -2,6 +2,7 @@ import { samePlace } from "@hkbus/domain";
 import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
 import { isJointRoute, jointOperatorsOf, jointPartnerBound } from "./joint.js";
+import { jointSameJourney, realisationKey } from "./jointLedger.js";
 import type { Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
@@ -540,8 +541,20 @@ function pairsJointly(a: RouteEntry, b: RouteEntry): boolean {
   // routes that happen to share a terminus.
   if (a.code.trim().toUpperCase() !== b.code.trim().toUpperCase()) return false;
   if (!isJointRoute(a.code)) return false;
-  if ((a.serviceType ?? 1) !== 1 || (b.serviceType ?? 1) !== 1) return false;
-  if (a.variant !== undefined || b.variant !== undefined) return false;
+
+  // A special trip is a specific bus, so nothing about the row says which of the other
+  // company's rows it is: KMB sells 606X's morning short-working as service type 2, Citybus
+  // sells the same bus as its first variant, and neither number mentions the other. Only the
+  // stop lists know, so the ledger pairs them offline and the pair ships as a table — the same
+  // table the line page folds its switch by, which is why the two screens now agree instead of
+  // the search list offering the rider a KMB row and a Citybus row for one bus.
+  //
+  // Two specials that no one paired stay two rows: unpaired is the honest answer, and a special
+  // that the other company simply does not run is still its own departure to catch.
+  const special = (row: RouteEntry) => row.variant !== undefined || (row.serviceType ?? 1) !== 1;
+  if (special(a) || special(b)) {
+    return jointSameJourney(a.code, realisationKey(a), realisationKey(b));
+  }
 
   // The bound correspondence the generated table measured from the stop lists is a second,
   // stronger reason to pair two rows: it is the only thing that does so where the companies
