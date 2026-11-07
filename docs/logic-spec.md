@@ -193,6 +193,33 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    so the same number never paints its segments the other way round). The plate is a glance: the
    number's colour says whose bus is coming, the line says who else runs it. A number one company
    runs has no line at all, and a minibus never gets a partner's segment.
+3b-1. **Where no bus is in hand, the plate is painted once.** "Whoever's bus is next" is the
+   stop screen's question, and only the stop screen can answer it. A list with no arrivals —
+   search results, the line page's own header — has no cycle to read, and taking the colour from
+   whichever pattern the row happened to be painted one number half red and half blue: R8's
+   shared journeys came out Citybus-blue and the direct run beside them KMB-red, for one line.
+   Those places paint a joint number in one fixed company's colour (`ui.plateOperator`, the first
+   company in the app's order) and let the bottom edge say both.
+3b-2. **One standard pattern per direction, decided across the companies.** Each feed states
+   its own ordinary journey — KMB by publishing `service_type` 1, Citybus by publishing one
+   pattern without a variant number — and every number in the catalogue has one. A joint line
+   needs a single answer for both, and they can disagree: R8's LWB `service_type` 1 is a direct
+   run that skips Inspiration Lake, while the journey Citybus publishes plainly — and the one LWB
+   numbers 2 — calls there. Reading each company's plainness on its own named both of them
+   "Standard", so the page carried two standards and a pill marked violet whose label said
+   "Standard". The ranking is measured from the data, not from a company's say-so: the standard is
+   the journey the most companies publish as their ordinary one, and among those the one carrying
+   the most companies. A direction where nothing is published plainly at all — 102P's and 118's
+   tunnel spur, which only a KMB short-working runs — takes the lowest number the operator gave,
+   because a page that answered "no standard" would paint that direction's only bus violet.
+   (`jointLine.standardEntryOf`; on 162 axes this changes R8 and nothing else.) The words on a
+   pill are read off the journey too, never off the row the company on screen publishes: a service
+   type is a "Service", a pattern is an "Alternate route", and the same journey reads the same
+   from either company's page.
+3b-3. **A pattern marks itself, without the word "Pattern".** "Alternate route" and the
+   operator's own name for a run already say what the mark is; the word in front of them said it a
+   second time. Service and note marks keep their word — "Special trip" alone leaves the rider
+   guessing whether the bus, the route or the timetable is the exception. (`ui.MarkContents`.)
 3c. **One line page, not one per company.** Opening a joint number gives one page: naming both
    companies, one direction switch, one stop list. The three sentences on it
    that speak for a *feed* — "lists no time beyond here", "publishes no stop list" — still name the
