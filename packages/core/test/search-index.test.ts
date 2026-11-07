@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { buildStopGrid, gridOf, haversineMeters, stopsWithin } from "../src/geo.js";
+import { buildStopGrid, clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "../src/geo.js";
 import { jointSameJourney } from "../src/jointLedger.js";
 import { codeMatchList, searchRoutes, searchStops, scoreStopName, warmSearchIndex } from "../src/search.js";
 import type { RouteEntry, StopInfo } from "../src/types.js";
@@ -410,10 +410,30 @@ const kerb: StopInfo[] = [
   stop("GMB", "gmb-1", "Mong Kok Market", 22.3190, 114.1690),
 ];
 
-test("searchStops merges one kerb into one row and keeps far stops apart", () => {
+test("searchStops offers each company's stop, and keeps far stops apart", () => {
+  /*
+   * Two companies at one kerb are two stops to choose between, so the list shows two rows —
+   * "Holford Garden (KMB)" and "Holford Garden, Mei Tin Road (Citybus)" — and the *place*, with
+   * both companies' times at it, is assembled when a row is opened.
+   */
   const hits = searchStops(kerb, "sunway", { lat: 22.2855, lng: 114.2111 }, 8);
-  assert.equal(hits.length, 1, "two operators on one kerb produce one row");
-  assert.deepEqual(new Set(hits[0]!.cluster.operators), new Set(["KMB", "CTB"]));
+  assert.equal(hits.length, 2, "one company's stop per row");
+  assert.deepEqual(
+    hits.map((hit) => hit.cluster.operators.join()),
+    ["KMB", "CTB"],
+  );
+  // Each row is still folded within its own company: one pole, one row.
+  assert.deepEqual(
+    hits.map((hit) => hit.cluster.poles.length),
+    [1, 1],
+  );
+  // LWB is KMB under another name and does not earn a row of its own.
+  const sisters = [
+    stop("KMB", "kmb-9", "Sister Estate", 22.3, 114.17),
+    stop("LWB", "lwb-9", "Sister Estate", 22.30001, 114.17),
+  ];
+  const sisterHits = searchStops(sisters, "sister", { lat: 22.3, lng: 114.17 }, 8);
+  assert.equal(sisterHits.length, 1, "one fleet, one row");
 });
 
 test("searchStops still returns `limit` rows when the top candidates are one kerb", () => {
@@ -448,6 +468,41 @@ test("warmSearchIndex prepares the caches without changing any result", () => {
 });
 
 /* ------------------------------------------------------------- plurals and neighbours */
+
+test("a place with two companies is two rows in the list, one place when opened", () => {
+  /*
+   * Holford Garden, Mei Tin Road, as the feeds publish it: four KMB poles along six metres of
+   * kerb, Citybus's stop fifteen metres along, and a pair of minibus poles beside them. A rider
+   * looking for a stop has to be able to choose the company they mean; a rider who has opened
+   * one wants both companies' buses, because both stand there.
+   */
+  const poles: StopInfo[] = [
+    stop("KMB", "TA142", "HOLFORD GARDEN (TA142)", 22.373566, 114.176855),
+    stop("KMB", "TA143", "HOLFORD GARDEN (TA143)", 22.373605, 114.176824),
+    stop("KMB", "TA144", "HOLFORD GARDEN (TA144)", 22.373643, 114.176795),
+    stop("KMB", "TA145", "HOLFORD GARDEN (TA145)", 22.373685, 114.176755),
+    stop("CTB", "003556", "Holford Garden, Mei Tin Road", 22.373435542091, 114.17697175053),
+    stop("GMB", "20003166", "Bus Bay on Mei Tin Road northbound outside Holford Garden", 22.37349, 114.17692),
+    stop("GMB", "20014253", "MEI TIN ROAD, near Fook Siu Court, HOLFORD GARDENS", 22.37341, 114.17699),
+  ];
+  const here = { lat: 22.3755, lng: 114.1698 };
+
+  const rows = searchStops(poles, "Holford Garden", here, 12);
+  const names = rows.map((row) => row.cluster.name.en);
+  const kmb = rows.filter((row) => row.cluster.operators.join() === "KMB");
+  const ctb = rows.filter((row) => row.cluster.operators.join() === "CTB");
+  const minibus = rows.filter((row) => row.cluster.operators.join() === "GMB");
+  assert.equal(kmb.length, 1, `one KMB row: ${names.join(" | ")}`);
+  assert.equal(ctb.length, 1, `one Citybus row: ${names.join(" | ")}`);
+  assert.equal(minibus.length, 1, `one minibus row: ${names.join(" | ")}`);
+  assert.equal(kmb[0]!.cluster.poles.length, 4, "the four KMB poles are one stop");
+  assert.ok(!kmb[0]!.cluster.operators.includes("CTB"), "no company borrowed into another's stop");
+
+  // The same ground, without the company filter, is one place with both companies on it.
+  const [place] = clusterNearbyStops(poles, poles[0]!, { maxMeters: 200, maxClusters: 1 });
+  assert.ok(place, "the place clusters");
+  assert.deepEqual(new Set(place.operators), new Set(["KMB", "CTB"]), "KMB + Citybus on one place");
+});
 
 test("one place is one place, however many of it the operator wrote", () => {
   /*

@@ -531,7 +531,24 @@ export default function App() {
         // Selecting something leaves the text where it is: the query is the reader's
         // context, and coming back to an empty box is how a search gets retyped.
         onSelectRoute={(entry) => push({ kind: "route", entry })}
-        onSelectStop={(cluster) => push({ kind: "stop", cluster })}
+        /*
+         * A search row is one company's stop; the screen it opens is the *place*.
+         *
+         * The list has to say which stop you are choosing (KMB's kerb or Citybus's, fifteen
+         * metres apart at Holford Garden), but the screen you land on answers the question you
+         * actually arrived with — "when is my bus" — and both companies stand there. So the
+         * clusters are rebuilt around the tapped stop with no company filter, exactly as the
+         * nearby list builds them, and the distance the row showed is carried over.
+         */
+        onSelectStop={(cluster) => {
+          const anchor = cluster.members[0] ?? cluster.poles[0];
+          if (!anchor || !index) {
+            push({ kind: "stop", cluster });
+            return;
+          }
+          const [place] = clusterNearbyStops(index.stops, anchor, { maxMeters: 200, maxClusters: 1 });
+          push({ kind: "stop", cluster: place ? { ...place, distanceM: cluster.distanceM } : cluster });
+        }}
         onRetry={retryIndex}
         onClearCache={clearAndRetry}
         regionOf={(entry) => gmbRegionOf(index, entry)}

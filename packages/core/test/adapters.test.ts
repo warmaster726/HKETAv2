@@ -365,14 +365,21 @@ test("searchStops ranks a prefix match above a substring match", () => {
   assert.equal(hits[0]!.cluster.name.en, "Central Ferry Piers");
 });
 
-test("searchStops matches the Chinese name and merges same-kerb operators", () => {
+test("searchStops matches the Chinese name, and offers each company's stop", () => {
+  /*
+   * One kerb, two companies' stops on it: the list offers both, because which company you are
+   * waiting for decides which stop you stand at. Tapping either opens the place with both.
+   */
   const stops = [
     { operator: "KMB" as const, stopId: "a", name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null }, lat: 22.2975, lng: 114.1722 },
     { operator: "CTB" as const, stopId: "b", name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null }, lat: 22.29752, lng: 114.17221 },
   ];
   const hits = searchStops(stops, "尖沙咀", { lat: 22.2863, lng: 114.1597 });
-  assert.equal(hits.length, 1, "one row for the shared pole, not two");
-  assert.deepEqual([...hits[0]!.cluster.operators].sort(), ["CTB", "KMB"]);
+  assert.equal(hits.length, 2, "one row per company");
+  assert.deepEqual(
+    hits.map((hit) => hit.cluster.operators.join()).sort(),
+    ["CTB", "KMB"],
+  );
   assert.ok(hits[0]!.cluster.distanceM > 1000, "distance is measured from the user, not the stop");
 });
 
@@ -527,8 +534,13 @@ test("searchStops returns one row per stop, not one per pole", () => {
     stop("GMB", "20019968", "Reclamation Street, near Soy Street", 22.316537, 114.168129),
   ];
   const hits = searchStops(stops, "soy street", { lat: 22.3165, lng: 114.1698 }, 12);
-  const bases = hits.map((h) => stopNameBase(h.cluster.name));
-  assert.equal(new Set(bases).size, bases.length, "no two rows share a stop name");
+  /*
+   * No two rows are the *same stop*. Two KMB poles on Soy Street eighty metres apart carry the
+   * same name and are different stops, so they are told apart by the pole code the row already
+   * shows — which is what the list has always done when names repeat.
+   */
+  const labels = hits.map((h) => `${stopNameBase(h.cluster.name)} ${poleCodeOf(h.cluster.name).code ?? ""}`.trim());
+  assert.equal(new Set(labels).size, labels.length, "no two rows are the same stop");
 
   const busRows = hits.filter((h) => stopKind(h.cluster) === "bus");
   assert.ok(busRows.length >= 1, "the bus stop is its own row");
