@@ -22,7 +22,7 @@ import {
 import { isCircularRoute } from "@hkbus/domain";
 import { BackBar, Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
 import { useLanguage, useT } from "../i18n.js";
-import { entryMarks } from "../lineLabels.js";
+import { entryMarks, type LineMark } from "../lineLabels.js";
 import {
   clockOf,
   displayName,
@@ -31,6 +31,7 @@ import {
   money,
   operatorNames,
   regionName,
+  MarkContents,
   MarkPills,
   pickName,
   RouteBadge,
@@ -61,15 +62,26 @@ function ToggleGroup({ label, children }: { label: string; children: React.React
 }
 
 /** One switch inside a group. Disabled means "this operator does not run it that way". */
+/**
+ * One pill of a switch: a direction, a service type, a journey.
+ *
+ * A pill for a journey that is not the number's ordinary service carries the app's own violet
+ * mark — the diamond, the attribute it names, then the words — instead of a bare label with a
+ * diamond stuck beside it. `MarkContents` is the same element the stop screen's rows and the
+ * line page's header draw, so "✦ Service · Special trip" is one thing in the app: a KMB service
+ * type and a Citybus alternate pattern are marked the same way, in the same violet, wherever a
+ * rider meets them. Violet is not a selection state here — it says what the bus is, so it shows
+ * whether or not the pill is the one on screen; being on screen is the tint behind it.
+ */
 function TogglePill({
   active,
-  special = false,
+  mark = null,
   disabled = false,
   onClick,
   children,
 }: {
   active: boolean;
-  special?: boolean;
+  mark?: LineMark | null;
   disabled?: boolean;
   onClick: () => void;
   children: React.ReactNode;
@@ -80,22 +92,19 @@ function TogglePill({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-left text-[11px] font-semibold transition-colors ${
         active
-          ? special
+          ? mark
             ? "bg-special-soft text-special"
             : "bg-accent-soft text-accent"
           : disabled
             ? "text-faint/50"
-            : "text-muted hover:bg-sunken"
+            : mark
+              ? "text-special hover:bg-special-soft"
+              : "text-muted hover:bg-sunken"
       }`}
     >
-      {special && (
-        <svg viewBox="0 0 12 12" aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor">
-          <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
-        </svg>
-      )}
-      {children}
+      {mark ? <MarkContents mark={mark} compact /> : children}
     </button>
   );
 }
@@ -514,7 +523,11 @@ export function RouteView({
                       <TogglePill
                         key={journey.id}
                         active={journey.active}
-                        special={journey.special}
+                        mark={
+                          journey.reason
+                            ? { reason: journey.reason, text: journey.label, special: true }
+                            : null
+                        }
                         onClick={() => !journey.active && onSwitchVariant(journey.row)}
                       >
                         {journey.label}
@@ -557,7 +570,18 @@ export function RouteView({
                       <TogglePill
                         key={entryKey(variant)}
                         active={isCurrentEntry(variant, entry)}
-                        special={isSpecialVariant(variant)}
+                        // The same violet mark the joint list draws, from the same two
+                        // attributes: a KMB service type is a "Service", a Citybus alternate is
+                        // a "Pattern".
+                        mark={
+                          isSpecialVariant(variant)
+                            ? {
+                                reason: variant.variant !== undefined ? "pattern" : "service",
+                                text: variantName(variant, variants, lang),
+                                special: true,
+                              }
+                            : null
+                        }
                         onClick={() =>
                           !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
                         }
