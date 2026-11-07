@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { buildStopGrid, gridOf, haversineMeters, stopsWithin } from "../src/geo.js";
+import { jointSameJourney } from "../src/jointLedger.js";
 import { searchRoutes, searchStops, scoreStopName, warmSearchIndex } from "../src/search.js";
 import type { RouteEntry, StopInfo } from "../src/types.js";
 
@@ -240,6 +241,58 @@ test("a service type is a journey of its own too", () => {
     new Set([1, 2]),
     "one plain 104 and one short-working, not two plains",
   );
+});
+
+test("a special trip and its partner's variant are one row, as they are one bus", () => {
+  /*
+   * 606X is the case that made this visible. KMB publishes the morning short-working from Kai
+   * Yip as service type 2; Citybus publishes the same bus as its variant 1, described "Morning,
+   * from Kai Yip Est". Neither number mentions the other, so nothing in the row says they are
+   * the same bus — the stop lists do, and the ledger pairs them from those.
+   *
+   * The search list used to refuse to pair any special, which left the rider choosing between
+   * a KMB row and a Citybus row for one bus. It now asks the same table the line page folds its
+   * switch by, so the two screens agree.
+   */
+  const catalogue = [
+    jointRow("606X", "KMB", "KOWLOON BAY", "SIU SAI WAN (ISLAND RESORT)", { direction: "O" }),
+    jointRow("606X", "CTB", "Kowloon Bay", "Siu Sai Wan (Island Resort)", { direction: "I" }),
+    jointRow("606X", "KMB", "KAI YIP", "SIU SAI WAN (ISLAND RESORT)", { direction: "O", serviceType: 2 }),
+    jointRow("606X", "CTB", "Kai Yip Estate", "Siu Sai Wan (Island Resort)", { direction: "I", variant: 1 }),
+  ];
+  const hits = searchRoutes(catalogue, "606X", 12);
+  assert.equal(hits.length, 2, "the ordinary run and the morning short-working, one row each");
+  assert.deepEqual(hits.map((hit) => hit.operators), [
+    ["KMB", "CTB"],
+    ["KMB", "CTB"],
+  ]);
+  assert.deepEqual(
+    hits.map((hit) => hit.entry.serviceType ?? hit.entry.variant ?? 1),
+    [1, 1],
+    "one ordinary row and one short-working, rather than four rows",
+  );
+});
+
+test("a special the other company does not run stays its own row", () => {
+  // 110's KMB service types 2 and 6 have no Citybus counterpart: Citybus's one alternate
+  // pattern is already the ledger's pair for KMB's service type 5. Two departures the rider can
+  // catch at two different times must stay two rows, and a row with one company's name is the
+  // honest answer.
+  const catalogue = [
+    jointRow("110", "KMB", "SHAU KEI WAN", "TSIM SHA TSUI (MODY ROAD)", { direction: "O", serviceType: 2 }),
+    jointRow("110", "CTB", "Shau Kei Wan", "Tsim Sha Tsui (Mody Road)", { direction: "O", variant: 1 }),
+  ];
+  const hits = searchRoutes(catalogue, "110", 12);
+  assert.equal(hits.length, 2);
+});
+
+test("jointSameJourney answers for the pairs the ledger folded, and only those", () => {
+  assert.equal(jointSameJourney("606X", "KMB:O:2", "CTB:I:v1"), true);
+  assert.equal(jointSameJourney("606X", "CTB:I:v1", "KMB:O:2"), true, "either way round");
+  assert.equal(jointSameJourney("606x", "KMB:O:2", "CTB:I:v1"), true, "the number is not case sensitive");
+  assert.equal(jointSameJourney("606X", "KMB:O:2", "KMB:O:2"), false, "a journey is not its own twin");
+  assert.equal(jointSameJourney("104", "KMB:O:2", "CTB:I:v1"), false, "a pair belongs to its own number");
+  assert.equal(jointSameJourney("110", "KMB:O:2", "CTB:O:v1"), false, "the ledger did not pair these");
 });
 
 test("a number two companies run is painted joint even on a single company's row", () => {

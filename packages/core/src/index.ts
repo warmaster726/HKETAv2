@@ -219,6 +219,7 @@ export {
   entriesOf,
   entryOf,
   jointLedger,
+  jointSameJourney,
   realisationKey,
   type Agreement,
   type JointAxis,
