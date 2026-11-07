@@ -11,6 +11,7 @@ import {
   type Arrival,
   type LocalizedNames,
   type StopCluster,
+  type SelectedStop,
   type StopRef,
 } from "@hkbus/core";
 import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
@@ -154,7 +155,7 @@ async function fetchStopLines(
  * (see StopCluster.poles), so a "stop" is really N requests. They are exposed one at a
  * time so the screen can fill in row by row instead of waiting for the slowest pole.
  */
-export function clusterPoles(cluster: StopCluster): StopRef[] {
+export function clusterPoles(cluster: StopCluster): SelectedStop[] {
   return cluster.poles?.length ? cluster.poles : cluster.members;
 }
 

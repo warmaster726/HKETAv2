@@ -176,6 +176,8 @@ export const MESSAGES = {
   "stop.linesCount": { en: "{n} lines", tc: "{n} 條路線" },
   "stop.unnamed": { en: "Unnamed stop", tc: "未命名車站" },
   "stop.poles": { en: "{done}/{total} poles", tc: "{done}/{total} 個站牌" },
+  "stop.kerbHere": { en: "this kerb", tc: "此站牌" },
+  "stop.kerbAside": { en: "{distance} along", tc: "前方 {distance}" },
   "stop.all": { en: "All", tc: "全部" },
   "stop.noneStandard": {
     en: "No standard departure for this line right now.",
