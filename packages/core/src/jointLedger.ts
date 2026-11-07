@@ -270,6 +270,27 @@ export function jointSameJourney(route: string, a: string, b: string): boolean {
   return SAME_JOURNEY.has(`${route.trim().toUpperCase()}|${a}|${b}`);
 }
 
+/** Every journey the ledger paired with *someone*, which is a different fact from pairing with you. */
+const HAS_TWIN: ReadonlySet<string> = new Set(
+  Object.entries(JOINT_JOURNEY_PAIRS).flatMap(([code, pairs]) =>
+    pairs.flatMap(([one, other]) => [`${code}|${one}`, `${code}|${other}`]),
+  ),
+);
+
+/**
+ * Has the ledger decided who this journey runs with?
+ *
+ * A journey the measurement paired is spoken for. The pairing it made is 1:1 (or, on a loop like
+ * 110, one journey against two of the other company's), so a row that already has a twin must not
+ * take a second partner on the strength of a shared terminus — R8 is what that costs: KMB's
+ * service type 1 runs Disneyland to the interchange without calling at Inspiration Lake, Citybus
+ * publishes no such journey, and pairing the two by terminus left KMB's service type 2 — the
+ * journey Citybus really does run — as a row of its own.
+ */
+export function jointHasTwin(route: string, key: string): boolean {
+  return HAS_TWIN.has(`${route.trim().toUpperCase()}|${key}`);
+}
+
 function slug(text: string): string {
   // The same normalisation the joint-route table uses for termini, so "PO TAT" and "Po Tat
   // Estate" produce ids that read alike rather than ids that differ by punctuation.

@@ -273,6 +273,47 @@ test("a special trip and its partner's variant are one row, as they are one bus"
   );
 });
 
+test("the measured pairing decides, and a guess cannot take the partner it chose", () => {
+  /*
+   * R8, the number that showed this. Both companies run Disneyland ↔ Lantau Link BBI, and LWB
+   * publishes three patterns where Citybus publishes two:
+   *
+   *   KMB 1   the direct run, no call at Inspiration Lake — Citybus does not run it
+   *   KMB 2   via Inspiration Lake both ways — Citybus's ordinary journey, 5 stops against 5
+   *   KMB 3   via Inspiration Lake one way      — Citybus's variant 1, 4 stops against 4
+   *
+   * All three share a terminus, so the merge used to hand Citybus's ordinary row to whichever
+   * KMB row it met first — service type 1 — and leave service type 2, the journey Citybus
+   * actually runs, printed as a KMB-only entry for a number both companies operate.
+   */
+  const catalogue = [
+    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 1 }),
+    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 2 }),
+    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 3 }),
+    jointRow("R8", "CTB", "Disneyland", "Lantau Link Bus-Bus Interchange", {
+      direction: "O",
+      description: { en: "Via Inspiration Lake", tc: "經靈感湖", sc: null },
+    }),
+    jointRow("R8", "CTB", "Disneyland", "Disneyland", {
+      direction: "O",
+      variant: 1,
+      description: { en: "Lantau Link bound via Inspiration Lake", tc: "經靈感湖往北大", sc: null },
+    }),
+  ];
+  const hits = searchRoutes(catalogue, "R8", 12);
+  assert.equal(hits.length, 3, "two shared journeys and the one KMB runs alone");
+  assert.deepEqual(
+    hits.map((hit) => `${hit.entry.operator}:${hit.entry.serviceType ?? `v${hit.entry.variant}`}`).sort(),
+    ["CTB:v1", "CTB:vundefined", "KMB:1"].sort(),
+    "the Citybus rows are the ones that carry the shared journeys; the KMB row that is left is the direct run",
+  );
+
+  // The row that stays alone is the one the ledger paired with nobody, not the one that lost a
+  // race: KMB's direct run, which Citybus does not publish.
+  const alone = hits.find((hit) => hit.entry.operator === "KMB")!;
+  assert.equal(alone.entry.serviceType, 1);
+});
+
 test("a special the other company does not run stays its own row", () => {
   // 110's KMB service types 2 and 6 have no Citybus counterpart: Citybus's one alternate
   // pattern is already the ledger's pair for KMB's service type 5. Two departures the rider can
