@@ -148,18 +148,27 @@ const ctbMemo = new Map();
 const PACING_MS = Number(argValue("--pacing-ms") ?? 120);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function fetchCached(url) {
+/**
+ * One HTTP GET, kept on disk between runs.
+ *
+ * `usable` is what makes the cache safe to keep: an answer that is empty is not a slow answer
+ * worth trusting, it is usually the wrong endpoint, and writing it to disk would make every
+ * later run agree with the mistake. Such a payload is neither read back nor stored.
+ */
+async function fetchCached(url, usable = () => true) {
   if (ctbMemo.has(url)) return ctbMemo.get(url);
   await mkdir(CTB_HTTP_DIR, { recursive: true });
   const file = join(CTB_HTTP_DIR, url.replace(/[^a-zA-Z0-9._-]/g, "_") + ".json");
   if (existsSync(file)) {
     const cached = JSON.parse(await readFile(file, "utf8"));
-    ctbMemo.set(url, cached);
-    return cached;
+    if (usable(cached)) {
+      ctbMemo.set(url, cached);
+      return cached;
+    }
   }
   await sleep(PACING_MS + Math.random() * PACING_MS);
   const payload = await fetchJson(url, { retries: 4 });
-  if (payload !== null) await writeFile(file, JSON.stringify(payload));
+  if (payload !== null && usable(payload)) await writeFile(file, JSON.stringify(payload));
   ctbMemo.set(url, payload);
   return payload;
 }
@@ -304,8 +313,16 @@ async function buildNlb() {
   let unpaired = 0;
 
   const lists = await pool(routes, opts.concurrency, async (route) => {
-    const payload = await fetchCached(`${NLB_BASE}/stop.php?action=list&routeId=${route.routeId}`);
-    return { route, rows: payload.stops ?? [] };
+    const url = `${NLB_BASE}/stop.php?action=list&routeId=${route.routeId}`;
+    const payload = await fetchCached(url, (body) => Array.isArray(body?.stops) && body.stops.length > 0);
+    const rows = payload?.stops ?? [];
+    // Every published NLB journey runs: a stop list that comes back empty is a broken answer,
+    // not a route with no stops. Refuse it rather than writing a route whose screen draws
+    // nothing — this is how v1's `stop.php` going quiet showed up.
+    if (rows.length === 0) {
+      throw new Error(`NLB answered no stops for routeId ${route.routeId} (${route.routeNo}) — ${url}`);
+    }
+    return { route, rows };
   });
 
   for (const { route, rows } of lists) {
