@@ -473,10 +473,11 @@ export function RouteView({
               /*
                * A jointly operated number, switched as one line.
                *
-               * The two companies letter their directions independently, so "Outbound" is not a
-               * question that has one answer across them — 101's KMB outbound is Citybus's
-               * inbound. The pills name where the bus is going instead, which is the same fact
-               * in both companies' data and the fact a rider was asking for.
+               * The two companies letter their directions independently, so a letter cannot be
+               * the label: 101's KMB outbound is Citybus's inbound, and one line has to read
+               * the same from both companies' pages of it. The pills are therefore ordinal —
+               * Outbound, Inbound, in the ledger's order — and each one carries where it goes
+               * ("Shau Kei Wan → Tsim Sha Tsui (Mody Road)") as its accessible name.
                *
                * The journeys below are the ledger's entries: one pill per journey, both
                * companies' versions of it folded together, sparkled where the journey is not
