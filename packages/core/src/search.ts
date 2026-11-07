@@ -47,6 +47,15 @@ interface PreparedName {
   text: string;
   norm: string;
   words: string[];
+  /**
+   * The words with a plural ending folded away — "gardens" as "garden", "ferries" as "ferry".
+   *
+   * One place in Hong Kong is one place however many of it there are, and the operators do not
+   * agree: the minibus stops are named "HOLFORD GARDENS" and the KMB and Citybus stops at the
+   * same kerb "HOLFORD GARDEN". A query typed from either sign has to reach both, or a rider is
+   * told the stop they are standing at does not exist.
+   */
+  stems: string[];
   initials: string;
   /**
    * One bit per letter a–z that occurs in the name.
@@ -75,6 +84,7 @@ function prepareName(text: string): PreparedName {
     text,
     norm,
     words,
+    stems: words.map(stem),
     initials: words.filter((w) => !ACRONYM_STOP_WORDS.has(w)).map((w) => w[0] ?? "").join(""),
     letters: letterMask(norm),
   };
@@ -162,6 +172,20 @@ function normalize(value: string): string {
 }
 
 /**
+ * One word with its plural ending folded away.
+ *
+ * Deliberately the smallest rule that covers how these names are written, not a stemmer:
+ * "gardens" and "garden" are one place, "ferries" and "ferry" are one place, and "glass" is not
+ * "glas". Words of three letters or fewer are left alone — "bus", "tin", "pier" already read the
+ * same in both numbers, and stripping a letter off "us" or "is" would match half the directory.
+ */
+function stem(word: string): string {
+  if (word.length > 4 && word.endsWith("ies")) return `${word.slice(0, -3)}y`;
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+  return word;
+}
+
+/**
  * Does this name contain a run of whole words that spells the query without spaces?
  *
  * "tsimshatsui" must match "Tsim Sha Tsui", but "hkust" must NOT match "HKU Station"
@@ -194,6 +218,17 @@ interface PreparedQuery {
   norm: string;
   compact: string;
   words: string[];
+  /** The query's words under the same plural rule as a stop's name — see `stem`. */
+  stems: string[];
+  /**
+   * The letter mask the cheap reject uses: the query's letters *after* stemming.
+   *
+   * It has to be the stemmed set, because the tier that folds plurals would otherwise be
+   * unreachable — "Holford Gardens" carries an `s` that "HOLFORD GARDEN" does not publish, and
+   * the mask rejected the name before the comparison that tolerates it ever ran. The mask is
+   * then a subset of the raw letters, which is what it must be: it may only ever say
+   * "impossible", and a letter that stemming removes is not evidence of anything.
+   */
   letters: number;
 }
 
@@ -206,11 +241,14 @@ interface PreparedQuery {
  */
 function prepareQuery(rawQuery: string): PreparedQuery {
   const norm = normalize(rawQuery);
+  const words = norm ? norm.split(" ") : [];
+  const stems = words.map(stem);
   return {
     norm,
     compact: norm.replace(/\s+/g, ""),
-    words: norm ? norm.split(" ") : [],
-    letters: letterMask(norm),
+    words,
+    stems,
+    letters: letterMask(stems.join("")),
   };
 }
 
@@ -247,14 +285,15 @@ function scoreName(name: PreparedName, query: PreparedQuery): number {
   // Every word of the query appears somewhere in the name, in any order and possibly with
   // words in between: "tsim sha tsui middle road" still finds "TSIM SHA TSUI BBI - MIDDLE
   // ROAD". Weakest tier of all, because it says nothing about the order.
-  const queryWords = query.words;
-  if (queryWords.length > 1) {
+  const queryStems = query.stems;
+  if (queryStems.length > 1) {
+    const stems = name.stems;
     let all = true;
-    for (let q = 0; q < queryWords.length && all; q += 1) {
-      const wanted = queryWords[q]!;
+    for (let q = 0; q < queryStems.length && all; q += 1) {
+      const wanted = queryStems[q]!;
       let found = false;
-      for (let w = 0; w < words.length; w += 1) {
-        if (words[w]!.startsWith(wanted)) {
+      for (let w = 0; w < stems.length; w += 1) {
+        if (stems[w]!.startsWith(wanted)) {
           found = true;
           break;
         }
@@ -520,6 +559,41 @@ export function searchRoutes(
   // Two companies, one journey, one row — before the list is cut, so a merge can never push
   // a company out of the visible limit or leave its twin behind in it.
   return mergeJointHits(hits).slice(0, limit);
+}
+
+/**
+ * The route rows to offer for a typed number, with room left for its neighbours.
+ *
+ * A rider who types "970" has asked about one line, and the line is always answered first — but
+ * the answer used to stop there. The list was cut to the rows whose code *is* the query, so 970X,
+ * which is a different bus stopping in different places, sat invisible behind an exact match the
+ * rider had already found. Typing a whole number is not a request to see one number and nothing
+ * else; it is the most specific thing they could say about a family of them.
+ *
+ * So the exact number keeps the head of the list — all of its journeys, because that is the line
+ * they asked for — and `neighbours` slots are held back for the numbers that merely contain what
+ * they typed. The reserve is why a line with many journeys (110 has four service types and a
+ * second company) cannot push 110X off the end, and it is a *reserve*, not a ration: when there
+ * is no related number, the exact one uses the whole list.
+ */
+export function codeMatchList(
+  hits: readonly RouteSearchHit[],
+  rawQuery: string,
+  options: { max?: number; neighbours?: number } = {},
+): RouteSearchHit[] {
+  const max = options.max ?? 12;
+  const neighbours = options.neighbours ?? 3;
+  const typed = normalizeCode(rawQuery);
+  const codeHits = hits.filter((hit) => hit.match === "code");
+  if (!typed) return codeHits.slice(0, max);
+
+  const same = codeHits.filter((hit) => normalizeCode(hit.entry.code) === typed);
+  const related = codeHits.filter((hit) => normalizeCode(hit.entry.code) !== typed);
+  // No number matches whole: the ranking already answers this, and it never stopped anyone.
+  if (same.length === 0) return codeHits.slice(0, max);
+
+  const head = same.slice(0, Math.max(0, max - (related.length > 0 ? neighbours : 0)));
+  return [...head, ...related.slice(0, max - head.length)];
 }
 
 /**

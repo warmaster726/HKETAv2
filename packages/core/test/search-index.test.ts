@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import { buildStopGrid, gridOf, haversineMeters, stopsWithin } from "../src/geo.js";
 import { jointSameJourney } from "../src/jointLedger.js";
-import { searchRoutes, searchStops, scoreStopName, warmSearchIndex } from "../src/search.js";
+import { codeMatchList, searchRoutes, searchStops, scoreStopName, warmSearchIndex } from "../src/search.js";
 import type { RouteEntry, StopInfo } from "../src/types.js";
 
 /**
@@ -445,4 +445,85 @@ test("warmSearchIndex prepares the caches without changing any result", () => {
     warm.map((hit) => hit.cluster.members[0]?.stopId),
     cold.map((hit) => hit.cluster.members[0]?.stopId),
   );
+});
+
+/* ------------------------------------------------------------- plurals and neighbours */
+
+test("one place is one place, however many of it the operator wrote", () => {
+  /*
+   * Holford Garden, Tai Wai. The minibuses are published at "MEI TIN ROAD, near Fook Siu Court,
+   * HOLFORD GARDENS" and the KMB and Citybus stops at that same kerb as "HOLFORD GARDEN". A
+   * query typed from either sign used to reach only one of them, because a query word could only
+   * match the *start* of a name word: "gardens" is not the start of "garden".
+   */
+  const bus = stop("KMB", "T1", "HOLFORD GARDEN (TA142)", 22.37357, 114.17686);
+  const minibus = stop("GMB", "20014253", "MEI TIN ROAD, near Fook Siu Court, HOLFORD GARDENS", 22.37341, 114.17699);
+  const here = { lat: 22.3735, lng: 114.1769 };
+
+  assert.ok(Number.isFinite(scoreStopName("HOLFORD GARDEN (TA142)", "Holford Gardens")));
+  assert.ok(Number.isFinite(scoreStopName("HOLFORD GARDENS", "Holford Garden")));
+  // Both stops come back from either spelling.
+  for (const query of ["Holford Garden", "Holford Gardens"]) {
+    const names = searchStops([bus, minibus], query, here, 8).map((hit) => hit.cluster.name.en);
+    assert.equal(names.length, 2, `${query} found ${names.join(" | ")}`);
+    assert.ok(names.some((name) => name.includes("HOLFORD GARDEN")), `${query} missed the bus stop`);
+    assert.ok(names.some((name) => name.includes("HOLFORD GARDENS")), `${query} missed the minibus stop`);
+  }
+
+  // The fold is a plural, not a licence: a different word is still a different place.
+  assert.equal(scoreStopName("HOLFORD ROAD", "Holford Gardens"), Number.POSITIVE_INFINITY);
+});
+
+test("typing a whole number does not hide the numbers that contain it", () => {
+  /*
+   * "970" was answered with 970 and nothing else: the list was cut to the rows whose code *is*
+   * the query, so Citybus's 970X — a different bus calling at different stops along the same
+   * corridor — needed a second search to find. A rider who typed the whole number has been as
+   * specific as they can be; the number they typed leads, and its neighbours follow.
+   */
+  const row = (code: string, direction: "O" | "I", serviceType?: number): RouteEntry => ({
+    operator: "CTB",
+    code,
+    direction,
+    serviceType,
+    origin: { en: "A", tc: "A", sc: null },
+    destination: { en: "B", tc: "B", sc: null },
+  });
+  const hit = (code: string, direction: "O" | "I", serviceType?: number) => ({
+    entry: row(code, direction, serviceType),
+    score: 0,
+    match: "code" as const,
+    operators: ["CTB" as const],
+  });
+
+  const pool = [
+    hit("970", "O"),
+    hit("970", "I"),
+    hit("970", "O", 2),
+    hit("970X", "O"),
+    hit("970X", "I"),
+    hit("970X", "O", 2),
+    hit("X970", "O"),
+  ];
+  const listed = codeMatchList(pool, "970").map((entry) => entry.entry.code);
+  assert.deepEqual(listed.slice(0, 3), ["970", "970", "970"], "the number typed leads");
+  assert.ok(listed.includes("970X"), "970X is listed");
+  assert.ok(listed.includes("X970"), "X970 is listed");
+  assert.equal(listed[0], "970");
+
+  // A line with many journeys cannot push its neighbour off the end: the reserve is held back.
+  const many = [
+    ...Array.from({ length: 9 }, () => hit("110", "O")),
+    hit("110X", "O"),
+  ];
+  const crowded = codeMatchList(many, "110", { max: 12, neighbours: 3 }).map((e) => e.entry.code);
+  assert.ok(crowded.includes("110X"), "110X survived a number with nine rows");
+  assert.equal(crowded.length, 10, "every row the pool had is shown");
+
+  // With no neighbour to hold room for, the number typed takes the whole list.
+  const alone = codeMatchList(many.slice(0, 9), "110", { max: 12, neighbours: 3 });
+  assert.equal(alone.length, 9);
+
+  // Nothing matches whole: the ranking answers, cut only by the panel's size.
+  assert.equal(codeMatchList(pool, "97", { max: 4 }).length, 4);
 });
