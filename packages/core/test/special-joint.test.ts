@@ -201,14 +201,35 @@ describe("sameJointLine", () => {
     );
   });
 
-  it("keeps different numbers and different termini apart", () => {
+  it("keeps different numbers apart", () => {
     assert.equal(
       sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("112"), destination: names("Mei Foo") }),
       false,
     );
+  });
+
+  it("keeps two bounds of one number apart when the table says they do not correspond", () => {
+    // 101 is the classic swap: KMB's outbound is Citybus's inbound. Two rows both filed as
+    // "outbound" are the two ends of the line, whoever runs them.
     assert.equal(
-      sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("102"), destination: names("Kennedy Town") }),
+      sameJointLine(
+        { service: kmb("101"), destination: names("Kwun Tong (Yue Man Square)") },
+        { service: ctb("101"), destination: names("Kennedy Town") },
+      ),
       false,
+    );
+  });
+
+  it("trusts the measured bound over the two companies' spellings", () => {
+    // 985 is why the table carries bound correspondences: KMB files its Hong Kong Island end as
+    // "WAN CHAI" and Citybus as "Causeway Bay", while their stop lists agree on 22 stops. The
+    // names are two spellings of one place, so they do not decide this — the stops do.
+    assert.equal(
+      sameJointLine(
+        { service: kmb("985"), destination: names("Wan Chai") },
+        { service: ctb("985"), destination: names("Causeway Bay") },
+      ),
+      true,
     );
   });
 

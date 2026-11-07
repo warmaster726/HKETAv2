@@ -1,4 +1,4 @@
-import { JOINT_ROUTES } from "./data/jointRoutes.js";
+import { JOINT_BOUNDS, JOINT_ROUTES } from "./data/jointRoutes.js";
 import type { LocalizedNames, Operator, ServiceRef } from "./types.js";
 
 /* ------------------------------------------------------------- joint routes --- */
@@ -11,11 +11,14 @@ import type { LocalizedNames, Operator, ServiceRef } from "./types.js";
  * id and its own arrivals feed. The two feeds are the same line to a rider, so the app has
  * to recognise them as one and print both company names on a single row.
  *
- * Two rows belong together when the route number matches and the termini are the same
- * place. The bound is *not* compared: the two companies number the directions
- * independently (KMB's "outbound" for 102 runs to Mei Foo, Citybus's runs to Shau Kei Wan),
- * so comparing it would split exactly the pairs we are trying to join — and a route cannot
- * terminate at the same place in both directions, so the terminus already carries it.
+ * Two rows belong together when the route number matches and the generated table says the two
+ * companies run the same journey. That table is measured from the two feeds' stop lists, and it
+ * carries two facts: which numbers are joint at all, and which bound of one company is which
+ * bound of the other — KMB's "outbound" 102 runs to Mei Foo and Citybus's runs to Shau Kei Wan,
+ * so the letters cannot be compared and the correspondence has to be measured. Terminus names
+ * are the fallback for a number the table has no entry for: they are the one fact a caller can
+ * compare without stop lists, and they are also the fact the two companies most often spell
+ * differently.
  *
  * Minibuses are never paired — a green minibus that happens to share a number with a bus
  * is a different service in a different place, which is exactly the merge the user has
@@ -81,7 +84,44 @@ export function terminusCompatible(
   return ` ${left} `.includes(` ${right} `) || ` ${right} `.includes(` ${left} `);
 }
 
-/** Are these two rows the same line, published by different companies? */
+/**
+ * Which bound of the other company is the same journey as this one.
+ *
+ * The two companies letter their directions independently — KMB's outbound 101 is Citybus's
+ * inbound — and 110 is worse: KMB publishes one circular journey where Citybus publishes two
+ * directions. The generated table records the correspondence it measured from the stop lists,
+ * so a caller holding two rows can ask whether they are the same journey without comparing a
+ * single terminus name. `null` means the table does not know this number.
+ */
+export function jointPartnerBound(
+  route: string | null | undefined,
+  operator: Operator,
+  direction: "O" | "I",
+): "O" | "I" | null {
+  if (!route) return null;
+  const pairs = JOINT_BOUNDS.get(route.toUpperCase());
+  if (!pairs) return null;
+  const kmbSide = operator === "KMB" || operator === "LWB";
+  if (!kmbSide && operator !== "CTB") return null;
+  // A number can correspond in more than one way (110: KMB's one circular journey is both of
+  // Citybus's directions), so the first match is enough — the caller is testing "same
+  // journey", not picking one.
+  for (const [kmbBound, ctbBound] of pairs) {
+    if (kmbSide ? direction === kmbBound : direction === ctbBound) {
+      return kmbSide ? ctbBound : kmbBound;
+    }
+  }
+  return null;
+}
+
+/**
+ * Are these two rows the same line, published by different companies?
+ *
+ * The correspondence the generated table measured comes first: it is stop evidence, and it is
+ * the only thing that works for the numbers the two companies spell differently. 103's KMB row
+ * ends at "POKFIELD RD" and Citybus's at "Pokfield Road"; 985's at "WAN CHAI" against
+ * "Causeway Bay". Names are the fallback, for numbers the table has no correspondence for.
+ */
 export function sameJointLine(
   a: { service: ServiceRef; destination: LocalizedNames | null },
   b: { service: ServiceRef; destination: LocalizedNames | null },
@@ -90,6 +130,10 @@ export function sameJointLine(
   if (a.service.operator === b.service.operator) return false;
   const route = a.service.route.toUpperCase();
   if (route !== b.service.route.toUpperCase()) return false;
+
+  const partner = jointPartnerBound(route, a.service.operator, a.service.direction);
+  if (partner !== null && partner === b.service.direction) return true;
+
   if (!terminusCompatible(a.destination, b.destination)) return false;
 
   // Containment is a judgement call ("Central" inside "Central (Exchange Square)"
