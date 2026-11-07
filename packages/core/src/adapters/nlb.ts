@@ -2,7 +2,24 @@ import { nlbRouteStops, nlbStopEta } from "../schemas.js";
 import { names } from "../normalize.js";
 import type { Arrival, LocalizedNames, ServiceRef } from "../types.js";
 
-export const NLB_BASE = "https://rt.data.gov.hk/v1/transport";
+/**
+ * The list service, **version 2**.
+ *
+ * NLB publishes the same three calls under v1 and v2, and on 8 November 2026 v1's `stop.php`
+ * began answering `{"stops": []}` for every journey — 66 routeIds, all empty — while v2 answered
+ * the same request with 56 stops. The route screen then had nothing to draw and said so, which
+ * is how it surfaced. v2 is the version the data.gov.hk dataset documents; the build has always
+ * read it, so this only brings the app in line with the data it ships.
+ */
+export const NLB_BASE = "https://rt.data.gov.hk/v2/transport/nlb";
+
+/**
+ * The batch service, which is not NLB's own API but data.gov.hk's index in front of it.
+ *
+ * It answers every route at one pole in one call, in the Citybus envelope — the reason NLB
+ * costs what KMB costs. It is published under v1 and stays there.
+ */
+const NLB_BATCH = "https://rt.data.gov.hk/v1/transport/batch";
 
 /** One NLB journey, as the build recorded it: a routeId is a number **and** a direction. */
 export interface NlbJourney {
@@ -99,9 +116,9 @@ export function parseNlbRouteStops(payload: unknown): Array<{ stopId: string; se
 
 export const nlbUrls = {
   /** Routes, one row per published journey (a number has several). */
-  routes: `${NLB_BASE}/nlb/route.php?action=list`,
+  routes: `${NLB_BASE}/route.php?action=list`,
   /** One journey's ordered stops, with the boarding fare at each. */
-  stops: (routeId: number) => `${NLB_BASE}/nlb/stop.php?action=list&routeId=${routeId}`,
+  stops: (routeId: number) => `${NLB_BASE}/stop.php?action=list&routeId=${routeId}`,
   /**
    * Every route at one stop, in one call.
    *
@@ -110,8 +127,7 @@ export const nlbUrls = {
    * Worker exists for is not needed here. `lang` only affects `dest`; the screen takes names
    * from the catalogue, so English is requested and the string is used to match a journey.
    */
-  stopEta: (stopId: string) => `${NLB_BASE}/batch/stop-eta/NLB/${stopId}?lang=en`,
-  names: (routeId: number) => `${NLB_BASE}/nlb/stop.php?action=estimatedArrivals&routeId=${routeId}`,
+  stopEta: (stopId: string) => `${NLB_BATCH}/stop-eta/NLB/${stopId}?lang=en`,
 };
 
 /** Convenience for the rare caller that has names in hand rather than a catalogue map. */
