@@ -509,6 +509,36 @@ list never arrives nothing is removed at all: ignorance fails open. The route sc
 terminating stop (§7: a rider reading where a bus goes needs it), and the saved board keeps the
 line the rider pinned.
 
+## 6a. New Lantao Bus — a direction is not a property of a bus
+
+NLB is the fourth company and the one whose data is shaped differently, in a way that decides
+everything else about it: **a direction is a separate `routeId`, not a field**. "11" is four
+journeys — Tai O → Tung Chung, Tai O from Shui Hau → Tung Chung, Tung Chung → Tai O, Tai O from
+Sha Tsui → Tung Chung — and "3M" is three. Its real-time feed therefore publishes `dir: null` and
+`seq: null` on every row, and stops are shared: 98 of its 332 stop ids are called at by both
+directions of one number.
+
+* **the build derives the bound, the runtime never guesses.** The number's lowest routeId sets
+  the orientation and every other journey is outbound if it ends where that one ends, inbound if
+  it ends where that one starts — so a short-working ("Tong Fuk (from Shui Hau) → Mui Wo Ferry
+  Pier") lands on the bound a rider would say it is. Each stop carries the journey ids that call
+  there, and a row is placed by matching its destination against those journeys.
+* **the feed's traps are dropped at the adapter.** `eta` is an empty string when nothing is
+  predicted, `rmk` is the same paragraph of boilerplate on every row ("Actual arrival time can be
+  affected by traffic conditions…"), and `departed: 1` is a bus that has already gone. `noGPS`
+  is what separates a timetable time from a prediction.
+* **one request per pole.** The batch service in front of NLB answers every route at a stop in
+  the Citybus envelope, so NLB costs what KMB costs and nothing needs the Worker's fan-out.
+* **fares arrive with the stops.** NLB publishes the boarding fare per stop, and a dearer
+  `fareHoliday` on the routes that charge one; the table keeps both. A zero at the *last* stop
+  is the operator saying nobody boards there (§6 step 7); a zero anywhere else is a gap in its
+  price list, and four bounds have no weekday price at all and are left unpriced rather than
+  priced at nothing.
+* **NLB is not only Lantau and it is not joint.** `1R` runs from Hung Hom, `NB2` from Shenzhen
+  Bay, `36`/`36M` serve Disneyland and Sunny Bay — every number is included, and where an NLB
+  stop is within the kerb radius of a KMB, Citybus or minibus stop it joins that place's one
+  list (§5.8), as at Tung Chung Station.
+
 ## 7. Where the data comes from
 
 The package contains no data. Numbers it cannot get from the operators do not exist: a blank is

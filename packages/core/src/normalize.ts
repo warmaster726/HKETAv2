@@ -18,7 +18,9 @@ export function headingOf(service: ServiceRef): Heading {
   switch (service.kind) {
     case "kmb":
     case "ctb":
-      // KMB/CTB: "O" = outbound (away from origin), "I" = inbound.
+    case "nlb":
+      // KMB/CTB/NLB: "O" = outbound (away from origin), "I" = inbound. NLB's direction is
+      // derived from its own routeId at build time; by the time it reaches here it is a bound.
       return service.direction === "O" ? "outbound" : "inbound";
     case "gmb":
       // GMB route_seq 1/2 is a sequence id, not guaranteed to be a direction.
@@ -34,6 +36,9 @@ export function serviceKey(service: ServiceRef): string {
       return `${service.operator}:${service.route}:${service.direction}:${service.serviceType}`;
     case "ctb":
       return `CTB:${service.route}:${service.direction}`;
+    case "nlb":
+      // A number's four journeys are four routeIds; two of them can share a bound.
+      return `NLB:${service.route}:${service.direction}:${service.routeId}`;
     case "gmb":
       return `GMB:${service.routeId}:${service.routeSeq}`;
   }
