@@ -369,10 +369,21 @@ export function searchStops(
     }
   };
 
-  // Fold same-kerb stops together: two operators publish one pole and the user wants one
-  // row with two badges, exactly like the nearby list. The scan radius is wider than a kerb
-  // so the poles of one stop are all in play, but the clustering rules themselves
-  // (CLUSTER_DEFAULTS) are what decide — bus and minibus never combine.
+  /*
+   * Fold one operator's poles at a place into one row, and nothing else.
+   *
+   * A search result is a *choice of stop to wait at*, so the list has to offer the stops the
+   * operators publish: at Holford Garden on Mei Tin Road there is a KMB stop (four poles along
+   * six metres of kerb) and, fifteen metres away, Citybus's, and a rider who is told there is
+   * one stop where there are two cannot tell which bus they are being offered. The row they
+   * tap is the stop; the *place* — both companies at one kerb, which is what the stop screen
+   * shows — is assembled when the row is opened, where there is room to say "KMB + Citybus".
+   *
+   * The pool is filtered by company rather than the whole directory being re-clustered, so the
+   * distance test, the name test and the bus/minibus split in `clusterNearbyStops` still do the
+   * work; only the crossing of company lines is withheld. KMB and LWB count as one company,
+   * because they are one fleet publishing under two names.
+   */
   //
   // Folding stops as soon as `limit` rows are on the screen rather than walking a fixed
   // sixty candidates: each candidate used to cost a full sweep of the 14k-stop directory,
@@ -386,10 +397,13 @@ export function searchStops(
     const candidate = scored[order];
     if (!candidate) break;
 
+    const company = companyOf(candidate.stop.operator);
     const [cluster] = clusterNearbyStops(stops, candidate.stop, {
       maxMeters: 200,
       maxClusters: 1,
-      pool: stopsWithin(grid, candidate.stop, 200),
+      pool: stopsWithin(grid, candidate.stop, 200).filter(
+        (nearby) => companyOf(nearby.operator) === company,
+      ),
     });
     const merged: StopCluster = cluster
       ? { ...cluster, distanceM: candidate.distanceM }
