@@ -33,7 +33,9 @@ test("the Chinese column is Traditional Chinese, not a copy of the English", () 
    * Keys whose text is the same in both languages on purpose: product names, and the
    * language switch's own labels. Anything else repeating the English is an untranslated key.
    */
-  const sameOnPurpose = new Set<MessageKey>([]);
+  // The product's name is a name in both languages: HKETA is what it is called in Chinese
+  // too, so `app.title` repeats on purpose rather than being an untranslated key.
+  const sameOnPurpose = new Set<MessageKey>(["app.title"]);
   // Characters that exist only in Simplified Chinese. A Traditional string that uses one is
   // either a typo or a copy-paste from a Simplified source. Characters the two scripts share
   // (未, 里, 后, 中 …) are deliberately absent — they would flag correct text.

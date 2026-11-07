@@ -1,5 +1,5 @@
 /**
- * HK Bus ETA — combined Worker.
+ * HKETA — combined Worker.
  *
  * One deployment serves both halves of the app:
  *
@@ -302,7 +302,7 @@ function blockedPage(country: string, build: string): string {
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Hong Kong only — HK Bus ETA · 只限香港 — 香港巴士 ETA</title>
+<title>Hong Kong only — HKETA · 只限香港 — HKETA</title>
 <style>
   :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --ink:#111827; --muted:#6b7280;
           --line:#e5e7eb; --accent:#2563eb; --soft:#eff6ff; }
@@ -333,7 +333,7 @@ function blockedPage(country: string, build: string): string {
 <body><main>
   <p class="eyebrow">Hong Kong only · 只限香港</p>
   <h1>This app is for Hong Kong bus riders</h1>
-  <p>HK Bus ETA shows live arrivals at stops in Hong Kong, and it is limited to visitors on a
+  <p>HKETA shows live arrivals at stops in Hong Kong, and it is limited to visitors on a
      Hong Kong network. You appear to be connecting from
      <span class="where">${escapeHtml(where)}</span></p>
   <p><strong>If you are in Hong Kong</strong>, your connection is leaving through something
@@ -347,7 +347,7 @@ function blockedPage(country: string, build: string): string {
 
   <h2 lang="zh-Hant-HK">本應用程式只為香港巴士乘客而設</h2>
   <div lang="zh-Hant-HK">
-    <p>「香港巴士 ETA」顯示香港各站的實時到站時間，只限使用香港網絡的訪客。
+    <p>「HKETA」顯示香港各站的實時到站時間，只限使用香港網絡的訪客。
        你似乎正從 <span class="where">${escapeHtml(whereTc)}</span> 連線。</p>
     <p><strong>如果你身處香港</strong>，即代表你的連線經過香港以外的地方。關掉以下任何一項，
        應該就可以重新進入：</p>

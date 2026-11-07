@@ -1,6 +1,6 @@
 {
-  "name": "HK Bus ETA",
-  "short_name": "HK Bus ETA",
+  "name": "HKETA",
+  "short_name": "HKETA",
   "description": "Real-time arrivals for Hong Kong buses and green minibuses at the stops near you.",
   "start_url": "/",
   "scope": "/",
