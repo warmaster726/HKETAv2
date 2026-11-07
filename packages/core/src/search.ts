@@ -2,7 +2,7 @@ import { samePlace } from "@hkbus/domain";
 import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
 import { isJointRoute, jointOperatorsOf, jointPartnerBound } from "./joint.js";
-import { jointSameJourney, realisationKey } from "./jointLedger.js";
+import { jointHasTwin, jointSameJourney, realisationKey } from "./jointLedger.js";
 import type { Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
@@ -542,19 +542,31 @@ function pairsJointly(a: RouteEntry, b: RouteEntry): boolean {
   if (a.code.trim().toUpperCase() !== b.code.trim().toUpperCase()) return false;
   if (!isJointRoute(a.code)) return false;
 
-  // A special trip is a specific bus, so nothing about the row says which of the other
-  // company's rows it is: KMB sells 606X's morning short-working as service type 2, Citybus
-  // sells the same bus as its first variant, and neither number mentions the other. Only the
-  // stop lists know, so the ledger pairs them offline and the pair ships as a table — the same
-  // table the line page folds its switch by, which is why the two screens now agree instead of
-  // the search list offering the rider a KMB row and a Citybus row for one bus.
+  const keyA = realisationKey(a);
+  const keyB = realisationKey(b);
+
+  // The measured pairing decides first, and it decides alone. The ledger works out which of the
+  // two companies' published journeys are the same bus from their stop lists, which is the only
+  // evidence that survives a service type number or a terminus name, and it is a 1:1 answer: one
+  // journey, one twin.
   //
-  // Two specials that no one paired stay two rows: unpaired is the honest answer, and a special
-  // that the other company simply does not run is still its own departure to catch.
+  // Reading it as a hint instead of the answer is what left a KMB-only row in R8's results. KMB's
+  // service type 1 runs Disneyland to the interchange without calling at Inspiration Lake and
+  // Citybus publishes no such journey; the terminus matched Citybus's ordinary row, so the greedy
+  // merge handed it that row — and KMB's service type 2, which *is* Citybus's ordinary journey
+  // (five stops against five), was left with nobody to pair with and printed as a KMB-only entry
+  // for a number both companies run.
+  if (jointSameJourney(a.code, keyA, keyB)) return true;
+
+  // Specials pair by that table and by nothing else: a service type or a variant is a specific
+  // bus, and two the ledger did not pair are two rows for the rider to choose between.
   const special = (row: RouteEntry) => row.variant !== undefined || (row.serviceType ?? 1) !== 1;
-  if (special(a) || special(b)) {
-    return jointSameJourney(a.code, realisationKey(a), realisationKey(b));
-  }
+  if (special(a) || special(b)) return false;
+
+  // A row the ledger already paired is spoken for. This is the other half of the rule above: the
+  // terminus matching is a guess, and a guess must not take a partner that the measurement gave
+  // to a different row.
+  if (jointHasTwin(a.code, keyA) || jointHasTwin(b.code, keyB)) return false;
 
   // The bound correspondence the generated table measured from the stop lists is a second,
   // stronger reason to pair two rows: it is the only thing that does so where the companies
