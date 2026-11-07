@@ -1,0 +1,249 @@
+import {
+  axisOf,
+  entriesOf,
+  isCurrentEntry,
+  isJointRoute,
+  jointLedger,
+  realisationKey,
+  type JointAxis,
+  type JointEntry,
+  type JointJourney,
+  type Operator,
+  type RouteEntry,
+  type StopLookup,
+} from "@hkbus/core";
+import { displayName, operatorNames, pickName, variantName } from "../ui.js";
+import { translate, type Lang } from "../i18n.js";
+
+/**
+ * One jointly operated number, as the switches on its line page.
+ *
+ * The line page has always had two switches: which way the bus runs, and which service variant.
+ * On a joint number both of them were wrong, and wrong in a way that looks like missing data
+ * rather than like a bug:
+ *
+ *   the direction   the two companies letter their directions independently. 101's KMB
+ *                   "Outbound" is Citybus's "Inbound", so switching the direction on the KMB
+ *                   page did not lead to the Citybus page of the other way round — the two
+ *                   pages had no correspondence at all. 110 is worse: KMB publishes one
+ *                   circular journey where Citybus publishes two directions.
+ *
+ *   the variant     the pills listed one company's `service_type`s. Citybus has none, so a
+ *                   joint number's Citybus variants were invisible on the KMB page and the
+ *                   KMB ones invisible on the Citybus page — two halves of one service, each
+ *                   offering a different list.
+ *
+ * `jointLedger` in `@hkbus/core` answers both questions with one set of records: *axes* (the
+ * directions, named by their termini) and *entries* (the journeys, with both companies'
+ * realisations folded together). This file turns that into the two lists a switch needs, and
+ * nothing else — no colours, no wording of its own, and no view state.
+ *
+ * What the rider gets: one list of journeys per number, each pill saying which companies run
+ * it, and a direction switch that says where the bus is going instead of which letter the
+ * operator filed it under.
+ */
+
+/** One direction, as a pill. */
+export interface JointAxisChoice {
+  id: string;
+  /** Where it ends, in the rider's language — "Tsim Sha Tsui (Mody Road)". */
+  label: string;
+  /** "Shau Kei Wan → Tsim Sha Tsui (Mody Road)", for the accessible name. */
+  title: string;
+  active: boolean;
+  /** The row to open when it is tapped. Never null: an axis exists only if a company runs it. */
+  row: RouteEntry;
+}
+
+/** One journey of the number, as a pill. */
+export interface JointJourneyChoice {
+  id: string;
+  /** "Standard", "Special trip", "Alternate 1" — the operator's own idea of it. */
+  label: string;
+  /**
+   * Who runs it, when that is not the company whose page this is: "CTB only".
+   *
+   * Present rather than hidden because the list is one list: a rider on 101's KMB page is
+   * looking at a line Citybus also runs, and a journey only Citybus runs is still a bus they
+   * could catch. It is marked, not withheld, and it is openable — the pill leads to that
+   * company's row, whose stops and times are theirs.
+   */
+  note: string | null;
+  /** The violet sparkle: this is not the number's ordinary service. */
+  special: boolean;
+  active: boolean;
+  /** The row to open when it is tapped. */
+  row: RouteEntry;
+}
+
+export interface JointLineChoices {
+  /** A loop's two ends are one place, so the direction switch becomes the circular chip. */
+  axisKind: "bound" | "loop";
+  axes: JointAxisChoice[];
+  journeys: JointJourneyChoice[];
+}
+
+/** Every catalogue row of this number that a joint ledger can place: both bus companies. */
+export function jointRowsOf(routes: readonly RouteEntry[], entry: RouteEntry): RouteEntry[] {
+  const code = entry.code.toUpperCase();
+  return routes.filter(
+    (row) =>
+      row.code.toUpperCase() === code &&
+      (row.operator === "KMB" || row.operator === "LWB" || row.operator === "CTB"),
+  );
+}
+
+/** Is this number one the ledger should be built for at all? */
+export function isJointLine(entry: RouteEntry | null | undefined): boolean {
+  if (!entry) return false;
+  if (entry.operator !== "KMB" && entry.operator !== "LWB" && entry.operator !== "CTB") return false;
+  return isJointRoute(entry.code);
+}
+
+/** The row a realisation came from, so a pill can open it. */
+function rowFor(rows: ReadonlyMap<string, RouteEntry>, key: string): RouteEntry | undefined {
+  return rows.get(key);
+}
+
+/**
+ * The switches for one joint number.
+ *
+ * Pure: given the catalogue's rows, the journeys with their stop sequences, and the stop
+ * directory, it returns the two lists. Everything the screen needs to know about agreement is
+ * already decided by the ledger; nothing here re-indexes stops or re-pairs rows.
+ */
+export function jointLineChoices(input: {
+  entry: RouteEntry;
+  rows: readonly RouteEntry[];
+  journeys: readonly JointJourney[];
+  stopAt: StopLookup;
+  lang: Lang;
+}): JointLineChoices | null {
+  const { entry, rows, journeys, stopAt, lang } = input;
+  if (!isJointLine(entry) || journeys.length === 0) return null;
+
+  const ledger = jointLedger(journeys, { stopAt });
+  if (ledger.axes.length === 0) return null;
+
+  const rowOfKey = new Map<string, RouteEntry>();
+  for (const row of rows) {
+    const key = realisationKey(row);
+    if (!rowOfKey.has(key)) rowOfKey.set(key, row);
+  }
+
+  const sameCompany = (a: Operator, b: Operator): boolean =>
+    a === b || (a === "LWB" && b === "KMB") || (b === "LWB" && a === "KMB");
+
+  const currentAxis = axisOf(ledger, entry) ?? ledger.axes[0]!;
+
+  /** The row this company would open for an axis: its ordinary journey where it has one. */
+  const rowForAxis = (axis: JointAxis): RouteEntry | undefined => {
+    const realisations = axis.realisations;
+    const mine = realisations.filter((real) => sameCompany(real.operator, entry.operator));
+    const theirs = realisations.filter((real) => !sameCompany(real.operator, entry.operator));
+    const ordinary = (list: typeof realisations) =>
+      list.find((real) => (real.serviceType ?? 1) === 1 && real.variant === undefined) ?? list[0];
+    const pick = ordinary(mine) ?? ordinary(theirs);
+    return pick ? rowFor(rowOfKey, pick.key) : undefined;
+  };
+
+  const axes: JointAxisChoice[] = [];
+  for (const axis of ledger.axes) {
+    const row = rowForAxis(axis);
+    // An axis with no catalogue row is an axis whose page cannot be drawn — the ledger saw the
+    // journey in a feed but the catalogue does not list it, which is a data mismatch and not a
+    // switch. Leaving it out keeps every pill a pill that opens something.
+    if (!row) continue;
+    const to = pickName(axis.to.name, lang);
+    axes.push({
+      id: axis.id,
+      label: to,
+      title:
+        axis.kind === "loop" ? to : `${pickName(axis.from.name, lang)} → ${to}`,
+      active: axis.id === currentAxis.id,
+      row,
+    });
+  }
+
+  const siblings = rows.filter(
+    (row) => row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction,
+  );
+
+  const entriesOfAxis = entriesOf(ledger, currentAxis.id);
+  const choices: JointJourneyChoice[] = [];
+
+  for (const entryOfAxis of entriesOfAxis) {
+    const choice = choiceFor(entryOfAxis, {
+      entry,
+      currentAxis,
+      rowOfKey,
+      siblings,
+      lang,
+      sameCompany,
+    });
+    if (choice) choices.push(choice);
+  }
+
+  // Two pills reading the same is a pill nobody can act on: "Special trip" beside "Special
+  // trip" is the KMB-only case where both short-workings differ by where they stop. The
+  // destination is what differs, so that is what the second label says.
+  const seen = new Map<string, number>();
+  for (const journey of choices) seen.set(journey.label, (seen.get(journey.label) ?? 0) + 1);
+  for (const journey of choices) {
+    if ((seen.get(journey.label) ?? 0) < 2) continue;
+    // The directory publishes termini in capitals; the pill reads better in the same
+    // sentence case the rest of the page uses.
+    const destination = displayName(pickName(journey.row.destination, lang));
+    if (destination && !journey.label.includes(destination)) {
+      journey.label = `${journey.label} · ${destination}`;
+    }
+  }
+
+  return {
+    axisKind: currentAxis.kind === "loop" ? "loop" : "bound",
+    axes,
+    journeys: choices,
+  };
+}
+
+function choiceFor(
+  journ: JointEntry,
+  context: {
+    entry: RouteEntry;
+    currentAxis: JointAxis;
+    rowOfKey: ReadonlyMap<string, RouteEntry>;
+    siblings: readonly RouteEntry[];
+    lang: Lang;
+    sameCompany: (a: Operator, b: Operator) => boolean;
+  },
+): JointJourneyChoice | null {
+  const { entry, rowOfKey, siblings, lang, sameCompany } = context;
+  const realisation = journ.realisations;
+  const mine = realisation.find((real) => sameCompany(real.operator, entry.operator));
+  const theirs = realisation.find((real) => !sameCompany(real.operator, entry.operator));
+  const real = mine ?? theirs;
+  if (!real) return null;
+
+  const row = rowFor(rowOfKey, real.key);
+  if (!row) return null;
+
+  const note =
+    mine === undefined && theirs !== undefined
+      ? noteFor(theirs.operator, lang)
+      : null;
+
+  return {
+    id: journ.id,
+    label: variantName(row, siblings.length > 0 ? siblings : [row], lang),
+    note,
+    special: journ.kind === "special" || (row.serviceType ?? 1) !== 1 || row.variant !== undefined,
+    active: isCurrentEntry(row, entry),
+    row,
+  };
+}
+
+function noteFor(operator: Operator, lang: Lang): string {
+  // The short operator name, because the pill is 11 px tall and the long one wraps it.
+  return translate(lang, "route.onlyBy", { operator: operatorNames([operator], true, lang) });
+}
+

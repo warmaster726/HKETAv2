@@ -38,7 +38,13 @@ import {
   useIsClipped,
   variantName,
 } from "../ui.js";
-import { fetchRouteStops, fetchRouteTimeline, fetchRunningPatterns } from "../data/routes.js";
+import {
+  fetchRouteStops,
+  fetchRouteTimeline,
+  fetchRunningPatterns,
+  routeStopsKey,
+} from "../data/routes.js";
+import type { JointLineChoices } from "../data/jointLine.js";
 import { gmbFareBook, gmbRegionOf, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
 /** One group of switches: a segmented control drawn with theme tokens. */
@@ -120,6 +126,7 @@ export function RouteView({
   variants,
   operators,
   directions,
+  joint = null,
   anchor,
   backLabel,
   onBack,
@@ -143,6 +150,15 @@ export function RouteView({
   operators: readonly Operator[];
   /** The same line in each direction, for the direction switch. */
   directions: { O: RouteEntry | null; I: RouteEntry | null };
+  /**
+   * The same switches for a jointly operated number, built from the joint ledger.
+   *
+   * Present only when this number is run by two companies and both companies' stop sequences
+   * have arrived; null means the page falls back to its own `service_type` pills, which is what
+   * every other number uses. `variants` and `directions` are ignored when it is present — the
+   * two companies' letters and service types do not line up, so there is nothing to merge.
+   */
+  joint?: JointLineChoices | null;
   onBack: () => void;
   onSwitchDirection: (next: RouteEntry) => void;
   onSwitchVariant: (next: RouteEntry) => void;
@@ -161,16 +177,7 @@ export function RouteView({
   // A minibus is published under a region, and the region is part of its name — "新界區專線小巴"
   // tells a rider which of the three routes numbered 69 this page is.
   const operatorLine = regionName(gmbRegionOf(index, entry), lang);
-  const key = [
-    entry.operator,
-    entry.code,
-    entry.direction,
-    entry.serviceType ?? "",
-    entry.routeSeq ?? "",
-    // A Citybus number can run two different stop lists; without this the second one was
-    // served the first one's cached answer and the switch appeared to do nothing.
-    entry.variant ?? "",
-  ].join(":");
+  const key = routeStopsKey(entry);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["route-stops", key],
@@ -462,47 +469,106 @@ export function RouteView({
             instead, which is the answer the rider wanted when they reached for the switch.
           */}
           <div className="mt-2 space-y-2">
-            {circular ? (
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] text-muted">{t("route.direction")}</span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
-                  {t("route.circular")}
-                </span>
-              </div>
-            ) : (
-              <ToggleGroup label={t("route.direction")}>
-                <TogglePill
-                  active={entry.direction === "O"}
-                  disabled={!directions.O}
-                  onClick={() => directions.O && onSwitchDirection(directions.O)}
-                >
-                  {t("route.outbound")}
-                </TogglePill>
-                <TogglePill
-                  active={entry.direction === "I"}
-                  disabled={!directions.I}
-                  onClick={() => directions.I && onSwitchDirection(directions.I)}
-                >
-                  {t("route.inbound")}
-                </TogglePill>
-              </ToggleGroup>
-            )}
+            {joint ? (
+              /*
+               * A jointly operated number, switched as one line.
+               *
+               * The two companies letter their directions independently, so "Outbound" is not a
+               * question that has one answer across them — 101's KMB outbound is Citybus's
+               * inbound. The pills name where the bus is going instead, which is the same fact
+               * in both companies' data and the fact a rider was asking for.
+               *
+               * The journeys below are the ledger's entries: one pill per journey, both
+               * companies' versions of it folded together, and a pill marked with a company
+               * name where only that company runs it. Tapping one opens that company's row, so
+               * the stops, fare and times underneath stay the ones that company actually
+               * publishes.
+               */
+              <>
+                {joint.axisKind === "loop" ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted">{t("route.direction")}</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
+                      {t("route.circular")}
+                    </span>
+                  </div>
+                ) : (
+                  <ToggleGroup label={t("route.direction")}>
+                    {joint.axes.map((axis) => (
+                      <TogglePill
+                        key={axis.id}
+                        active={axis.active}
+                        onClick={() => !axis.active && onSwitchDirection(axis.row)}
+                      >
+                        <span title={axis.title}>{axis.label}</span>
+                      </TogglePill>
+                    ))}
+                  </ToggleGroup>
+                )}
 
-            {variants.length > 1 && (
-              <ToggleGroup label={t("stop.variant")}>
-                {variants.map((variant) => (
-                  <TogglePill
-                    key={entryKey(variant)}
-                    active={isCurrentEntry(variant, entry)}
-                    special={isSpecialVariant(variant)}
-                    onClick={() =>
-                      !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
-                    }
-                  >
-                    {variantName(variant, variants, lang)}
-                  </TogglePill>
-                ))}
-              </ToggleGroup>
+                {joint.journeys.length > 1 && (
+                  <ToggleGroup label={t("stop.variant")}>
+                    {joint.journeys.map((journey) => (
+                      <TogglePill
+                        key={journey.id}
+                        active={journey.active}
+                        special={journey.special}
+                        onClick={() => !journey.active && onSwitchVariant(journey.row)}
+                      >
+                        {journey.label}
+                        {journey.note && (
+                          <span className="font-normal text-muted">· {journey.note}</span>
+                        )}
+                      </TogglePill>
+                    ))}
+                  </ToggleGroup>
+                )}
+              </>
+            ) : (
+              <>
+                {circular ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted">{t("route.direction")}</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-[11px] font-semibold text-accent">
+                      {t("route.circular")}
+                    </span>
+                  </div>
+                ) : (
+                  <ToggleGroup label={t("route.direction")}>
+                    <TogglePill
+                      active={entry.direction === "O"}
+                      disabled={!directions.O}
+                      onClick={() => directions.O && onSwitchDirection(directions.O)}
+                    >
+                      {t("route.outbound")}
+                    </TogglePill>
+                    <TogglePill
+                      active={entry.direction === "I"}
+                      disabled={!directions.I}
+                      onClick={() => directions.I && onSwitchDirection(directions.I)}
+                    >
+                      {t("route.inbound")}
+                    </TogglePill>
+                  </ToggleGroup>
+                )}
+
+                {variants.length > 1 && (
+                  <ToggleGroup label={t("stop.variant")}>
+                    {variants.map((variant) => (
+                      <TogglePill
+                        key={entryKey(variant)}
+                        active={isCurrentEntry(variant, entry)}
+                        special={isSpecialVariant(variant)}
+                        onClick={() =>
+                          !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
+                        }
+                      >
+                        {variantName(variant, variants, lang)}
+                      </TogglePill>
+                    ))}
+                  </ToggleGroup>
+                )}
+              </>
             )}
 
             {/*
