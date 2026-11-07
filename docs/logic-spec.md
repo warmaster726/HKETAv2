@@ -462,6 +462,27 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   you stand at, so the list has to say it. Tapping either row re-clusters the ground without a
   company filter, because the screen answers "when is my bus" and both companies stand there.
 
+## 5.8 A place screen sorts its rows by kerb
+
+The stop screen that §5.7 opens is one screen for the place, and the combining stays: both
+companies stand at the place, and a rider who walked to it should see everything arriving there.
+What the place is not is one kerb. Holford Garden is KMB's stop — four poles along six metres of
+Mei Tin Road — and Citybus's nineteen metres further on, and Citybus's 798P leaves from the far
+one. Mixed into one alphabet, the list answered "when is my bus" but not the question the search
+row had just promised to answer: from which stretch of pavement.
+
+* **the groups are companies, not poles.** The axis is the one the search list already uses
+  (§5.7), because it is the one a rider can act on, and LWB is KMB under another name — one
+  fleet, one kerb. Grouping by pole instead would put four headings on KMB's six-metre kerb.
+* **the order is distance from the pole that was opened.** Clustering starts at that pole, so the
+  kerb you tapped is the first group and the others read `{distance} along`; the first reads
+  `this kerb`. The distance is to the nearest pole of that kerb, not to its centre.
+* **a joint line appears once**, filed under the kerb its next bus leaves from, which is where
+  `buildLines` already put it (§4). The heading names the kerb's own company, never the line's
+  operators — otherwise one joint 985 would rename KMB's kerb "KMB + Citybus".
+* **one company, no headings.** Where the place has a single company the heading is noise, so it
+  is suppressed; this rule changes order and labels only, never membership.
+
 ## 6. Building the rows a stop screen shows
 
 One builder for every path — KMB/LWB, Citybus, minibus, the saved board and the merged kerb.
