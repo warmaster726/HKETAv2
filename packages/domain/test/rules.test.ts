@@ -176,7 +176,7 @@ test("a number one company runs as a loop is not folded into both of the other's
    */
   const measured = {
     has: (code: string) => code === "110",
-    bound: (_code: string, operator: string, _direction: "O" | "I") => (operator === "KMB" ? "O" : "O"),
+    bound: (_code: string, _operator: string, _direction: "O" | "I"): "O" | "I" => "O",
   };
   const kmbOut = { service: kmb({ route: "110", direction: "O" }) };
   assert.equal(pairsJointly(kmbOut, { service: ctb({ route: "110", direction: "O" }) }, measured), true);

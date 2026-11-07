@@ -150,6 +150,16 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    one. Both sides must agree before the letters are overruled: on a many-to-one number (110)
    asking from one side alone would fold Citybus's two directions — one bus going each way —
    into a single row.
+1d. **The measured pairing is the answer, not a hint.** The ledger pairs one journey with one
+   twin, so a row it has already paired is spoken for: the terminus-and-bound guess may not take
+   that partner for a different row. R8 is what the guess costs. LWB publishes three patterns
+   where Citybus publishes two — a direct Disneyland–interchange run, and two that call at
+   Inspiration Lake — and all three share a terminus, so the guess handed Citybus's ordinary row
+   to LWB's *direct* run and left LWB's other pattern, the journey Citybus actually operates
+   (five stops against five), printed as a KMB-only entry for a number both companies run. The
+   single-company row that survives after the rule is the real one: the direct run, which Citybus
+   does not publish at all, as the feeds confirm — no Citybus journey calls at Inspiration Lake
+   and no LWB service type 1 calls there either.
 1c. **A line published only at the kerb is a row like any other.** Citybus publishes no
    prediction for most of its lines most of the time, and the builder used to append those
    empty rows *after* the joint grouping, which printed a joint number twice: once with the

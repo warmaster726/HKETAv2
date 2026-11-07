@@ -218,6 +218,7 @@ export {
   companiesOf,
   entriesOf,
   entryOf,
+  jointHasTwin,
   jointLedger,
   jointSameJourney,
   realisationKey,
