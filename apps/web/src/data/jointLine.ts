@@ -73,6 +73,15 @@ export interface JointJourneyChoice {
   label: string;
   /** The violet sparkle: this is not the number's ordinary service. */
   special: boolean;
+  /**
+   * Which attribute makes it special, for the violet mark the pill draws: KMB spells a journey
+   * out as a `service_type` ("Service"), Citybus publishes it as another pattern ("Pattern").
+   *
+   * The two are one idea to a rider — "not the ordinary bus" — so the pill marks both the same
+   * way, with the app's own violet mark, and this is the word in front of it. Null exactly when
+   * `special` is false.
+   */
+  reason: "service" | "pattern" | null;
   active: boolean;
   /** The row to open when it is tapped. */
   row: RouteEntry;
@@ -258,10 +267,14 @@ function choiceFor(
   const row = rowFor(rowOfKey, real.key);
   if (!row) return null;
 
+  const special =
+    journ.kind === "special" || (row.serviceType ?? 1) !== 1 || row.variant !== undefined;
+
   return {
     id: journ.id,
     label: variantName(row, siblings.length > 0 ? siblings : [row], lang),
-    special: journ.kind === "special" || (row.serviceType ?? 1) !== 1 || row.variant !== undefined,
+    special,
+    reason: special ? (row.variant !== undefined ? "pattern" : "service") : null,
     active: isCurrentEntry(row, entry),
     row,
   };
