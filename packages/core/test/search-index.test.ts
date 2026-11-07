@@ -149,6 +149,52 @@ test("the two companies number their bounds independently, so the terminus pairs
   assert.equal(back?.entry.operator, "CTB", "the row still is one company's bus");
 });
 
+test("pairs the numbers the two companies spell differently", () => {
+  /*
+   * Seventeen joint numbers were two rows here because the pairing compared terminus names and
+   * the two companies write the same place differently: 601's KMB row ends at "PO TAT" and
+   * Citybus's at "Po Tat Estate", and both name the Hong Kong Island end "ADMIRALTY STATION
+   * (EAST)" against "Admiralty (East)". Their stop lists agree, which is what the generated
+   * table records, so the bounds pair the rows and the names never enter into it.
+   */
+  const catalogue = [
+    jointRow("601", "KMB", "PO TAT", "ADMIRALTY STATION (EAST)", { direction: "O" }),
+    jointRow("601", "CTB", "Po Tat Estate", "Admiralty (East)", { direction: "I" }),
+  ];
+  const hits = searchRoutes(catalogue, "601", 12);
+  assert.equal(hits.length, 1, "one 601, not KMB's and Citybus's");
+  assert.deepEqual(hits[0]?.operators, ["KMB", "CTB"]);
+});
+
+test("pairs a 985, whose two rows disagree about where the line ends", () => {
+  // KMB files the island end as "WAN CHAI" and Citybus as "Causeway Bay"; the 22 stops the two
+  // stop lists share say it is one line, and that is what the table stores.
+  const catalogue = [
+    jointRow("985", "KMB", "MEI TIN (MEI CHI HOUSE)", "WAN CHAI", { direction: "O" }),
+    jointRow("985", "CTB", "Shatin (Mei Tin Estate)", "Causeway Bay", { direction: "O" }),
+    jointRow("985", "KMB", "ADMIRALTY STATION (EAST)", "MEI TIN", { direction: "I" }),
+    jointRow("985", "CTB", "Causeway Bay", "Shatin (Mei Tin Estate)", { direction: "I" }),
+  ];
+  const hits = searchRoutes(catalogue, "985", 12);
+  assert.equal(hits.length, 2, "one row each way");
+  assert.deepEqual(hits.map((hit) => hit.operators), [["KMB", "CTB"], ["KMB", "CTB"]]);
+});
+
+test("does not fold a number's two directions into one row", () => {
+  // 110 is one KMB circular journey against two Citybus directions. The bounds say the KMB row
+  // corresponds to both of Citybus's, so the rule has to stop at one: a rider still has to be
+  // able to pick a direction.
+  const catalogue = [
+    jointRow("110", "KMB", "SHAU KEI WAN", "TSIM SHA TSUI (CIRCULAR)", { direction: "O" }),
+    jointRow("110", "CTB", "Shau Kei Wan", "Tsim Sha Tsui (Mody Road)", { direction: "O" }),
+    jointRow("110", "CTB", "Tsim Sha Tsui (Mody Road)", "Shau Kei Wan", { direction: "I" }),
+  ];
+  const hits = searchRoutes(catalogue, "110", 12);
+  assert.equal(hits.length, 2);
+  assert.deepEqual(hits[0]?.operators, ["KMB", "CTB"], "the KMB circular and Citybus's matching way");
+  assert.equal(hits[1]?.entry.operator, "CTB", "Citybus's other direction keeps its own row");
+});
+
 test("a different number with the same terminus stays its own row", () => {
   const catalogue = [
     jointRow("102", "KMB", "Kennedy Town", "Sham Shui Po"),

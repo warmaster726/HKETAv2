@@ -123,10 +123,25 @@ and Citybus together. To a rider that is **one** line: a 104 is a 104 whoever's 
 Two rows both reading "104" at the same minute is the bug this rule exists to prevent.
 (`joint.pairsJointly`, `joint.jointGroups`, `joint.isJointGroup`)
 
-1. **The pair needs the same number and the same place at one end.** The terminus is the only
-   fact the two companies share: they number their bounds independently (KMB's outbound 102 runs
-   to Mei Foo, Citybus's to Shau Kei Wan), so comparing the direction letter joins one direction
-   with the other. Same number, either end the same place. (`search.pairsJointly`)
+1. **Jointness is measured from the stops, not from the names.** Two companies publishing a
+   number is not evidence of anything: KMB's 6 runs Lai Chi Kok–Star Ferry and Citybus's 6 runs
+   Central–Stanley Market, and 71 numbers collide like that. Terminus names are not evidence
+   either, in either direction: they are spelled differently on both sides of every one of the
+   18 numbers a name-matched table missed (985's island end is "WAN CHAI" to KMB and "Causeway
+   Bay" to Citybus; 111's KMB end is "PING SHEK / CHOI HUNG STATION" against "Ping Shek
+   Estate"), while a name that *does* agree is what a collision can also produce. What a rider
+   would use is the test: the buses stop in the same places. A run of 3 stops at the same
+   locations (±120 m) in the same order, or every stop of the shorter list, makes a number
+   joint; measured over all 148 codes both companies publish, genuine joint routes share 4–48
+   stops and collisions share 0. (`scripts/joint-routes.mts` writes `data/jointRoutes.ts`.)
+1a. **The same measurement yields which bound is which.** The companies letter their directions
+   independently — KMB's outbound 101 is Citybus's inbound, and 110 is worse: one KMB circular
+   journey against two Citybus directions — so the generated table also records, per number,
+   which KMB bound is which Citybus bound (`JOINT_BOUNDS`, read through
+   `joint.jointPartnerBound`). That is what pairs two rows in a list without comparing a
+   terminus name: `search.pairsJointly` takes the correspondence where the table has one and
+   falls back to the terminus where it does not. (`joint.sameJointLine` does the same for the
+   stop screen.)
 2. **Only franchised buses pair.** A green minibus carrying the same number is a different
    service run by a different company; pairing it invents a through service.
 3. **One row, both names on it**, and each departure keeps the operator that actually runs it.
@@ -151,8 +166,11 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    one company whose data is behind the page, because that is all they know.
 4. **The row belongs to whoever runs the next bus** — the badge, the saved pin and the "departs
    in" follow the bus the rider can actually catch, not whoever sorted first.
-5. **The joint-route table is data, and it is the caller's.** The package ships no list of its
-   own; the app passes the generated table in, a test passes three numbers.
+5. **The joint-route table is generated data, and it goes stale.** It is measured from the two
+   feeds' stop lists and committed (`packages/core/src/data/jointRoutes.ts`), because neither API
+   states jointness and the browser cannot hold every route's stop list. It names 95 numbers;
+   the generator prints what each run adds and drops, so a network reorganisation shows up as a
+   diff instead of as a silently split line.
 
 ## 4a. One bus is one row
 

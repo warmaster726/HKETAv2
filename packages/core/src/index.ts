@@ -115,6 +115,7 @@ export {
   cycleOperator,
   jointOperatorsForRoute,
   jointOperatorsOf,
+  jointPartnerBound,
   normalizeTerminus,
   operatedByRemark,
   orderedOperators,

@@ -1,7 +1,7 @@
 import { samePlace } from "@hkbus/domain";
 import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
 import type { StopCluster } from "./geo.js";
-import { isJointRoute, jointOperatorsOf } from "./joint.js";
+import { isJointRoute, jointOperatorsOf, jointPartnerBound } from "./joint.js";
 import type { Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
@@ -542,6 +542,19 @@ function pairsJointly(a: RouteEntry, b: RouteEntry): boolean {
   if (!isJointRoute(a.code)) return false;
   if ((a.serviceType ?? 1) !== 1 || (b.serviceType ?? 1) !== 1) return false;
   if (a.variant !== undefined || b.variant !== undefined) return false;
+
+  // The bound correspondence the generated table measured from the stop lists is a second,
+  // stronger reason to pair two rows: it is the only thing that does so where the companies
+  // spell the terminus differently — 103 ("POKFIELD RD" against "Pokfield Road"), 601 ("PO TAT"
+  // against "Po Tat Estate"), 985 ("WAN CHAI" against "Causeway Bay") — seventeen of these
+  // numbers, each of which was two rows in this list for a rider to choose between.
+  //
+  // It is used *as well as* the terminus, not instead of it: the table is regenerated a few
+  // times a year, and a number whose network has just been reorganised should still pair by
+  // name while the table catches up.
+  const partner = jointPartnerBound(a.code, a.operator, a.direction);
+  if (partner !== null && partner === b.direction) return true;
+
   return samePlace(a.destination, b.destination) || samePlace(a.origin, b.origin);
 }
 
@@ -554,15 +567,35 @@ function isFranchisedPair(a: Operator, b: Operator): boolean {
 /** The order the app prints companies in, so a row always reads "KMB + CTB". */
 const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, GMB: 3 };
 
-/** One row per journey: the second company joins the first row's operator list. */
+/** The company a row belongs to, with LWB folded into KMB — one bus company either way. */
+function companyOf(operator: Operator): Operator {
+  return operator === "LWB" ? "KMB" : operator;
+}
+
+/**
+ * One row per journey: the second company joins the first row's operator list.
+ *
+ * A row joins at most one other company's row, per company. Without that, a number whose one
+ * journey is another number's two — 110's KMB circular against Citybus's two directions — would
+ * fold both of them into one row and leave the rider with a direction they cannot pick.
+ */
 function mergeJointHits(hits: readonly ScoredRoute[]): ScoredRoute[] {
   const out: ScoredRoute[] = [];
+  const members = new Map<ScoredRoute, Set<Operator>>();
   for (const hit of hits) {
-    const twin = out.find((kept) => pairsJointly(kept.entry, hit.entry));
+    const twin = out.find(
+      (kept) =>
+        pairsJointly(kept.entry, hit.entry) &&
+        !members.get(kept)!.has(companyOf(hit.entry.operator)),
+    );
     if (!twin) {
       out.push(hit);
+      // Members are the rows in the group, not the painted operator list: every joint row is
+      // already painted with both companies before it gets here.
+      members.set(hit, new Set([companyOf(hit.entry.operator)]));
       continue;
     }
+    members.get(twin)!.add(companyOf(hit.entry.operator));
     for (const operator of hit.operators) {
       if (!twin.operators.includes(operator)) twin.operators.push(operator);
     }
