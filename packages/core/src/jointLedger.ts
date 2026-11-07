@@ -1,3 +1,4 @@
+import { JOINT_JOURNEY_PAIRS } from "./data/jointJourneys.js";
 import { haversineMeters } from "./geo.js";
 import { normalizeTerminus } from "./joint.js";
 import type { LocalizedNames, Operator } from "./types.js";
@@ -237,6 +238,36 @@ export function realisationKey(journey: {
   if (journey.variant !== undefined) return `${journey.operator}:${journey.direction}:v${journey.variant}`;
   const type = journey.serviceType ?? 1;
   return `${journey.operator}:${journey.direction}:${type}`;
+}
+
+/**
+ * Every pair of published journeys the ledger folds into one entry, as a lookup.
+ *
+ * The pairing itself is offline work: it needs both companies' stop lists and the distance
+ * between their kerbs. The screens cannot wait for that, and they must not answer differently
+ * from the line page, so the pairs are generated (`scripts/joint-audit.mts --tables`) and read
+ * back here. Both orders are stored: a caller should not have to know which company's key the
+ * generator wrote first.
+ */
+const SAME_JOURNEY: ReadonlySet<string> = new Set(
+  Object.entries(JOINT_JOURNEY_PAIRS).flatMap(([code, pairs]) =>
+    pairs.flatMap(([one, other]) => [`${code}|${one}|${other}`, `${code}|${other}|${one}`]),
+  ),
+);
+
+/**
+ * Are these two published journeys of one joint number the same bus?
+ *
+ * Citybus sells 606X's "Morning, from Kai Yip Est" as a variant and KMB sells the same trip as
+ * service type 2: two catalogue rows, one journey, and a list that shows both makes the rider
+ * choose between a bus and itself. Ordinary journeys of a joint number pair by terminus (see
+ * `search.ts`); specials cannot, because nothing about a service type says which variant of the
+ * other company it is. This asks the table instead, so the search list and the line page give
+ * the same answer.
+ */
+export function jointSameJourney(route: string, a: string, b: string): boolean {
+  if (a === b) return false;
+  return SAME_JOURNEY.has(`${route.trim().toUpperCase()}|${a}|${b}`);
 }
 
 function slug(text: string): string {
