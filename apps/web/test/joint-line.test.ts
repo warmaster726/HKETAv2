@@ -122,7 +122,7 @@ describe("the switches of a joint number", () => {
     // turns back at Stop D — which Citybus publishes as a second stop list.
     const choices = build(rows[4]!);
     expect(choices.journeys.map((journey) => journey.label)).toEqual(["Standard", "Alternate route"]);
-    expect(choices.journeys.map((journey) => journey.note)).toEqual([null, null]);
+    expect(choices.journeys.map((journey) => journey.note)).toEqual([null, "CTB"]);
     expect(choices.journeys.every((journey) => journey.row.operator === "CTB")).toBe(true);
   });
 
@@ -132,7 +132,7 @@ describe("the switches of a joint number", () => {
     // row it opens is KMB's, whose stops and times are the ones that pill promises.
     const choices = build(rows[3]!);
     const special = choices.journeys.find((journey) => journey.label.startsWith("Special"))!;
-    expect(special.note).toBe("KMB only");
+    expect(special.note).toBe("KMB");
     expect(special.special).toBe(true);
     expect(special.row.operator).toBe("KMB");
     expect(choices.journeys.find((journey) => journey.label === "Standard")!.note).toBeNull();
@@ -143,7 +143,7 @@ describe("the switches of a joint number", () => {
     // which KMB does not run.
     const choices = build(rows[2]!);
     const alternate = choices.journeys.find((journey) => journey.label.startsWith("Alternate"))!;
-    expect(alternate.note).toBe("CTB only");
+    expect(alternate.note).toBe("CTB");
     expect(alternate.row).toMatchObject({ operator: "CTB", direction: "I", variant: 1 });
   });
 
@@ -153,6 +153,23 @@ describe("the switches of a joint number", () => {
     const choices = build(rows[0]!);
     const labels = choices.journeys.map((journey) => journey.label);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("offers the same journeys from either company's page of one direction", () => {
+    // The point of one line: a rider on Citybus's page of 101 must get KMB's short-workings as
+    // switches, and the other way round. Same journeys, same order, same words — only which
+    // row each pill opens differs, because that row's stops and times are its company's.
+    const fromKmb = build(rows[0]!).journeys;
+    const fromCtb = build(rows[3]!).journeys;
+    expect(fromCtb.map((journey) => journey.id)).toEqual(fromKmb.map((journey) => journey.id));
+    expect(fromCtb.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
+    // The same words on both sides, including whose bus a one-company journey is.
+    expect(fromCtb.map((journey) => journey.note)).toEqual(fromKmb.map((journey) => journey.note));
+    // The KMB-only short-working is offered from Citybus's page, and opens KMB's row.
+    expect(fromCtb.find((journey) => journey.label.startsWith("Special"))!.row.operator).toBe("KMB");
+    // And the ordinary, which both run, opens the row of the company whose page this is.
+    expect(fromCtb.find((journey) => journey.label === "Standard")!.row.operator).toBe("CTB");
+    expect(fromKmb.find((journey) => journey.label === "Standard")!.row.operator).toBe("KMB");
   });
 
   it("marks the pill the page is already on", () => {

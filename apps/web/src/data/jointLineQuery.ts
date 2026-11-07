@@ -38,24 +38,47 @@ export function useJointLine(input: {
       queryFn: ({ signal }) => fetchRouteStops(row, index as StopIndex, origin, signal),
       staleTime: 10 * 60 * 1000,
     })),
-    combine: (results): string[][] | null =>
-      results.every((result) => result.data)
-        ? results.map((result) => (result.data?.rows ?? []).map((row) => row.stop.stopId))
-        : null,
+    // One sequence per row, in the rows' order — `null` where that one has not arrived. A
+    // number is up to eight published journeys, and waiting for all eight before showing any
+    // switch is how a page ends up with none when one call is slow: the row on screen is the
+    // one the ledger must have, and the rest join as they land.
+    combine: (results): Array<string[] | null> =>
+      results.map((result) =>
+        result.data ? result.data.rows.map((row) => row.stop.stopId) : null,
+      ),
   });
 
   return useMemo(() => {
-    if (!entry || !index || !sequences) return null;
-    const journeys: JointJourney[] = rows.map((row, i) => ({
-      operator: row.operator,
-      code: row.code,
-      direction: row.direction,
-      serviceType: row.serviceType,
-      variant: row.variant,
-      origin: row.origin,
-      destination: row.destination,
-      stops: sequences[i] ?? [],
-    }));
+    if (!entry || !index) return null;
+
+    const journeys: JointJourney[] = [];
+    for (const [i, row] of rows.entries()) {
+      const stops = sequences[i];
+      if (!stops) continue;
+      journeys.push({
+        operator: row.operator,
+        code: row.code,
+        direction: row.direction,
+        serviceType: row.serviceType,
+        variant: row.variant,
+        origin: row.origin,
+        destination: row.destination,
+        stops,
+      });
+    }
+
+    // If the row the rider is looking at is one the ledger cannot place yet, the switches
+    // would be a list that does not contain where they are, which is worse than the page's own
+    // single-company switch. Hand back nothing and let the page keep it.
+    const onScreen = rows.findIndex(
+      (row) =>
+        row.operator === entry.operator &&
+        row.direction === entry.direction &&
+        (row.serviceType ?? 1) === (entry.serviceType ?? 1) &&
+        row.variant === entry.variant,
+    );
+    if (onScreen < 0 || !sequences[onScreen]) return null;
+
     return jointLineChoices({
       entry,
       rows,
