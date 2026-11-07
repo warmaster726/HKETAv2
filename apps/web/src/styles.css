@@ -40,6 +40,16 @@
   /* "Special departure" — violet, deliberately outside the live/scheduled pair. */
   --special: #6d28d9;
   --special-soft: #f1eafe;
+  /*
+   * NLB — Lantau's own company.
+   *
+   * Teal, because every other operator colour is taken and the rest are spoken for: red is
+   * KMB, amber is LWB, blue is Citybus, green means "live prediction" and violet means "special
+   * departure". A teal badge is the only one that says "another company" without saying
+   * "something is different about this bus".
+   */
+  --nlb: #0f6f8f;
+  --nlb-soft: #e2f3f8;
   --shadow: 0 1px 2px rgb(16 21 29 / 0.06), 0 8px 24px -12px rgb(16 21 29 / 0.18);
   --shadow-dropdown: 0 1px 2px rgb(16 21 29 / 0.08), 0 14px 36px -10px rgb(16 21 29 / 0.3);
 }
@@ -67,6 +77,8 @@
     --danger-soft: #2e1514;
     --special: #b79bff;
     --special-soft: #241a3d;
+    --nlb: #62c6e0;
+    --nlb-soft: #0d2833;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
     --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
   }
@@ -94,6 +106,8 @@
   --danger-soft: #2e1514;
   --special: #b79bff;
   --special-soft: #241a3d;
+  --nlb: #62c6e0;
+  --nlb-soft: #0d2833;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
   --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
 }
@@ -119,6 +133,8 @@
   --color-danger-soft: var(--danger-soft);
   --color-special: var(--special);
   --color-special-soft: var(--special-soft);
+  --color-nlb: var(--nlb);
+  --color-nlb-soft: var(--nlb-soft);
   --shadow-card: var(--shadow);
   /*
    * Typography

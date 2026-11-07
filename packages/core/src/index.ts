@@ -171,6 +171,13 @@ export {
   parseCtbStopEta,
 } from "./adapters/ctb.js";
 export {
+  NLB_BASE,
+  nlbUrls,
+  parseNlbRouteStops,
+  parseNlbStopEta,
+  type NlbJourney,
+} from "./adapters/nlb.js";
+export {
   KMB_BASE,
   kmbUrls,
   parseKmbRouteEta,
