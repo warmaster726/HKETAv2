@@ -374,10 +374,53 @@ function RouteRow({
 }) {
   const { lang } = useLanguage();
   const t = useT();
+  /*
+   * The row's words, once. The option's accessible name is these same fragments joined — the
+   * combobox reads them out in one breath — and the pill below is part of what the row says, so
+   * an aria-label built from anything else would be a second description of the row that drifts.
+   */
+  const subtitle = (
+    entry.operator === "GMB"
+      ? [
+          regionName(regionOf(entry), lang) ?? t("search.minibus"),
+          // Every minibus entry says which service it is: the operator's own word for a
+          // variant ("Busy Hour"), or "Normal" — 54's busy-hour and night services end
+          // at the same place as its ordinary one, so silence cannot mean "normal".
+          entry.description && (entry.description.en || entry.description.tc)
+            ? displayName(pickName(entry.description, lang))
+            : t("search.normal"),
+          t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
+        ]
+      : [
+          operatorNames(operators, false, lang),
+          directionLabel(entry, lang),
+          // Citybus has no service types, so the operator's own words for this journey
+          // belong on the row a rider is choosing between, not only on the screen behind
+          // it. Its name for the journey comes first — 「經鶴咀班次」 — because that is
+          // what the timetable prints; the pattern remark ("Mon–Fri only, morning peak
+          // only") is the fallback for a number whose journey the operator never named.
+          entry.operator === "CTB"
+            ? (entry.description && displayName(pickName(entry.description, lang))) ||
+              patternNote(entry.patterns?.[0], lang)
+            : null,
+        ]
+  )
+    .filter(Boolean)
+    .join(" · ");
+  // The tag is drawn only where the subtitle has not already named the journey; a name saying
+  // the same thing twice is one name too many at 390 px.
+  const tags =
+    isSpecialVariant(entry) && !(entry.description && pickName(entry.description, lang))
+      ? entryMarks(entry, siblings, lang)
+      : [];
+  const label = [displayName(pickName(entry.destination, lang)), subtitle, ...tags.map((mark) => mark.text)]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div
       id={`search-item-${index}`}
       role="option"
+      aria-label={label}
       aria-selected={active}
       tabIndex={-1}
       onMouseEnter={onHover}
@@ -404,50 +447,22 @@ function RouteRow({
           Estate — so the destination alone can appear twice and the origin is the only
           thing telling the two journeys apart.
         */}
+        {/* The label sits under the name, not beside it: at 390 px a pill on the title
+            line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
+            destination is the one thing a rider is reading the row for. */}
         <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
-          {entry.operator === "GMB"
-            ? [
-                regionName(regionOf(entry), lang) ?? t("search.minibus"),
-                // Every minibus entry says which service it is: the operator's own word for a
-                // variant ("Busy Hour"), or "Normal" — 54's busy-hour and night services end
-                // at the same place as its ordinary one, so silence cannot mean "normal".
-                entry.description && (entry.description.en || entry.description.tc)
-                  ? displayName(pickName(entry.description, lang))
-                  : t("search.normal"),
-                t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : [
-                operatorNames(operators, false, lang),
-                directionLabel(entry, lang),
-                // Citybus has no service types, so the operator's own words for this journey
-                // belong on the row a rider is choosing between, not only on the screen behind
-                // it. Its name for the journey comes first — 「經鶴咀班次」 — because that is
-                // what the timetable prints; the pattern remark ("Mon–Fri only, morning peak
-                // only") is the fallback for a number whose journey the operator never named.
-                entry.operator === "CTB"
-                  ? (entry.description && displayName(pickName(entry.description, lang))) ||
-                    patternNote(entry.patterns?.[0], lang)
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-          {/* The label sits under the name, not beside it: at 390 px a pill on the title
-              line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
-              destination is the one thing a rider is reading the row for. */}
+          {subtitle}
           {/*
             The violet tag says *that* this is not the plain all-day run. When the operator has
             named the journey, the name already says so — and on a 390 px row "經鶴咀班次" plus
             "Alternate 1" is one label too many, while a row the operator never named still
             needs the tag to be tellable from the ordinary one.
           */}
-          {isSpecialVariant(entry) &&
-            !(entry.description && pickName(entry.description, lang)) && (
-              <span className="ml-1.5 inline-block align-middle">
-                <MarkPills marks={entryMarks(entry, siblings, lang)} compact />
-              </span>
-            )}
+          {tags.length > 0 && (
+            <span className="ml-1.5 inline-block align-middle">
+              <MarkPills marks={tags} compact />
+            </span>
+          )}
         </p>
       </div>
       <Arrow />

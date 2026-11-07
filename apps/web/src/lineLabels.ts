@@ -124,6 +124,15 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
 }
 
 /**
+ * What a mark reads: a sparkle where it is not the ordinary service, then its own words.
+ *
+ * The mark's reason no longer shows, so two marks of different reasons with the same words
+ * would print the same pill twice — the reason is this app's bookkeeping, not the pill's text,
+ * and cannot be what tells two of them apart.
+ */
+export const markKey = (mark: LineMark): string => `${mark.special ? "✦" : ""}${mark.text}`;
+
+/**
  * The row's marks that no departure carries.
  *
  * A mark belongs on the bus it describes; where it describes the line — two Citybus patterns
@@ -131,10 +140,8 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
  * panel prints these once. Without this the marks would vanish when the list opened.
  */
 export function unclaimedMarks(marks: LineMarks): LineMark[] {
-  const claimed = new Set(
-    marks.departures.flat().map((mark) => `${mark.reason}|${mark.text}`),
-  );
-  return marks.row.filter((mark) => !claimed.has(`${mark.reason}|${mark.text}`));
+  const claimed = new Set(marks.departures.flat().map(markKey));
+  return marks.row.filter((mark) => !claimed.has(markKey(mark)));
 }
 
 /**
@@ -254,7 +261,7 @@ function unique(marks: readonly LineMark[]): LineMark[] {
   const seen = new Set<string>();
   const out: LineMark[] = [];
   for (const mark of marks) {
-    const key = `${mark.reason}|${mark.text}`;
+    const key = markKey(mark);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(mark);
