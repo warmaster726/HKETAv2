@@ -490,7 +490,24 @@ Applied in this order:
 4. a joint line is one row with both companies on it (§4);
 5. a line published at the kerb with no prediction **still gets a row** — "this bus stops here
    and we have no prediction" is different from the line being absent;
-6. rows sort by the next bus, then by number — never by the order the feed happened to send.
+6. rows sort by the next bus, then by number — never by the order the feed happened to send;
+7. a row nobody can board at this kerb is not listed at all (`lines.boardableOnly`).
+
+Step 7 is the price list answering a question the feed cannot. A pattern's last stop sells no
+ticket, and Citybus's drop-off tails sell none either: the operator writes a zero in its own
+price list at those kerbs, which the build records as `noboard` and the domain reads as
+`no-boarding`. The bus does call there — to set down — but it will not take a fare, so the row
+was answering "does this number stop here" with a yes that no rider could act on, and then had
+nothing to print in the fare column because there is no fare. Such rows are dropped from the
+stop screen.
+
+The line not to cross: **"no boarding" is not "unpublished"**. A special variant running its own
+loop, a number whose price list could not be fetched, a minibus that charges one price for the
+whole run — none of those say the kerb is closed, and a rule that dropped them would delete real
+lines to hide a missing number. Only an operator's explicit zero removes a row, and if the price
+list never arrives nothing is removed at all: ignorance fails open. The route screen keeps the
+terminating stop (§7: a rider reading where a bus goes needs it), and the saved board keeps the
+line the rider pinned.
 
 ## 7. Where the data comes from
 

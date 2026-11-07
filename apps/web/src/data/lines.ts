@@ -1,4 +1,5 @@
 import {
+  boardingFareStatus,
   gmbUrls,
   jointOperatorsForRoute,
   jointOperatorsOf,
@@ -9,6 +10,7 @@ import {
   parseGmbStopEta,
   parseKmbStopEta,
   type Arrival,
+  type FareBook,
   type LocalizedNames,
   type StopCluster,
   type SelectedStop,
@@ -166,6 +168,44 @@ export async function fetchPoleLines(
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
   return fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[]);
+}
+
+/**
+ * The rows a rider can board here.
+ *
+ * A pattern's last stop sells no ticket, and Citybus's drop-off tails sell none either: the
+ * operator writes a zero in its own price list at those kerbs, which the builder turns into
+ * `noboard` (`scripts/build-stop-index.mjs`). The bus stops there, opens its doors for people
+ * getting off, and will not take a fare — so a row for it at that kerb answers a question
+ * nobody asked: it says the number calls here, and then has nothing to say about price,
+ * because there is no price to say. Those rows are dropped from the stop screen.
+ *
+ * Only "no boarding" is dropped. "Unpublished" — a special variant running its own loop, a
+ * number whose price list could not be had, a minibus that publishes one price for the run —
+ * is ignorance, and ignorance must not hide a line: the trip may well be boardable and we
+ * simply do not know the fare. The same distinction the route screen draws between a dash and
+ * a blank (§6), used here to decide what to list rather than what to print.
+ *
+ * Two places deliberately keep the row: the route screen, where a rider reading where a bus
+ * goes needs the terminating stop, and the saved board, where the rider chose the line.
+ */
+export function boardableOnly(
+  lines: readonly LineGroup[],
+  book: FareBook | undefined,
+): LineGroup[] {
+  return lines.filter((line) => {
+    // A minibus charges one price for the whole run and publishes no drop-off list, so nothing
+    // can say a kerb is closed to boarding.
+    if (line.service.kind === "gmb") return true;
+    const status = boardingFareStatus(
+      book,
+      line.service.operator,
+      line.service.route,
+      line.service.direction,
+      line.stop.stopId,
+    );
+    return status !== "no-boarding";
+  });
 }
 
 /** Fold per-pole line lists into one list for the kerb. */
