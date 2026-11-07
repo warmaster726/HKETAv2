@@ -1,5 +1,7 @@
 import { defineConfig } from "vitest/config";
 
+import { INDEX_TAG, ROUTES_TAG } from "./tags.js";
+
 /**
  * The app's own tests.
  *
@@ -12,6 +14,18 @@ import { defineConfig } from "vitest/config";
  * already compiles the `.tsx` files the helpers live beside.
  */
 export default defineConfig({
+  /*
+   * The same build tags Vite compiles into the app.
+   *
+   * `src/data/stopIndex.ts` reads `__ROUTES_TAG__` at module scope, so a test that imports a
+   * data module (rather than a component) fails to collect without it — which is how a rule
+   * living in `data/lines.ts` went untested. Defining them here means the tests can import the
+   * real builders, against the same catalogue the app ships.
+   */
+  define: {
+    __INDEX_TAG__: JSON.stringify(INDEX_TAG),
+    __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
+  },
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],

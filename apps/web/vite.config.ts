@@ -1,7 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 // The relay's rules are shared with the Worker that serves production; only the transport
@@ -14,6 +13,8 @@ import {
   pool,
   relayTarget,
 } from "../../packages/core/src/relay.js";
+// The data tags are shared with the test config, which needs the same globals defined.
+import { INDEX_TAG, ROUTES_TAG } from "./tags.js";
 
 /**
  * Serve `data/stops.index.json` from the repo root in dev, and emit it into the
@@ -167,26 +168,6 @@ function devRelayPlugin(): Plugin {
  * Hashing the bytes means the URL changes if and only if the data changes, so the
  * Worker can mark the response `immutable` and stale copies can never be picked up.
  */
-const hashOf = (file: string) => {
-  try {
-    return createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
-  } catch {
-    return "missing";
-  }
-};
-
-/** Tag for the stop directory… */
-const INDEX_TAG = hashOf(DATA_FILE);
-/**
- * …and its own tag for the route catalogue.
- *
- * They are separate files with separate caches: rebuilding the catalogue must change the
- * catalogue's URL, or a phone that fetched the previous one keeps serving it for 12 hours
- * and never sees the new service variants. Hashing the two together would work too, but
- * would make every route refresh re-download the 3 MB stop directory.
- */
-const ROUTES_TAG = hashOf(ROUTES_FILE);
-
 /**
  * `version.json` — which bundle this deployment is serving.
  *
