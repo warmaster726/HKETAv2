@@ -217,7 +217,7 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    type is a "Service", a pattern is an "Alternate route", and the same journey reads the same
    from either company's page.
 3b-3. **A mark says what is different, not which feed said so.** No mark prints the word for its
-   own kind: the operator's words are the whole pill — "✦ Special trip 3", "✦ Alternate route",
+   own kind: the operator's words are the whole pill — "✦ Special trip", "✦ Alternate route",
    "✦ Last bus". See §5.1. (`ui.MarkContents`, `lineLabels.markKey`.)
 3c. **One line page, not one per company.** Opening a joint number gives one page: naming both
    companies, one direction switch, one stop list. The three sentences on it
@@ -278,7 +278,7 @@ question is where the answers drift apart, so it is gone.
 
 A violet pill that says only *that* something is different leaves the rider guessing whether the
 bus, the route or the timetable is the exception, so a label always prints what the operator
-published about it — 「特別班次」/“Special trip 3”, 「經鶴咀班次」/“via Cape D'Aguilar”, “Last bus”.
+published about it — 「特別班次」/“Special trip 2”, 「經鶴咀班次」/“via Cape D'Aguilar”, “Last bus”.
 It does not print which of the three feeds the words came from. It used to: 「班次」/“Service” for a
 KMB service type, 「走線」/“Pattern” for a Citybus variant, 「備註」/“Note” for a remark. That word
 told the rider where the app had read the difference, which is the app's business, and it was the
@@ -289,13 +289,25 @@ what it is. (`lineLabels.lineMarks`, `ui.MarkContents`)
 
 | reason | what the operator published | example label |
 | --- | --- | --- |
-| `service` | KMB/LWB `service_type` other than 1; a minibus run the operator named | 特別班次 3 / Special trip 3 |
+| `service` | KMB/LWB `service_type` other than 1; a minibus run the operator named | 特別班次 2 / Special trip 2 |
 | `pattern` | Citybus's second, third… published stop list | 經鶴咀班次 / via Cape D'Aguilar |
 | `departure` | the remark on *this* trip | 由交易廣場開出 / Departs from Exchange Square |
 
 Where the operator named nothing (every KMB service type), the plain wording is used —
-「特別班次」/“Special trip”, numbered only where two pills would otherwise read alike. No name
-is ever invented. The reason is still carried, because it is what tells the app which of these
+「特別班次」/“Special trip”. No name is ever invented, and KMB's open data has none to borrow:
+`/route/{route}/{bound}/{service_type}` publishes the number, the origin and the destination of
+each journey and no word for the service type, so the count is the fallback.
+
+**The count is a series, not a code.** A number with more than one special journey numbers them
+1, 2, 3 in the operator's own order (`variants.ordinalAmong`), and a number with one gets no
+number at all. It is not `service_type`: KMB files 110 under 1, 2, 5 and 6, so numbering by code
+left a picker reading “Special trip 2”, “Special trip 5”, “Special trip 6” — three journeys a
+rider cannot count, in a code with gaps. The count covers the pills a rider can actually see
+together: on the line page's switch that is every special the switch lists, so R8 — whose LWB
+service type 2 *is* the line's standard — reads “Standard”, “✦ Special trip”, not a stranded
+“Special trip 2”. At a kerb the mark is the attribute alone (“✦ Special trip”): a number exists to
+separate pills with nothing else between them, and a departure's own row already says where that
+bus goes and when. The reason is still carried, because it is what tells the app which of these
 three questions a mark answers, but it is not printed: two marks that read alike are therefore one
 pill, and `lineLabels.markKey` — the sparkle and the text, not the reason — is what dedupes them.
 

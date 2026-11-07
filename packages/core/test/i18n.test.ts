@@ -107,13 +107,20 @@ test("a variant's kind survives the trip through both languages", () => {
   const special: RouteEntry = { ...standard, serviceType: 2 };
   const clash: RouteEntry = { ...standard, serviceType: 3 };
 
+  /*
+   * The number is the journey's place in the number's own series of specials — 1, 2 — and not
+   * KMB's `service_type`, which is what it used to be. KMB files the four journeys of 110 under
+   * service types 1, 2, 5 and 6, so numbering by code left a picker reading "Special trip 2",
+   * "Special trip 5", "Special trip 6": three journeys a rider cannot count.
+   */
   assert.deepEqual(variantKind(standard, [standard, special, clash]), { kind: "standard" });
-  assert.deepEqual(variantKind(special, [standard, special, clash]), { kind: "special", n: 2 });
-  assert.deepEqual(variantKind(clash, [standard, special, clash]), { kind: "special", n: 3 });
+  assert.deepEqual(variantKind(special, [standard, special, clash]), { kind: "special", n: 1 });
+  assert.deepEqual(variantKind(clash, [standard, special, clash]), { kind: "special", n: 2 });
 
-  // The English wording is unchanged by the refactor: existing tests and screenshots hold.
   assert.equal(variantLabel(standard, [standard, special]), "Standard");
-  assert.equal(variantLabel(special, [standard, special, clash]), "Special trip 2");
+  assert.equal(variantLabel(special, [standard, special, clash]), "Special trip 1");
+  // A lone special needs no number: the words already say everything about it.
+  assert.equal(variantLabel(special, [standard, special]), "Special trip");
 
   const alternate: RouteEntry = { ...standard, variant: 1 };
   const alternate2: RouteEntry = { ...standard, variant: 2 };
