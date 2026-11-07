@@ -210,7 +210,9 @@ export interface StopAlternate {
  * What is evidence is the kerb. The build works out, per number and direction, the stops only
  * one pattern calls at (`onlyStops`); a bus of that number standing at one of them can only be
  * that pattern. So this index is keyed on the stop, and it answers for the whole line at that
- * kerb rather than for a departure — which is what is actually known. Everywhere else it
+ * kerb — which is what the kerb alone knows. A kerb the ordinary service also calls at answers
+ * nothing here; `patternSeqIndex` below asks the departure instead, and the two together cover
+ * what the feed actually publishes. Everywhere else it
  * answers nothing, and the row carries no badge: a violet label that might be the ordinary
  * service is worse than no label, which is the rule the KMB side settled in round 24.
  *
@@ -251,6 +253,56 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
     if (line.operator !== "CTB" || !line.route) return null;
     const found = at.get(`CTB:${line.route}:${line.direction}:${stopId}`);
     return found ?? null;
+  };
+}
+
+/**
+ * Which pattern of a Citybus number a single departure belongs to, read from its own sequence.
+ *
+ * The kerb says what `alternateIndex` can say: at a stop only one pattern calls at, every bus
+ * standing there is that pattern. At a stop two patterns share it says nothing — and that is the
+ * common case, which left a kerb served by an ordinary 969 and its night variant with one row of
+ * times, none of them marked.
+ *
+ * The feed answers anyway, one row at a time. Every Citybus prediction carries `seq`, the
+ * position of this kerb in the sequence of *that bus's* pattern: at Tin Shui Wai Park the
+ * ordinary 969 reports 8 and the night variant reports 16, because the night service calls at
+ * seven more kerbs before it gets there. The build already knows each pattern's call order, so a
+ * departure can be placed on the pattern whose list has this kerb at that position.
+ *
+ * Two rules keep it evidence rather than a guess. A position that fits more than one pattern
+ * answers nothing — the patterns that share a prefix are indistinguishable here, and the app says
+ * so by staying quiet. And the ordinary pattern is never returned: a bus of the plain service is
+ * not an alternative to itself.
+ */
+export function patternSeqIndex(routes: readonly RouteEntry[]): (
+  line: { operator?: string; route?: string; routeCode?: string | null; direction?: string },
+  stopId: string,
+  seq: number,
+) => StopAlternate | null {
+  const byLine = new Map<string, RouteEntry[]>();
+  for (const entry of routes) {
+    if (entry.operator !== "CTB" || !entry.stops?.length) continue;
+    const key = `${entry.operator}:${entry.code}:${entry.direction}`;
+    byLine.set(key, [...(byLine.get(key) ?? []), entry]);
+  }
+  const siblingsOf = new Map<string, RouteEntry[]>();
+  for (const entry of routes) {
+    const key = `${entry.operator}:${entry.code}:${entry.direction}`;
+    siblingsOf.set(key, [...(siblingsOf.get(key) ?? []), entry]);
+  }
+  return (line, stopId, seq) => {
+    if (line.operator !== "CTB" || !line.route || seq <= 0) return null;
+    const key = `CTB:${line.route}:${line.direction}`;
+    const patterns = byLine.get(key);
+    if (!patterns) return null;
+    const fits = patterns.filter((entry) => (entry.stops?.indexOf(stopId) ?? -1) + 1 === seq);
+    // No pattern has this kerb at that position (the sequence came from somewhere else), or two
+    // patterns do and the position cannot tell them apart.
+    if (fits.length !== 1) return null;
+    const entry = fits[0]!;
+    if (entry.variant === undefined) return null;
+    return { entry, siblings: siblingsOf.get(key) ?? [entry] };
   };
 }
 

@@ -506,3 +506,55 @@ test("a mark no departure carries is still printable", () => {
   // The departure carries the line's own mark, so the panel has nothing left to say about it.
   assert.deepEqual(unclaimedMarks(named), []);
 });
+
+/* --------------------------------------- a variant bus at a kerb it shares with the ordinary -- */
+
+test("a Citybus variant is marked on its own departure, at a kerb it shares with the ordinary", () => {
+  /*
+   * The kerb cannot answer here: two patterns of 969 call at Tin Shui Wai Park, so the stop
+   * screen used to print their times as one unmarked row and a rider could not tell the night
+   * service from the ordinary bus. The feed's `seq` does answer — the ordinary 969 has that kerb
+   * at position 8 and the night service at 16 — so the mark belongs to the bus whose sequence
+   * says so, and to no other bus in the row.
+   */
+  const night: StopAlternate = {
+    entry: {
+      operator: "CTB",
+      code: "969",
+      direction: "O",
+      variant: 2,
+      origin: names("Tin Yan Estate"),
+      destination: names("Causeway Bay (Moreton Terrace)"),
+      stops: ["a", "b", "c"],
+    },
+    siblings: [],
+  };
+  const ctb = (seq: number): Arrival =>
+    ({
+      ...arrival(
+        { kind: "ctb", operator: "CTB", route: "969", direction: "O" },
+        { at: "2026-11-06T19:11:00+08:00" },
+      ),
+      seq,
+    }) as Arrival;
+  const patternAt = (_line: unknown, _stopId: string, seq: number): StopAlternate | null =>
+    seq === 3 ? night : null;
+  const marks = lineMarks(
+    {
+      service: { kind: "ctb", operator: "CTB", route: "969", direction: "O" },
+      stop: { stopId: "shared" },
+      description: null,
+      arrivals: [ctb(1), ctb(3)],
+    },
+    { patternAt },
+  );
+
+  // The ordinary bus's position identifies no variant: no mark, exactly as before.
+  assert.deepEqual(marksAt(marks, 0), []);
+  // The night bus carries its pattern's words, and only its own row does.
+  assert.deepEqual(reasons(marksAt(marks, 1)), ["pattern"]);
+  assert.equal(marksAt(marks, 1)[0]?.special, true);
+  assert.match(marksAt(marks, 1)[0]!.text, /Alternate/);
+  // Nothing is left over for the row: the marks are on the buses.
+  assert.deepEqual(unclaimedMarks(marks), []);
+});
