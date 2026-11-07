@@ -230,6 +230,36 @@ describe("the switches of a joint number", () => {
     );
   });
 
+  it("lists the standard journey first, whatever order the feeds published", () => {
+    /*
+     * R8's shape again, seen from the pill row: the ledger orders the axis by operator and code,
+     * so LWB's service type 1 — the direct run, which is no company's ordinary journey here —
+     * comes out first and "Standard" lands in the middle. A list whose first pill is an
+     * alternative reads as if the alternative were the norm.
+     */
+    const r8rows = [
+      kmb("O", 1, "Stop A", "Stop E"),
+      kmb("O", 2, "Stop A", "Stop E"),
+      ctb("O", undefined, "Stop A", "Stop E"),
+    ];
+    const r8journeys: JointJourney[] = [
+      journey("KMB", "O", "ADE", { serviceType: 1 }),
+      journey("KMB", "O", "ABCDE", { serviceType: 2 }),
+      journey("CTB", "O", "ABCDE"),
+    ];
+    for (const entry of r8rows) {
+      const choices = jointLineChoices({
+        entry,
+        rows: jointRowsOf(r8rows, entry),
+        journeys: r8journeys,
+        stopAt,
+        lang: "en",
+      })!;
+      expect(choices.journeys[0]!.label).toBe("Standard");
+      expect(choices.journeys.filter((journey) => journey.label === "Standard")).toHaveLength(1);
+    }
+  });
+
   it("still names a standard on a direction nothing is published plainly for", () => {
     // 102P and 118 have a spur only a KMB short-working runs. There is no ordinary journey
     // there to name, and a page that answered "no standard" would paint its only bus violet.
