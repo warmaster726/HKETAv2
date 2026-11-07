@@ -367,7 +367,19 @@ function choiceFor(
   const numbered = realisation.find((real) => !isPlain(real) && real.variant === undefined);
   const patterned = realisation.find((real) => real.variant !== undefined);
   const named = rowFor(rowOfKey, (numbered ?? patterned)?.key ?? "");
-  const peers = siblings.length > 0 ? siblings : [row];
+  /*
+   * The number a pill carries counts the specials a rider can see in this switch, so the list
+   * reads 1, 2, 3 with nothing missing. The line's standard is one of them by code on R8 —
+   * LWB's service type 2 is the journey both companies run, so it is the "Standard" pill and
+   * must not use up a number the other pills then have to skip.
+   */
+  const standardRows = new Set<RouteEntry>();
+  for (const real of standard?.realisations ?? []) {
+    const standardRow = rowFor(rowOfKey, real.key);
+    if (standardRow) standardRows.add(standardRow);
+  }
+  const numberedPeers = siblings.filter((sibling) => !standardRows.has(sibling));
+  const peers = numberedPeers.length > 0 ? numberedPeers : siblings.length > 0 ? siblings : [row];
   // A journey every company publishes plainly is still an alternative when another entry is the
   // line's standard — by its routeing, not by a number — so it is an alternate route and not a
   // second "Standard".

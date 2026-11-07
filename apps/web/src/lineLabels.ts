@@ -241,14 +241,16 @@ function serviceMark(
   lang: Lang,
 ): LineMark | null {
   if (service.kind === "kmb") {
-    const type = service.serviceType ?? 1;
-    if (type === 1) return null;
+    if ((service.serviceType ?? 1) === 1) return null;
+    /*
+     * A KMB bus at a kerb is marked with the attribute alone, never its place in the series.
+     * The number exists to tell two pills apart in a picker, where nothing else does; here the
+     * pill rides on a bus whose own row already says where it goes and when, and KMB's
+     * `service_type` — the only numbering it publishes — is a code with gaps.
+     */
     return {
       reason: "service",
-      text:
-        type === 2
-          ? translate(lang, "route.variant.special")
-          : translate(lang, "route.variant.specialN", { n: type }),
+      text: translate(lang, "route.variant.special"),
       special: true,
     };
   }

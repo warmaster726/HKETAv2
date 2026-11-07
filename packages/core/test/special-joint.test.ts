@@ -405,10 +405,20 @@ describe("route variants", () => {
     assert.equal(isSpecialVariant(entry("5C", "O")), false);
     assert.equal(isSpecialVariant(entry("5C", "O", 2)), true);
     assert.equal(variantLabel(entry("5C", "O", 1)), "Standard");
-    // Same terminus as the ordinary service, so the only honest word is "special trip" —
-    // and two of them keep their numbers so the pills never read the same.
+    // KMB publishes no name for a service type, so the fallback is a number — and it counts the
+    // number's special journeys rather than echoing KMB's code. 110 is filed under service
+    // types 1, 2, 5 and 6, which is not a series anybody can follow; the pills read 1, 2, 3.
     assert.equal(variantLabel(entry("5C", "O", 2)), "Special trip");
-    assert.equal(variantLabel(entry("5C", "O", 3)), "Special trip 3");
+    const ordinary = entry("110", "O", 1);
+    const first = entry("110", "O", 2);
+    const second = entry("110", "O", 5);
+    const third = entry("110", "O", 6);
+    const siblings = [ordinary, first, second, third];
+    assert.equal(variantLabel(first, siblings), "Special trip 1");
+    assert.equal(variantLabel(second, siblings), "Special trip 2");
+    assert.equal(variantLabel(third, siblings), "Special trip 3");
+    // Nothing to count when the number runs one special journey.
+    assert.equal(variantLabel(entry("5C", "O", 2), [entry("5C", "O", 1), entry("5C", "O", 2)]), "Special trip");
   });
 
   it("lists every variant of the same line, ordinary service first", () => {
