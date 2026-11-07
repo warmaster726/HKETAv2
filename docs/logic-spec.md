@@ -323,12 +323,23 @@ Two cases the feeds force:
 A closed row prints the marks of the bus it is counting down to. When nothing is predicted there is
 no bus to speak for, and then it prints the line's own.
 
-**What is deliberately not marked.** A kerb the ordinary service also calls at is not evidence:
-Citybus's ETA `seq` numbers the *ordinary* pattern's stop list (the only sequences such a kerb ever
-reports are its two positions in that list), so it cannot pick a variant bus out of a shared kerb.
-A violet pill that might be the all-day service is worse than none, which is the same rule KMB's
-side settled for remarks. The consequence is accepted: 351 of the 5,446 kerb instances on Citybus
-alternates are a pattern's own.
+**A kerb is not the only evidence.** For a long time this section ended by accepting a hole: at a
+kerb the ordinary service also calls at, two Citybus patterns stand side by side, `alternateIndex`
+can name neither, and their times were printed as one unmarked row — an ordinary 969 and its night
+service at Tin Shui Wai Park, five buses, none of them saying which was which. The kerb was not the
+only thing the feed says. Every Citybus prediction carries `seq`, the position of this kerb in the
+call order of *the pattern that bus is running*, and the catalogue carries each pattern's call
+order. At that kerb the ordinary 969 reports 8 and the night service reports 16, because the night
+service calls at seven more kerbs before it gets there. So a departure is placed on the pattern
+whose list has this kerb at that position (`variants.patternSeqIndex`), and it is that pattern's
+mark it carries — 19:11 and 19:32 sparkle, 18:54 does not.
+
+**What is still deliberately not marked.** A position that fits more than one pattern. Two
+alternates that share a prefix have the same position at every kerb they share, and there the
+answer stays "unknown" rather than becoming a guess: a violet pill that might be the all-day
+service is worse than none, which is the rule both companies' sides settled for remarks. The plain
+row is never returned either — the ordinary service is not an alternative to itself — and where no
+pattern fits the position at all (a sequence from somewhere else entirely) nothing is claimed.
 
 ### 5.3 The rules, in the order they apply
 

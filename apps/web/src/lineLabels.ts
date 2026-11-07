@@ -28,9 +28,10 @@ import { translate, type Lang } from "./i18n.js";
  *
  * Two things are deliberately true of every mark:
  *
- *   it names its attribute. A bare violet pill leaves the rider guessing whether the bus, the
- *   route or the timetable is the exception; the pill prints 「走線」/"Pattern" first and the
- *   operator's words second, so the answer is in the label.
+ *   it says what is different, in the operator's words. A bare violet dot leaves the rider
+ *   guessing whether the bus, the route or the timetable is the exception, and a word naming
+ *   which of the three feeds reported it ("Service", "Pattern", "Note") answered a question
+ *   nobody asked; the pill prints the operator's own words for the difference and nothing else.
  *
  *   it rides on a departure. The label belongs to the bus it describes, not to the row: a stop
  *   is a list of times, and a heading above them says the wrong thing about the ordinary bus
@@ -47,7 +48,7 @@ import { translate, type Lang } from "./i18n.js";
  * vocabulary for the same question. All five are gone.
  */
 
-/** Which attribute makes this departure different. The word the pill prints first. */
+/** Which of the three questions a mark answers. Carried, deduped against, never printed. */
 export type MarkReason = "service" | "pattern" | "departure";
 
 export interface LineMark {
@@ -69,6 +70,8 @@ export interface LineMark {
 /** Everything a mark can be built from, for a line or for a saved pin. */
 export interface MarkableLine {
   service: ServiceRef;
+  /** The pole the line was published at: half of what identifies a Citybus pattern here. */
+  stop: { stopId: string };
   /** The operator's own name for the run (a minibus variant), when the catalogue has one. */
   description: LocalizedNames | null;
   arrivals: readonly Arrival[];
@@ -77,6 +80,17 @@ export interface MarkableLine {
 export interface MarkSources {
   /** The Citybus pattern this kerb belongs to, when the catalogue can name it. */
   alternate?: StopAlternate | null;
+  /**
+   * The Citybus pattern a single departure belongs to, read from its own `seq`
+   * (`patternSeqIndex` in core). The kerb cannot answer at a stop two patterns share — an
+   * ordinary 969 and its night variant standing at one kerb produced one row of unmarked times —
+   * but the feed puts each bus at its own position in its own pattern's call order, which does.
+   */
+  patternAt?: (
+    line: { operator?: string; route?: string; routeCode?: string | null; direction?: string },
+    stopId: string,
+    seq: number,
+  ) => StopAlternate | null;
   lang?: Lang;
 }
 
@@ -111,10 +125,24 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
   const naming = sources.alternate ? [patternMarkOf(sources.alternate, lang)] : [];
   const own = serviceMark(line.service, line.description, lang);
 
+  const lineRef = {
+    operator: line.service.operator,
+    route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
+    direction: "direction" in line.service ? line.service.direction : undefined,
+  };
   const departures = line.arrivals.map((arrival) => {
     const marks = [...naming];
     const service = serviceMark(arrival.service, arrival.routeDescription ?? line.description, lang);
     if (service) marks.push(service);
+    /*
+     * This bus's own pattern, where its sequence places it on exactly one. It joins `naming`
+     * when the kerb already said the same thing (the dedupe drops the second copy), and it is
+     * the only thing that marks a variant at a kerb the variant shares with the ordinary service.
+     */
+    if (sources.patternAt && arrival.seq != null) {
+      const pattern = sources.patternAt(lineRef, line.stop.stopId, arrival.seq);
+      if (pattern) marks.push(patternMarkOf(pattern, lang));
+    }
     const note = departureMark(arrival, lang);
     if (note) marks.push(note);
     return unique(marks);
