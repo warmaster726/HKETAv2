@@ -70,6 +70,7 @@ export {
   isCurrentEntry,
   dropShadowVariants,
   alternateIndex,
+  patternSeqIndex,
   patternKey,
   uniqueStopsOf,
   entryKey,

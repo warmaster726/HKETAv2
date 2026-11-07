@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
+  patternSeqIndex,
   clusterNearbyStops,
   directionChoices,
   jointOperatorsOf,
@@ -190,6 +191,8 @@ export default function App() {
    * nothing here: its service type is already on the saved service.
    */
   const alternateAt = useMemo(() => alternateIndex(routeCatalogue), [routeCatalogue]);
+  /** The same question for one bus, from the sequence the feed gave that bus. */
+  const patternAt = useMemo(() => patternSeqIndex(routeCatalogue), [routeCatalogue]);
 
   const pinRows: PinRow[] = pins.map((pin, i) => {
     const lines = pinQueries[i]?.data ?? [];
@@ -208,11 +211,13 @@ export default function App() {
       marks: lineMarks(
         {
           service: pin.service,
+          stop: { stopId: pin.stop.stopId },
           description: line?.description ?? null,
           arrivals: line?.arrivals ?? [],
         },
         {
           alternate: alternateAt(pinLine, pin.stop.stopId),
+          patternAt,
           lang,
         },
       ),

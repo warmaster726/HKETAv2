@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   alternateIndex,
+  patternSeqIndex,
   cycleOperator,
   serviceBoardingFare,
   type Arrival,
@@ -102,6 +103,13 @@ export function StopDetailView({
    * because "not loaded" and "this kerb says nothing" must not look the same on screen.
    */
   const alternateAt = useMemo(() => alternateIndex(routes), [routes]);
+  /*
+   * The same question for a single bus, where the kerb is shared and cannot answer: the feed's
+   * own sequence puts each departure on the pattern whose call order has this kerb at that
+   * position (`patternSeqIndex`). Without it an ordinary 969 and its night variant, standing at
+   * one kerb, made one row of times with the night service unmarked.
+   */
+  const patternAt = useMemo(() => patternSeqIndex(routes), [routes]);
   const alternateOf = useCallback(
     (line: LineGroup): StopAlternate | null =>
       alternateAt(
@@ -196,6 +204,7 @@ export function StopDetailView({
                 onToggle={() => toggle(line.key)}
                 pinned={hasPin(pinIdFor(line))}
                 alternate={alternateOf(line)}
+                patternAt={patternAt}
                 onPin={() => onTogglePin(line)}
                 onTraceDeparture={onTraceDeparture}
               />
@@ -216,6 +225,7 @@ function LineRow({
   onToggle,
   pinned,
   alternate,
+  patternAt,
   onPin,
   onTraceDeparture,
 }: {
@@ -226,6 +236,12 @@ function LineRow({
   pinned: boolean;
   /** Set when this kerb is called at by one Citybus pattern only. */
   alternate: StopAlternate | null;
+  /** Which pattern one departure is, from the sequence the feed published for it. */
+  patternAt: (
+    line: { operator?: string; route?: string; routeCode?: string | null; direction?: string },
+    stopId: string,
+    seq: number,
+  ) => StopAlternate | null;
   onPin: () => void;
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
@@ -238,7 +254,24 @@ function LineRow({
   const first = collapsed[0] ?? null;
   // Which *departures* are special — one bus at a time, for the marks on their own rows. The
   // row's verdict below is a different question and is asked in `feedHighlights`.
-  const specials = new Set(specialDepartures(arrivals));
+  /*
+   * Which of these times is not the ordinary service — the diamonds in the closed row. Two
+   * sources: the operator's own service type or remark (`specialDepartures`), and the pattern a
+   * bus's sequence places it on, which is the only way a Citybus variant is tellable when the
+   * kerb is shared with the ordinary service.
+   */
+  const lineRef = {
+    operator: line.service.operator,
+    route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
+    direction: "direction" in line.service ? line.service.direction : undefined,
+  };
+  const specials = new Set([
+    ...specialDepartures(arrivals),
+    ...arrivals.filter(
+      (arrival) =>
+        arrival.seq != null && patternAt(lineRef, line.stop.stopId, arrival.seq) !== null,
+    ),
+  ]);
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
@@ -253,7 +286,7 @@ function LineRow({
    * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
    * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  const marks = lineMarks(line, { alternate, lang });
+  const marks = lineMarks(line, { alternate, patternAt, lang });
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: Arrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
