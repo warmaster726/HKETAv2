@@ -20,6 +20,7 @@ import {
   isCurrentEntry,
   isSpecialVariant,
   patternKey,
+  patternSeqIndex,
   routeVariants,
   uniqueStopsOf,
   variantLabel,
@@ -144,6 +145,71 @@ test("a Citybus alternate is marked special the way a KMB special trip is", { sk
     fifteen.map((row) => variantLabel(entry(row), siblings)),
     fifteen.map((row) => `Alternate ${row.v}`),
   );
+});
+
+test("a departure is placed on its pattern by the feed's own sequence", { skip }, () => {
+  /*
+   * The kerb answers for the line, not for the bus. At a stop the ordinary 969 and the night
+   * service both call at, `alternateIndex` says nothing — and it should not, because either
+   * pattern can be the next bus. What the feed does say, on every prediction, is `seq`: where
+   * this kerb sits in the call order of the pattern that bus is running. The ordinary 969 has
+   * Tin Shui Wai Park at position 8 and the night service at 16, so a 16 is a night bus and an
+   * 8 is not.
+   *
+   * Only a position that fits one pattern is evidence. Patterns that share a prefix fit the
+   * same position at every kerb they share, and there the answer stays "unknown" rather than
+   * becoming a guess.
+   */
+  const routes = all.map(entry);
+  const at = patternSeqIndex(routes);
+  const line = { operator: "CTB", route: "969", direction: "O" as const };
+
+  const plain = routes.find((r) => r.code === "969" && r.direction === "O" && r.variant === undefined)!;
+  const night = routes.find((r) => r.code === "969" && r.direction === "O" && r.variant === 2)!;
+  const shared = (night.stops ?? []).find((stop) => (plain.stops ?? []).includes(stop))!;
+  const nightAt = (night.stops ?? []).indexOf(shared) + 1;
+  const plainAt = (plain.stops ?? []).indexOf(shared) + 1;
+  assert.notEqual(nightAt, plainAt, "the two patterns call at this kerb at the same position");
+
+  assert.equal(at(line, shared, nightAt)?.entry.variant, 2, "a night bus was not placed on its pattern");
+  assert.equal(at(line, shared, plainAt), null, "the ordinary service is an alternative to itself");
+
+  // A kerb only the night service calls at: its position there is the night pattern's, and the
+  // ordinary row has no position to claim it with.
+  const own = (night.onlyStops ?? [])[0];
+  if (own) {
+    const ownAt = (night.stops ?? []).indexOf(own) + 1;
+    assert.equal(at(line, own, ownAt)?.entry.variant, 2, "the night service's own kerb says nothing");
+  }
+
+  // No pattern of the number has this kerb at that position — the sequence came from somewhere
+  // else, and nothing is claimed.
+  assert.equal(at(line, shared, 999), null);
+
+  // Two patterns that fit the same position at the same kerb: silence, not a coin toss.
+  const pair = routes.filter((r) => r.variant !== undefined && (r.stops?.length ?? 0) > 0);
+  let ambiguous = 0;
+  for (const a of pair) {
+    const lineOfA = { operator: "CTB", route: a.code, direction: a.direction };
+    for (const stopId of a.stops ?? []) {
+      const seq = (a.stops ?? []).indexOf(stopId) + 1;
+      const fits = pair.filter(
+        (r) =>
+          r.code === a.code &&
+          r.direction === a.direction &&
+          (r.stops?.indexOf(stopId) ?? -1) + 1 === seq,
+      );
+      if (fits.length < 2) continue;
+      ambiguous += 1;
+      assert.equal(
+        at(lineOfA, stopId, seq),
+        null,
+        `${a.code} ${a.direction} ${stopId}: a shared position named a pattern`,
+      );
+    }
+  }
+  // The rule is worth having only if it is exercised: the catalogue does contain shared positions.
+  assert.ok(ambiguous > 0, "no shared position found to test the silence against");
 });
 
 /**
