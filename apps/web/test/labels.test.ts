@@ -89,10 +89,19 @@ test("a KMB service type is a service mark, in the app's plain wording", () => {
   assert.equal(marksAt(marks, 0)[0]?.special, true);
 });
 
-test("a third service type keeps its number, because two pills would read alike", () => {
+test("a bus at a kerb is marked as a special trip, not as KMB's code for one", () => {
+  /*
+   * The pill used to read "Special trip 3" — KMB's `service_type`, printed on a bus. It is a
+   * code with gaps (110 is filed under 1, 2, 5 and 6) and means nothing to a rider, and at a
+   * kerb there is nothing for a number to tell apart anyway: the mark rides on a bus whose own
+   * row already says where it goes and when. The series numbering belongs to the picker, where
+   * several pills sit together with nothing else to separate them.
+   */
   const third = arrival(kmbService(3), { at: "2026-11-06T09:00:00+08:00" });
-  const marks = lineMarks({ service: kmbService(3), description: null, arrivals: [third] });
-  assert.equal(marksAt(marks, 0)[0]?.text, "Special trip 3");
+  const marks = lineMarks(
+    { service: kmbService(3), stop: { stopId: "x" }, description: null, arrivals: [third] },
+  );
+  assert.equal(marksAt(marks, 0)[0]?.text, "Special trip");
 });
 
 test("the ordinary KMB service earns nothing at all", () => {
