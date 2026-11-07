@@ -29,6 +29,7 @@
     "push": "bash scripts/push.sh",
     "deploy": "npm run build && wrangler deploy",
     "audit:variants": "tsx scripts/audit-variants.mts --stops",
+    "audit:joint": "tsx scripts/joint-audit.mts",
     "audit:ctb-patterns": "node scripts/audit-ctb-patterns.mjs",
     "audit:routes": "node scripts/audit-routes-listing.mjs",
     "audit:ctb-standard": "node scripts/audit-ctb-standard.mjs",

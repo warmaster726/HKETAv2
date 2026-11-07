@@ -208,3 +208,25 @@ export {
 } from "./relay.js";
 
 export { countryName, regionDecision, REGION_ALLOWLIST, type RegionDecision } from "./region.js";
+
+export {
+  axesOf,
+  axisOf,
+  agreementBetween,
+  agreementCounts,
+  companiesOf,
+  entriesOf,
+  entryOf,
+  jointLedger,
+  realisationKey,
+  type Agreement,
+  type JointAxis,
+  type JointEntry,
+  type JointJourney,
+  type JointLedger,
+  type JointLedgerOptions,
+  type JointPlace,
+  type JointRealisation,
+  type StopLookup,
+  type StopPosition,
+} from "./jointLedger.js";
