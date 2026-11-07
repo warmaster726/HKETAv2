@@ -53,20 +53,6 @@ export function patternNote(pattern: RoutePattern | undefined, lang: Lang = "en"
   return (wanted ?? "").trim();
 }
 
-/**
- * What to call this variant, in words a rider can act on.
- *
- * "Special" and "Special 3" told nobody anything, and on a phone they were the only content
- * of a violet pill. "Special trip" is the plain wording. The destination is *not* repeated
- * in the label: a variant's row already ends at the variant's own terminus ("Kai Tak Cruise
- * Terminal"), so a tag reading "To Kai Tak Cruise Terminal" beside it is noise.
- *
- * Where the operator publishes two variants that end at the same place, both keep their
- * `service_type` number so a picker never offers two identical pills.
- *
- * `siblings` is every entry of the same operator, number and direction, which is what makes
- * that collision check possible.
- */
 /** A variant's identity, before it is put into words. */
 export type VariantKind =
   | { kind: "standard" }
@@ -84,41 +70,44 @@ export function variantKind(
   entry: RouteEntry,
   siblings: readonly RouteEntry[] = [],
 ): VariantKind {
+  const ofNumber = (row: RouteEntry): boolean =>
+    row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction;
+
   if (entry.variant !== undefined) {
-    const alternates = siblings.filter(
-      (r) =>
-        r.operator === entry.operator &&
-        r.code === entry.code &&
-        r.direction === entry.direction &&
-        r.variant !== undefined,
-    );
-    return alternates.length > 1
-      ? { kind: "alternate", n: entry.variant }
-      : { kind: "alternate" };
+    const alternates = siblings.filter((row) => ofNumber(row) && row.variant !== undefined);
+    const n = ordinalAmong(entry, alternates, (row) => row.variant ?? 0);
+    return n === undefined ? { kind: "alternate" } : { kind: "alternate", n };
   }
 
-  const type = entry.serviceType ?? 1;
-  if (type === 1) return { kind: "standard" };
+  if ((entry.serviceType ?? 1) === 1) return { kind: "standard" };
 
-  const dest = entry.destination?.en ?? "";
-  const sameLine = siblings.filter(
-    (r) =>
-      r.operator === entry.operator &&
-      r.code === entry.code &&
-      r.direction === entry.direction &&
-      (r.serviceType ?? 1) !== 1,
-  );
+  const specials = siblings.filter((row) => ofNumber(row) && (row.serviceType ?? 1) !== 1);
+  const n = ordinalAmong(entry, specials, (row) => row.serviceType ?? 1);
+  return n === undefined ? { kind: "special" } : { kind: "special", n };
+}
 
-  const clash =
-    sameLine.length === 0
-      ? // No siblings to compare with: keep the number past the second service type, which
-        // is the only case where two pills could otherwise read the same.
-        type > 2
-      : sameLine.some(
-          (r) => (r.serviceType ?? 1) !== type && (r.destination?.en ?? "") === dest,
-        );
-
-  return clash ? { kind: "special", n: type } : { kind: "special" };
+/**
+ * This journey's place among its number's exceptions, or `undefined` when there is nothing to
+ * number.
+ *
+ * The number is *not* the operator's code, which is what it used to be: KMB files 110 under
+ * service types 1, 2, 5 and 6, so the pills read "Special trip 2", "Special trip 5" and
+ * "Special trip 6" — three journeys a rider could not count, numbered by a table only the
+ * operator has. Nor is it a name: KMB's open data publishes no word for a service type, only
+ * the number and that journey's own origin and destination, so there is nothing to quote. What
+ * is left is the count itself: the k-th special journey of this number, in the operator's own
+ * order, so the series reads 1, 2, 3 with no gaps. One special journey needs no number at all —
+ * "Special trip" already says everything there is to say about it.
+ */
+function ordinalAmong(
+  entry: RouteEntry,
+  peers: readonly RouteEntry[],
+  code: (row: RouteEntry) => number,
+): number | undefined {
+  if (peers.length < 2) return undefined;
+  const ordered = [...peers].sort((a, b) => code(a) - code(b));
+  const index = ordered.findIndex((peer) => entryKey(peer) === entryKey(entry));
+  return index < 0 ? undefined : index + 1;
 }
 
 /**
@@ -129,11 +118,14 @@ export function variantKind(
  * in the label: a variant's row already ends at the variant's own terminus ("Kai Tak Cruise
  * Terminal"), so a tag reading "To Kai Tak Cruise Terminal" beside it is noise.
  *
- * Where the operator publishes two variants that end at the same place, both keep their
- * `service_type` number so a picker never offers two identical pills.
+ * Where a number runs more than one special journey, each carries its place in that series —
+ * "Special trip 1", "Special trip 2" — so a picker never offers two identical pills. The number
+ * counts the journeys the app shows, in the operator's order (`ordinalAmong`); it is not KMB's
+ * `service_type`, which is a code with gaps and no meaning to a rider, and it is not a name,
+ * because KMB's open data publishes none.
  *
  * `siblings` is every entry of the same operator, number and direction, which is what makes
- * that collision check possible.
+ * that numbering possible.
  */
 export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] = []): string {
   // Citybus publishes no service types; what it does publish is a second stop list for a
