@@ -26,7 +26,7 @@ export const LANGUAGES: ReadonlyArray<{ id: Lang; label: string; title: string }
 /** Every key, with its English and Traditional Chinese text. Exported so a test can walk it. */
 export const MESSAGES = {
   /* ------------------------------------------------------------------ shell -- */
-  "app.title": { en: "HK Bus ETA", tc: "香港巴士 ETA" },
+  "app.title": { en: "HKETA", tc: "HKETA" },
   "app.subtitle": {
     en: "Real-time arrivals at nearby stops",
     tc: "附近車站的實時到站時間",
