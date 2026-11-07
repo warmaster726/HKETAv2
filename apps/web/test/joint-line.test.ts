@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LocalizedNames, RouteEntry, StopInfo } from "@hkbus/core";
 
 import { jointLineChoices, jointRowsOf } from "../src/data/jointLine.js";
+import { journeyMark } from "../src/lineLabels.js";
 import type { JointJourney } from "@hkbus/core";
 
 /**
@@ -257,6 +258,45 @@ describe("the switches of a joint number", () => {
       })!;
       expect(choices.journeys[0]!.label).toBe("Standard");
       expect(choices.journeys.filter((journey) => journey.label === "Standard")).toHaveLength(1);
+    }
+  });
+
+  it("gives the plate the same answer as the pill on every page of the number", () => {
+    /*
+     * R8 once more, from the heading this time. The plate used to read the opened row's own code
+     * while the switch read the ledger, so on the axis whose standard is the journey both
+     * companies run, LWB's direct run was violet as a pill and bare as a plate — one page
+     * carrying two verdicts about one bus, and a sibling page carrying one it did not carry.
+     * Whatever row is open, the plate now wears the mark of the pill that is pressed, and a
+     * standard journey wears none.
+     */
+    const r8rows = [
+      kmb("O", 1, "Stop A", "Stop E"),
+      kmb("O", 2, "Stop A", "Stop E"),
+      ctb("O", undefined, "Stop A", "Stop E"),
+    ];
+    const r8journeys: JointJourney[] = [
+      journey("KMB", "O", "ADE", { serviceType: 1 }),
+      journey("KMB", "O", "ABCDE", { serviceType: 2 }),
+      journey("CTB", "O", "ABCDE"),
+    ];
+    for (const entry of r8rows) {
+      const choices = jointLineChoices({
+        entry,
+        rows: jointRowsOf(r8rows, entry),
+        journeys: r8journeys,
+        stopAt,
+        lang: "en",
+      })!;
+      for (const pill of choices.journeys) {
+        const plate = journeyMark(pill, pill.row, "en");
+        expect(plate.length === 0).toBe(!pill.special);
+      }
+      // The direct run: plain as a code, an alternative as a journey — and marked like one.
+      const direct = choices.journeys.find((pill) => pill.row.serviceType === 1)!;
+      expect(journeyMark(direct, direct.row, "en").map((mark) => mark.text)).toEqual([
+        direct.label,
+      ]);
     }
   });
 
