@@ -321,12 +321,21 @@ export default function App() {
   const trimmedQuery = query.trim();
   const searching = trimmedQuery.length > 0;
 
+  /*
+   * Two candidate pools, both of them deeper than the panel is tall.
+   *
+   * The panel cuts the lists itself (`codeMatchList` keeps room for the numbers around the one
+   * typed; the stop groups are cut after they are split), so the pools are sized for what the
+   * rules might still need rather than for the number of rows a phone shows at once: asking the
+   * catalogue for exactly twelve route rows let a number with four journeys leave its neighbours
+   * just outside the cut, where no later rule could recover them.
+   */
   const routeHits = useMemo(
-    () => (searching ? searchRoutes(routeCatalogue, trimmedQuery, 12) : []),
+    () => (searching ? searchRoutes(routeCatalogue, trimmedQuery, 24) : []),
     [searching, routeCatalogue, trimmedQuery],
   );
   const stopHits = useMemo(
-    () => (searching && index ? searchStops(index.stops, trimmedQuery, position, 8) : []),
+    () => (searching && index ? searchStops(index.stops, trimmedQuery, position, 12) : []),
     [searching, index, trimmedQuery, position],
   );
 
