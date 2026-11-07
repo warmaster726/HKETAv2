@@ -141,6 +141,79 @@ test("a joint line is one row; a minibus sharing the number is not part of it", 
   assert.equal(grouped[0]!.length, 2);
 });
 
+test("the two companies' letters are not compared: the measured bound is", () => {
+  /*
+   * 101 is one of the 40 numbers the companies letter the other way round — KMB's outbound is
+   * Citybus's inbound — and comparing the letters filed one line as two rows at every kerb the
+   * two companies share. The correspondence is measured from the stop lists (the app supplies it
+   * from the generated table), so the stop screen asks that instead of reading a letter.
+   */
+  const measured = {
+    has: (code: string) => code === "101",
+    bound: (code: string, _operator: string, direction: "O" | "I") =>
+      code === "101" ? (direction === "O" ? "I" : "O") : null,
+  };
+  const kmbOut = { service: kmb({ route: "101", direction: "O" }) };
+  const ctbIn = { service: ctb({ route: "101", direction: "I" }) };
+  assert.equal(pairsJointly(kmbOut, ctbIn, measured), true, "KMB's outbound is Citybus's inbound");
+  assert.equal(pairsJointly(ctbIn, kmbOut, measured), true, "asked from either side");
+  assert.equal(
+    pairsJointly(kmbOut, { service: ctb({ route: "101", direction: "O" }) }, measured),
+    false,
+    "the other Citybus direction is the other line",
+  );
+
+  // No measurement, no guessing: the letters are all there is, and they disagree.
+  assert.equal(pairsJointly(kmbOut, ctbIn, new Set(["101"])), false);
+});
+
+test("a number one company runs as a loop is not folded into both of the other's directions", () => {
+  /*
+   * 110 is the many-to-one case: KMB publishes one circular journey, Citybus publishes two
+   * directions, so the measurement answers "outbound" for both of them. A rule that asked only
+   * one side would take Citybus's two rows — one bus going each way — and put them on one row at
+   * the kerb. Both sides have to agree before the letters are overruled.
+   */
+  const measured = {
+    has: (code: string) => code === "110",
+    bound: (_code: string, operator: string, _direction: "O" | "I") => (operator === "KMB" ? "O" : "O"),
+  };
+  const kmbOut = { service: kmb({ route: "110", direction: "O" }) };
+  assert.equal(pairsJointly(kmbOut, { service: ctb({ route: "110", direction: "O" }) }, measured), true);
+  assert.equal(
+    pairsJointly(kmbOut, { service: ctb({ route: "110", direction: "I" }) }, measured),
+    false,
+    "the other direction is the other line, whoever's journey it is",
+  );
+});
+
+test("a joint line whose partner has no prediction is still one row", () => {
+  /*
+   * Citybus publishes no ETA for this kerb right now, so its 101 arrives as a `listed` line —
+   * a row with no arrivals. The builder used to append those rows *after* the joint grouping,
+   * so the same line appeared twice: once with KMB's times, once as an empty Citybus row.
+   */
+  const measured = {
+    has: (code: string) => code === "101",
+    bound: (_code: string, _operator: string, direction: "O" | "I") =>
+      direction === "O" ? "I" : "O",
+  };
+  const rows = buildLines({
+    departures: [departure(kmb({ route: "101", direction: "O" }), "2026-11-06T10:20:00+08:00")],
+    listed: [
+      {
+        service: ctb({ route: "101", direction: "I" }),
+        stop: { operator: "CTB", stopId: "001142" },
+        destination: names("Kennedy Town"),
+      },
+    ],
+    jointTable: measured,
+  });
+  assert.equal(rows.length, 1, "one line, not one per company");
+  assert.deepEqual(rows[0]?.operators, ["KMB", "CTB"]);
+  assert.equal(rows[0]?.arrivals.length, 1, "the partner's row carries no prediction, not a fake time");
+});
+
 /* ---------------------------------------------------------------- specials */
 
 test("status lines are not special departures; service and schedule notes are", () => {
