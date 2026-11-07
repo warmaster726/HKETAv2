@@ -16,7 +16,6 @@ import {
   pickName,
   translate,
   useLanguage,
-  useT,
   type Lang,
   type MessageKey,
   type Translate,
@@ -317,12 +316,11 @@ export function MarkPill({ mark, compact = false }: { mark: LineMark; compact?: 
  * The inside of a mark: the diamond, the attribute it names, and the operator's words.
  *
  * Exported because the line page's switch draws its special journeys as this same mark, inside
- * a pill instead of inside `MarkPill`'s own background. One definition, so "✦ Service · Special
- * trip" is one thing in the app and not two that drift: the colour and the pill's shape belong
- * to whoever is drawing, the marking belongs here.
+ * a pill instead of inside `MarkPill`'s own background. One definition, so "✦ Special trip 3"
+ * is one thing in the app and not two that drift: the colour and the pill's shape belong to
+ * whoever is drawing, the marking belongs here.
  */
 export function MarkContents({ mark, compact = false }: { mark: LineMark; compact?: boolean }) {
-  const t = useT();
   return (
     <>
       {mark.special && (
@@ -336,16 +334,10 @@ export function MarkContents({ mark, compact = false }: { mark: LineMark; compac
         </svg>
       )}
       <span className={compact ? "min-w-0 truncate" : "min-w-0 break-words"}>
-        {/* A pattern's own words already say what it is — "Alternate route", the operator's
-            name for the run — so the word in front of it said nothing twice. Service and
-            note marks keep theirs: "Special trip" alone leaves the rider guessing whether the
-            bus, the route or the timetable is the exception. */}
-        {mark.reason !== "pattern" && (
-          <>
-            <span className="font-medium opacity-70">{t(`mark.${mark.reason}` as const)}</span>
-            {" · "}
-          </>
-        )}
+        {/* A mark is a sparkle and the operator's own words — "Special trip 3", "Alternate
+            route", "Last bus", the name of the run. The word in front of them ("Service",
+            "Pattern", "Note") named which feed the words came from, which is the app's
+            business and not the rider's: what is different about the bus is what it says. */}
         {mark.text}
       </span>
     </>

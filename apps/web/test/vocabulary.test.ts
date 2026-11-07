@@ -116,31 +116,25 @@ test("every message key is one the app asks for", () => {
   assert.deepEqual(unused, [], "message keys nothing asks for");
 });
 
-test("every attribute a mark can name has words in both languages", () => {
+test("no mark prints the name of the feed its words came from", () => {
   /*
-   * A pill prints `t(\`mark.${reason}\`)` — the reason is a type, the key is built at runtime, so
-   * neither the compiler nor the "key exists" test can see the join. This is where a fourth
-   * `MarkReason` without a `mark.` string would be caught, in both languages at once.
-   *
-   * Every reason but one. A pattern's mark reads "Alternate route" or the operator's own name for
-   * the run, which is already the whole answer; the word "Pattern" in front of it said the same
-   * thing twice, so a pattern is named by its text and has no word of its own — and no message
-   * key, which the unused-keys test would otherwise flag.
+   * A pill is a sparkle and the operator's own words — "Special trip 3", "Alternate route",
+   * "Last bus". It used to print a word in front of them naming the attribute: "Service" for a
+   * KMB service type, "Pattern" for a Citybus variant, "Note" for a remark. That word said which
+   * feed the words came from, which is this app's bookkeeping and not the rider's business, and
+   * it was the only thing on the pill that changed when the same bus came from the other
+   * company. `MarkContents` prints `mark.text` alone, so no `mark.` string may come back — the
+   * unused-keys test above would flag one that did.
    */
-  const reasons: MarkReason[] = ["service", "departure"];
+  const reasons: MarkReason[] = ["service", "pattern", "departure"];
   for (const reason of reasons) {
-    const entry = MESSAGES[`mark.${reason}` as keyof typeof MESSAGES];
-    assert.ok(entry, `mark.${reason} is missing`);
-    assert.ok(entry.en.trim() && entry.tc.trim(), `mark.${reason} is not in both languages`);
+    assert.equal(
+      MESSAGES[`mark.${reason}` as keyof typeof MESSAGES],
+      undefined,
+      `a mark names itself; "mark.${reason}" would put a word in front of its own text`,
+    );
   }
-  const patterned: MarkReason = "pattern";
-  assert.equal(
-    MESSAGES[`mark.${patterned}` as keyof typeof MESSAGES],
-    undefined,
-    "a pattern mark names itself; a word in front of it would repeat it",
-  );
 });
-
 test("every minibus region the catalogue publishes has a name", () => {
   // Same join as the marks: `translate(lang, \`region.${service.region}\`)`, built at runtime.
   const regions: GmbRegion[] = ["HKI", "KLN", "NT"];

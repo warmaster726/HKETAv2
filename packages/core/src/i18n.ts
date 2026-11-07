@@ -329,8 +329,6 @@ export const MESSAGES = {
    * the *route* different today, or is the operator just telling them something about the
    * journey? Three attributes, three words, and the same three for every company.
    */
-  "mark.service": { en: "Service", tc: "班次" },
-  "mark.departure": { en: "Note", tc: "備註" },
 
   /*
    * A green minibus route belongs to one of the three regions the department publishes it

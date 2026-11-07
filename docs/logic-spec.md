@@ -216,10 +216,9 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    pill are read off the journey too, never off the row the company on screen publishes: a service
    type is a "Service", a pattern is an "Alternate route", and the same journey reads the same
    from either company's page.
-3b-3. **A pattern marks itself, without the word "Pattern".** "Alternate route" and the
-   operator's own name for a run already say what the mark is; the word in front of them said it a
-   second time. Service and note marks keep their word — "Special trip" alone leaves the rider
-   guessing whether the bus, the route or the timetable is the exception. (`ui.MarkContents`.)
+3b-3. **A mark says what is different, not which feed said so.** No mark prints the word for its
+   own kind: the operator's words are the whole pill — "✦ Special trip 3", "✦ Alternate route",
+   "✦ Last bus". See §5.1. (`ui.MarkContents`, `lineLabels.markKey`.)
 3c. **One line page, not one per company.** Opening a joint number gives one page: naming both
    companies, one direction switch, one stop list. The three sentences on it
    that speak for a *feed* — "lists no time beyond here", "publishes no stop list" — still name the
@@ -275,29 +274,37 @@ second answer beside it — `specialVerdict`, with four reasons of its own (`ser
 `pattern`, `kerb`, `departure`) — which the app no longer asked. Two vocabularies for one
 question is where the answers drift apart, so it is gone.
 
-### 5.1 A label names the attribute it is about
+### 5.1 A label says what is different, in the operator's own words
 
 A violet pill that says only *that* something is different leaves the rider guessing whether the
-bus, the route or the timetable is the exception. Every label therefore prints its attribute
-first: 「班次」/“Service”, 「走線」/“Pattern”, 「備註」/“Note”, then the operator's own words.
-(`lineLabels.lineMarks`, `ui.MarkPills`)
+bus, the route or the timetable is the exception, so a label always prints what the operator
+published about it — 「特別班次」/“Special trip 3”, 「經鶴咀班次」/“via Cape D'Aguilar”, “Last bus”.
+It does not print which of the three feeds the words came from. It used to: 「班次」/“Service” for a
+KMB service type, 「走線」/“Pattern” for a Citybus variant, 「備註」/“Note” for a remark. That word
+told the rider where the app had read the difference, which is the app's business, and it was the
+one thing on the pill that changed when the same bus was described by the other company — 110's
+special read “Service · Special trip” from KMB's page of the line and “Pattern · Alternate route”
+from Citybus's. A difference is a difference: the sparkle says one exists, the operator's words say
+what it is. (`lineLabels.lineMarks`, `ui.MarkContents`)
 
 | reason | what the operator published | example label |
 | --- | --- | --- |
-| `service` | KMB/LWB `service_type` other than 1; a minibus run the operator named | 班次 · 特別班次 / Service · Special trip |
-| `pattern` | Citybus's second, third… published stop list | 走線 · 經鶴咀班次 / Pattern · via Cape D'Aguilar |
-| `departure` | the remark on *this* trip | 備註 · 由交易廣場開出 / Note · Departs from Exchange Square |
+| `service` | KMB/LWB `service_type` other than 1; a minibus run the operator named | 特別班次 3 / Special trip 3 |
+| `pattern` | Citybus's second, third… published stop list | 經鶴咀班次 / via Cape D'Aguilar |
+| `departure` | the remark on *this* trip | 由交易廣場開出 / Departs from Exchange Square |
 
 Where the operator named nothing (every KMB service type), the plain wording is used —
 「特別班次」/“Special trip”, numbered only where two pills would otherwise read alike. No name
-is ever invented.
+is ever invented. The reason is still carried, because it is what tells the app which of these
+three questions a mark answers, but it is not printed: two marks that read alike are therefore one
+pill, and `lineLabels.markKey` — the sparkle and the text, not the reason — is what dedupes them.
 
 The line page's switch draws the same mark, not a second version of it: its special journeys are
 pills whose contents are `ui.MarkContents`, the element `MarkPill` itself uses, so 101's KMB
-short-workings read ✦ Service · Special trip and 110's Citybus alternate reads ✦ Pattern ·
-Alternate route — one appearance for two attributes that mean the same thing to a rider. Violet
-there is not a selection state: it says what the bus is, so it shows whether or not the pill is
-the one on screen, and being on screen is the tint behind it.
+short-workings read ✦ Special trip and 722's Citybus patterns read ✦ Alternate 1 — one
+appearance for three attributes that mean the same thing to a rider. Violet there is not a
+selection state: it says what the bus is, so it shows whether or not the pill is the one on
+screen, and being on screen is the tint behind it.
 
 ### 5.2 A label rides on the departure it describes
 
