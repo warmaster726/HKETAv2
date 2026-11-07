@@ -176,6 +176,76 @@ describe("the switches of a joint number", () => {
     expect(fromKmb.journeys.find((journey) => journey.label === "Standard")!.reason).toBeNull();
   });
 
+  it("names one standard for the line, even where the two companies disagree", () => {
+    /*
+     * R8's shape. LWB's service type 1 is a direct run — it skips the stops the other patterns
+     * call at — while the journey Citybus publishes plainly, and the one LWB numbers 2, is the
+     * longer way round. Reading each company's plainness separately named both of them
+     * "Standard": two standards on one line, and, worse, a pill marked as special whose label
+     * said "Standard".
+     *
+     * The line's standard is the journey both companies run plainly. A pattern one of them runs
+     * on its own is an alternative, which is what it is.
+     */
+    const r8rows = [
+      kmb("O", 1, "Stop A", "Stop E"),
+      kmb("O", 2, "Stop A", "Stop E"),
+      ctb("O", undefined, "Stop A", "Stop E"),
+    ];
+    const r8journeys: JointJourney[] = [
+      journey("KMB", "O", "ADE", { serviceType: 1 }),
+      journey("KMB", "O", "ABCDE", { serviceType: 2 }),
+      journey("CTB", "O", "ABCDE"),
+    ];
+    const buildR8 = (entry: RouteEntry) =>
+      jointLineChoices({
+        entry,
+        rows: jointRowsOf(r8rows, entry),
+        journeys: r8journeys,
+        stopAt,
+        lang: "en",
+      })!;
+
+    for (const entry of r8rows) {
+      const choices = buildR8(entry);
+      const standards = choices.journeys.filter((journey) => journey.label === "Standard");
+      expect(standards).toHaveLength(1);
+      expect(standards[0]!.special).toBe(false);
+      // LWB's direct run is listed as an alternative, and marked like one.
+      const direct = choices.journeys.find((journey) => journey.row.serviceType === 1)!;
+      expect(direct.label).toBe("Alternate route");
+      expect(direct.special).toBe(true);
+      expect(direct.reason).toBe("pattern");
+    }
+    // The standard pill opens the company's own row of that journey: KMB's service type 2 on
+    // KMB's page, Citybus's plain row on Citybus's — one journey, two company rows.
+    const standard = (entry: RouteEntry) =>
+      buildR8(entry).journeys.find((journey) => journey.label === "Standard")!;
+    expect(standard(r8rows[0]!).row).toMatchObject({ operator: "KMB", serviceType: 2 });
+    expect(standard(r8rows[2]!).row).toMatchObject({ operator: "CTB", variant: undefined });
+
+    // Whichever company's page is open, the words are the same.
+    expect(buildR8(r8rows[0]!).journeys.map((journey) => journey.label)).toEqual(
+      buildR8(r8rows[2]!).journeys.map((journey) => journey.label),
+    );
+  });
+
+  it("still names a standard on a direction nothing is published plainly for", () => {
+    // 102P and 118 have a spur only a KMB short-working runs. There is no ordinary journey
+    // there to name, and a page that answered "no standard" would paint its only bus violet.
+    const spurRows = [kmb("O", 3, "Stop C", "Stop E")];
+    const spurJourneys: JointJourney[] = [journey("KMB", "O", "CDE", { serviceType: 3 })];
+    const choices = jointLineChoices({
+      entry: spurRows[0]!,
+      rows: spurRows,
+      journeys: spurJourneys,
+      stopAt,
+      lang: "en",
+    })!;
+    expect(choices.journeys.map((journey) => journey.label)).toEqual(["Standard"]);
+    expect(choices.journeys[0]!.special).toBe(false);
+  });
+
   it("gives a mark to exactly the journeys it sparkles", () => {
     for (const row of rows) {
       for (const journey of build(row).journeys) {

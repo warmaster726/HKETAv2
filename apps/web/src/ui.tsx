@@ -135,6 +135,22 @@ export function plateCompanies(operators?: readonly Operator[]): Operator[] | nu
 }
 
 /**
+ * The company a plate is painted in when nothing says whose bus is next.
+ *
+ * The stop screen asks that question and answers it (`cycleOperator`): the plate is the
+ * company working the number now. A list that has no bus in hand — search results, the line
+ * page's own header — has no cycle to read, and taking the colour from whichever pattern the
+ * row happens to be left one number painted half red and half blue: R8's shared journeys were
+ * Citybus plates and the direct run beside them was a KMB one, for one line. So a jointly
+ * operated number is painted in a fixed company's colour, the first in the app's order, and
+ * the line along the plate's bottom edge says both.
+ */
+export function plateOperator(operator: Operator, operators?: readonly Operator[]): Operator {
+  const joint = plateCompanies(operators);
+  return joint ? joint[0]! : operator;
+}
+
+/**
  * The route number on its plate.
  *
  * The plate is the company's colour — the tinted ground and the ink that goes with it, as the
@@ -320,8 +336,16 @@ export function MarkContents({ mark, compact = false }: { mark: LineMark; compac
         </svg>
       )}
       <span className={compact ? "min-w-0 truncate" : "min-w-0 break-words"}>
-        <span className="font-medium opacity-70">{t(`mark.${mark.reason}` as const)}</span>
-        {" · "}
+        {/* A pattern's own words already say what it is — "Alternate route", the operator's
+            name for the run — so the word in front of it said nothing twice. Service and
+            note marks keep theirs: "Special trip" alone leaves the rider guessing whether the
+            bus, the route or the timetable is the exception. */}
+        {mark.reason !== "pattern" && (
+          <>
+            <span className="font-medium opacity-70">{t(`mark.${mark.reason}` as const)}</span>
+            {" · "}
+          </>
+        )}
         {mark.text}
       </span>
     </>

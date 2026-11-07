@@ -25,6 +25,7 @@ import {
   operatorNames,
   regionName,
   RouteBadge,
+  plateOperator,
 } from "../ui.js";
 import { entryMarks } from "../lineLabels.js";
 
@@ -386,7 +387,11 @@ function RouteRow({
         active ? "bg-accent-soft" : ""
       }`}
     >
-      <RouteBadge label={entryCode(entry)} operator={entry.operator} operators={operators} />
+      <RouteBadge
+        label={entryCode(entry)}
+        operator={plateOperator(entry.operator, operators)}
+        operators={operators}
+      />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
           <span className="min-w-0 truncate">

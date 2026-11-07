@@ -330,7 +330,6 @@ export const MESSAGES = {
    * journey? Three attributes, three words, and the same three for every company.
    */
   "mark.service": { en: "Service", tc: "班次" },
-  "mark.pattern": { en: "Pattern", tc: "走線" },
   "mark.departure": { en: "Note", tc: "備註" },
 
   /*
