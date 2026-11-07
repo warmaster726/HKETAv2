@@ -17,6 +17,7 @@
  *   node_modules/.bin/tsx scripts/joint-audit.mts                 # measure, print, check
  *   node_modules/.bin/tsx scripts/joint-audit.mts --json out.json # also write the numbers
  *   node_modules/.bin/tsx scripts/joint-audit.mts --fixture       # rewrite the test fixture
+ *   node_modules/.bin/tsx scripts/joint-audit.mts --tables        # rewrite the journey-pair table
  *   node_modules/.bin/tsx scripts/joint-audit.mts 601 110 84M     # one route's detail
  *
  * Inputs, all local: `data/routes.index.json` (every published journey, Citybus stop lists
@@ -36,6 +37,7 @@ import {
   agreementBetween,
   agreementCounts,
   jointLedger,
+  realisationKey,
   type JointEntry,
   type JointJourney,
   type JointLedger,
@@ -49,6 +51,7 @@ const ROUTES = join(ROOT, "data", "routes.index.json");
 const STOPS = join(ROOT, "data", "stops.index.json");
 const CACHE = join(ROOT, ".cache", "joint-stops");
 const FIXTURE = join(ROOT, "packages", "core", "test", "fixtures", "joint-ledger.json");
+const JOURNEY_TABLE = join(ROOT, "packages", "core", "src", "data", "jointJourneys.ts");
 const KMB_ROUTE_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/route-stop";
 
 const argv = process.argv.slice(2);
@@ -487,6 +490,37 @@ if (flags.has("--fixture")) {
   }
   writeFileSync(FIXTURE, `${JSON.stringify(payload)}\n`);
   console.log(`wrote ${FIXTURE} (${payload.journeys.length} journeys, ${Object.keys(payload.stops).length} kerbs)`);
+}
+
+if (flags.has("--tables")) {
+  // The one part of the ledger the running app cannot recompute: which two published journeys
+  // are the same bus. Deciding it needs both companies' stop lists and their coordinates, which
+  // is offline work; the search list and the stop view need the answer while the reader waits.
+  // So the answer ships as a table, generated here from the same ledger and by the same run
+  // that checks the invariants, and the app reads it instead of guessing from service types.
+  const table: Record<string, [string, string][]> = {};
+  for (const { code, ledger } of measured) {
+    for (const entry of ledger.entries) {
+      if (entry.realisations.length < 2) continue;
+      // Only the pairs the ledger agreed on. Two journeys whose stop lists differ are two
+      // journeys, however much their termini resemble each other, and the screens must not
+      // claim otherwise (307P, 619X).
+      if (entry.agreement !== "same") continue;
+      const keys = entry.realisations.map((real) => realisationKey(real)).sort() as [string, string];
+      table[code] = [...(table[code] ?? []), keys];
+    }
+  }
+  const codes = Object.keys(table).sort();
+  for (const code of codes) table[code]!.sort((a, b) => a[0].localeCompare(b[0]));
+  const body = codes
+    .map((code) => `  ${JSON.stringify(code)}: [\n${table[code]!.map(([a, b]) => `    [${JSON.stringify(a)}, ${JSON.stringify(b)}],`).join("\n")}\n  ],`)
+    .join("\n");
+  writeFileSync(
+    JOURNEY_TABLE,
+    `/**\n * Which of one joint number's published journeys are the same bus.\n *\n * Citybus sells 606X's "Morning, from Kai Yip Est" as a variant and KMB sells the same trip as\n * service type 2; the numbers are two, the bus is one. The line page works that out from the\n * stop lists, but that is offline work — the search list has to answer while the reader waits,\n * and it must give the same answer as the line page. So the pairs ship as a table.\n *\n * Written by \`node_modules/.bin/tsx scripts/joint-audit.mts --tables\` from the ledger itself,\n * by the same run that checks the invariants. Do not edit by hand. Keys are\n * \`OPERATOR:DIRECTION:SERVICE_TYPE\` or \`OPERATOR:DIRECTION:vVARIANT\`, sorted within a pair.\n */\nexport const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {\n${body}\n};\n`,
+  );
+  const count = Object.values(table).reduce((sum, pairs) => sum + pairs.length, 0);
+  console.log(`wrote ${JOURNEY_TABLE} (${count} pairs over ${codes.length} numbers)`);
 }
 
 if (failures.length > 0) {
