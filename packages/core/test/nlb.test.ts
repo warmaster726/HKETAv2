@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { parseNlbStopEta, type NlbJourney } from "../src/adapters/nlb.js";
+import { nlbUrls, parseNlbStopEta, type NlbJourney } from "../src/adapters/nlb.js";
 import { names } from "../src/normalize.js";
 
 /**
@@ -134,4 +134,17 @@ test("the feed's own paragraph never becomes a remark on the row", () => {
   assert.ok(only);
   assert.equal(only.remark, null);
   assert.equal(only.dataTimestamp, "2026-11-07T23:34:41+08:00");
+});
+
+test("the list calls are asked of version 2, the batch call of version 1", () => {
+  /*
+   * NLB publishes its three calls under both versions. On 8 November 2026 v1's `stop.php`
+   * started answering `{"stops": []}` for all 66 routeIds while v2 answered 56 stops for the
+   * same request, and every NLB route screen drew "0 stops" — the app had been built from v2
+   * and was asking v1. The versions are pinned here so the two cannot drift apart again
+   * without a test saying so.
+   */
+  assert.match(nlbUrls.stops(1), /\/v2\/transport\/nlb\/stop\.php\?action=list&routeId=1$/);
+  assert.match(nlbUrls.routes, /\/v2\/transport\/nlb\/route\.php\?action=list$/);
+  assert.match(nlbUrls.stopEta("78"), /\/v1\/transport\/batch\/stop-eta\/NLB\/78\?lang=en$/);
 });
