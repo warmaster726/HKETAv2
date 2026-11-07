@@ -9,8 +9,8 @@ import type { JointJourney } from "@hkbus/core";
  *
  * `jointLedger` decides what the axes and journeys *are*; this file decides what the line page
  * offers, and the two questions that only the page can answer are: which row does a pill open,
- * and whose bus does a pill promise. Both are checked here on made-up rows, where the answer is
- * visible rather than inferred from a live catalogue.
+ * and does a pill say what kind of bus it is without saying whose. Both are checked here on
+ * made-up rows, where the answer is visible rather than inferred from a live catalogue.
  */
 
 const names = (en: string): LocalizedNames => ({ en, tc: en, sc: null });
@@ -122,28 +122,41 @@ describe("the switches of a joint number", () => {
     // turns back at Stop D — which Citybus publishes as a second stop list.
     const choices = build(rows[4]!);
     expect(choices.journeys.map((journey) => journey.label)).toEqual(["Standard", "Alternate route"]);
-    expect(choices.journeys.map((journey) => journey.note)).toEqual([null, "CTB"]);
+    expect(choices.journeys.map((journey) => journey.special)).toEqual([false, true]);
     expect(choices.journeys.every((journey) => journey.row.operator === "CTB")).toBe(true);
   });
 
-  it("says who runs a journey the company on screen does not", () => {
+  it("offers a journey the company on screen does not run, without naming either company", () => {
     // Citybus's outbound page. KMB runs a short-working on this axis that Citybus does not, so
-    // it is listed — a rider on a number both companies run can catch it — and marked, and the
-    // row it opens is KMB's, whose stops and times are the ones that pill promises.
+    // it is listed — a rider on a number both companies run can catch it — and sparkled
+    // because it is not the ordinary service. The row it opens is KMB's, whose stops, fare and
+    // times are the ones that pill promises; the company itself is that row's business, and the
+    // stop view and the saved lines list are where a rider reads it.
     const choices = build(rows[3]!);
     const special = choices.journeys.find((journey) => journey.label.startsWith("Special"))!;
-    expect(special.note).toBe("KMB");
     expect(special.special).toBe(true);
     expect(special.row.operator).toBe("KMB");
-    expect(choices.journeys.find((journey) => journey.label === "Standard")!.note).toBeNull();
+    expect(choices.journeys.find((journey) => journey.label === "Standard")!.special).toBe(false);
   });
 
-  it("marks the other company's journey from the side that does not run it", () => {
-    // The same fact from the other page: KMB's inbound axis carries Citybus's short-working,
-    // which KMB does not run.
+  it("never puts a company's name on a journey pill", () => {
+    // The wheel of the whole thing: one line, one set of pills. A company on a pill would be
+    // the only word that changed when the page did, and it would read as a restriction on the
+    // one company that runs the journey — see the stop view, where the badge belongs.
+    for (const row of rows) {
+      const choices = build(row);
+      for (const label of choices.journeys.map((journey) => journey.label)) {
+        expect(label).not.toMatch(/KMB|LWB|CTB|Citybus|九巴|城巴/);
+      }
+    }
+  });
+
+  it("opens the other company's row when only that company runs the journey", () => {
+    // KMB's inbound axis carries Citybus's short-working, which KMB does not run; the pill is
+    // still offered, and it opens Citybus's row.
     const choices = build(rows[2]!);
     const alternate = choices.journeys.find((journey) => journey.label.startsWith("Alternate"))!;
-    expect(alternate.note).toBe("CTB");
+    expect(alternate.special).toBe(true);
     expect(alternate.row).toMatchObject({ operator: "CTB", direction: "I", variant: 1 });
   });
 
@@ -163,13 +176,49 @@ describe("the switches of a joint number", () => {
     const fromCtb = build(rows[3]!).journeys;
     expect(fromCtb.map((journey) => journey.id)).toEqual(fromKmb.map((journey) => journey.id));
     expect(fromCtb.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
-    // The same words on both sides, including whose bus a one-company journey is.
-    expect(fromCtb.map((journey) => journey.note)).toEqual(fromKmb.map((journey) => journey.note));
+    // The same words on both sides, so a rider arriving from either company reads one list.
+    expect(fromCtb.map((journey) => journey.special)).toEqual(fromKmb.map((journey) => journey.special));
     // The KMB-only short-working is offered from Citybus's page, and opens KMB's row.
     expect(fromCtb.find((journey) => journey.label.startsWith("Special"))!.row.operator).toBe("KMB");
     // And the ordinary, which both run, opens the row of the company whose page this is.
     expect(fromCtb.find((journey) => journey.label === "Standard")!.row.operator).toBe("CTB");
     expect(fromKmb.find((journey) => journey.label === "Standard")!.row.operator).toBe("KMB");
+  });
+
+  it("calls a journey the same thing whichever company's page is open", () => {
+    // The real shape of 101: Citybus publishes one row each way, KMB files three short-workings
+    // on the same direction. A pill named by comparing rows *of the company on screen* gets the
+    // comparison wrong on the Citybus page — there is no KMB sibling to clash with, so the
+    // numbering branch takes over and the same bus is called "Special trip 3" there and
+    // "Special trip · Belcher's Street" on the KMB page. Named over the whole axis, it does not.
+    const manyRows = [
+      kmb("O", 1, "Stop A", "Stop E"),
+      kmb("O", 2, "Stop A", "Stop C"),
+      kmb("O", 3, "Stop A", "Stop D"),
+      kmb("O", 9, "Stop A", "Stop F"),
+      ctb("O", undefined, "Stop A", "Stop E"),
+    ];
+    const manyJourneys = [
+      journey("KMB", "O", "ABCDE", { serviceType: 1 }),
+      journey("KMB", "O", "ABC", { serviceType: 2 }),
+      journey("KMB", "O", "ABCD", { serviceType: 3 }),
+      journey("KMB", "O", "ABCDEF", { serviceType: 9 }),
+      journey("CTB", "O", "ABCDE"),
+    ];
+    const choicesFrom = (entry: RouteEntry) =>
+      jointLineChoices({ entry, rows: jointRowsOf(manyRows, entry), journeys: manyJourneys, stopAt, lang: "en" })!;
+
+    const fromKmb = choicesFrom(manyRows[0]!).journeys;
+    const fromCtb = choicesFrom(manyRows[4]!).journeys;
+    expect(fromCtb.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
+    // And opening one of the short-workings does not rename its neighbours either.
+    const fromSpecial = choicesFrom(manyRows[3]!).journeys;
+    expect(fromSpecial.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
+    // Distinguishable pills, the ordinary first, and no company in any of them.
+    expect(fromKmb[0]!.label).toBe("Standard");
+    const labels = fromKmb.map((journey) => journey.label);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels.slice(1).every((label) => label.startsWith("Special trip"))).toBe(true);
   });
 
   it("marks the pill the page is already on", () => {
@@ -193,7 +242,6 @@ describe("the switches of a joint number", () => {
     })!;
     expect(choices.axisKind).toBe("loop");
     expect(choices.journeys).toHaveLength(1);
-    expect(choices.journeys[0]!.note).toBeNull();
   });
 
   it("is silent for a number only one company runs", () => {

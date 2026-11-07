@@ -12,7 +12,7 @@ import {
   type RouteEntry,
   type StopLookup,
 } from "@hkbus/core";
-import { displayName, operatorNames, pickName, variantName } from "../ui.js";
+import { displayName, pickName, variantName } from "../ui.js";
 import type { Lang } from "../i18n.js";
 
 /**
@@ -38,9 +38,17 @@ import type { Lang } from "../i18n.js";
  * realisations folded together). This file turns that into the two lists a switch needs, and
  * nothing else — no colours, no wording of its own, and no view state.
  *
- * What the rider gets: one list of journeys per number, each pill saying which companies run
- * it, and a direction switch that says where the bus is going instead of which letter the
- * operator filed it under.
+ * What the rider gets: one list of journeys per number, each pill saying whether it is the
+ * number's ordinary service or not, and a direction switch that says where the bus is going
+ * instead of which letter the operator filed it under.
+ *
+ * Whose bus a journey is does not belong on these pills. A switch is a question — *which bus do
+ * I want to catch* — and the answer a rider needs is "the ordinary one" or "the short-working",
+ * not a company name; the same list of journeys is offered from either company's page, so a
+ * company name on a pill would be the only thing on the page that changes when the page does
+ * not. The company is a fact about the bus, and it is said where the bus itself is described:
+ * the stop view's departures and the saved lines list, both of which badge the operator that
+ * runs each departure.
  */
 
 /** One direction, as a pill. */
@@ -60,16 +68,6 @@ export interface JointJourneyChoice {
   id: string;
   /** "Standard", "Special trip", "Alternate 1" — the operator's own idea of it. */
   label: string;
-  /**
-   * Which company runs this journey, when only one of the number's companies does: "KMB".
-   *
-   * Not a restriction. Every journey of the number is offered on both companies' pages of the
-   * same direction — the list is one list, and a special departure that only one company runs
-   * is still a bus a rider standing on this line could catch. The pill names its company the
-   * way the page names everything else, and it opens that company's row, so the stops, fare
-   * and times underneath are the ones that bus really has.
-   */
-  note: string | null;
   /** The violet sparkle: this is not the number's ordinary service. */
   special: boolean;
   active: boolean;
@@ -166,9 +164,20 @@ export function jointLineChoices(input: {
     });
   }
 
-  const siblings = rows.filter(
-    (row) => row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction,
-  );
+  /*
+   * The words on a pill must not depend on which company's page is open.
+   *
+   * `variantName` decides whether two short-workings would read the same by comparing them with
+   * their siblings, so the siblings are the whole axis: every catalogue row of this direction,
+   * both companies, each filed under the letter its own company uses. Handing it only the rows
+   * of the company on screen was the wrong comparison — on the Citybus page a KMB short-working
+   * had no KMB siblings to clash with and fell back to "Special trip 3", while the same journey
+   * read "Special trip · Belcher's Street" on KMB's page. One line, one list, so one set of
+   * words: each pill is named from the same axis-wide comparison from either page.
+   */
+  const siblings = currentAxis.realisations
+    .map((real) => rowFor(rowOfKey, real.key))
+    .filter((row): row is RouteEntry => row !== undefined);
 
   const entriesOfAxis = entriesOf(ledger, currentAxis.id);
   const choices: JointJourneyChoice[] = [];
@@ -228,28 +237,11 @@ function choiceFor(
   const row = rowFor(rowOfKey, real.key);
   if (!row) return null;
 
-  // Who runs it, said the same way on both companies' pages: a journey only one of them runs
-  // is marked from either side, so the pill does not change its name depending on which
-  // company's page the rider arrived from.
-  const families = new Set(
-    realisation.map((real) => (real.operator === "LWB" ? "KMB" : real.operator)),
-  );
-  const soleOperator = families.size === 1 ? realisation[0]?.operator : undefined;
-  const note = soleOperator ? noteFor(soleOperator, lang) : null;
-
   return {
     id: journ.id,
     label: variantName(row, siblings.length > 0 ? siblings : [row], lang),
-    note,
     special: journ.kind === "special" || (row.serviceType ?? 1) !== 1 || row.variant !== undefined,
     active: isCurrentEntry(row, entry),
     row,
   };
 }
-
-function noteFor(operator: Operator, lang: Lang): string {
-  // The short operator name: the pill is 11 px tall and the long name wraps it. Reading
-  // "Special trip · KMB" is a fact about the bus, where "KMB only" read as a refusal.
-  return operatorNames([operator], true, lang);
-}
-

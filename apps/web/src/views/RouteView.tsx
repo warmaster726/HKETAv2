@@ -479,10 +479,11 @@ export function RouteView({
                * in both companies' data and the fact a rider was asking for.
                *
                * The journeys below are the ledger's entries: one pill per journey, both
-               * companies' versions of it folded together, and a pill marked with a company
-               * name where only that company runs it. Tapping one opens that company's row, so
-               * the stops, fare and times underneath stay the ones that company actually
-               * publishes.
+               * companies' versions of it folded together, sparkled where the journey is not
+               * the number's ordinary service. Tapping one opens the row that runs it, so the
+               * stops, fare and times underneath stay the ones that bus actually has. Which
+               * company that is belongs to the bus, not to the switch — it is said in the stop
+               * view and the saved lines list, where each departure is badged.
                */
               <>
                 {joint.axisKind === "loop" ? (
@@ -516,9 +517,6 @@ export function RouteView({
                         onClick={() => !journey.active && onSwitchVariant(journey.row)}
                       >
                         {journey.label}
-                        {journey.note && (
-                          <span className="font-normal text-muted">· {journey.note}</span>
-                        )}
                       </TogglePill>
                     ))}
                   </ToggleGroup>
