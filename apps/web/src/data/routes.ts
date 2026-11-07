@@ -38,6 +38,25 @@ interface RouteStopsResult {
   published: number;
 }
 
+/**
+ * The cache key for one row's stop sequence.
+ *
+ * Every part of the identity is in it, because every part can change the answer: a Citybus
+ * number with two stop lists was served the first one's cached sequence and the switch appeared
+ * to do nothing. Exported so the joint line view — which asks for the same rows while building
+ * one list out of two companies — shares this cache instead of doubling it.
+ */
+export function routeStopsKey(entry: RouteEntry): string {
+  return [
+    entry.operator,
+    entry.code,
+    entry.direction,
+    entry.serviceType ?? "",
+    entry.routeSeq ?? "",
+    entry.variant ?? "",
+  ].join(":");
+}
+
 export async function fetchRouteStops(
   entry: RouteEntry,
   index: StopIndex,

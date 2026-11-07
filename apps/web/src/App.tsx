@@ -31,6 +31,7 @@ import {
   stopFareBook,
 } from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
+import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
 import { StopDetailView } from "./views/StopDetailView.js";
@@ -395,6 +396,22 @@ export default function App() {
     return directionChoices(routeCatalogue, view.entry);
   }, [view, routeCatalogue]);
 
+  /*
+   * The same switches, rebuilt as one line, for a jointly operated number.
+   *
+   * `routeVariants` and `directionChoices` above answer for one company: they group by the
+   * operator's own letters and `service_type`s. On a joint number those two vocabularies do not
+   * line up between the companies, which is why the page used to list one company's patterns
+   * and ignore the other's. The ledger answers both questions across the companies, so a joint
+   * number gets its switches from there and its own lists are not consulted at all.
+   */
+  const jointLine = useJointLine({
+    entry: view.kind === "route" ? view.entry : null,
+    index,
+    routes: routeCatalogue,
+    origin: position,
+  });
+
   /**
    * Where back goes.
    *
@@ -520,6 +537,7 @@ export default function App() {
           // listed as the single line the rider searched for.
           operators={jointOperatorsOf(view.entry.operator, view.entry.code)}
           directions={routeDirections}
+          joint={jointLine}
           backLabel={backLabel}
           onBack={goBack}
           /*
