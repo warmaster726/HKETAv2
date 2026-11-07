@@ -207,6 +207,48 @@ export function entryMarks(
   return unique(marks);
 }
 
+/**
+ * The violet a *journey pill* wears, given back as a heading's mark.
+ *
+ * The line page has two places that can say "this is not the ordinary bus": the switch under the
+ * heading, and the plate beside the company name. They used to be two answers to one question.
+ * The plate asked the opened row's own code (`entryMarks`), the switch asked the ledger which
+ * journey of the number is the standard one, and on a joint number the two do not agree: R8's
+ * direct run is a plain `service_type` 1 for KMB and simultaneously the number's *alternate*,
+ * because the journey both companies run is the standard. The plate therefore carried no violet
+ * over a pill that was violet, and printed the operator's long description where the pill
+ * printed "Alternate route" — one page, two verdicts, and a rider could not tell which to
+ * believe.
+ *
+ * So the heading no longer forms its own verdict. It takes the verdict from the pill that is
+ * pressed — violet exactly when that pill is violet, and nothing at all when the pressed pill is
+ * the number's standard — and only then decides how many words to spend on it: the operator's
+ * own description where one was published, the pill's own label where none was. A rider
+ * comparing the plate with the switch now always reads the same answer about the same journey.
+ */
+export function journeyMark(
+  journey: { reason: MarkReason | null; label: string; special: boolean },
+  row: RouteEntry | null = null,
+  lang: Lang = "en",
+): LineMark[] {
+  if (!journey.special || journey.reason === null) return [];
+  /*
+   * The operator's own words where it wrote any, the pill's wording where it did not: the
+   * heading has room for "Lantau Link bound via Inspiration Lake" and the pill does not, and a
+   * mark that says what the operator said is the point of the violet. The pill's label is the
+   * fallback because it is already true of this journey — "Alternate route", "Special trip 2" —
+   * so the two can differ in length but never in verdict.
+   */
+  const written = row ? pickName(row.description, lang) : "";
+  return [
+    {
+      reason: journey.reason,
+      text: written ? displayName(written) : journey.label,
+      special: true,
+    },
+  ];
+}
+
 /* ------------------------------------------------------------------ attributes -- */
 
 /** One pattern's mark: its own words, under the pattern attribute. */

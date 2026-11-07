@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { isSpecialVariant } from "@hkbus/core";
 import type { Arrival, LocalizedNames, RouteEntry, ServiceRef, StopAlternate } from "@hkbus/core";
-import { entryMarks, lineMarks, unclaimedMarks, type LineMark } from "../src/lineLabels.js";
+import { entryMarks, journeyMark, lineMarks, unclaimedMarks, type LineMark } from "../src/lineLabels.js";
+import { variantName } from "../src/ui.js";
 
 /**
  * The violet marks, tested where they are decided.
@@ -566,4 +567,65 @@ test("a Citybus variant is marked on its own departure, at a kerb it shares with
   assert.match(marksAt(marks, 1)[0]!.text, /Alternate/);
   // Nothing is left over for the row: the marks are on the buses.
   assert.deepEqual(unclaimedMarks(marks), []);
+});
+
+test("the plate takes its verdict from the pill, not from the row's own code", () => {
+  /*
+   * The two places a line page can say "this is not the ordinary bus" — the plate beside the
+   * company name and the switch under it — used to be two verdicts. The plate asked the opened
+   * row's `service_type`/`variant`; the switch asked the joint ledger which journey of the number
+   * is the standard. On R8 that made the plate bare over a violet pill (LWB's direct run is
+   * `service_type` 1 and still the number's alternate), and it printed the operator's long
+   * description where the switch printed "Alternate route".
+   *
+   * A standard journey earns nothing, in either place.
+   */
+  const evening = { reason: "service" as const, label: "Special trip 2", special: true };
+  assert.deepEqual(journeyMark({ ...evening, special: false, reason: null }), []);
+  // Non-standard with no description: the pill's own words, so the two can never disagree.
+  assert.deepEqual(journeyMark(evening).map((mark) => mark.text), ["Special trip 2"]);
+  assert.deepEqual(journeyMark(evening).map((mark) => mark.reason), ["service"]);
+  // Non-standard with the operator's words: those are used, the verdict is unchanged.
+  const described = journeyMark(
+    { reason: "pattern" as const, label: "Alternate route", special: true },
+    routeEntry({ operator: "CTB", variant: 1, description: names("Via Inspiration Lake") }),
+  );
+  assert.deepEqual(described.map((mark) => mark.text), ["Via Inspiration Lake"]);
+  assert.equal(described[0]?.special, true);
+});
+
+test("the operator's description renames the plate, and only the plate", () => {
+  /*
+   * The two places spend words differently, on purpose. A pill has to stay countable — it is one
+   * of a row of pills with nothing beside it to explain it — so it says "Alternate 2". The plate
+   * has a line to itself, and where the operator wrote what the pattern is ("Night, from Tin Yan
+   * Estate") those are the words a rider should read there.
+   */
+  const night = routeEntry({
+    operator: "CTB",
+    variant: 2,
+    description: names("Night, from Tin Yan Estate"),
+  });
+  const siblings = [
+    routeEntry({ operator: "CTB" }),
+    routeEntry({ operator: "CTB", variant: 1, description: names("Mon–Sat morning") }),
+    night,
+  ];
+  // The pill counts.
+  assert.equal(variantName(night, siblings), "Alternate 2");
+  // The plate quotes, and carries the same verdict as the pill it goes with.
+  const plate = journeyMark(
+    { reason: "pattern", label: variantName(night, siblings), special: true },
+    night,
+  );
+  assert.deepEqual(plate.map((mark) => mark.text), ["Night, from Tin Yan Estate"]);
+  assert.equal(plate[0]?.special, true);
+  // With no description published, the plate falls back to the counted pill's words.
+  const silent = routeEntry({ operator: "CTB", variant: 2 });
+  assert.deepEqual(
+    journeyMark({ reason: "pattern", label: "Alternate 2", special: true }, silent).map(
+      (mark) => mark.text,
+    ),
+    ["Alternate 2"],
+  );
 });

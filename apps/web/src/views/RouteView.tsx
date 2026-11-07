@@ -22,7 +22,7 @@ import {
 import { isCircularRoute } from "@hkbus/domain";
 import { BackBar, Card, Chevron, SectionHeader, SkeletonRows } from "../components.js";
 import { useLanguage, useT } from "../i18n.js";
-import { entryMarks, type LineMark } from "../lineLabels.js";
+import { entryMarks, journeyMark, type LineMark } from "../lineLabels.js";
 import {
   clockOf,
   displayName,
@@ -181,9 +181,21 @@ export function RouteView({
 }) {
   const { lang } = useLanguage();
   const t = useT();
-  // The line's own violet, built once: the pattern it is or the service it is, in the words
-  // the operator wrote, exactly as the stop screen builds it for a departure.
-  const marks = entryMarks(entry, variants, lang);
+  /*
+   * The line's own violet, read off the journey pill that is pressed.
+   *
+   * A joint number elects its standard per number, not per company code, so the row that is
+   * plain for its operator can still be the number's alternate — R8's direct run is that. When
+   * the plate asked the row and the switch asked the ledger, the two answered differently: one
+   * page carried a violet tag over a violet pill, the next carried none, and the same journey
+   * was described in different words depending on which company's row had been opened. The
+   * verdict now comes from the switch, which is what the rider is looking at.
+   */
+  const pressedJourney = joint?.journeys.find((journey) => journey.active) ?? null;
+  const marks =
+    joint && pressedJourney
+      ? journeyMark(pressedJourney, pressedJourney.row, lang)
+      : entryMarks(entry, variants, lang);
   // A minibus is published under a region, and the region is part of its name — "新界區專線小巴"
   // tells a rider which of the three routes numbered 69 this page is.
   const operatorLine = regionName(gmbRegionOf(index, entry), lang);

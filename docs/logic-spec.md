@@ -426,7 +426,15 @@ The two operators answer in different currencies, and one of them not at all:
 * the **stop view** — under the next bus's countdown, and on every later departure's row;
 * the **saved board** — the same labels, computed from the pin and the catalogue so they do not
   wait for an arrival, and shown on the row when nothing is predicted;
-* the **line view** — beside the operator name, saying which pattern or service this row is;
+* the **line view** — beside the operator name, saying which pattern or service this row is, and
+  saying it with the verdict of the journey pill that is pressed. The plate does not decide for
+  itself: a joint number elects one standard per number, so a row that is a plain `service_type`
+  1 for its operator can still be the number's alternate (R8's direct run), and a plate that
+  asked the row and a switch that asked the ledger answered differently — one page violet over a
+  violet pill, its sibling bare, the same journey described in two sets of words. The plate
+  therefore takes the pill's verdict and spends words on it separately: the operator's own
+  description where one was published, the pill's own label where none was. A standard journey
+  wears no violet, in either place;
 * the **search results** — under the destination, so two patterns of one number are tellable
   apart before the rider opens either;
 * the **variant pills** — the pill for a special pattern is violet, and the ordinary one is not.
