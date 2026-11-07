@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="HK Bus ETA">
-  <title>HK Bus ETA</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="HKETA">
+  <title>HKETA</title>
   <!-- Tile -->
   <rect width="512" height="512" rx="116" fill="#2563eb"/>
   <!-- A bus front: body, windscreen, two wheels. Nothing else. -->
