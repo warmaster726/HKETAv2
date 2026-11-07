@@ -227,6 +227,21 @@ export function jointLineChoices(input: {
     if (choice) choices.push(choice);
   }
 
+  /*
+   * The standard comes first, always.
+   *
+   * These pills are one line's journeys, and the ordinary one is what the others vary from — a
+   * list that opens with "Alternate route" and puts "Standard" second reads as if the variation
+   * were the norm. The ledger's order is the order the feeds published, which is by operator
+   * and by code, and on R8 that puts the LWB-only direct run first because its service type is
+   * 1 — the row that everybody runs is service type 2 there.
+   *
+   * A stable sort, so the alternatives keep the ledger's order behind it.
+   */
+  if (standard) {
+    choices.sort((a, b) => Number(b.id === standard.id) - Number(a.id === standard.id));
+  }
+
   // Two pills reading the same is a pill nobody can act on: "Special trip" beside "Special
   // trip" is the KMB-only case where both short-workings differ by where they stop. The
   // destination is what differs, so that is what the second label says.
