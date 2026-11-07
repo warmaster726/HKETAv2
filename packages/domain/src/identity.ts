@@ -19,14 +19,14 @@
  * numbers. That number identifies a pattern; it never changes which line a row belongs to.
  */
 
-export type OperatorId = "KMB" | "LWB" | "CTB" | "GMB";
+export type OperatorId = "KMB" | "LWB" | "CTB" | "NLB" | "GMB";
 
 /** Which way a bus is going. Operators publish exactly two for a normal route, one for a loop. */
 export type Bound = "O" | "I";
 
 /** The parts of a service this package needs. Structurally satisfiable by the app's own types. */
 export interface ServiceLike {
-  kind: "kmb" | "ctb" | "gmb";
+  kind: "kmb" | "ctb" | "nlb" | "gmb";
   operator: OperatorId;
   /** KMB/LWB route number or CTB number; the minibuses carry their number in `routeCode`. */
   route?: string;
@@ -65,6 +65,9 @@ export function lineKey(service: ServiceLike): string {
 export function patternKey(service: ServiceLike): string {
   if (service.kind === "gmb") return lineKey(service);
   if (service.kind === "ctb") return lineKey(service);
+  // NLB numbers the journey, not the variant: one routeId is one published pattern, and the
+  // four routeIds of "11" are four different runs of the same line.
+  if (service.kind === "nlb") return `${lineKey(service)}:${service.routeId ?? ""}`;
   return `${lineKey(service)}:${service.serviceType ?? 1}`;
 }
 

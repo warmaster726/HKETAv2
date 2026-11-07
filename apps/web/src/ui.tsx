@@ -54,6 +54,7 @@ export const OPERATOR_NAME: Record<Operator, string> = {
   KMB: translate("en", "operator.KMB"),
   LWB: translate("en", "operator.LWB"),
   CTB: translate("en", "operator.CTB"),
+  NLB: translate("en", "operator.NLB"),
   GMB: translate("en", "operator.GMB"),
 };
 
@@ -68,6 +69,8 @@ const OPERATOR_STYLE: Record<Operator, string> = {
   KMB: "bg-danger-soft text-danger",
   LWB: "bg-warn-soft text-warn",
   CTB: "bg-accent-soft text-accent",
+  // Lantau's own company: violet, which nothing else in the app uses for an operator.
+  NLB: "bg-nlb-soft text-nlb",
   GMB: "bg-sunken text-muted",
 };
 
@@ -89,6 +92,7 @@ const OPERATOR_INK: Record<Operator, string> = {
   KMB: "var(--danger)",
   LWB: "var(--warn)",
   CTB: "var(--accent)",
+  NLB: "var(--nlb)",
   GMB: "var(--muted)",
 };
 
@@ -99,7 +103,7 @@ const OPERATOR_INK: Record<Operator, string> = {
  * the label that says the two rows a rider used to see are the same bus route.
  */
 /** A stable order for company names, so a joint label does not flip between refreshes. */
-const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, GMB: 3 };
+const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, NLB: 3, GMB: 4 };
 
 /**
  * The name of the board's centre, in the language on screen.

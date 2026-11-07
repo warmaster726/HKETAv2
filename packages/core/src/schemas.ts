@@ -114,6 +114,74 @@ export const ctbStopEta = kmbEnvelope.extend({
   ),
 });
 
+/**
+ * NLB's real-time feed, which is the batch service's envelope in front of NLB's own rows.
+ *
+ * `dir` and `seq` exist here and are always null — NLB publishes neither — and the extra
+ * fields the batch service adds (`noGPS`, `departed`, `routeVariantName`) are the ones that
+ * matter: `noGPS` separates a timetable time from a prediction, `departed` marks a bus that
+ * has already gone, and `eta` arrives as an empty string when nothing is predicted.
+ */
+export const nlbStopEta = kmbEnvelope.extend({
+  data: z.array(
+    z
+      .object({
+        co: z.enum(["NLB"]),
+        route: z.string(),
+        dir: z.enum(["O", "I"]).nullish(),
+        seq: z.coerce.number().nullish(),
+        eta_seq: z.coerce.number().nullish(),
+        stop: z.string().nullish(),
+        eta: z.string().nullish(),
+        dest: z.string().nullish(),
+        rmk: z.string().nullish(),
+        routeVariantName: z.string().nullish(),
+        departed: z.coerce.number().nullish(),
+        noGPS: z.coerce.number().nullish(),
+        wheelChair: z.coerce.number().nullish(),
+        data_timestamp: z.string().nullish(),
+      })
+      .passthrough(),
+  ),
+});
+
+/** The stop list of one NLB journey, carrying the boarding fare at each stop. */
+export const nlbRouteStops = z.object({
+  stops: z.array(
+    z
+      .object({
+        stopId: z.coerce.number(),
+        stopName_e: z.string(),
+        stopName_c: z.string().nullish(),
+        stopName_s: z.string().nullish(),
+        stopLocation_e: z.string().nullish(),
+        latitude: z.coerce.number(),
+        longitude: z.coerce.number(),
+        fare: z.coerce.number().nullish(),
+        fareHoliday: z.coerce.number().nullish(),
+        someDepartureObserveOnly: z.coerce.number().nullish(),
+      })
+      .passthrough(),
+  ),
+});
+
+/** NLB's route list: one row per published journey, not per number. */
+export const nlbRoutes = z.object({
+  routes: z.array(
+    z
+      .object({
+        routeId: z.coerce.number(),
+        routeNo: z.string(),
+        routeName_e: z.string(),
+        routeName_c: z.string().nullish(),
+        routeName_s: z.string().nullish(),
+        overnightRoute: z.coerce.number().nullish(),
+        specialRoute: z.coerce.number().nullish(),
+      })
+      .passthrough(),
+  ),
+});
+
 export const ctbRouteStop = kmbEnvelope.extend({
   data: z.array(
     z

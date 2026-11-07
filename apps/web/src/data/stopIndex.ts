@@ -44,6 +44,15 @@ interface GmbRouteVariant {
  * is where `onlyStops` went missing.
  */
 
+/** One NLB journey: its number, the direction the build derived, and its two ends. */
+interface NlbJourneyRow {
+  routeId: number;
+  code: string;
+  dir: "O" | "I";
+  orig: [string, string, string];
+  dest: [string, string, string];
+}
+
 interface CtbRoute {
   code: string;
   orig: [string, string, string];
@@ -59,6 +68,9 @@ interface RawIndex {
   /** Citybus only: which (route, direction) pairs serve each stop. */
   ctbStopRoutes: Record<string, Array<{ route: string; dir: "O" | "I" }>>;
   ctbRoutes: CtbRoute[];
+  /** NLB: which journeys call at each stop id. A stop id can serve both directions. */
+  nlbStopRoutes?: Record<string, number[]>;
+  nlbJourneys?: NlbJourneyRow[];
 }
 
 export interface StopIndex {
@@ -71,15 +83,24 @@ export interface StopIndex {
   gmbByKey: Map<string, GmbRouteVariant>;
   /** Citybus route code -> terminus names, so lines show even with no prediction. */
   ctbByRoute: Map<string, CtbRoute>;
+  /**
+   * NLB: stop id -> the journeys that call there.
+   *
+   * NLB publishes a stop id that both directions of a number call at, so this is the only way
+   * to know which rows to place at a pole — and, with `nlbByRouteId`, which way each one goes.
+   */
+  nlbStopRoutes: Record<string, number[]>;
+  /** NLB routeId -> the journey behind it (number, derived direction, both termini). */
+  nlbByRouteId: Map<number, NlbJourneyRow>;
 
   /** `OPERATOR:stopId` -> stop, for resolving a route's stop sequence. */
   byKey: Map<string, StopInfo>;
 }
 
 const TTL = 12 * 60 * 60 * 1000;
-const CACHE_KEY = "stops:index:v4";
+const CACHE_KEY = "stops:index:v5";
 const INDEX_PATH = "/data/stops.index.json";
-const INDEX_VERSION = 4;
+const INDEX_VERSION = 5;
 
 /**
  * The index keeps a stable filename, so its URL carries a hash of its contents.
@@ -106,7 +127,7 @@ function expand(raw: RawStop): StopInfo {
 /** Drop the cached directory (any generation) so the next load refetches it. */
 export async function clearStopIndexCache(): Promise<void> {
   await Promise.all(
-    ["stops:index:v1", "stops:index:v2", "stops:index:v3", "stops:index:v4"].map((key) =>
+    ["stops:index:v1", "stops:index:v2", "stops:index:v3", "stops:index:v4", "stops:index:v5"].map((key) =>
       db.kv.delete(key).catch(() => undefined),
     ),
   );
@@ -181,6 +202,8 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
     ctbStopRoutes: raw.ctbStopRoutes ?? {},
     gmbByKey: new Map((raw.gmbRoutes ?? []).map((r) => [`${r.routeId}:${r.routeSeq}`, r])),
     ctbByRoute: new Map((raw.ctbRoutes ?? []).map((r) => [r.code, r])),
+    nlbStopRoutes: raw.nlbStopRoutes ?? {},
+    nlbByRouteId: new Map((raw.nlbJourneys ?? []).map((r) => [r.routeId, r])),
   };
 }
 
@@ -197,6 +220,27 @@ export function gmbRegionOf(
 ): GmbRegion | null {
   if (!index || entry.routeId === undefined || entry.routeSeq === undefined) return null;
   return index.gmbByKey.get(`${entry.routeId}:${entry.routeSeq}`)?.region ?? null;
+}
+
+/**
+ * The journeys at one NLB stop, in the shape the adapter wants.
+ *
+ * A number's two directions can call at the same stop id, so the resolver returns a map keyed
+ * by routeId and lets the adapter match the row's destination to the journey it belongs to.
+ */
+export function nlbJourneysAt(index: StopIndex, stopId: string) {
+  const out = new Map<number, { code: string; direction: "O" | "I"; orig: ReturnType<typeof names>; dest: ReturnType<typeof names> }>();
+  for (const routeId of index.nlbStopRoutes[stopId] ?? []) {
+    const row = index.nlbByRouteId.get(routeId);
+    if (!row) continue;
+    out.set(routeId, {
+      code: row.code,
+      direction: row.dir,
+      orig: names(row.orig[0], row.orig[1], row.orig[2] || null),
+      dest: names(row.dest[0], row.dest[1], row.dest[2] || null),
+    });
+  }
+  return out;
 }
 
 /** Resolver handed to `parseGmbStopEta`, which only knows numeric route ids. */

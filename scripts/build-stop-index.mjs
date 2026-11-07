@@ -67,6 +67,7 @@ const GMB_BASE = "https://data.etagmb.gov.hk";
 const KMB_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/stop";
 const KMB_ROUTES = "https://data.etabus.gov.hk/v1/transport/kmb/route/";
 const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
+const NLB_BASE = "https://rt.data.gov.hk/v2/transport/nlb";
 
 const opts = {
   includeCtb: process.argv.includes("--include-ctb"),
@@ -242,6 +243,192 @@ function isReturnJourney(outbound, inbound) {
     metresBetween(outbound[0], inbound[inbound.length - 1]) <= 800 &&
     metresBetween(outbound[outbound.length - 1], inbound[0]) <= 800
   );
+}
+
+/**
+ * New Lantao Bus.
+ *
+ * NLB's data is shaped differently from the other three in one way that decides everything
+ * else: **a direction is a separate `routeId`, not a property of a route**. "11" is four
+ * journeys (Tai O → Tung Chung, Tai O from Shui Hau → Tung Chung, Tung Chung → Tai O, Tai O
+ * from Sha Tsui → Tung Chung), and "3M" is three. Its real-time feed therefore publishes no
+ * bound at all — `dir` is null on every row — and its stop ids are shared between the two
+ * directions of one number (98 of its 332 stops are called at by both).
+ *
+ * So the build does two things the runtime cannot: it turns each routeId into a bound, by
+ * comparing that journey's own termini with the number's first journey, and it records which
+ * journeys call at which stop, so a pole knows what it can be asked for.
+ *
+ * Fares arrive per stop with the stop list (`fare`, and a dearer `fareHoliday` on the routes
+ * that charge one), which is richer than anything the other three publish — see
+ * `buildNlbFares`. They are recorded here and priced in the routes catalogue.
+ */
+async function buildNlb() {
+  console.log("NLB: route list, then one stop list per journey");
+  const list = await fetchJson(`${NLB_BASE}/route.php?action=list`);
+  const routes = list.routes ?? [];
+
+  /** The endpoints each number publishes, so a bound can be derived from them. */
+  const ends = new Map();
+  for (const route of routes) {
+    const [orig, dest] = String(route.routeName_e ?? "").split(" > ");
+    ends.set(route.routeId, { orig: (orig ?? "").trim(), dest: (dest ?? "").trim() });
+  }
+  const firstOf = new Map();
+  for (const route of [...routes].sort((a, b) => a.routeId - b.routeId)) {
+    if (!firstOf.has(route.routeNo)) firstOf.set(route.routeNo, route.routeId);
+  }
+  /**
+   * Which way a journey runs.
+   *
+   * The number's lowest routeId sets the orientation, and every other journey is outbound if
+   * it ends where that one ends, inbound if it ends where that one starts. A short-working of
+   * the same direction ("Tong Fuk (from Shui Hau) > Mui Wo Ferry Pier") ends at the same
+   * terminus, so it lands on the same bound — which is what a rider would say.
+   */
+  const boundOf = (route) => {
+    const first = ends.get(firstOf.get(route.routeNo));
+    const mine = ends.get(route.routeId);
+    if (!first || !mine) return "O";
+    if (mine.dest === first.dest) return "O";
+    if (mine.dest === first.orig) return "I";
+    if (mine.orig === first.dest) return "I";
+    return "O";
+  };
+
+  const stops = new Map();
+  const journeys = [];
+  const stopRoutes = new Map();
+  /** Keyed `NLB:number:bound` — the key the app's fare table asks for. */
+  const fareBook = new Map();
+  let unpaired = 0;
+
+  const lists = await pool(routes, opts.concurrency, async (route) => {
+    const payload = await fetchCached(`${NLB_BASE}/stop.php?action=list&routeId=${route.routeId}`);
+    return { route, rows: payload.stops ?? [] };
+  });
+
+  for (const { route, rows } of lists) {
+    const [origEn, destEn] = [ends.get(route.routeId)?.orig ?? "", ends.get(route.routeId)?.dest ?? ""];
+    const [origTc, destTc] = String(route.routeName_c ?? "")
+      .split(" > ")
+      .map((part) => part.trim());
+    const [origSc, destSc] = String(route.routeName_s ?? "")
+      .split(" > ")
+      .map((part) => part.trim());
+    const bound = boundOf(route);
+    // A journey whose destination is neither end of the number's first journey: a one-way
+    // working (36M, 36X) that ends somewhere the number's other journeys never do. It keeps the
+    // outbound letter it was derived with, and is counted so the log says how many there are.
+    if (bound === "O" && ends.get(firstOf.get(route.routeNo))?.dest !== destEn) unpaired += 1;
+
+    journeys.push({
+      routeId: route.routeId,
+      code: route.routeNo,
+      dir: bound,
+      orig: compactNames(origEn, origTc, origSc),
+      dest: compactNames(destEn, destTc, destSc),
+      ...(route.overnightRoute ? { night: 1 } : {}),
+      ...(route.specialRoute ? { special: 1 } : {}),
+    });
+
+    const table = { full: 0, cheap: {}, noboard: [] };
+    rows.forEach((row, index) => {
+      const id = String(row.stopId);
+      if (!stops.has(id)) {
+        stops.set(id, {
+          o: "NLB",
+          id,
+          n: compactNames(
+            String(row.stopName_e ?? "").trim(),
+            String(row.stopName_c ?? "").trim(),
+            String(row.stopName_s ?? "").trim(),
+          ),
+          lat: Number(row.latitude),
+          lng: Number(row.longitude),
+        });
+      }
+      const list = stopRoutes.get(id) ?? [];
+      if (!list.includes(route.routeId)) list.push(route.routeId);
+      stopRoutes.set(id, list);
+
+      const fare = Number(row.fare);
+      const holiday = Number(row.fareHoliday);
+      if (Number.isFinite(fare) && fare > 0) {
+        table.cheap[id] = fare;
+        table.holiday ??= {};
+        if (Number.isFinite(holiday) && holiday > 0) table.holiday[id] = holiday;
+      } else if (index === rows.length - 1) {
+        // The last stop sells nothing — the bus sets down and goes back out of service. A zero
+        // anywhere *else* is a gap in the price list, not a closed kerb: several journeys have
+        // no weekday fare at their own origin and a perfectly good holiday one.
+        table.noboard.push(id);
+      }
+    });
+    const key = `NLB:${route.routeNo}:${bound}`;
+    const merged = fareBook.get(key) ?? { full: 0, cheap: {}, holiday: {}, noboard: [], closed: new Set() };
+    for (const [id, fare] of Object.entries(table.cheap)) {
+      if (merged.cheap[id] === undefined || fare < merged.cheap[id]) merged.cheap[id] = fare;
+      const holiday = table.holiday?.[id];
+      if (Number.isFinite(holiday) && holiday > 0 && merged.holiday[id] === undefined) merged.holiday[id] = holiday;
+    }
+    for (const id of table.noboard) merged.closed.add(id);
+    merged.full = Math.max(merged.full, ...Object.values(table.cheap).filter((n) => n > 0), 0);
+    fareBook.set(key, merged);
+  }
+
+  const stopList = [...stops.values()].filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lng));
+  console.log(
+    `  ${journeys.length} journeys (${new Set(journeys.map((j) => j.code)).size} numbers), ` +
+      `${stopList.length} stops, ${stopRoutes.size} of them with journeys, ${unpaired} bound(s) left outbound by default`,
+  );
+  /*
+   * The table the app reads.
+   *
+   * One table per (number, bound), because that is the key the fare lookup asks for — the four
+   * journey ids of "11" collapse into the two bounds a rider can be waiting for. A stop keeps
+   * the cheapest boarding fare any journey of that bound charges there, and a stop only counts
+   * as closed to boarding when **every** journey says so; one journey pricing a kerb is proof
+   * that a ticket can be bought at it.
+   */
+  const stopFares = {};
+  let unpricedJourneys = 0;
+  for (const [key, table] of fareBook) {
+    // A bound with no weekday fare anywhere is a journey the operator has not priced yet
+    // (1R's Hung Hom stops publish a holiday fare only). Writing a table with `full: 0` would
+    // tell the app that boarding costs nothing; leaving it out says "no price known".
+    if (!(table.full > 0)) {
+      unpricedJourneys += 1;
+      continue;
+    }
+    const noboard = [...table.closed].filter((id) => table.cheap[id] === undefined);
+    // A fare equal to the full fare is not a discount. Two journeys of one bound can charge
+    // different full fares — the inbound "11" is priced from Tai O on one run and from Tung
+    // Chung on another — so the merge takes the highest, and every stop now worth that highest
+    // must stop being listed as cheaper than it.
+    const cheap = Object.fromEntries(
+      Object.entries(table.cheap).filter(([, fare]) => fare < table.full),
+    );
+    stopFares[key] = {
+      full: table.full,
+      ...(Object.keys(cheap).length ? { cheap } : {}),
+      ...(Object.keys(table.holiday).length ? { holiday: table.holiday } : {}),
+      ...(noboard.length ? { noboard } : {}),
+    };
+  }
+
+  if (unpricedJourneys > 0) {
+    console.log(`  ${unpricedJourneys} bound(s) carry no weekday fare at all and were left unpriced`);
+  }
+
+  return {
+    stops: stopList,
+    journeys,
+    // A key of its own: Citybus's `stopRoutes` is a different map (stop -> {route, dir} pairs)
+    // and the two must not be merged, which is exactly what a shared name would do.
+    nlbStopRoutes: Object.fromEntries(stopRoutes),
+    nlbStopFares: stopFares,
+  };
 }
 
 async function buildGmb() {
@@ -610,6 +797,29 @@ async function buildRouteCatalogue(stopRoutes) {
  * repeat of the same service: the minibus feed lists one code under several routeSeq
  * values whose names are identical, and those stay one row (the lowest routeSeq wins).
  */
+/**
+ * The catalogue rows of the NLB journeys.
+ *
+ * One row per (number, bound, termini): the four journey ids of "11" are three outbound runs
+ * and one inbound, and two of the outbound ones share termini, so `dedupeRoutes` folds them.
+ * The variant that is left over is a short-working, which is a journey rather than a line: it
+ * reaches the screen through its routeId, not through a catalogue row of its own.
+ */
+function nlbRouteRows(journeys) {
+  return journeys.map((j) => ({
+    o: "NLB",
+    code: j.code,
+    dir: j.dir,
+    // The journey id, because NLB's stop list is published per journey and its API accepts
+    // nothing else. `dedupeRoutes` keeps whichever row it kept, and every one of them names a
+    // real stop list for that bound. (`rid` is the catalogue's field name for `routeId`, the
+    // same one the minibuses use.)
+    rid: j.routeId,
+    orig: j.orig,
+    dest: j.dest,
+  }));
+}
+
 function dedupeRoutes(routes) {
   const seen = new Map();
   for (const r of routes) {
@@ -1438,7 +1648,7 @@ async function main() {
     const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
     const out = {
       ...existing,
-      version: 4,
+      version: 5,
       generatedAt: new Date().toISOString(),
       ...(tdBuiltAt ? { tdBuiltAt } : {}),
       counts,
@@ -1476,30 +1686,40 @@ async function main() {
 
   if (!only || only.includes("kmb")) sources.push(await buildKmb());
   if (!only || only.includes("gmb")) sources.push(await buildGmb());
+  if (!only || only.includes("nlb")) sources.push(await buildNlb());
   if (opts.includeCtb) sources.push(await buildCtb());
 
   const stops = sources.flatMap((s) => s.stops);
-  const gmbRoutes = withoutNormalDescriptions(sources.flatMap((s) => s.routes));
+  const gmbRoutes = withoutNormalDescriptions(sources.flatMap((s) => s.routes ?? []));
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
+  const nlbJourneys = sources.flatMap((s) => s.journeys ?? []);
+  const nlbStopRoutes = Object.assign({}, ...sources.map((s) => s.nlbStopRoutes ?? {}));
+  const nlbStopFares = Object.assign({}, ...sources.map((s) => s.nlbStopFares ?? {}));
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
   const base = [...(await buildRouteCatalogue(ctbStopRoutes)), ...gmbCatalogue(gmbRoutes)];
-  const routes = applyFares(dedupeRoutes([...base, ...citybusVariantRows(base)]));
+  const routes = applyFares(
+    dedupeRoutes([...base, ...citybusVariantRows(base), ...nlbRouteRows(nlbJourneys)]),
+  );
   const routesBody = JSON.stringify({
     version: 1,
     generatedAt: new Date().toISOString(),
-    stopFares: buildStopFares(routes),
+    stopFares: { ...buildStopFares(routes), ...nlbStopFares },
     gmbFares: buildGmbFares(),
     routes,
   });
   await writeFile(ROUTES_FILE, routesBody);
 
   const out = {
-    version: 4,
+    version: 5,
     generatedAt: new Date().toISOString(),
     counts,
     note: "Generated by scripts/build-stop-index.mjs. Stop ids are operator-native.",
     gmbRoutes,
+    /** NLB only: stop id -> the journey ids that call there (both directions often share one). */
+    nlbStopRoutes,
+    /** NLB journey catalogue: routeId -> number, derived bound, both termini. */
+    nlbJourneys,
     /** Citybus only: stopId -> [{route, dir}], because its ETA API is per route. */
     ctbStopRoutes,
     /** Citybus route catalogue: terminus names, so lines list even with no ETA. */
@@ -1513,6 +1733,7 @@ async function main() {
 
   console.log(`\n✔ ${stops.length} stops (${JSON.stringify(counts)})`);
   console.log(`  ${gmbRoutes.length} GMB route variants, ${Object.keys(ctbStopRoutes).length} CTB stops with routes, ${ctbRoutes.length} CTB routes`);
+  console.log(`  ${nlbJourneys.length} NLB journeys over ${Object.keys(nlbStopRoutes).length} stops`);
   console.log(`  ${(body.length / 1024 / 1024).toFixed(2)} MB -> ${OUT_FILE}`);
   console.log(`  ${routes.length} route entries (${(routesBody.length / 1024).toFixed(0)} kB) -> ${ROUTES_FILE}`);
 }

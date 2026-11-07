@@ -678,7 +678,7 @@ function isFranchisedPair(a: Operator, b: Operator): boolean {
 }
 
 /** The order the app prints companies in, so a row always reads "KMB + CTB". */
-const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, GMB: 3 };
+const OPERATOR_ORDER: Record<Operator, number> = { KMB: 0, LWB: 1, CTB: 2, NLB: 3, GMB: 4 };
 
 /** The company a row belongs to, with LWB folded into KMB — one bus company either way. */
 function companyOf(operator: Operator): Operator {

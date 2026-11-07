@@ -9,7 +9,7 @@
  *    read time so a stale cached payload never renders a frozen "3 min".
  */
 
-export type Operator = "KMB" | "LWB" | "CTB" | "GMB";
+export type Operator = "KMB" | "LWB" | "CTB" | "NLB" | "GMB";
 
 export type GmbRegion = "HKI" | "KLN" | "NT";
 
@@ -52,6 +52,22 @@ export type ServiceRef =
       operator: "CTB";
       route: string;
       direction: "O" | "I";
+    }
+  | {
+      kind: "nlb";
+      operator: "NLB";
+      /** The printed number ("11", "3M", "N35"). */
+      route: string;
+      /**
+       * Which way the bus is going, derived at build time.
+       *
+       * NLB publishes no bound field at all: a direction is a separate `routeId`, and a number
+       * with short-workings has more than two of them ("11" has four). The build pairs each
+       * routeId's own termini and stores the answer, so the screen never has to guess.
+       */
+      direction: "O" | "I";
+      /** NLB's own id for this journey — the only key its stop list and fares are published under. */
+      routeId: number;
     }
   | {
       kind: "gmb";

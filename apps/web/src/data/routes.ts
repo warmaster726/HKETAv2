@@ -6,12 +6,14 @@ import {
   ctbUrls,
   gmbUrls,
   kmbUrls,
+  nlbUrls,
   parseCtbRouteStop,
   parseCtbStopEta,
   parseGmbRouteStop,
   parseGmbStopEta,
   parseKmbRouteEta,
   parseKmbRouteStop,
+  parseNlbRouteStops,
   type AssembledRouteRow,
   type PublishedRouteStop,
   type RouteEntry,
@@ -92,6 +94,15 @@ export async function fetchRouteStops(
       rows = parseCtbRouteStop(payload)
         .filter((r) => r.direction === entry.direction)
         .map((r) => ({ stopId: r.stopId, seq: r.seq }));
+      break;
+    }
+
+    case "NLB": {
+      // NLB publishes a numbered stop list per journey, and the journey id is the only handle
+      // its API accepts — a number with short-workings has several.
+      if (entry.routeId == null) return { rows: [], published: 0 };
+      const payload = await getJson(nlbUrls.stops(entry.routeId), signal);
+      rows = parseNlbRouteStops(payload);
       break;
     }
 
