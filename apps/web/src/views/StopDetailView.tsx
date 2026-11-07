@@ -12,7 +12,13 @@ import {
   type StopCluster,
 } from "@hkbus/core";
 import { onePerTime } from "@hkbus/domain";
-import { clusterPoles, fetchPoleLines, mergePoleLines, type LineGroup } from "../data/lines.js";
+import {
+  clusterPoles,
+  fetchPoleLines,
+  mergePoleLines,
+  type LineGroup,
+} from "../data/lines.js";
+import { groupLinesByKerb } from "../data/kerbs.js";
 import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { lineMarks, unclaimedMarks, type LineMark } from "../lineLabels.js";
 import { useLanguage, useT, type Lang, type Translate } from "../i18n.js";
@@ -30,6 +36,7 @@ import {
   specialDepartures,
   LiveSignal,
   money,
+  operatorNames,
   pickName,
   MarkPills,
   lineOperatorName,
@@ -92,6 +99,10 @@ export function StopDetailView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [answered.map((q) => q.dataUpdatedAt).join(",")],
   );
+
+  // Which kerb each line leaves from — the rule lives in `data/lines.ts`, next to the merge
+  // that produced the list (`groupLinesByKerb`).
+  const kerbs = useMemo(() => groupLinesByKerb(poles, lines), [lines, poles]);
 
   const isLoading = answered.length === 0;
   const isError = poleQueries.length > 0 && poleQueries.every((q) => q.isError);
@@ -194,23 +205,40 @@ export function StopDetailView({
           <p className="px-4 py-4 text-sm text-muted">{t("stop.noLines")}</p>
         )}
 
-        <ul className="divide-y divide-border">
-          {lines.map((line) => (
-            <li key={line.key}>
-              <LineRow
-                line={line}
-                now={now}
-                expanded={expanded.has(line.key)}
-                onToggle={() => toggle(line.key)}
-                pinned={hasPin(pinIdFor(line))}
-                alternate={alternateOf(line)}
-                patternAt={patternAt}
-                onPin={() => onTogglePin(line)}
-                onTraceDeparture={onTraceDeparture}
-              />
-            </li>
-          ))}
-        </ul>
+        {kerbs.map((kerb) => (
+          <div key={kerb.operator}>
+            {/* The heading only earns its line where there is more than one kerb to tell apart. */}
+            {kerbs.length > 1 && (
+              <div className="flex items-baseline justify-between gap-3 border-b border-border bg-sunken/60 px-4 py-1.5">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                  {operatorNames([kerb.operator], false, lang)}
+                </span>
+                <span className="shrink-0 text-[11px] text-faint">
+                  {kerb.aside >= 3
+                    ? t("stop.kerbAside", { distance: distanceLabel(kerb.aside) })
+                    : t("stop.kerbHere")}
+                </span>
+              </div>
+            )}
+            <ul className="divide-y divide-border">
+              {kerb.lines.map((line) => (
+                <li key={line.key}>
+                  <LineRow
+                    line={line}
+                    now={now}
+                    expanded={expanded.has(line.key)}
+                    onToggle={() => toggle(line.key)}
+                    pinned={hasPin(pinIdFor(line))}
+                    alternate={alternateOf(line)}
+                    patternAt={patternAt}
+                    onPin={() => onTogglePin(line)}
+                    onTraceDeparture={onTraceDeparture}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </Card>
     </div>
   );
