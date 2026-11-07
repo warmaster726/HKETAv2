@@ -94,12 +94,28 @@ const build = (entry: RouteEntry) =>
   jointLineChoices({ entry, rows: jointRowsOf(rows, entry), journeys, stopAt, lang: "en" })!;
 
 describe("the switches of a joint number", () => {
-  it("offers the number's directions by where they end, not by either company's letter", () => {
+  it("offers the number's two directions as Outbound and Inbound, in the ledger's order", () => {
+    // Ordinal words, not the operator's letter and not the terminus: the letters disagree
+    // between the companies, and the terminus is already the page's heading. The order is the
+    // ledger's, which is the same whichever company's row is on screen.
     const choices = build(rows[0]!);
     expect(choices.axisKind).toBe("bound");
-    expect(choices.axes.map((axis) => axis.label)).toEqual(["Stop E", "Stop A"]);
-    expect(choices.axes.map((axis) => axis.title)).toEqual(["Stop A → Stop E", "Stop E → Stop A"]);
+    expect(choices.axes.map((axis) => axis.label)).toEqual(["Outbound", "Inbound"]);
     expect(choices.axes.map((axis) => axis.active)).toEqual([true, false]);
+  });
+
+  it("keeps where each direction goes in the pill's accessible name", () => {
+    // "Outbound" alone would not tell a screen reader which way that is.
+    const choices = build(rows[0]!);
+    expect(choices.axes.map((axis) => axis.title)).toEqual(["Stop A → Stop E", "Stop E → Stop A"]);
+  });
+
+  it("says Outbound and Inbound from either company's page of one direction", () => {
+    const fromKmb = build(rows[0]!).axes;
+    const fromCtb = build(rows[3]!).axes;
+    expect(fromCtb.map((axis) => axis.label)).toEqual(fromKmb.map((axis) => axis.label));
+    expect(fromCtb.map((axis) => axis.id)).toEqual(fromKmb.map((axis) => axis.id));
+    expect(fromCtb.map((axis) => axis.active)).toEqual(fromKmb.map((axis) => axis.active));
   });
 
   it("opens this company's own row when the direction is switched", () => {
