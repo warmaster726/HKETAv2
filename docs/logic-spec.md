@@ -164,6 +164,13 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    companies, one direction switch, one stop list. The three sentences on it
    that speak for a *feed* — "lists no time beyond here", "publishes no stop list" — still name the
    one company whose data is behind the page, because that is all they know.
+3d. **The direction switch is ordinal: Outbound, then Inbound.** A letter cannot label a joint
+   line's directions — the companies letter their bounds independently, so 101's KMB outbound is
+   Citybus's inbound, and a pill would name a different journey on each company's page of the
+   same line. The two pills therefore carry the same two words in the ledger's order whichever
+   page they are drawn on, and where each one goes is carried in its accessible name ("Shau Kei
+   Wan → Tsim Sha Tsui (Mody Road)") and by the page heading. A loop has one direction and keeps
+   the circular chip instead.
 4. **The row belongs to whoever runs the next bus** — the badge, the saved pin and the "departs
    in" follow the bus the rider can actually catch, not whoever sorted first.
 5. **The joint-route table is generated data, and it goes stale.** It is measured from the two
