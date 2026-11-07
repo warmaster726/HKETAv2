@@ -228,8 +228,8 @@ export const MESSAGES = {
     tc: "無法載入此路線的車站。請檢查網絡連線後再試。",
   },
   "route.noPublished": {
-    en: "{operator} publishes no stop list for this route, so there is nothing to show. You can still see arrivals by opening the stop itself.",
-    tc: "{operator} 沒有為此路線公布車站列表，因此沒有可顯示的內容。你仍可開啟車站查看到站時間。",
+    en: "{operator} returned no stop list for this route just now, so there is nothing to show. You can still see arrivals by opening the stop itself.",
+    tc: "{operator} 剛剛沒有回覆此路線的車站列表，因此沒有可顯示的內容。你仍可開啟車站查看到站時間。",
   },
   "route.stopsMissing": {
     en: "This route's stops are missing from the local stop directory. Reload the app to fetch a newer directory.",
