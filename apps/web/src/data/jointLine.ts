@@ -8,6 +8,7 @@ import {
   type JointAxis,
   type JointEntry,
   type JointJourney,
+  type JointRealisation,
   type Operator,
   type RouteEntry,
   type StopLookup,
@@ -210,6 +211,7 @@ export function jointLineChoices(input: {
     .filter((row): row is RouteEntry => row !== undefined);
 
   const entriesOfAxis = entriesOf(ledger, currentAxis.id);
+  const standard = standardEntryOf(entriesOfAxis);
   const choices: JointJourneyChoice[] = [];
 
   for (const entryOfAxis of entriesOfAxis) {
@@ -220,6 +222,7 @@ export function jointLineChoices(input: {
       siblings,
       lang,
       sameCompany,
+      standard,
     });
     if (choice) choices.push(choice);
   }
@@ -246,6 +249,84 @@ export function jointLineChoices(input: {
   };
 }
 
+/**
+ * Is this the company's own ordinary journey — the one it publishes without a service type or a
+ * pattern number? That is the operator stating which journey is its standard, and it is the only
+ * statement of the kind either feed makes.
+ */
+function isPlain(real: JointRealisation): boolean {
+  return (real.serviceType ?? 1) === 1 && real.variant === undefined;
+}
+
+/** The companies this app treats as one — an LWB journey speaks for KMB's half of a number. */
+function familyOf(operator: Operator): "KMB" | "CTB" | "GMB" {
+  if (operator === "LWB") return "KMB";
+  return operator;
+}
+
+/**
+ * Which journey of this direction is the number's standard pattern.
+ *
+ * Within one company the feed says so: KMB marks its ordinary journey `service_type` 1 and
+ * Citybus publishes one pattern without a variant number — every number in the catalogue has
+ * one of the two. A joint number needs one answer for both companies, though, and they do not
+ * always agree. R8 is the case: LWB's `service_type` 1 is a direct run that skips Inspiration
+ * Lake, while the journey Citybus publishes as its own ordinary one — and the journey LWB
+ * publishes as `service_type` 2 — calls there. Naming both of them "Standard" left the page with
+ * two standards and one pill that read "Service · Standard", which is two words that cannot both
+ * be true.
+ *
+ * So the ranking is: an entry is more standard the more companies publish it as their ordinary
+ * journey, and among those, the one that carries more companies at all. That picks the shared
+ * journey of the line — the pattern both companies run — and leaves a single-company pattern as
+ * an alternative, which is what it is: the entry with two ordinary journeys on 110's outbound
+ * wins outright, and R8's LWB-only direct run loses to the five-stops-against-five shared one.
+ */
+function standardEntryOf(entries: readonly JointEntry[]): JointEntry | null {
+  let best: JointEntry | null = null;
+  let bestRank: [number, number] = [-1, -1];
+  for (const entry of entries) {
+    const plains = entry.realisations.filter(isPlain).length;
+    if (plains === 0) continue;
+    const companies = new Set(entry.realisations.map((real) => familyOf(real.operator))).size;
+    const rank: [number, number] = [plains, companies];
+    if (rank[0] > bestRank[0] || (rank[0] === bestRank[0] && rank[1] > bestRank[1])) {
+      best = entry;
+      bestRank = rank;
+    }
+  }
+  if (best) return best;
+
+  /*
+   * Every direction has a standard, even one where nothing is published plainly.
+   *
+   * 102P and 118 have a spur — the cross-harbour tunnel towards Shau Kei Wan, towards Siu Sai
+   * Wan — that only a KMB short-working runs. Nothing there is anybody's ordinary journey, and
+   * a page that answered "no standard" would paint its only bus violet and leave the rider
+   * reading "Special trip 3" for the only service in that direction. The lowest number the
+   * operator gave is that direction's standard, which is the same tie-break the operator uses.
+   */
+  const numbering = (entry: JointEntry): number =>
+    Math.min(
+      ...entry.realisations.map((real) => real.variant ?? real.serviceType ?? 1),
+    );
+  return [...entries].sort(
+    (a, b) =>
+      numbering(a) - numbering(b) ||
+      b.realisations.length - a.realisations.length ||
+      a.id.localeCompare(b.id),
+  )[0] ?? null;
+}
+
+/**
+ * What a pill says, and whether it wears the violet mark — decided per journey, never per page.
+ *
+ * The words used to be read off the row the *current company* publishes, so the same journey
+ * could be "Special trip" on KMB's page and "Alternate route" on Citybus's, and a journey that
+ * was special only because its partner runs it plainly read "Service · Standard". Both are the
+ * page leaking into the label. The attribute is a fact about the journey, so it is read off the
+ * journey: a service type the operator numbered, or a pattern the operator numbers separately.
+ */
 function choiceFor(
   journ: JointEntry,
   context: {
@@ -255,9 +336,10 @@ function choiceFor(
     siblings: readonly RouteEntry[];
     lang: Lang;
     sameCompany: (a: Operator, b: Operator) => boolean;
+    standard: JointEntry | null;
   },
 ): JointJourneyChoice | null {
-  const { entry, rowOfKey, siblings, lang, sameCompany } = context;
+  const { entry, rowOfKey, siblings, lang, sameCompany, standard } = context;
   const realisation = journ.realisations;
   const mine = realisation.find((real) => sameCompany(real.operator, entry.operator));
   const theirs = realisation.find((real) => !sameCompany(real.operator, entry.operator));
@@ -267,14 +349,37 @@ function choiceFor(
   const row = rowFor(rowOfKey, real.key);
   if (!row) return null;
 
-  const special =
-    journ.kind === "special" || (row.serviceType ?? 1) !== 1 || row.variant !== undefined;
+  if (standard && journ.id === standard.id) {
+    return {
+      id: journ.id,
+      label: translate(lang, "stop.standard"),
+      special: false,
+      reason: null,
+      active: isCurrentEntry(row, entry),
+      row,
+    };
+  }
+
+  // The attribute that makes this journey an alternative. KMB/LWB numbers its journeys, so a
+  // numbered service type is the first thing to name; a journey both companies publish plainly
+  // can still be an alternative by routeing (R8's direct run), and there the pattern is the
+  // honest word.
+  const numbered = realisation.find((real) => !isPlain(real) && real.variant === undefined);
+  const patterned = realisation.find((real) => real.variant !== undefined);
+  const named = rowFor(rowOfKey, (numbered ?? patterned)?.key ?? "");
+  const peers = siblings.length > 0 ? siblings : [row];
+  // A journey every company publishes plainly is still an alternative when another entry is the
+  // line's standard — by its routeing, not by a number — so it is an alternate route and not a
+  // second "Standard".
+  const label = numbered || patterned
+    ? variantName(named ?? row, peers, lang)
+    : translate(lang, "route.variant.alternate");
 
   return {
     id: journ.id,
-    label: variantName(row, siblings.length > 0 ? siblings : [row], lang),
-    special,
-    reason: special ? (row.variant !== undefined ? "pattern" : "service") : null,
+    label,
+    special: true,
+    reason: numbered ? "service" : "pattern",
     active: isCurrentEntry(row, entry),
     row,
   };
