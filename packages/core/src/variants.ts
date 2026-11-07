@@ -1,3 +1,5 @@
+import { samePlace } from "@hkbus/domain";
+
 import type { Lang } from "./i18n.js";
 import { SAME_BUS_WINDOW_MS, sameDepartures } from "./specials.js";
 import type { RouteEntry, RoutePattern, ServiceRef } from "./types.js";
@@ -394,14 +396,21 @@ export function oppositeDirection(
       r.operator === entry.operator &&
       r.code === entry.code &&
       r.direction !== entry.direction &&
-      // A minibus route is one `routeId` whose `routeSeq` *is* the direction — 1 runs one
-      // way, 2 runs back — so the pairing is by routeId, not by sequence number. Bus routes
-      // have no routeId and pair on the sequence they were published under.
-      (entry.routeId !== undefined
-        ? r.routeId === entry.routeId
-        : (r.routeSeq ?? 0) === (entry.routeSeq ?? 0)),
+      samePattern(r, entry),
   );
   if (other.length === 0) return null;
+
+  /*
+   * The best answer is the journey that mirrors this one — it ends where this one starts and
+   * starts where this one ends. Termini are the only way to say that, and they matter where a
+   * number has more than two journeys: 3M's inbound is both "Mui Wo Ferry Pier > Tung Chung
+   * Station Bus Terminus" and "Mui Wo (from Pui O) > Tung Chung Station Bus Terminus", and the
+   * mirror of the outbound is the first, which is the one a rider means by "the other way".
+   */
+  const mirror = other.find(
+    (r) => samePlace(r.destination, entry.origin) && samePlace(r.origin, entry.destination),
+  );
+  if (mirror) return mirror;
 
   return (
     other.find((r) => (r.serviceType ?? 1) === (entry.serviceType ?? 1)) ??
@@ -409,6 +418,25 @@ export function oppositeDirection(
     other[0] ??
     null
   );
+}
+
+/**
+ * Are two published rows the same pattern, running the other way?
+ *
+ * Whichever field carries the direction differs between operators, and it is *one* of exactly
+ * two structural ids: a minibus keeps one `routeId` across both directions and numbers the
+ * directions with `routeSeq` (1 runs one way, 2 runs back), while a bus keeps one `routeSeq`
+ * (usually none at all, hence the zero) and gives each bound its own `routeId` — New Lantao Bus
+ * does this, and only this, which is why "11" is four routeIds for two directions.
+ *
+ * So two rows pair when either of those ids is shared. The direction filter has already done
+ * the rest of the work, and a shared code is required before this is even asked. The previous
+ * version asked only the minibus's question, which no NLB row could ever answer: every entry
+ * has a routeId, so the Outbound/Inbound switch on an NLB line was two pills that did nothing.
+ */
+function samePattern(a: RouteEntry, b: RouteEntry): boolean {
+  if ((a.routeSeq ?? 0) === (b.routeSeq ?? 0)) return true;
+  return a.routeId !== undefined && a.routeId === b.routeId;
 }
 
 /** Is `candidate` the entry currently being viewed? */
