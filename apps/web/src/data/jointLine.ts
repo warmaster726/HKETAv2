@@ -13,7 +13,7 @@ import {
   type StopLookup,
 } from "@hkbus/core";
 import { displayName, operatorNames, pickName, variantName } from "../ui.js";
-import { translate, type Lang } from "../i18n.js";
+import type { Lang } from "../i18n.js";
 
 /**
  * One jointly operated number, as the switches on its line page.
@@ -61,12 +61,13 @@ export interface JointJourneyChoice {
   /** "Standard", "Special trip", "Alternate 1" — the operator's own idea of it. */
   label: string;
   /**
-   * Who runs it, when that is not the company whose page this is: "CTB only".
+   * Which company runs this journey, when only one of the number's companies does: "KMB".
    *
-   * Present rather than hidden because the list is one list: a rider on 101's KMB page is
-   * looking at a line Citybus also runs, and a journey only Citybus runs is still a bus they
-   * could catch. It is marked, not withheld, and it is openable — the pill leads to that
-   * company's row, whose stops and times are theirs.
+   * Not a restriction. Every journey of the number is offered on both companies' pages of the
+   * same direction — the list is one list, and a special departure that only one company runs
+   * is still a bus a rider standing on this line could catch. The pill names its company the
+   * way the page names everything else, and it opens that company's row, so the stops, fare
+   * and times underneath are the ones that bus really has.
    */
   note: string | null;
   /** The violet sparkle: this is not the number's ordinary service. */
@@ -227,10 +228,14 @@ function choiceFor(
   const row = rowFor(rowOfKey, real.key);
   if (!row) return null;
 
-  const note =
-    mine === undefined && theirs !== undefined
-      ? noteFor(theirs.operator, lang)
-      : null;
+  // Who runs it, said the same way on both companies' pages: a journey only one of them runs
+  // is marked from either side, so the pill does not change its name depending on which
+  // company's page the rider arrived from.
+  const families = new Set(
+    realisation.map((real) => (real.operator === "LWB" ? "KMB" : real.operator)),
+  );
+  const soleOperator = families.size === 1 ? realisation[0]?.operator : undefined;
+  const note = soleOperator ? noteFor(soleOperator, lang) : null;
 
   return {
     id: journ.id,
@@ -243,7 +248,8 @@ function choiceFor(
 }
 
 function noteFor(operator: Operator, lang: Lang): string {
-  // The short operator name, because the pill is 11 px tall and the long one wraps it.
-  return translate(lang, "route.onlyBy", { operator: operatorNames([operator], true, lang) });
+  // The short operator name: the pill is 11 px tall and the long name wraps it. Reading
+  // "Special trip · KMB" is a fact about the bus, where "KMB only" read as a refusal.
+  return operatorNames([operator], true, lang);
 }
 

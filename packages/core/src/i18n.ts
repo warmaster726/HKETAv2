@@ -194,13 +194,6 @@ export const MESSAGES = {
   "route.showFullName": { en: "Show full name", tc: "顯示全名" },
   "route.hideFullName": { en: "Show less", tc: "收起名稱" },
   "route.direction": { en: "Direction", tc: "方向" },
-  /**
-   * One company runs this journey and the other does not, on a number both run.
-   *
-   * "CTB only" rather than a sentence: it rides inside a pill 11 px tall, and the pill's own
-   * words already say which journey it is.
-   */
-  "route.onlyBy": { en: "{operator} only", tc: "只限{operator}" },
   "route.outbound": { en: "Outbound", tc: "去程" },
   "route.inbound": { en: "Inbound", tc: "回程" },
   "route.circular": { en: "Circular", tc: "循環線" },
