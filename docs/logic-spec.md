@@ -439,6 +439,23 @@ The two operators answer in different currencies, and one of them not at all:
   apart before the rider opens either;
 * the **variant pills** — the pill for a special pattern is violet, and the ordinary one is not.
 
+## 5.7 A search lists what it found, not what won
+
+Two rules, one idea: a query is a question about a family, not a demand for a single winner.
+
+* **a number typed in full leads, and does not end the list.** `codeMatchList` puts the rows whose
+  code *is* the query first — all of them, because 101 has four outbound journeys — and holds
+  slots back (three) for the numbers that merely contain it. Typing "970" therefore lists 970 and
+  then 970X and X970, which are different buses along the same corridor. The reserve exists so
+  that a number with nine published rows cannot push its neighbours past the cut; when there is
+  no neighbour, the number takes the whole list.
+* **one place is one place, however many of it the operator wrote.** Name matching compares word
+  *stems*, so "Holford Gardens" (the minibus stop) and "HOLFORD GARDEN" (the KMB and Citybus stop
+  at the same kerb) are answers to either spelling. Without the fold, a rider typing the name off
+  one sign was told the stop did not exist. The letter mask that rejects names cheaply uses the
+  stemmed letters too — otherwise the stemmed comparison could never run, because "gardens"
+  carries an `s` that "garden" does not publish.
+
 ## 6. Building the rows a stop screen shows
 
 One builder for every path — KMB/LWB, Citybus, minibus, the saved board and the merged kerb.

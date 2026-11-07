@@ -145,6 +145,7 @@ export {
 } from "./geo.js";
 
 export {
+  codeMatchList,
   searchRoutes,
   scoreStopName,
   searchStops,

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  codeMatchList,
   entryKey,
   isSpecialVariant,
   patternNote,
@@ -81,16 +82,13 @@ export function SearchBox({
    * that bus, typing "tsim sha tsui" asks for a place. Code matches sit above the stops,
    * terminus matches below them, so neither buries the other.
    */
-  const codeMatches = useMemo(() => {
-    const codeHits = routeHits.filter((h) => h.match === "code");
-    // A rider who typed the whole number is asking for that line, and that line can have
-    // half a dozen service variants (101 has four outbound). Show them all rather than
-    // cutting the list at six and silently hiding the special departures.
-    const typed = query.trim().toUpperCase();
-    const exact = codeHits.filter((h) => h.entry.code.toUpperCase() === typed);
-    if (exact.length > 0) return exact.slice(0, 12);
-    return codeHits.slice(0, 6);
-  }, [routeHits, query]);
+  const codeMatches = useMemo(
+    // The rule lives in `@hkbus/core` so it can be tested as a rule: the number typed keeps the
+    // head of the list, its neighbours (970X for 970) are never crowded out, and no number
+    // matching whole is not a reason to show one row.
+    () => codeMatchList(routeHits, query, { max: 12, neighbours: 3 }),
+    [routeHits, query],
+  );
   const nameMatches = useMemo(() => routeHits.filter((h) => h.match === "name").slice(0, 4), [routeHits]);
 
   // Buses and minibuses are never the same stop here either: two groups, each keeping its
