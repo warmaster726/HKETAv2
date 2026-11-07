@@ -12,6 +12,7 @@ import {
   type RouteEntry,
   type StopLookup,
 } from "@hkbus/core";
+import { translate } from "@hkbus/core";
 import { displayName, pickName, variantName } from "../ui.js";
 import type { Lang } from "../i18n.js";
 
@@ -39,8 +40,10 @@ import type { Lang } from "../i18n.js";
  * nothing else — no colours, no wording of its own, and no view state.
  *
  * What the rider gets: one list of journeys per number, each pill saying whether it is the
- * number's ordinary service or not, and a direction switch that says where the bus is going
- * instead of which letter the operator filed it under.
+ * number's ordinary service or not, and a direction switch of two pills reading Outbound and
+ * Inbound — ordinal labels, in the order the ledger lists the directions, so the same two pills
+ * carry the same two words whichever company's page the rider arrived from. Where each one goes
+ * is the page's own heading and the accessible names on the pills.
  *
  * Whose bus a journey is does not belong on these pills. A switch is a question — *which bus do
  * I want to catch* — and the answer a rider needs is "the ordinary one" or "the short-working",
@@ -54,7 +57,7 @@ import type { Lang } from "../i18n.js";
 /** One direction, as a pill. */
 export interface JointAxisChoice {
   id: string;
-  /** Where it ends, in the rider's language — "Tsim Sha Tsui (Mody Road)". */
+  /** "Outbound" or "Inbound" — ordinal, the same two words from either company's page. */
   label: string;
   /** "Shau Kei Wan → Tsim Sha Tsui (Mody Road)", for the accessible name. */
   title: string;
@@ -146,6 +149,24 @@ export function jointLineChoices(input: {
     return pick ? rowFor(rowOfKey, pick.key) : undefined;
   };
 
+  /**
+   * What a direction pill says: "Outbound", "Inbound".
+   *
+   * Ordinal, not the operator's own letter — the two companies letter their bounds
+   * independently, so 101's KMB outbound is Citybus's inbound and a letter would describe a
+   * different journey on each company's page of the same line. The order the axes come in is
+   * the ledger's, the same for both companies, so the first pill is Outbound and the second
+   * Inbound wherever the rider came from. Where a direction *goes* is the page heading and the
+   * pills' accessible names, which are termini.
+   */
+  const boundLabel = (index: number): string | null => {
+    if (index === 0) return translate(lang, "route.outbound");
+    if (index === 1) return translate(lang, "route.inbound");
+    // A third direction has no letter to be — three axes is not a shape the feeds publish, but
+    // a terminus is always true, so it is the label that cannot be wrong.
+    return null;
+  };
+
   const axes: JointAxisChoice[] = [];
   for (const axis of ledger.axes) {
     const row = rowForAxis(axis);
@@ -156,7 +177,7 @@ export function jointLineChoices(input: {
     const to = pickName(axis.to.name, lang);
     axes.push({
       id: axis.id,
-      label: to,
+      label: boundLabel(axes.length) ?? to,
       title:
         axis.kind === "loop" ? to : `${pickName(axis.from.name, lang)} → ${to}`,
       active: axis.id === currentAxis.id,
