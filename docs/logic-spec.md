@@ -455,6 +455,12 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   one sign was told the stop did not exist. The letter mask that rejects names cheaply uses the
   stemmed letters too — otherwise the stemmed comparison could never run, because "gardens"
   carries an `s` that "garden" does not publish.
+* **a search row is a stop, a stop screen is a place.** Poles are folded within one company —
+  KMB and LWB count as one, being one fleet under two names — and never across companies, so
+  Holford Garden on Mei Tin Road lists KMB's stop and Citybus's stop as two rows fifteen metres
+  apart, with the minibus row beside them. Which company you are waiting for decides which kerb
+  you stand at, so the list has to say it. Tapping either row re-clusters the ground without a
+  company filter, because the screen answers "when is my bus" and both companies stand there.
 
 ## 6. Building the rows a stop screen shows
 
