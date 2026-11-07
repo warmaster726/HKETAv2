@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { nlbUrls, parseNlbStopEta, type NlbJourney } from "../src/adapters/nlb.js";
+import { directionChoices, oppositeDirection } from "../src/variants.js";
+import type { RouteEntry } from "../src/types.js";
 import { names } from "../src/normalize.js";
 
 /**
@@ -147,4 +149,57 @@ test("the list calls are asked of version 2, the batch call of version 1", () =>
   assert.match(nlbUrls.stops(1), /\/v2\/transport\/nlb\/stop\.php\?action=list&routeId=1$/);
   assert.match(nlbUrls.routes, /\/v2\/transport\/nlb\/route\.php\?action=list$/);
   assert.match(nlbUrls.stopEta("78"), /\/v1\/transport\/batch\/stop-eta\/NLB\/78\?lang=en$/);
+});
+
+/**
+ * The Outbound/Inbound switch on an NLB line.
+ *
+ * A bus keeps one `routeSeq` and gives each bound its own `routeId`; a minibus does the
+ * opposite, keeping one `routeId` and numbering the bounds with `routeSeq`. Pairing used to
+ * ask only the minibus's question — "same routeId" — and every NLB entry has a routeId, so
+ * the switch on an NLB line was two pills that did nothing.
+ */
+const nlbEntry = (
+  routeId: number,
+  direction: "O" | "I",
+  code: string,
+  origin: string,
+  destination: string,
+): RouteEntry => ({
+  operator: "NLB",
+  code,
+  direction,
+  routeId,
+  origin: { en: origin, tc: "", sc: null },
+  destination: { en: destination, tc: "", sc: null },
+});
+
+const nlbCatalogue: RouteEntry[] = [
+  nlbEntry(1, "O", "11", "Mui Wo Ferry Pier", "Tai O"),
+  nlbEntry(2, "I", "11", "Tai O", "Mui Wo Ferry Pier"),
+  // A short-working of the same bound: same direction, different routeId.
+  nlbEntry(4, "I", "11", "Tai O (from Shui Hau)", "Mui Wo Ferry Pier"),
+  nlbEntry(6, "O", "3M", "Tung Chung Station Bus Terminus", "Mui Wo Ferry Pier"),
+  nlbEntry(7, "I", "3M", "Mui Wo Ferry Pier", "Tung Chung Station Bus Terminus"),
+  nlbEntry(8, "I", "3M", "Mui Wo (from Pui O)", "Tung Chung Station Bus Terminus"),
+];
+
+test("an NLB line switches bound, though each bound is its own routeId", () => {
+  const outbound = nlbCatalogue[0]!;
+  const inbound = oppositeDirection(nlbCatalogue, outbound);
+  assert.equal(inbound?.direction, "I");
+  assert.equal(inbound?.routeId, 2, "the mirror of the outbound, not the short-working");
+
+  const choices = directionChoices(nlbCatalogue, outbound);
+  assert.equal(choices.O?.routeId, 1);
+  assert.equal(choices.I?.routeId, 2, "the return direction is offered");
+
+  // And back again, from the short-working.
+  assert.equal(oppositeDirection(nlbCatalogue, nlbCatalogue[2]!)?.routeId, 1);
+});
+
+test("3M's other way is the journey that mirrors it, not a short-working", () => {
+  const outbound = nlbCatalogue[3]!;
+  assert.equal(oppositeDirection(nlbCatalogue, outbound)?.routeId, 7);
+  assert.equal(oppositeDirection(nlbCatalogue, nlbCatalogue[4]!)?.routeId, 6);
 });
