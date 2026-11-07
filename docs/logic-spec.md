@@ -229,6 +229,13 @@ Where the operator named nothing (every KMB service type), the plain wording is 
 「特別班次」/“Special trip”, numbered only where two pills would otherwise read alike. No name
 is ever invented.
 
+The line page's switch draws the same mark, not a second version of it: its special journeys are
+pills whose contents are `ui.MarkContents`, the element `MarkPill` itself uses, so 101's KMB
+short-workings read ✦ Service · Special trip and 110's Citybus alternate reads ✦ Pattern ·
+Alternate route — one appearance for two attributes that mean the same thing to a rider. Violet
+there is not a selection state: it says what the bus is, so it shows whether or not the pill is
+the one on screen, and being on screen is the tint behind it.
+
 ### 5.2 A label rides on the departure it describes
 
 A stop is a list of times, and a heading above them says the wrong thing about the ordinary bus

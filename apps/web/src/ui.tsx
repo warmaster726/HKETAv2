@@ -286,18 +286,34 @@ export function englishOrdinal(n: number): string {
  * label that hides the fact that it is a label is worse than one that takes two lines.
  */
 export function MarkPill({ mark, compact = false }: { mark: LineMark; compact?: boolean }) {
-  const t = useT();
   return (
     <span
       className={`inline-flex max-w-full min-w-0 items-start gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold leading-snug ${
         mark.special ? "bg-special-soft text-special" : "bg-sunken text-muted"
       }`}
     >
+      <MarkContents mark={mark} compact={compact} />
+    </span>
+  );
+}
+
+/**
+ * The inside of a mark: the diamond, the attribute it names, and the operator's words.
+ *
+ * Exported because the line page's switch draws its special journeys as this same mark, inside
+ * a pill instead of inside `MarkPill`'s own background. One definition, so "✦ Service · Special
+ * trip" is one thing in the app and not two that drift: the colour and the pill's shape belong
+ * to whoever is drawing, the marking belongs here.
+ */
+export function MarkContents({ mark, compact = false }: { mark: LineMark; compact?: boolean }) {
+  const t = useT();
+  return (
+    <>
       {mark.special && (
         <svg
           viewBox="0 0 12 12"
           aria-hidden="true"
-          className="mt-[3px] h-2.5 w-2.5 shrink-0"
+          className="mt-[3px] h-2.5 w-2.5 shrink-0 self-center"
           fill="currentColor"
         >
           <path d="M6 0l1.6 4.4L12 6 7.6 7.6 6 12 4.4 7.6 0 6l4.4-1.6z" />
@@ -308,7 +324,7 @@ export function MarkPill({ mark, compact = false }: { mark: LineMark; compact?: 
         {" · "}
         {mark.text}
       </span>
-    </span>
+    </>
   );
 }
 

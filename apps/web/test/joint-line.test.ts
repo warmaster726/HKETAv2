@@ -155,6 +155,35 @@ describe("the switches of a joint number", () => {
     expect(choices.journeys.find((journey) => journey.label === "Standard")!.special).toBe(false);
   });
 
+  it("marks a special journey the way the rest of the app marks one", () => {
+    /*
+     * A pill that is not the ordinary service carries the app's violet mark, and the mark names
+     * the attribute: KMB spells a journey out as a service type ("Service"), Citybus publishes
+     * it as another pattern ("Pattern"). Both are the same thing to a rider, so both are violet
+     * and neither is a bare diamond beside a label.
+     */
+    const fromKmb = build(rows[3]!);
+    const kmbSpecial = fromKmb.journeys.find((journey) => journey.label.startsWith("Special"))!;
+    expect(kmbSpecial.special).toBe(true);
+    expect(kmbSpecial.reason).toBe("service");
+
+    const fromCtb = build(rows[4]!);
+    const ctbAlternate = fromCtb.journeys.find((journey) => journey.label.startsWith("Alternate"))!;
+    expect(ctbAlternate.special).toBe(true);
+    expect(ctbAlternate.reason).toBe("pattern");
+
+    // The ordinary pill carries no mark at all.
+    expect(fromKmb.journeys.find((journey) => journey.label === "Standard")!.reason).toBeNull();
+  });
+
+  it("gives a mark to exactly the journeys it sparkles", () => {
+    for (const row of rows) {
+      for (const journey of build(row).journeys) {
+        expect(journey.special).toBe(journey.reason !== null);
+      }
+    }
+  });
+
   it("never puts a company's name on a journey pill", () => {
     // The wheel of the whole thing: one line, one set of pills. A company on a pill would be
     // the only word that changed when the page did, and it would read as a restriction on the
