@@ -140,8 +140,21 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    which KMB bound is which Citybus bound (`JOINT_BOUNDS`, read through
    `joint.jointPartnerBound`). That is what pairs two rows in a list without comparing a
    terminus name: `search.pairsJointly` takes the correspondence where the table has one and
-   falls back to the terminus where it does not. (`joint.sameJointLine` does the same for the
-   stop screen.)
+   falls back to the terminus where it does not.
+1b. **The stop screen asks the same question, and it used to compare the letters.** Fifty-odd
+   of the joint numbers are lettered the other way round, so at every kerb the two companies
+   share, one line was two rows — the KMB row, then the Citybus row, both reading 101 — and a
+   rider had to work out that they were the same bus. `buildLines` now takes the correspondence
+   through the table it is already given (`JointTable.bound`, supplied from
+   `joint.jointPartnerBound`), and compares the letters only where the table has not measured
+   one. Both sides must agree before the letters are overruled: on a many-to-one number (110)
+   asking from one side alone would fold Citybus's two directions — one bus going each way —
+   into a single row.
+1c. **A line published only at the kerb is a row like any other.** Citybus publishes no
+   prediction for most of its lines most of the time, and the builder used to append those
+   empty rows *after* the joint grouping, which printed a joint number twice: once with the
+   partner's times, once as an empty row. They now join the grouping, so the partner is one
+   more company on one row with `No prediction` under it, not a line of its own.
 2. **Only franchised buses pair.** A green minibus carrying the same number is a different
    service run by a different company; pairing it invents a through service.
 3. **One row, both names on it**, and each departure keeps the operator that actually runs it.

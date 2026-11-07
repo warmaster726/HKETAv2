@@ -13,7 +13,8 @@
  *   2. one row per line — plus, for Citybus, per terminus, because Citybus has no variant field
  *      and a short-working to another terminus is the only variant it publishes.
  *   3. two service types that end at the same place are one row to a rider (`mergeSameTerminus`).
- *   4. a joint line is one row with both companies on it (`joint.jointGroups`).
+ *   4. a joint line is one row with both companies on it (`joint.jointGroups`), whether the
+ *      partner has a prediction or is only published at the kerb.
  *   5. a line that is published at the kerb with no prediction still gets a row.
  *   6. rows sort by the next bus, then by number — never by the order the feed happened to send.
  */
@@ -198,8 +199,28 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
   const jointTable = options.jointTable ?? EMPTY_JOINT;
   const rows = mergeSameTerminus(rowsOf(dropCopies(options.departures)));
 
+  // Lines published at the kerb with nothing coming still get a row: an empty row says "this
+  // bus stops here and we have no prediction", which is different from the line being absent.
+  // They are rows *before* the joint grouping, not after it: a joint number whose partner has
+  // no prediction right now is still one line, and appending the empty row afterwards printed
+  // it twice — the company with arrivals, and the company without, one under the other.
+  const covered = new Set(rows.map((row) => lineKey(row.service)));
+  const listed = (options.listed ?? [])
+    .filter((line) => !covered.has(lineKey(line.service)))
+    .map((line): LineRow<D> => ({
+      key: lineKey(line.service),
+      service: line.service,
+      operator: line.service.operator,
+      stop: line.stop,
+      destination: line.destination,
+      description: line.description ?? null,
+      arrivals: [],
+      state: "no-signal" as D["state"],
+      operators: [line.service.operator],
+    }));
+
   // A joint line is one row: both companies' arrivals, on one row, counted once each.
-  const grouped = jointGroups(rows, jointTable);
+  const grouped = jointGroups([...rows, ...listed], jointTable);
   const merged = grouped.map((group): LineRow<D> => {
     if (group.length === 1 || !isJointGroup(group)) return group[0]!;
     const head = group[0]!;
@@ -223,25 +244,7 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
     };
   });
 
-  // Lines published at the kerb with nothing coming still get a row: an empty row says "this
-  // bus stops here and we have no prediction", which is different from the line being absent.
-  const covered = new Set(merged.map((row) => lineKey(row.service)));
-  const unlisted = (options.listed ?? [])
-    .filter((line) => !covered.has(lineKey(line.service)))
-    .map((line): LineRow<D> => ({
-      key: lineKey(line.service),
-      service: line.service,
-      operator: line.service.operator,
-      stop: line.stop,
-      destination: line.destination,
-      description: line.description ?? null,
-      arrivals: [],
-      state: "no-signal" as D["state"],
-      operators: [line.service.operator],
-    }));
-
-  const all = [...merged, ...unlisted];
-  return all.sort(
+  return merged.sort(
     (a, b) =>
       timeOf(a.arrivals[0] ?? { etaIso: null }) - timeOf(b.arrivals[0] ?? { etaIso: null }) ||
       numberOf(a.service).localeCompare(numberOf(b.service)),
