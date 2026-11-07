@@ -273,8 +273,13 @@ function isPlain(real: JointRealisation): boolean {
   return (real.serviceType ?? 1) === 1 && real.variant === undefined;
 }
 
-/** The companies this app treats as one — an LWB journey speaks for KMB's half of a number. */
-function familyOf(operator: Operator): "KMB" | "CTB" | "GMB" {
+/**
+ * The companies this app treats as one — an LWB journey speaks for KMB's half of a number.
+ *
+ * NLB shares no number with anybody: it is a franchised bus company but the only one on Lantau,
+ * so a "joint" reading never applies to it and it is a family of its own.
+ */
+function familyOf(operator: Operator): Operator {
   if (operator === "LWB") return "KMB";
   return operator;
 }

@@ -1,6 +1,7 @@
 import {
   boardingFareStatus,
   gmbUrls,
+  nlbUrls,
   jointOperatorsForRoute,
   jointOperatorsOf,
   jointPartnerBound,
@@ -8,6 +9,7 @@ import {
   names,
   parseCtbStopEta,
   parseGmbStopEta,
+  parseNlbStopEta,
   parseKmbStopEta,
   type Arrival,
   type FareBook,
@@ -18,7 +20,7 @@ import {
 } from "@hkbus/core";
 import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import { getJson, relayBase } from "../api.js";
-import { gmbResolver, type StopIndex } from "./stopIndex.js";
+import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
 /**
  * One line at one stop, with every upcoming departure the operator publishes.
@@ -85,6 +87,40 @@ async function fetchStopLines(
     case "LWB": {
       const payload = await getJson(kmbUrls.stopEta(stop.stopId), signal);
       return toLines(parseKmbStopEta(payload, stop.stopId));
+    }
+
+    case "NLB": {
+      /*
+       * One call for the whole pole, like KMB.
+       *
+       * The batch service in front of NLB answers every route at a stop, so nothing here fans
+       * out. The response carries no direction — NLB's directions are separate routeIds — so
+       * the pole's journeys come from the stop index and each row is matched to one by its
+       * destination (see `parseNlbStopEta`).
+       */
+      const journeys = nlbJourneysAt(index, stop.stopId);
+      const atStop = [...journeys.keys()];
+      if (atStop.length === 0) return [];
+      const payload = await getJson(nlbUrls.stopEta(stop.stopId), signal);
+      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, atStop);
+
+      // A journey calling here with nothing predicted still gets a row: the pole must not look
+      // like it is missing lines just because no bus is close.
+      const listed: ListedLine<StopRef, LocalizedNames>[] = [...journeys.entries()].map(
+        ([routeId, journey]) => ({
+          service: {
+            kind: "nlb" as const,
+            operator: "NLB" as const,
+            route: journey.code,
+            direction: journey.direction,
+            routeId,
+          },
+          stop: { operator: "NLB" as const, stopId: stop.stopId },
+          destination: journey.dest,
+        }),
+      );
+
+      return toLines(arrivals, listed);
     }
 
     case "GMB": {

@@ -1,0 +1,137 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { parseNlbStopEta, type NlbJourney } from "../src/adapters/nlb.js";
+import { names } from "../src/normalize.js";
+
+/**
+ * New Lantao Bus rows, from a feed that publishes no direction.
+ *
+ * NLB's `dir` is null on every row — a direction is a separate routeId — so a row has to be
+ * placed by its destination against the journeys the build recorded. Three things about its
+ * payload are traps rather than data: `eta` is an empty string when nothing is predicted, `rmk`
+ * is the same paragraph of boilerplate on every row, and `departed: 1` is a bus that has gone.
+ */
+
+const journey = (code: string, direction: "O" | "I", from: string, to: string): NlbJourney => ({
+  code,
+  direction,
+  orig: names(from, from, from),
+  dest: names(to, to, to),
+});
+
+const journeys = new Map<number, NlbJourney>([
+  [14, journey("11", "O", "Tai O", "Tung Chung Station Bus Terminus")],
+  [18, journey("11", "O", "Tai O (from Shui Hau)", "Tung Chung Station Bus Terminus")],
+  [13, journey("11", "I", "Tung Chung Station Bus Terminus", "Tai O")],
+  [44, journey("N38", "O", "Yat Tung Estate", "Tung Chung Station Bus Terminus")],
+]);
+const atStop = [...journeys.keys()];
+
+/** The shape the batch service returns, copied from a live response. */
+const payload = (rows: unknown[]) => ({
+  type: "StopETA",
+  version: "1.0",
+  generated_timestamp: "2026-11-07T23:34:12+08:00",
+  data: rows,
+});
+
+const row = (route: string, dest: string, extra: Record<string, unknown> = {}) => ({
+  co: "NLB",
+  route,
+  dir: null,
+  seq: null,
+  stop: "78",
+  dest,
+  eta_seq: null,
+  eta: "2026-11-08T00:10:00+08:00",
+  rmk:
+    "Actual arrival time can be affected by traffic conditions, please wait at the bus stop in advance",
+  routeVariantName: "",
+  departed: 0,
+  noGPS: 0,
+  wheelChair: 1,
+  data_timestamp: "2026-11-07T23:34:41+08:00",
+  ...extra,
+});
+
+test("a row takes its direction from the journey whose terminus it is heading for", () => {
+  const [toTaiO, toTungChung] = parseNlbStopEta(
+    payload([row("11", "Tai O"), row("11", "Tung Chung Station Bus Terminus")]),
+    "78",
+    journeys,
+    atStop,
+  );
+
+  assert.ok(toTaiO && toTungChung);
+  assert.deepEqual(toTaiO.service, {
+    kind: "nlb",
+    operator: "NLB",
+    route: "11",
+    direction: "I",
+    routeId: 13,
+  });
+  assert.equal((toTungChung.service as { direction: string }).direction, "O");
+  // Two journeys run outbound to Tung Chung; the plain one is matched first.
+  assert.equal((toTungChung.service as { routeId: number }).routeId, 14);
+  assert.deepEqual(toTaiO.stop, { operator: "NLB", stopId: "78" });
+});
+
+test("a row whose destination matches no journey is filed under the number, not dropped", () => {
+  const [only] = parseNlbStopEta(
+    payload([row("N38", "Somewhere else entirely")]),
+    "78",
+    journeys,
+    atStop,
+  );
+  assert.ok(only);
+  assert.equal((only.service as { route: string }).route, "N38");
+  assert.deepEqual(only.stop, { operator: "NLB", stopId: "78" });
+});
+
+test("an empty eta is no prediction, not a time at the epoch", () => {
+  const [only] = parseNlbStopEta(
+    payload([row("N38", "Tung Chung Station Bus Terminus", { eta: "" })]),
+    "78",
+    journeys,
+    atStop,
+  );
+  assert.ok(only);
+  assert.equal(only.etaIso, null);
+  assert.equal(only.state, "no-signal");
+});
+
+test("a timetable time is not a prediction, and a departed bus is not a departure", () => {
+  const [timetabled, live] = parseNlbStopEta(
+    payload([
+      row("N38", "Tung Chung Station Bus Terminus", { noGPS: 1 }),
+      row("N38", "Tung Chung Station Bus Terminus", { noGPS: 0 }),
+    ]),
+    "78",
+    journeys,
+    atStop,
+  );
+  assert.ok(timetabled && live);
+  assert.equal(timetabled.state, "scheduled");
+  assert.equal(live.state, "live");
+
+  const gone = parseNlbStopEta(
+    payload([row("N38", "Tung Chung Station Bus Terminus", { departed: 1 })]),
+    "78",
+    journeys,
+    atStop,
+  );
+  assert.equal(gone.length, 0);
+});
+
+test("the feed's own paragraph never becomes a remark on the row", () => {
+  const [only] = parseNlbStopEta(
+    payload([row("N38", "Tung Chung Station Bus Terminus")]),
+    "78",
+    journeys,
+    atStop,
+  );
+  assert.ok(only);
+  assert.equal(only.remark, null);
+  assert.equal(only.dataTimestamp, "2026-11-07T23:34:41+08:00");
+});

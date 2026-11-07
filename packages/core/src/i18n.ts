@@ -63,11 +63,13 @@ export const MESSAGES = {
   "operator.KMB": { en: "KMB", tc: "九巴" },
   "operator.LWB": { en: "LWB", tc: "龍運" },
   "operator.CTB": { en: "Citybus", tc: "城巴" },
+  "operator.NLB": { en: "NLB", tc: "嶼巴" },
   "operator.GMB": { en: "Minibus", tc: "小巴" },
   /** A joint row has one line for both names, so each is shortened where it can be. */
   "operator.KMB.short": { en: "KMB", tc: "九巴" },
   "operator.LWB.short": { en: "LWB", tc: "龍運" },
   "operator.CTB.short": { en: "CTB", tc: "城巴" },
+  "operator.NLB.short": { en: "NLB", tc: "嶼巴" },
   "operator.GMB.short": { en: "Minibus", tc: "小巴" },
 
   /* -------------------------------------------------------------------- eta -- */
