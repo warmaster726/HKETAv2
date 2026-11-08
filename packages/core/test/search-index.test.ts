@@ -582,3 +582,15 @@ test("typing a whole number does not hide the numbers that contain it", () => {
   // Nothing matches whole: the ranking answers, cut only by the panel's size.
   assert.equal(codeMatchList(pool, "97", { max: 4 }).length, 4);
 });
+
+test("exact numbers remain discoverable across operators before extra patterns consume the budget", async () => {
+  const {readFileSync}=await import('node:fs');
+  const {expandRouteRow}=await import('../src/catalogue.js');
+  const raw=JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
+  const routes: RouteEntry[]=raw.routes.map(expandRouteRow);
+  for(const code of ['1','2','11','38','39','1R','NB2','X11R','7S','N35']) {
+    if(!routes.some(r=>r.operator==='NLB' && r.code===code)) continue;
+    const hits=codeMatchList(searchRoutes(routes,code,24),code,{max:12,neighbours:3});
+    assert.ok(hits.some(h=>h.entry.operator==='NLB' && h.entry.code===code),`NLB ${code} must survive both result limits`);
+  }
+});

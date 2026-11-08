@@ -572,7 +572,10 @@ export function searchRoutes(
 
   // Two companies, one journey, one row — before the list is cut, so a merge can never push
   // a company out of the visible limit or leave its twin behind in it.
-  return mergeJointHits(hits).slice(0, limit);
+  const merged = mergeJointHits(hits);
+  const exact = merged.filter(hit => hit.code === query);
+  const rest = merged.filter(hit => hit.code !== query);
+  return [...operatorFairOrder(exact), ...rest].slice(0, limit);
 }
 
 /**
@@ -601,13 +604,29 @@ export function codeMatchList(
   const codeHits = hits.filter((hit) => hit.match === "code");
   if (!typed) return codeHits.slice(0, max);
 
-  const same = codeHits.filter((hit) => normalizeCode(hit.entry.code) === typed);
+  const same = operatorFairOrder(codeHits.filter((hit) => normalizeCode(hit.entry.code) === typed));
   const related = codeHits.filter((hit) => normalizeCode(hit.entry.code) !== typed);
   // No number matches whole: the ranking already answers this, and it never stopped anyone.
   if (same.length === 0) return codeHits.slice(0, max);
 
   const head = same.slice(0, Math.max(0, max - (related.length > 0 ? neighbours : 0)));
   return [...head, ...related.slice(0, max - head.length)];
+}
+
+/** Equal code matches share the result budget across companies before extra patterns. */
+function operatorFairOrder<T extends {entry: RouteEntry}>(hits: readonly T[]): T[] {
+  const queues = new Map<Operator, T[]>();
+  for (const hit of hits) {
+    const list = queues.get(hit.entry.operator) ?? [];
+    list.push(hit); queues.set(hit.entry.operator, list);
+  }
+  for (const list of queues.values()) list.sort((a,b) =>
+    (a.entry.variant ?? 0) - (b.entry.variant ?? 0) || (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1));
+  const result: T[] = [];
+  while (result.length < hits.length) for (const list of queues.values()) {
+    const hit = list.shift(); if (hit) result.push(hit);
+  }
+  return result;
 }
 
 /**

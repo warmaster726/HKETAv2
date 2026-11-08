@@ -46,6 +46,7 @@ interface GmbRouteVariant {
 
 /** One NLB journey: its number, the direction the build derived, and its two ends. */
 interface NlbJourneyRow {
+  variant?: number;
   routeId: number;
   code: string;
   dir: "O" | "I";
@@ -98,7 +99,7 @@ export interface StopIndex {
 }
 
 const TTL = 12 * 60 * 60 * 1000;
-const CACHE_KEY = "stops:index:v5";
+const CACHE_KEY = `stops:index:v5:${__INDEX_TAG__}`;
 const INDEX_PATH = "/data/stops.index.json";
 const INDEX_VERSION = 5;
 
@@ -127,7 +128,7 @@ function expand(raw: RawStop): StopInfo {
 /** Drop the cached directory (any generation) so the next load refetches it. */
 export async function clearStopIndexCache(): Promise<void> {
   await Promise.all(
-    ["stops:index:v1", "stops:index:v2", "stops:index:v3", "stops:index:v4", "stops:index:v5"].map((key) =>
+    [CACHE_KEY, "stops:index:v1", "stops:index:v2", "stops:index:v3", "stops:index:v4", "stops:index:v5"].map((key) =>
       db.kv.delete(key).catch(() => undefined),
     ),
   );
@@ -229,12 +230,13 @@ export function gmbRegionOf(
  * by routeId and lets the adapter match the row's destination to the journey it belongs to.
  */
 export function nlbJourneysAt(index: StopIndex, stopId: string) {
-  const out = new Map<number, { code: string; direction: "O" | "I"; orig: ReturnType<typeof names>; dest: ReturnType<typeof names> }>();
+  const out = new Map<number, { code: string; variant?: number; direction: "O" | "I"; orig: ReturnType<typeof names>; dest: ReturnType<typeof names> }>();
   for (const routeId of index.nlbStopRoutes[stopId] ?? []) {
     const row = index.nlbByRouteId.get(routeId);
     if (!row) continue;
     out.set(routeId, {
       code: row.code,
+      variant: row.variant,
       direction: row.dir,
       orig: names(row.orig[0], row.orig[1], row.orig[2] || null),
       dest: names(row.dest[0], row.dest[1], row.dest[2] || null),

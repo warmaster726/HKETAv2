@@ -244,3 +244,9 @@ export {
   type StopLookup,
   type StopPosition,
 } from "./jointLedger.js";
+
+export { isHongKongHoliday } from "./calendar.js";
+
+export { fareTableForDate } from "./fares.js";
+
+export { nextOperatorDepartures } from "./joint.js";
