@@ -535,8 +535,12 @@ are available to the runtime query plan. No proof, no imported feed. Explicit ph
 associations remain valid own poles, not inferred from matching.
 
 Partner lookup stays directly local and does not recursively expand. Each partner query is
-allowlisted to the verified joint route/bound **and to routes actually listed by the selected
-stop's own answer**. A failed or pending own answer cannot create a partner-only board.
+allowlisted to the **verified published joint boarding call and canonical route/bound**, not
+to the routes present in the selected operator's live ETA answer. A pending, failed or empty
+own answer, or one omitting this route during the partner's operating cycle, must not hide
+valid partner departures. This applies symmetrically when opening either company's stop.
+Native operator/stop-ID validation still applies to every accepted line and departure; no
+unverified route, wrong direction or neighbouring pole gains permission from an empty own feed.
 Corresponding boarding calls use the same native feed pair in either direction of opening;
 **consecutive stops remain distinct**, even if they are nearby and serve the same joint route.
 There is no shared feed group spanning neighbouring stops to make their lists artificially

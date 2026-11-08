@@ -278,11 +278,12 @@ export function scopedStopLines(
     nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
     line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId));
   const own = plan.flatMap((query, index) => query.own ? atPole(query, answers[index]) : []);
-  const present = new Set(own.map(line => jointBoardingKey(line.service))
-    .filter((key): key is string => key !== null));
+  // The planner already proves the published boarding-call match. A live own feed may
+  // omit this route during the partner's operating cycle, or fail independently; neither
+  // invalidates the verified partner. Still allow only that partner's exact route/bound.
   const partners = plan.flatMap((query, index) => query.own ? [] : atPole(query, answers[index]).filter(line => {
     const key = jointBoardingKey(line.service);
-    return key !== null && present.has(key) && query.jointKeys.includes(key);
+    return key !== null && query.jointKeys.includes(key);
   }));
   return mergePoleLines([own, partners]);
 }
