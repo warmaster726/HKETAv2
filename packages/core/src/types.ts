@@ -30,6 +30,15 @@ export interface StopInfo extends StopRef {
   name: LocalizedNames;
   lat: number;
   lng: number;
+  /** Conservative boarding evidence from published route stop sequences. */
+  pole?: {
+    heading?: number;
+    terminal?: boolean;
+    /** Only an explicit physical-pole association, never inferred from coordinates. */
+    sharedPoleId?: string;
+    /** Joint route + KMB-side bound, e.g. 101:O. */
+    joint?: string[];
+  };
 }
 
 /**

@@ -455,26 +455,52 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   one sign was told the stop did not exist. The letter mask that rejects names cheaply uses the
   stemmed letters too — otherwise the stemmed comparison could never run, because "gardens"
   carries an `s` that "garden" does not publish.
-* **a search row is a stop, a stop screen is a place.** Poles are folded within one company —
-  KMB and LWB count as one, being one fleet under two names — and never across companies, so
-  Holford Garden on Mei Tin Road lists KMB's stop and Citybus's stop as two rows fifteen metres
-  apart, with the minibus row beside them. Which company you are waiting for decides which kerb
-  you stand at, so the list has to say it. Tapping either row re-clusters the ground without a
-  company filter, because the screen answers "when is my bus" and both companies stand there.
+* **a row and its opened stop have the same scope.** Nearby, search, and route-stop
+  navigation use one canonical partition of the directory, not a newly assembled place around
+  the selected pole. Operators are separate by default, including KMB/LWB labels. Only an
+  explicit, source-confirmed `sharedPoleId` permits a cross-operator row; identical coordinates,
+  names, routes or bearings do not establish a shared physical pole. No such IDs are inferred.
+* **40 metres between every pair, not a chain.** Same-operator poles require compatible names
+  and positive boarding-direction evidence (bearings within 35 degrees, including wraparound,
+  or explicit compass wording). Opposite directions and uncertain roadside directions remain
+  separate. Every pair in a group must be at most 40 m apart. Equal names cannot extend that
+  distance; A close to B and B close to C is not proof that A and C belong together. The
+  deterministic partition is computed for the complete directory, so panning or selecting a
+  different pole cannot repartition a chain. Capacity limits start another group, never drop a pole.
+* **confirmed terminus/interchange platforms are the direction exception.** Compatible-name,
+  same-operator terminal poles may group different directions within the same all-pairs 40 m
+  limit. Published sequence endpoints and terminal names establish terminal evidence; multiple
+  endpoints alone cannot turn a through roadside pole into a terminal. The detail header lists
+  the grouped pole names/codes and native IDs, and each line retains its published destination.
+  Different roadside directions remain separate even at a confirmed shared physical pole.
+* **direction evidence is built, not guessed at runtime.** `scripts/build-pole-evidence.mts`
+  reads the published KMB/Citybus stop orders in `fare-stops.json`, all Citybus variant stop
+  orders, and NLB journey stop orders. It skips too-close neighbors and sharp bends, and
+  retains a bearing only when observations agree. Minibus stops without sequences or explicit
+  direction words stay uncertain. Refresh paths rebuild this optional metadata, and its content
+  hash invalidates the browser's cached directory.
 
 ## 5.8 A place screen stays one list
 
-The screen §5.7 opens holds one list and nothing else. It was tried the other way — rows grouped
-by company under `KMB` / `Citybus` headings, the far group labelled `{distance} along` — and
-withdrawn: a rider opens a stop to read one queue of arrivals, and splitting it by kerb turns the
-list they came for into a hierarchy they have to walk. The kerb difference is real (Holford
-Garden is four KMB poles and a Citybus one nineteen metres on, and 798P leaves from the far one)
-but it belongs to the pavement, not to the queue: the answer is the row, and the row names the
-company that runs it.
+The screen §5.7 opens holds **one flat list sorted by the next bus**: no operator sections,
+kerb sections, or separate NLB section. Scope, however, is the selected operator/poles/direction
+from §5.7, not every bus within a radius.
 
-So: one list, sorted by the next bus as §6 leaves it, no headings, no per-row distance, and no
-strings for either. Nothing about membership changes either — the place still merges every pole
-of every company, and a joint line is still one row under the company running its next bus.
+A matching joint-route partner is the one cross-operator arrival exception. The query plan
+matches compatible names within 40 m and a common **canonical joint route/bound**, using the
+published KMB/Citybus bound mapping rather than equating raw `O`/`I` letters. That published
+common bound supplies positive route-direction evidence even where a bend makes a geometric
+heading uncertain; known opposite roadside headings still exclude the candidate. The partner
+query is allowlisted to those keys **and to routes actually listed by the selected stop's own
+answer**. Opening either corresponding stop includes both companies' matching joint arrivals,
+but not unrelated partner lines, other bounds, or nearby NLB/minibus services. A pending or
+failed own query does not license a partner-only board. Non-joint lines on an explicitly
+confirmed shared physical pole remain legitimate own-pole lines.
+
+A joint line stays one combined row, sorted under its next bus. Operator-specific arrival
+information is visible only when expanded; the collapsed row retains its combined summary and
+changing next-operator plate colour. Published routes with no prediction remain listed. This
+scope rule does not introduce new line-row hiding or direction/destination deduplication.
 
 ## 6. Building the rows a stop screen shows
 
@@ -553,8 +579,9 @@ directions of one number.
   available through `scripts/refresh-nlb.mjs`, using the same builder as the complete index.
 * **NLB is not only Lantau and it is not joint.** `1R` runs from Hung Hom, `NB2` from Shenzhen
   Bay, `36`/`36M` serve Disneyland and Sunny Bay — every number is included, and where an NLB
-  stop is within the kerb radius of a KMB, Citybus or minibus stop it joins that place's one
-  list (§5.8), as at Tung Chung Station.
+  stop is near another operator it remains a separate selectable row and scoped stop board
+  unless a source confirms the same physical pole (§5.7). NLB never borrows unrelated nearby
+  operators' arrivals; no separate NLB section is added to any board.
 
 ## 7. Where the data comes from
 
