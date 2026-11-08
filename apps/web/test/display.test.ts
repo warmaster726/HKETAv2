@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { distanceLabel, ellipsize, englishOrdinal, plateCompanies, sentenceCase } from "../src/ui.js";
+import {
+  distanceLabel,
+  ellipsize,
+  englishOrdinal,
+  etaDisplay,
+  plateCompanies,
+  sentenceCase,
+} from "../src/ui.js";
 
 /**
  * The two pure formatters a rider reads on almost every row.
@@ -101,4 +108,36 @@ test("one company is a plate of one colour, with no line under it", () => {
   assert.equal(plateCompanies(["KMB", "KMB"]), null);
   assert.equal(plateCompanies([]), null);
   assert.equal(plateCompanies(undefined), null);
+});
+
+/*
+ * A bus that has left is not an arrival.
+ *
+ * Reported from use: at 10:30 a line still showed an arrival time of 08:31. A live prediction
+ * printed "Due" for ever and a timetable time printed its own clock time for ever, both out of
+ * a payload fetched hours earlier. `upcomingOnly` retires those rows in the lists; this is the
+ * second net, for a departure shown on its own — traced, anchored, or a saved line's only bus.
+ */
+test("a departure whose time has gone reads as no prediction, not as a clock time", () => {
+  const now = Date.parse("2026-11-08T10:30:00+08:00");
+  const gone = (state: "live" | "scheduled") => ({
+    service: { kind: "kmb" as const, operator: "KMB" as const, route: "1", direction: "O" as const },
+    stop: { operator: "KMB" as const, stopId: "x" },
+    etaIso: "2026-11-08T08:31:00+08:00",
+    etaSeq: 1,
+    state,
+    destination: null,
+    remark: null,
+    dataTimestamp: null,
+  });
+
+  for (const state of ["live", "scheduled"] as const) {
+    const display = etaDisplay(gone(state), now, "en");
+    assert.equal(display.primary, "No prediction");
+    assert.equal(display.secondary, null, "no clock time survives either");
+  }
+
+  // Half a minute past its minute is still due: times are published to the minute.
+  const due = { ...gone("live"), etaIso: "2026-11-08T10:29:30+08:00" };
+  assert.equal(etaDisplay(due, now, "en").primary, "Due");
 });
