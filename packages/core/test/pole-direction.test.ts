@@ -107,7 +107,7 @@ test('circular and repeated-stop patterns cannot supply a false route-direction 
   }
 });
 
-test('joint-route metadata canonicalizes reversed operator bounds and retains the 50 m partner limit',()=>{
+test('joint-route metadata canonicalizes reversed operator bounds and retains the 70 m partner limit',()=>{
   const stops=[named('x','City'),named('a','Test Street'),named('z','Airport'),
     named('cx','City','CTB'),named('b','Test Street','CTB'),named('cz','Airport','CTB')];
   const rows=enrich(stops,[
@@ -116,21 +116,21 @@ test('joint-route metadata canonicalizes reversed operator bounds and retains th
   ]);
   const a=rows[1]!,b=rows[4]!;
   assert.equal(routeDirectionEvidence(a,b),'same');
-  b.lat=a.lat+49.9/111195;
+  b.lat=a.lat+69.9/111195;
   const cluster=clusterNearbyStops([a,b],a,{maxClusters:10}).find(c=>c.operators[0]==='KMB')!;
   assert.equal(stopPoleQueries(cluster,[a,b]).length,2);
-  b.lat=a.lat+50.1/111195;
+  b.lat=a.lat+70.1/111195;
   assert.equal(stopPoleQueries(cluster,[a,b]).length,1);
 });
 
-test('connected chains fit within 50 m only when every pair fits, including bent chains',()=>{
+test('connected chains fit within 70 m only when every pair fits, including bent chains',()=>{
   const a=pole('a',{'KMB:1':route(['O'])}),b=pole('b',{'KMB:1':route(['O'])}),c=pole('c',{'KMB:1':route(['O'])});
   b.lat+=10/111195;c.lat+=20/111195;
   assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,1);
-  c.lat=a.lat+50.1/111195;
+  c.lat=a.lat+70.1/111195;
   assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,2);
-  // First/last near each other must not admit a middle pole farther than 50m away.
-  b.lat=a.lat+55/111195;c.lat=a.lat+1/111195;
+  // First/last near each other must not admit a middle pole farther than 70m away.
+  b.lat=a.lat+75/111195;c.lat=a.lat+1/111195;
   assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,2);
 });
 
@@ -141,9 +141,9 @@ test('the builder prefers a published journey destination over the last stop dis
   assert.deepEqual(rows[1]!.pole!.routes!['KMB:1']!.destinations,['AIRPORT','機場']);
 });
 
-test('caller-supplied larger radii cannot bypass the 50m maximum',()=>{
+test('caller-supplied larger radii cannot bypass the 70m maximum',()=>{
   const a=pole('a',{'KMB:1':route(['O'])}),b=pole('b',{'KMB:1':route(['O'])});
-  b.lat+=55/111195;
+  b.lat+=75/111195;
   assert.equal(clusterNearbyStops([a,b],a,{withinM:100,sameNameM:100,maxClusters:10}).length,2);
 });
 

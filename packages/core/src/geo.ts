@@ -208,9 +208,9 @@ export function stopKind(
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
   /** Hard maximum pairwise spacing; proximity alone is never merge evidence. */
-  withinM: 50,
-  /** Compatible names still require direction evidence and the same 50 m maximum. */
-  sameNameM: 50,
+  withinM: 70,
+  /** Compatible names still require direction evidence and the same 70 m maximum. */
+  sameNameM: 70,
 };
 
 
@@ -292,7 +292,7 @@ export function stopsWithin(
  * Canonical, complete-link stop groups, shared by nearby, search and navigation.
  * Operators remain separate without explicit physical-pole evidence. Same-operator groups
  * need compatible names and positive direction evidence, except confirmed terminal platforms.
- * Every pair must be within 50 m; neither names nor intermediate poles extend that limit.
+ * Every pair must be within 70 m; neither names nor intermediate poles extend that limit.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -302,7 +302,7 @@ export function clusterNearbyStops(
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Optional tighter radius; neither setting may exceed the hard 50 m limit. */
+    /** Optional tighter radius; neither setting may exceed the hard 70 m limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -423,7 +423,7 @@ export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
   return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
 }
 
-/** The agreed operator, direction, physical-pole and 50 m constraints, shared by all lists. */
+/** The agreed operator, direction, physical-pole and 70 m constraints, shared by all lists. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
   if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>CLUSTER_DEFAULTS.withinM) return false;
   if (a.operator===b.operator && a.stopId===b.stopId) return true;
