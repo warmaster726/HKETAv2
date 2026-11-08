@@ -38,6 +38,14 @@ export interface StopInfo extends StopRef {
     sharedPoleId?: string;
     /** Joint route + KMB-side bound, e.g. 101:O. */
     joint?: string[];
+    /** Operator-qualified routes (joint routes use a canonical joint:number key). */
+    routes?: Record<string, {
+      bounds: ('O' | 'I')[];
+      /** Normalized published destination names, not guessed compass directions. */
+      destinations: string[];
+      /** A circular/repeated-stop pattern cannot establish a unique roadside direction. */
+      ambiguous?: boolean;
+    }>;
   };
 }
 
