@@ -1,5 +1,12 @@
 # How many Citybus stop-table variants exist, and which ones the catalogue carries
 
+> **Historical desktop stop-table audit, not the current Citybus inventory.** The 48-row
+> measurement below predates the mobile journey census now used by the builder. The committed
+> catalogue has 925 Citybus rows, including 232 variant rows, and the mobile input contains
+> 381 numbers / 946 journeys (baseline `2105c28`). See [data-sources.md](data-sources.md) for
+> current refresh rules and [citybus-mobile-api.md](citybus-mobile-api.md) for the active source.
+> Re-running this legacy audit is not a complete current mobile-census verification.
+
 **48 extra rows, across 40 of the 864 Citybus number-directions, on 32 numbers.** This page is
 the accounting: what a variant is, how many the operator publishes, which ones become rows, and
 which ones are still refused — by name.

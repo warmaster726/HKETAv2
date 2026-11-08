@@ -1,16 +1,14 @@
 # The logic, written down
 
-This is the app's rule book. It was written from what the buses actually do — what the operators
-publish, and what a rider standing at the kerb needs — and then the code in `packages/domain`
-was written to match it. It is not a description of the previous program, which is why the
-package that implements it has no imports from it.
+This is the current rule book, reviewed against implementation/data baseline `2105c28`.
+It documents behaviour, not a proposal to restore earlier grouping or strict-only following.
+See [../README.md](../README.md) for the current feature/inventory summary and
+[data-sources.md](data-sources.md) for refresh procedures.
 
-Read this file when you want to change a rule. Every rule below names the module that owns it
-and the test that pins it. Nothing else in the repository is allowed to decide the same thing a
-second time — that duplication is what made the old logic impossible to change.
-
-Package: `packages/domain` (`@hkbus/domain`), pure functions, no network, no data files.
-The app (`apps/web`) fetches the feeds and hands the departures over; the views are unchanged.
+Ownership is split deliberately: `packages/domain` holds pure shared identity, fare, time and
+row-building rules; `packages/core` owns adapters, search and prediction/stop matching;
+`scripts` owns source ingestion and generated evidence; `apps/web` handles query/session state
+and presentation. A rule has one owner, with tests alongside the responsible layer.
 
 ---
 
@@ -85,8 +83,10 @@ Rules:
 1. **`no-boarding` is checked first.** It is a statement about this kerb; `full` is a statement
    about the whole pattern. Printing the full fare at a no-boarding kerb tells the rider they can
    board a bus that will not open its doors.
-2. **The book is keyed per (company, number, direction)** — `tableKey` — not per catalogue row.
-   The operators price a number, not each of its service types: KMB's 1A charges every variant
+2. **The ordinary KMB/LWB/Citybus book is keyed per (company, number, direction)** —
+   `tableKey` — not per catalogue row. NLB is the explicit native-journey exception (§6a),
+   and GMB fare records use their own native route/sequence keys. The franchised tables price
+   a number, not each of its service types: KMB's 1A charges every variant
    the same, and copying the table per variant would quadruple the payload to say the same
    thing. Where an operator does price a variant differently, the table follows the ordinary
    journey and the row claims no price of its own rather than inventing one.
@@ -121,8 +121,7 @@ Rules:
 
 ## 4. Jointly operated routes
 
-Cross-harbour numbers — 102, 104, 106, 112, 118, 171 and about a hundred more — are run by KMB
-and Citybus together. To a rider that is **one** line: a 104 is a 104 whoever's bus it is.
+Joint numbers such as 102, 104, 106, 112, 118 and 171 are run by KMB and Citybus together. To a rider that is **one** line: a 104 is a 104 whoever's bus it is.
 Two rows both reading "104" at the same minute is the bug this rule exists to prevent.
 (`joint.pairsJointly`, `joint.jointGroups`, `joint.isJointGroup`)
 
@@ -189,9 +188,11 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
 3b. **One colour for the plate, both colours for its bottom line.** The number's plate keeps the
    stop screen's design: one company's tinted ground with that company's ink, so the characters
    never change colour to suit a two-tone ground. On a joint number that one colour is the company
-   working it *now* — the next bus's company, or, once the final bus has gone, the company of the
-   last one (`joint.cycleOperator`, which reads the feed's own "KMB Cycle" mark on the partner's
-   rows). That the number is run by two companies is the line along the plate's bottom edge, one
+   working the next **unexpired timed departure**, including the feed's own "KMB Cycle" mark
+   when it identifies the partner. If there is no upcoming timed departure, the stop row uses
+   the opened stop's primary operator colour and shows no collapsed next-operator badge (§9);
+   it does not use an expired last bus or a placeholder remark. That the number is run by two
+   companies is the line along the plate's bottom edge, one
    hard-edged segment per company in that company's colour (`ui.plateCompanies`, in a fixed order
    so the same number never paints its segments the other way round). The plate is a glance: the
    number's colour says whose bus is coming, the line says who else runs it. A number one company
@@ -246,16 +247,15 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
 
 ## 4a. One bus is one row
 
-KMB lists a vehicle once under each service type it could be counted as, so 5C at the Tsz Wan
-Shan terminus answers with the same minute twice. Two departures on the same minute are one bus:
-the ordinary service keeps the slot, because that is the one a rider boards without asking which
-journey it is. (`lines.onePerTime`)
+KMB can publish copies of a departure under several service types. On an already-scoped line,
+`lines.onePerTime` collapses identical **operator + published ETA timestamp** keys and prefers
+the ordinary service. This is a display-copy rule, not proof of physical vehicle identity.
 
-1. **Every screen that lists departures asks this**, the stop view and the saved board alike —
-   the rule used to live in one component, and the other screen printed the pair twice.
-2. **Departures with no prediction never collide**, so a "no time yet" special is not swallowed
-   by another one.
-3. **Different minutes are different buses**, including a special trip at its own time.
+1. Stop and saved departure lists use the same rule.
+2. No-time departures get distinct keys; absence of an ETA never establishes a duplicate.
+3. Different timestamps remain different departures, even within the same displayed minute.
+4. Different companies predicting the same timestamp remain separate departures. This is not
+   permission to merge unrelated lines, opposite bounds or neighbouring published pole rows.
 
 ## 5. Special departures and alternates — one idea, three attributes
 
@@ -388,7 +388,7 @@ pattern fits the position at all (a sequence from somewhere else entirely) nothi
 6. **One attribute, one pill.** Two sources saying the same thing (a kerb naming a pattern the
    feed also remarks on) print one label, deduped by attribute and words.
 
-### 5.4 One provision for the three operators
+### 5.4 One provision across operators
 
 The minibuses are the operator whose specials used to go unmarked, because their runs are named
 rather than numbered and the remark classifier only knew the franchised buses' vocabulary. The
@@ -711,10 +711,11 @@ both present wherever a label shows.
 
 ## Changing a rule
 
-1. Change the paragraph above first, in the words a rider would use.
-2. Change the rule in `packages/domain`, one place.
-3. Add or adjust the test in `packages/domain/test`.
-4. `npm test` (core + domain + app), `npm run -s typecheck`, `npm run -s data:check`,
+1. Change the relevant paragraph above, in the words a rider would use.
+2. Change the owning rule in domain, core, the builder or the app, without duplicating it.
+3. Add or adjust the regression test at that layer. Build-time identity tests belong in
+   `scripts/test`; query/presentation tests belong in the web test suite.
+4. `npm test` (scripts + core + domain + app), `npm run typecheck`, `npm run data:check`,
    `node scripts/audit-routes-listing.mjs`, `npm run build`.
 
 The app has its own tests now (`apps/web/test`, vitest, `npm test -w @hkbus/web`): what a row
