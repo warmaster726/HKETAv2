@@ -33,7 +33,7 @@ import {
   stopFareBook,
 } from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
-import { entryForDeparture } from "./data/departure.js";
+import { departurePredictionWindow, entryForDeparture } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -264,6 +264,7 @@ export default function App() {
           seq: arrival.seq,
           atMs,
           ordinal,
+          times: departurePredictionWindow(arrival, line.arrivals),
         },
       });
     },
