@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
@@ -14,8 +14,9 @@ import {
   lowestFare,
   patternNote,
   routeRowKey,
-  traceDeparture,
-  TRACE_HORIZON_MS,
+  followDepartureBestEffort,
+  type FollowSession,
+  type FollowedStop,
   type Operator,
   type RouteEntry,
   type StopInfo,
@@ -127,6 +128,8 @@ export interface DepartureAnchor {
   atMs: number;
   /** Which bus of the three at that stop it was, for the label ("2nd"). */
   ordinal: string;
+  /** Same native journey/call's prediction window at selection, excluding joint partners. */
+  times?: readonly number[];
 }
 
 export function RouteView({
@@ -286,8 +289,8 @@ export function RouteView({
    * The rider tapped a departure; what they want to know is when that same bus reaches the
    * rest of the stops. These prediction feeds provide no stable vehicle identity, so this asks each stop for its
    * own predictions (one call for KMB, one per stop for the others, cached) and lets
-   * `traceDeparture` keep only forced prediction-window matches — see packages/core/src/timeline.ts.
-   * Ambiguous matches are not vehicle identification and must not silently change buses.
+   * best-effort matching use full windows and remembered predictions, in both directions.
+   * Inferred and earlier predictions are labelled; uncertain calls remain gaps.
    */
   /*
    * Which stop of *this* list the tap was at.
@@ -310,18 +313,31 @@ export function RouteView({
     refetchInterval: 25_000,
   });
 
-  const traced = new Map<number, { atMs: number | null; state: string }>();
-  // A failed or stale refresh must not keep presenting a frozen selection as a current ETA.
+  const followKey = `${key}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}`;
+  const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
   const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
-  if (anchor && anchorSeq !== null && timelineUsable) {
-    const predictions = rows.map((row) => ({
+  const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
+    rows.map(row => ({
       seq: row.seq,
-      times: timeline.data!.byCall.get(routeRowKey(row)) ?? [],
-    }));
-    for (const stop of traceDeparture(predictions, anchorSeq, anchor.atMs, TRACE_HORIZON_MS, now)) {
-      traced.set(stop.seq, { atMs: stop.atMs, state: stop.state });
-    }
-  }
+      times: timelineUsable ? timeline.data!.byCall.get(routeRowKey(row)) ?? [] : [],
+    })),
+    anchorSeq, anchor.atMs, {
+      now,
+      observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
+      initialWindow: anchor.times,
+      previous: followMemory.current?.key === followKey ? followMemory.current.session : undefined,
+    },
+  ) : null;
+  useEffect(() => {
+    if (followed) followMemory.current = {key:followKey, session:followed.session};
+    else followMemory.current = null;
+  }, [followKey, followed]);
+  const traced = new Map<number, FollowedStop>(followed?.stops.map(stop => [stop.seq,stop]) ?? []);
+  const hasCurrentMatch = followed?.stops.some(stop => stop.atMs !== null && stop.state !== 'earlier');
+  const predictionStatus = (state: FollowedStop["state"]) => t(
+    state === "earlier" ? "route.earlierPrediction"
+      : state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction",
+  );
   /*
    * Where the operator stops predicting.
    *
@@ -609,7 +625,7 @@ export function RouteView({
                 })}
               </p>
               <p className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingNote")}</p>
-              {!isLoading && !timeline.isLoading && (!anchorRow || !traced.has(anchorRow.seq) || traced.get(anchorRow.seq)?.atMs == null) && (
+              {!isLoading && !timeline.isLoading && !hasCurrentMatch && (
                 <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
               )}
             </div>
@@ -724,7 +740,12 @@ export function RouteView({
                     {beyondPrediction(row.seq)
                       ? "" // the divider above already said why
                       : traced.get(row.seq)?.atMs != null
-                        ? clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())
+                        ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
+                            {traced.get(row.seq)!.state !== 'anchor' && <span aria-hidden="true">≈ </span>}
+                            {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
+                            {traced.get(row.seq)!.state === 'earlier' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.earlierPredictionShort")}</span>}
+                            <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
+                          </span>
                         : timeline.isLoading
                           ? ""
                           : "—"}

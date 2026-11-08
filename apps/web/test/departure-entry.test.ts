@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {expandRouteRow,type Arrival,type RouteEntry} from '@hkbus/core';
-import {entryForDeparture} from '../src/data/departure.js';
+import {departurePredictionWindow,entryForDeparture} from '../src/data/departure.js';
 import {routeStopsKey} from '../src/data/routes.js';
 
 const catalogue: RouteEntry[] = JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8')).routes.map(expandRouteRow);
@@ -62,4 +62,30 @@ it('never shares a cache key between the shipped catalogues distinct native jour
 it('distinguishes different baked call lists as well as native route IDs',()=>{
   const entry=catalogue.find(r=>r.operator==='CTB')!;
   expect(routeStopsKey({...entry,stops:['a','b']})).not.toBe(routeStopsKey({...entry,stops:['a','c']}));
+});
+
+
+it('captures only the selected native service and pole, excluding joint partners, other types and invalid times',()=>{
+  const selected=departure({kind:'kmb',operator:'KMB',route:'106',direction:'I',serviceType:1});
+  const at=(a:Arrival,etaIso:string)=>({...a,etaIso});
+  const partner=departure({kind:'ctb',operator:'CTB',route:'106',direction:'I'});
+  const otherType=departure({...selected.service,serviceType:2} as Arrival['service']);
+  const otherBound=departure({...selected.service,direction:'O'} as Arrival['service']);
+  const otherPole={...selected,stop:{...selected.stop,stopId:'different'}};
+  expect(departurePredictionWindow(selected,[selected,selected,at(selected,'2026-11-01T20:15:00+08:00'),
+    at(partner,'2026-11-01T20:06:00+08:00'),at(otherType,'2026-11-01T20:07:00+08:00'),
+    at(otherBound,'2026-11-01T20:08:00+08:00'),at(otherPole,'2026-11-01T20:09:00+08:00'),
+    at(selected,'bad timestamp'),{...selected,etaIso:null},
+  ])).toEqual(['2026-11-01T20:05:00+08:00','2026-11-01T20:15:00+08:00'].map(Date.parse));
+});
+
+it('never mixes NLB native journey IDs or minibus route sequences into the selected window',()=>{
+  const nlb=departure({kind:'nlb',operator:'NLB',route:'1',direction:'O',routeId:7});
+  const otherNlb=departure({...nlb.service,routeId:8} as Arrival['service']);
+  const gmb=departure({kind:'gmb',operator:'GMB',routeCode:'1',routeId:123,routeSeq:1,region:'HKI'});
+  const otherGmb=departure({...gmb.service,routeSeq:2} as Arrival['service']);
+  for(const [selected,other] of [[nlb,otherNlb],[gmb,otherGmb]]){
+    expect(departurePredictionWindow(selected!,[selected!,{...other!,etaIso:'2026-11-01T20:06:00+08:00'}]))
+      .toEqual([Date.parse(selected!.etaIso!)]);
+  }
 });
