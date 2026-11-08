@@ -43,6 +43,8 @@ export class DataLoadError extends Error {
     /** Message-table key so the card can be read in the reader's language. */
     readonly key: MessageKey = "error.data",
     readonly vars: Record<string, string | number> = {},
+    readonly detailKey?: MessageKey,
+    readonly detailVars: Record<string, string | number> = {},
   ) {
     super(message);
     this.name = "DataLoadError";
@@ -176,7 +178,7 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       "Could not reach the stop directory.",
       `The request for ${path} failed: ${reason}. This usually means the browser is offline, or the page is being viewed from a sandboxed frame that blocks network access.`,
       path,
-      "error.offline",
+      "error.offline", {}, "error.offlineDetail", {url:path, reason},
     );
   }
 
@@ -186,7 +188,7 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       `${path} answered ${res.status} ${res.statusText}. If this is a 404, data/stops.index.json is missing from the deployment (run \`npm run build\` before \`wrangler deploy\`).`,
       path,
       "error.http",
-      { status: res.status },
+      { status: res.status }, "error.httpDetail", {url:path, status:res.status},
     );
   }
 
@@ -196,7 +198,7 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       "The server sent an HTML page instead of the stop directory.",
       `${path} answered with text/html, which means the request fell through to the app's single-page fallback and the JSON file is not deployed.`,
       path,
-      "error.html",
+      "error.html", {}, "error.htmlDetail", {url:path},
     );
   }
 
@@ -207,7 +209,7 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
       "The stop directory is not valid JSON.",
       `Parsing ${path} failed: ${err instanceof Error ? err.message : String(err)}`,
       path,
-      "error.json",
+      "error.json", {}, "error.jsonDetail", {url:path, reason:err instanceof Error ? err.message : String(err)},
     );
   }
 }
@@ -218,17 +220,20 @@ export function describeLoadError(
   t?: Translate,
 ): { message: string; detail: string } {
   if (err instanceof DataLoadError) {
-    return { message: t ? t(err.key, err.vars) : err.message, detail: err.detail };
+    return {
+      message: t ? t(err.key, err.vars) : err.message,
+      detail: t && err.detailKey ? t(err.detailKey, err.detailVars) : err.detail,
+    };
   }
   if (err instanceof UpstreamError) {
     return {
       message: t ? t("error.upstream", { status: err.status }) : `The data source returned HTTP ${err.status}.`,
-      detail: err.message,
+      detail: err.url,
     };
   }
-  if (err instanceof Error) return { message: err.message, detail: err.stack ?? err.name };
+  if (err instanceof Error) return { message: t ? t("error.data") : err.message, detail: err.stack ?? err.name };
   return {
-    message: String(err),
+    message: t ? t("error.data") : String(err),
     detail: t ? t("error.noDetail") : "No further detail available.",
   };
 }

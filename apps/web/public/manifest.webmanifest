@@ -1,6 +1,7 @@
 {
   "name": "HKETA",
   "short_name": "HKETA",
+  "lang": "en-HK",
   "description": "Real-time arrivals for Hong Kong buses and green minibuses at the stops near you.",
   "start_url": "/",
   "scope": "/",
