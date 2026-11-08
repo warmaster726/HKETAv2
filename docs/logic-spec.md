@@ -460,7 +460,7 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   the selected pole. Operators are separate by default, including KMB/LWB labels. Only an
   explicit, source-confirmed `sharedPoleId` permits a cross-operator row; identical coordinates,
   names, routes or bearings do not establish a shared physical pole. No such IDs are inferred.
-* **40 metres between every pair, including a connected chain.** Same-operator poles require compatible names
+* **50 metres between every pair, including a connected chain.** Same-operator poles require compatible names
   and positive boarding-direction evidence. Shared published routes and their destination/bound
   memberships are checked first: some overlap is enough; unrelated routes need not match. A
   common unambiguous bound/destination supports the same direction; opposite bounds leading to
@@ -470,20 +470,23 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   unambiguous shared routes keep the poles separate rather than taking a majority vote.
   Only when route evidence is inconclusive do bearings within 35 degrees (including wraparound)
   or explicit compass wording supply the fallback. Opposite and uncertain roadside directions
-  remain separate. Every pair in a group must be at most 40 m apart. Equal names cannot extend that
+  remain separate. Every pair in a group must be at most 50 m apart. Equal names cannot extend that
   distance; A close to B and B close to C is not proof that A and C belong together. The
   deterministic partition is computed for the complete directory, so panning or selecting a
   different pole cannot repartition a chain. Within each connected set of compatible poles,
-  choose the valid partition with the **fewest separate rows**, then minimize the sum of
-  within-group pairwise distances. Thus an early A+B merge must not leave C and D alone when
-  A+C and B+D would give two valid rows instead of three. An incompatible pole never blocks
-  other qualifying subsets from merging. Equal-score ties use stable pole identity, not input
-  order or the user's location. Capacity limits start another group, never drop a pole.
+  choose the valid partition with the **largest cluster first**, then the next-largest cluster,
+  comparing the descending cluster-size profiles. This deliberately takes priority over the
+  fewest rows: a valid three-pole cluster plus three singles is preferred to three two-pole
+  clusters. Equal size profiles minimize the sum of within-group pairwise distances. An
+  incompatible pole never blocks other qualifying subsets from merging. Equal-score ties use
+  stable pole identity, not input order or the user's location. Capacity limits start another
+  group, never drop a pole.
 * **confirmed terminus/interchange platforms are the direction exception.** Compatible-name,
-  same-operator terminal poles may group different directions within the same all-pairs 40 m
+  same-operator terminal poles may group different directions within the same all-pairs 50 m
   limit. Published sequence endpoints and terminal names establish terminal evidence; multiple
-  endpoints alone cannot turn a through roadside pole into a terminal. The detail header lists
-  the grouped pole names/codes and native IDs, and each line retains its published destination.
+  endpoints alone cannot turn a through roadside pole into a terminal. The detail heading
+  retains its disambiguating stop code/native ID, and each line retains its published
+  destination. The long merged-pole description/list beneath the heading is hidden.
   Different roadside directions remain separate even at a confirmed shared physical pole.
 * **direction evidence is built, not guessed at runtime.** `scripts/build-pole-evidence.mts`
   reads the published KMB/Citybus stop orders in `fare-stops.json`, all Citybus variant stop
@@ -504,7 +507,7 @@ kerb sections, or separate NLB section. Scope, however, is the selected operator
 from §5.7, not every bus within a radius.
 
 A matching joint-route partner is the one cross-operator arrival exception. The query plan
-matches compatible names within 40 m and a common **canonical joint route/bound**, using the
+matches compatible names within 50 m and a common **canonical joint route/bound**, using the
 published KMB/Citybus bound mapping rather than equating raw `O`/`I` letters. That published
 common bound supplies positive route-direction evidence even where a bend makes a geometric
 heading uncertain. Shared route/destination evidence takes priority; an inconclusive comparison
