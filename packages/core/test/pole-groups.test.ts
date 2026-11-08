@@ -12,21 +12,21 @@ const stop = (id:string,north:number,east=0,heading=0):StopInfo => ({
 const groups = (stops:StopInfo[]) => clusterNearbyStops(stops,stops[0]!,{maxMeters:1000,maxClusters:100});
 const ids = (clusters:ReturnType<typeof groups>) => clusters.map(c=>c.poles.map(p=>p.stopId).sort().join(',')).sort();
 
-test('compatible subsets minimize rows instead of accepting an early greedy merge',()=>{
+test('compatible subsets maximize the next-largest group after the largest group ties',()=>{
   // Compatibility path c-a-b-d: greedy a+b leaves c and d alone (3 rows).
-  // The optimal answer is a+c and b+d (2 rows), every pair still within 40m.
+  // The optimal answer is a+c and b+d (2 rows), every pair still within 50m.
   const stops=[stop('a',30),stop('b',60),stop('c',0),stop('d',90)];
   const actual=groups(stops);
   assert.deepEqual(ids(actual),['a,c','b,d']);
   for(const cluster of actual)for(const a of cluster.poles)for(const b of cluster.poles) {
-    assert.ok(haversineMeters(a,b)<=40);
+    assert.ok(haversineMeters(a,b)<=50);
     assert.ok(canMergePoles(a,b));
   }
 });
 
-test('equal-row partitions prefer closer poles rather than the first compatible match',()=>{
-  const stops=[stop('a',0,0),stop('b',35,0),stop('c',0,25),stop('d',35,25)];
-  assert.deepEqual(ids(groups(stops)),['a,c','b,d'],'25m pairs beat 35m pairs');
+test('equal-size-profile partitions prefer closer poles rather than the first compatible match',()=>{
+  const stops=[stop('a',0,0),stop('b',45,0),stop('c',0,35),stop('d',45,35)];
+  assert.deepEqual(ids(groups(stops)),['a,c','b,d'],'35m pairs beat 45m pairs');
 });
 
 test('incompatible directions/operators do not prevent a qualifying subset from merging',()=>{
@@ -49,13 +49,17 @@ test('optimal partial groups are canonical across input order, nearby, search an
 });
 
 /** Independent exhaustive assignment oracle (not the implementation's subset recurrence). */
-function oracle(graph:readonly ReadonlySet<number>[],capacity:number,distance:(a:number,b:number)=>number):{count:number;cost:number} {
-  let best={count:Infinity,cost:Infinity};
+function oracle(graph:readonly ReadonlySet<number>[],capacity:number,distance:(a:number,b:number)=>number):{sizes:number[];cost:number} {
+  let best:{sizes:number[];cost:number}|undefined;
   const buckets:number[][]=[];
   const visit=(vertex:number,cost:number):void=>{
-    if(buckets.length>best.count)return;
     if(vertex===graph.length) {
-      if(buckets.length<best.count || (buckets.length===best.count&&cost<best.cost))best={count:buckets.length,cost};
+      const sizes=buckets.map(bucket=>bucket.length).sort((a,b)=>b-a);
+      let order=0;
+      if(best)for(let i=0;i<Math.max(sizes.length,best.sizes.length);i++) {
+        order=(sizes[i]??0)-(best.sizes[i]??0);if(order)break;
+      }
+      if(!best||order>0||(order===0&&cost<best.cost))best={sizes,cost};
       return;
     }
     for(const bucket of buckets)if(bucket.length<capacity&&bucket.every(other=>graph[vertex]!.has(other))) {
@@ -64,10 +68,10 @@ function oracle(graph:readonly ReadonlySet<number>[],capacity:number,distance:(a
     }
     buckets.push([vertex]);visit(vertex+1,cost);buckets.pop();
   };
-  visit(0,0);return best;
+  visit(0,0);return best!;
 }
 
-test('optimizer matches an independent minimum-row and distance oracle for every five-pole compatibility graph',()=>{
+test('optimizer matches an independent largest-cluster and distance oracle for every five-pole compatibility graph',()=>{
   const stops=Array.from({length:5},(_,i)=>stop(String(i),i*5));
   const pairs=stops.flatMap((_,a)=>stops.flatMap((_,b)=>b>a?[[a,b] as const]:[]));
   const distance=(a:number,b:number)=>Math.abs(a-b)+((a+b)%3)/10;
@@ -77,11 +81,25 @@ test('optimizer matches an independent minimum-row and distance oracle for every
     const expected=oracle(graph,capacity,distance);
     const actual=optimalPoleGroups(stops,graph,capacity,(a,b)=>distance(Number(a.stopId),Number(b.stopId)));
     const cost=actual.reduce((sum,group)=>sum+group.reduce((subtotal,a,i)=>subtotal+group.slice(i+1).reduce((n,b)=>n+distance(Number(a.stopId),Number(b.stopId)),0),0),0);
-    assert.equal(actual.length,expected.count,`row count: graph ${edges}, cap ${capacity}`);
+    assert.deepEqual(actual.map(group=>group.length).sort((a,b)=>b-a),expected.sizes,`size profile: graph ${edges}, cap ${capacity}`);
     assert.ok(Math.abs(cost-expected.cost)<1e-6,`distance: graph ${edges}, cap ${capacity}`);
     assert.equal(new Set(actual.flat().map(p=>p.stopId)).size,5,'all poles preserved exactly once');
     for(const group of actual)for(const a of group)for(const b of group) {
       if(a!==b)assert.ok(graph[Number(a.stopId)]!.has(Number(b.stopId)));
     }
   }
+});
+
+
+test('largest clusters take priority even when a smaller-cluster partition has fewer rows',()=>{
+  // Central triangle + one outward leaf per vertex: 3 pairs would make fewer rows,
+  // but the preferred largest valid cluster is the central triangle (3 + 1 + 1 + 1).
+  const stops=[stop('a',0,20),stop('b',17.3205,-10),stop('c',-17.3205,-10),
+    stop('d',0,65),stop('e',56.2917,-32.5),stop('f',-56.2917,-32.5)];
+  assert.deepEqual(ids(groups(stops)),['a,b,c','d','e','f']);
+});
+
+test('a largest valid cluster is found even when it does not contain the first pole',()=>{
+  const stops=[stop('a',0),stop('b',45),stop('c',46),stop('d',47),stop('e',94)];
+  assert.deepEqual(groups(stops).map(c=>c.poles.length).sort((a,b)=>b-a),[4,1]);
 });
