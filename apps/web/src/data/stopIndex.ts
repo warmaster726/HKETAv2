@@ -20,6 +20,7 @@ import { DataLoadError, cachedJson, db, getStaticJson } from "../api.js";
  * across ~14k stops.
  */
 interface RawStop {
+  p?: StopInfo["pole"];
   o: Operator;
   id: string;
   n: [string, string, string];
@@ -124,6 +125,7 @@ function expand(raw: RawStop): StopInfo {
     name: names(raw.n[0], raw.n[1], raw.n[2] || null),
     lat: raw.lat,
     lng: raw.lng,
+    pole: raw.p,
   };
 }
 

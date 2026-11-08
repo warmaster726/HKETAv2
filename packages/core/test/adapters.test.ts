@@ -282,7 +282,7 @@ test("selectNearbyStops respects maxStops and the radius", () => {
 
 /* ------------------------------------------------------- clusterNearbyStops */
 
-test("clusterNearbyStops keeps buses on one row and the minibus stop on its own", () => {
+test("clusterNearbyStops keeps separate operators even at the same coordinates", () => {
   const s = (operator: "KMB" | "CTB" | "GMB", stopId: string, lat: number, lng: number, name: string) => ({
     operator,
     stopId,
@@ -298,11 +298,11 @@ test("clusterNearbyStops keeps buses on one row and the minibus stop on its own"
   ];
   const clusters = clusterNearbyStops(stops, { lat: 22.286355, lng: 114.159735 }, { maxMeters: 400 });
 
-  assert.equal(clusters.length, 3, "bus kerb, minibus stop, far stop");
+  assert.equal(clusters.length, 4, "separate operators, minibus and far stop");
   const bus = clusters.find((c) => stopKind(c) === "bus")!;
   const minibus = clusters.find((c) => stopKind(c) === "minibus")!;
-  assert.deepEqual([...bus.operators].sort(), ["CTB", "KMB"], "a minibus never joins a bus row");
-  assert.equal(bus.members.length, 2, "each bus operator keeps its own stop id");
+  assert.equal(bus.operators.length, 1, "proximity does not confirm a shared pole");
+  assert.equal(bus.members.length, 1, "own operator only");
   assert.equal(minibus.operators.length, 1);
   assert.equal(minibus.name.en, "Central (Central Ferry Piers)", "the minibus keeps its own name");
   assert.ok(
@@ -313,8 +313,8 @@ test("clusterNearbyStops keeps buses on one row and the minibus stop on its own"
 
 test("clusterNearbyStops keeps one display member per operator but every pole", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "a", name: { en: "", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
-    { operator: "KMB" as const, stopId: "b", name: { en: "", tc: "", sc: null }, lat: 22.28632, lng: 114.15972 },
+    { operator: "KMB" as const, stopId: "a", name: { en: "Same stop", tc: "", sc: null }, pole: {heading:0}, lat: 22.2863, lng: 114.1597 },
+    { operator: "KMB" as const, stopId: "b", name: { en: "Same stop", tc: "", sc: null }, pole: {heading:0}, lat: 22.28632, lng: 114.15972 },
   ];
   const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 400 });
   assert.equal(clusters.length, 1);
@@ -328,6 +328,7 @@ test("clusterNearbyStops queries every KMB pole at a busy kerb (TST Star Ferry)"
   const stops = Array.from({ length: 8 }, (_, i) => ({
     operator: "KMB" as const,
     stopId: `YT${905 + i}`,
+    pole: {terminal:true},
     name: { en: `STAR FERRY, HARBOUR CITY (YT${905 + i})`, tc: "", sc: null },
     lat: 22.294426 + i * 0.00002,
     lng: 114.169193 + i * 0.00002,
@@ -480,6 +481,7 @@ test("clusterNearbyStops combines same-name poles only while they are the same s
     operator: "KMB" as const,
     stopId,
     name: { en: `SOY STREET MONG KOK (${stopId})`, tc: "", sc: null },
+    pole: {heading:0},
     lat,
     lng: 114.169,
   });
