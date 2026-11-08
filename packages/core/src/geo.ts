@@ -1,5 +1,5 @@
 import { optimalPoleGroups } from "./poleGroups.js";
-import { routeDirectionEvidence } from "./poleDirection.js";
+import { hasDisjointPublishedRoutes, routeDirectionEvidence } from "./poleDirection.js";
 import type { StopInfo } from "./types.js";
 
 const EARTH_RADIUS_M = 6_371_008.8;
@@ -291,7 +291,8 @@ export function stopsWithin(
 /**
  * Canonical, connected-chain stop groups, shared by nearby, search and navigation.
  * Operators remain separate without explicit physical-pole evidence. Same-operator groups
- * need compatible names and positive direction evidence, except confirmed terminal platforms.
+ * need compatible names and direction compatibility: disjoint published lines may lack headings,
+ * but known disagreement still vetoes. Confirmed terminal platforms retain their exception.
  * Each group needs a connected chain of links within 40 m. All pairs still need compatible
  * non-distance evidence; the overall span has no separate distance cap.
  */
@@ -328,56 +329,6 @@ export function clusterNearbyStops(
 interface CanonicalPoleGroups { groups: StopInfo[][]; byKey: Map<string, StopInfo[]> }
 const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPoleGroups>>();
 
-/** Fill missing headings from a uniquely directed, aligned local pole layout.
- * This is one pass over ORIGINAL evidence, never propagation through inferred headings.
- * Clones retain provenance; neither the source directory nor its published bearings change.
- */
-function withAlignedNeighbourHeadings(stops: readonly StopInfo[], radius: number): readonly StopInfo[] {
-  const grid=gridOf(stops);
-  const key=(stop:StopInfo)=>`${stop.operator}:${stop.stopId}`;
-  const bearing=(a:StopInfo,b:StopInfo):number=>{
-    const delta=toRad(b.lng-a.lng),one=toRad(a.lat),two=toRad(b.lat);
-    return (Math.atan2(Math.sin(delta)*Math.cos(two),Math.cos(one)*Math.sin(two)-Math.sin(one)*Math.cos(two)*Math.cos(delta))*180/Math.PI+360)%360;
-  };
-  const mean=(angles:readonly number[]):number=>(Math.atan2(
-    angles.reduce((sum,a)=>sum+Math.sin(toRad(a)),0),
-    angles.reduce((sum,a)=>sum+Math.cos(toRad(a)),0),
-  )*180/Math.PI+360)%360;
-  const aligned=(layout:readonly StopInfo[],heading:number):boolean=>layout.every((a,i)=>layout.slice(i+1).every(b=>{
-    // Coincident/near-coincident coordinates cannot supply independent geometric support.
-    if(haversineMeters(a,b)<1)return false;
-    const axis=bearing(a,b);
-    return Math.min(headingDifference(axis,heading),headingDifference(axis,(heading+180)%360))<=35;
-  }));
-  const notOpposing=(a:StopInfo,b:StopInfo):boolean=>{
-    const evidence=routeDirectionEvidence(a,b);
-    return evidence!=='opposite'&&evidence!=='conflict';
-  };
-  return stops.map(stop=>{
-    if(knownBoardingHeading(stop)!==undefined)return stop;
-    const anchors=stopsWithin(grid,stop,radius).filter(other=>key(other)!==key(stop)
-      &&other.operator===stop.operator&&stopKind(other)===stopKind(stop)
-      &&compatibleStopNames(stop,other)&&knownBoardingHeading(other)!==undefined
-      &&haversineMeters(stop,other)<=radius&&notOpposing(stop,other))
-      .sort((a,b)=>key(a).localeCompare(key(b)));
-    const supporters=new Set<StopInfo>();
-    for(let i=0;i<anchors.length;i++)for(let j=i+1;j<anchors.length;j++) {
-      const a=anchors[i]!,b=anchors[j]!,one=knownBoardingHeading(a)!,two=knownBoardingHeading(b)!;
-      if(headingDifference(one,two)>35||!compatibleStopNames(a,b)||!notOpposing(a,b))continue;
-      if(aligned([stop,a,b],mean([one,two]))) {supporters.add(a);supporters.add(b);}
-    }
-    const support=[...supporters].sort((a,b)=>key(a).localeCompare(key(b)));
-    if(support.length<2)return stop;
-    // Multiple plausible layouts with disagreeing directions are not resolved by majority vote.
-    if(!support.every((a,i)=>support.slice(i+1).every(b=>
-      headingDifference(knownBoardingHeading(a)!,knownBoardingHeading(b)!)<=35
-      &&compatibleStopNames(a,b)&&notOpposing(a,b))))return stop;
-    const heading=mean(support.map(anchor=>knownBoardingHeading(anchor)!));
-    if(!aligned([stop,...support],heading))return stop;
-    return {...stop,pole:{...stop.pole,inferredHeading:{heading,supportingPoles:support.map(key)}}};
-  });
-}
-
 /** Partition the immutable directory once, not a different subset around each search hit.
  * Otherwise a long chain changes its partition when the first pole falls outside a window.
  * Optimize each connected compatibility component independently: largest valid cluster first,
@@ -390,9 +341,8 @@ function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPole
   const cached = cache.get(settings);
   if (cached) return cached;
   const groups: StopInfo[][] = [], byKey = new Map<string, StopInfo[]>();
-  const resolved = withAlignedNeighbourHeadings(stops, radius);
-  const grid = gridOf(resolved);
-  const sorted = [...resolved].sort((a,b) => `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`));
+  const grid = gridOf(stops);
+  const sorted = [...stops].sort((a,b) => `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`));
   const indices = new Map(sorted.map((stop,i) => [`${stop.operator}:${stop.stopId}`,i]));
   const adjacent = sorted.map(() => new Set<number>());
   for (let i=0;i<sorted.length;i++) {
@@ -460,18 +410,13 @@ export function headingDifference(a: number, b: number): number {
   return Math.abs(((a-b+540)%360)-180);
 }
 
-/** Original evidence only: inferred headings must never become inference anchors. */
-export function knownBoardingHeading(stop: StopInfo): number | undefined {
+/** Prefer explicit direction wording to the published geometric estimate. */
+export function boardingHeading(stop: StopInfo): number | undefined {
   const explicit = stop.name.en.match(/\b(north|south|east|west)[ -]?bound\b/i)?.[1]?.toLowerCase();
   if (explicit) return {north:0,east:90,south:180,west:270}[explicit];
   const chinese = `${stop.name.tc} ${stop.name.sc ?? ""}`.match(/[北南東东西]行/)?.[0];
   if (chinese) return {北行:0,南行:180,東行:90,东行:90,西行:270}[chinese];
   return stop.pole?.heading;
-}
-
-/** Prefer original evidence; the aligned-neighbour fallback only fills a missing heading. */
-export function boardingHeading(stop: StopInfo): number | undefined {
-  return knownBoardingHeading(stop) ?? stop.pole?.inferredHeading?.heading;
 }
 
 /** Shared published routes first; compass/bearing evidence only when routes are inconclusive. */
@@ -505,6 +450,11 @@ export function compatiblePoleEvidence(a: StopInfo, b: StopInfo): boolean {
   }
   if (!compatibleStopNames(a,b)) return false;
   if (a.pole?.terminal && b.pole?.terminal) return true;
+  if (hasDisjointPublishedRoutes(a,b)) {
+    // Disjoint lines do not require an invented heading, but known disagreement still vetoes.
+    const one=boardingHeading(a),two=boardingHeading(b);
+    return one===undefined || two===undefined || headingDifference(one,two)<=35;
+  }
   return sameBoardingDirection(a,b);
 }
 
