@@ -263,3 +263,5 @@ export { nextOperatorDepartures } from "./joint.js";
 export {canMergePoles, compatibleStopNames, sameBoardingDirection, headingDifference, clusterForStop} from './geo.js';
 export {buildPoleEvidence,jointBoardingKey,type PoleJourney} from './poleEvidence.js';
 export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
+
+export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
