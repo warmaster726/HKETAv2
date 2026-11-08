@@ -218,8 +218,7 @@ is not permitted. Client-supplied country headers cannot bypass the production g
 - [Citybus legacy pattern audit](docs/citybus-patterns.md), [variant audit](docs/variant-audit.md)
   and [KMB duplicate audit](docs/kmb-duplicates.md): historical measurements, not current inventories.
 
-Root `shot-*.png` images are historical UI captures, not proof of the current build. Logo rules
-are in [brand/logo.html](brand/logo.html).
+Logo rules and source examples are in [brand/logo.html](brand/logo.html).
 
 ## Data attribution
 
