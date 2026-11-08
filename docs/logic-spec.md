@@ -409,6 +409,16 @@ publish a route “69”. Wherever the app names the operator of a minibus it na
 instead of the bare word “Minibus”: the stop view, the saved board, the line page, the search
 results. (`ui.operatorName`, `ui.regionName`, `stopIndex.gmbRegionOf`)
 
+The build collects minibus variants only from the GMB source's explicit `gmbRoutes` field,
+never the shared `routes` property used by Citybus and other builders. Every GMB entry must
+have positive integer native `routeId` and `routeSeq`, a published region (`HKI`, `KLN`, `NT`)
+and a nonempty code. Duplicate native journey keys or malformed entries fail validation;
+`--routes-only` enforces the same check. The shipped minibus route catalogue must match the
+stop index's native journey keys exactly. A franchised bus route must never be relabelled as
+a minibus because it appears in another source's route array. These are source/identity rules,
+not route-number exclusions: legitimate same-number routes, both directions and specials remain.
+Absence from the ETA catalogue alone is not proof that a TD-published minibus was withdrawn.
+
 ### 5.5a No running-now sentence in the line view
 
 The line view does not display a "Running now: …" sentence or poll route-wide running-pattern
