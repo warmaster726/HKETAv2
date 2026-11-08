@@ -30,9 +30,15 @@ export interface StopInfo extends StopRef {
   name: LocalizedNames;
   lat: number;
   lng: number;
-  /** Conservative boarding evidence from published route stop sequences. */
+  /** Original boarding evidence plus explicitly labelled runtime geometric inference. */
   pole?: {
     heading?: number;
+    /** Runtime aligned-neighbour fallback, distinct from original route/compass evidence. */
+    inferredHeading?: {
+      heading: number;
+      /** Same-operator native identities of at least two original-heading anchors. */
+      supportingPoles: string[];
+    };
     terminal?: boolean;
     /** Only an explicit physical-pole association, never inferred from coordinates. */
     sharedPoleId?: string;
