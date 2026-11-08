@@ -497,8 +497,9 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   route directions. Published sequence endpoints and terminal names establish terminal evidence;
   multiple endpoints alone cannot turn a through roadside pole into a terminal. Explicit shared
   physical-pole confirmation permits cross-operator membership but does not grant this
-  same-operator terminal exception. The detail heading retains its disambiguating stop code/native
-  ID, and every line retains its published destination. The long merged-pole description stays hidden.
+  same-operator terminal exception. Stop titles omit pole codes and generated operator/native-ID
+  suffixes after grouping; meaningful location qualifiers remain. Internal operator/native-ID keys
+  are retained, and every line retains its published destination. The long merged-pole description stays hidden.
 * **original direction evidence is built from published sequences.** `scripts/build-pole-evidence.mts`
   reads the published KMB/Citybus stop orders in `fare-stops.json`, all Citybus variant stop
   orders, and NLB journey stop orders. It skips too-close neighbors and sharp bends, and
@@ -515,25 +516,31 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
 
 ## 5.8 A place screen stays one list
 
-The screen §5.7 opens holds **one flat list sorted by the next bus**: no operator sections,
+The screen §5.7 opens holds **one flat list sorted by the next unexpired bus**, re-evaluated
+as the clock advances, with timed lines first and no-prediction lines last: no operator sections,
 kerb sections, or separate NLB section. Scope is the selected canonical operator/pole group
 from §5.7, not every nearby bus. The nearby-list radius still filters which groups appear;
 when any member qualifies, the whole canonical group is opened, including distant members.
 
-A matching joint-route partner is the one cross-operator arrival exception. The query plan
-matches compatible names within 40 m of an own pole and a common **canonical joint route/bound**, using the
-published KMB/Citybus bound mapping rather than equating raw `O`/`I` letters. That published
-common bound supplies positive route-direction evidence even where a bend makes a geometric
-heading uncertain. Shared route/destination evidence takes priority; an inconclusive comparison
-falls back to bearings, with known opposite roadside headings excluding the candidate. This
-comparison is scoped to the matching joint services; an unrelated route at a mixed-direction
-pole cannot veto a correctly matched joint service. The partner
-query is allowlisted to those keys **and to routes actually listed by the selected stop's own
-answer**. Partner queries do not recursively expand through other partner poles. Opening either
-corresponding stop includes both companies' matching joint arrivals,
-but not unrelated partner lines, other bounds, or nearby NLB/minibus services. A pending or
-failed own query does not license a partner-only board. Non-joint lines on an explicitly
-confirmed shared physical pole remain legitimate own-pole lines.
+A matching joint-route partner is the one cross-operator arrival exception. **A common name,
+route and short distance do not establish the same boarding call.** Build-time matching aligns
+both companies' published stop sequences for each canonical joint route/bound, in order and
+one-to-one. Local candidate pairs must satisfy the existing 40 m, compatible-name and published
+direction checks (bearing fallback only when inconclusive). Starting calls match starting calls,
+not a following roadside stop; terminal-name qualifiers may be folded for two starting calls.
+Alignment maximizes matched calls, then minimizes pair distance. A pair must be forced by a
+published-pattern alignment, not merely appear in one possible optimum. Conflicting or equally
+optimal counterparts are left unpaired, never guessed. Only reciprocal, unique published-call matches
+are available to the runtime query plan. No proof, no imported feed. Explicit physical-pole
+associations remain valid own poles, not inferred from matching.
+
+Partner lookup stays directly local and does not recursively expand. Each partner query is
+allowlisted to the verified joint route/bound **and to routes actually listed by the selected
+stop's own answer**. A failed or pending own answer cannot create a partner-only board.
+Corresponding boarding calls use the same native feed pair in either direction of opening;
+**consecutive stops remain distinct**, even if they are nearby and serve the same joint route.
+There is no shared feed group spanning neighbouring stops to make their lists artificially
+identical. Unrelated partner lines, other bounds and nearby NLB/minibus services are not imported.
 
 A joint line stays one combined row, sorted under its next bus. Operator-specific arrival
 information is visible only when expanded; the collapsed row retains its combined summary and
@@ -673,7 +680,8 @@ ask "what does boarding cost here" cannot get different answers.
   reserve still applies. A heavily patterned KMB/Citybus/minibus number cannot hide the NLB
   number. Both search truncations use this rule.
 * A collapsed joint stop row shows the combined next arrival, not separate next-arrival summaries
-  for each company. Its next-bus operator badge and changing plate colour remain. Only the expanded
+  for each company. Its next-bus operator badge and changing plate colour remain; later summary
+  times have no operator badges (expanded departure lists retain them). Only the expanded
   row shows each operator's own next prediction and published boarding fare. Missing data explicitly
   reads “No prediction”; another company's estimate is never substituted. Expanded departures retain
   their operator badges. Existing published-pole rows are not hidden or merged by this change.

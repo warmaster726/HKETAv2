@@ -3,7 +3,6 @@ import {
   variantKind,
   minutesUntil,
   DEPARTURE_GRACE_MS,
-  poleCodeOf,
   stopNameBase,
   type Arrival,
   type GmbRegion,
@@ -523,34 +522,17 @@ export function stopLabel(
   return displayName(stripped || raw);
 }
 
-/**
- * The title for a stop row.
- *
- * Normally the name with the pole code removed. When another row in the same list carries
- * the same name, the code goes back on — and if the operator publishes no code at all
- * (Citybus and minibus names often have none) the operator's own stop id is used instead,
- * because that is the number printed on the pole.
- */
+/** Clean grouped-stop title. Native IDs stay in data/query keys, never appended to the name. */
 export function clusterTitle(
   cluster: {
     name: { en: string; tc: string; sc?: string | null };
     operators: Operator[];
     members: Array<{ operator: Operator; stopId: string }>;
   },
-  ambiguous: boolean,
+  _ambiguous: boolean,
   lang: Lang = "en",
 ): string {
-  // The name in the reader's language, and the pole code — which is the same in any language,
-  // because it is a number printed on a pole. `poleCodeOf` reads the English name, so the code
-  // is taken from there and the *name* is taken from the reader's column.
-  const { code } = poleCodeOf(cluster.name);
-  const title = stopLabel(cluster.name, { lang });
-  if (!ambiguous) return title;
-  if (code) return displayName(title && title !== "—" ? `${title} (${code})` : code);
-  const anchor = cluster.members[0];
-  return anchor
-    ? `${title} (${translate(lang, `operator.${anchor.operator}.short` as const)} ${anchor.stopId})`
-    : title;
+  return stopLabel(cluster.name, {lang});
 }
 
 /** Names that appear more than once in a list, as bases, so callers can disambiguate. */
