@@ -98,7 +98,18 @@ async function fetchStopLines(
        * the pole's journeys come from the stop index and each row is matched to one by its
        * destination (see `parseNlbStopEta`).
        */
-      const journeys = nlbJourneysAt(index, stop.stopId);
+      const allJourneys = nlbJourneysAt(index, stop.stopId);
+      /*
+       * A bus that finishes here is not a line you can board.
+       *
+       * The pole at a terminus answers for the arrivals as well as the departures, so NLB's
+       * feed lists "7S — Mui Wo Ferry Pier" at Mui Wo Ferry Pier: a bus coming in to end its
+       * run. Its boarding fare cannot settle the question, because 7S has no published weekday
+       * price at all, so the answer comes from the journey's own stop list — the last stop is
+       * this one and the first is not. Circulars survive it: 39M's first and last stop are both
+       * Mun Tung Estate, and its row there is a departure.
+       */
+      const journeys = new Map([...allJourneys].filter(([, journey]) => !journey.endsHere));
       const atStop = [...journeys.keys()];
       if (atStop.length === 0) return [];
       const payload = await getJson(nlbUrls.stopEta(stop.stopId), signal);

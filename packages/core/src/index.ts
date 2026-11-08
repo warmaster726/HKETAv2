@@ -14,6 +14,15 @@ export {
 
 export { isStale, shortVersion } from "./version.js";
 
+/**
+ * Which day's price applies.
+ *
+ * New Lantao Bus charges a `fareHoliday` on Sundays and public holidays, so a fare question is
+ * only answerable with the date in hand. `isHolidayFareDay` is the government calendar's answer,
+ * kept in `@hkbus/domain` beside the fares that use it.
+ */
+export { hongKongDay, isHolidayFareDay, isPublicHoliday } from "@hkbus/domain";
+
 export { diffPatternStops, patternAtStop } from "./patterns.js";
 
 export {
