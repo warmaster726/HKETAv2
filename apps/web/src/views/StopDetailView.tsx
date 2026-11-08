@@ -13,13 +13,13 @@ import {
   isHolidayFareDay,
   upcomingOnly,
   nextOperatorDepartures,
+  stopPoleQueries,
 } from "@hkbus/core";
 import { onePerTime } from "@hkbus/domain";
 import {
   boardableOnly,
-  clusterPoles,
+  scopedStopLines,
   fetchPoleLines,
-  mergePoleLines,
   type LineGroup,
 } from "../data/lines.js";
 import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
@@ -45,6 +45,7 @@ import {
   OperatorBadge,
   RouteBadge,
   routeLabel,
+  clusterTitle,
   stopLabel,
   toneClasses,
 } from "../ui.js";
@@ -92,7 +93,8 @@ export function StopDetailView({
 
   // One query per pole: each answers independently, so the list fills in as poles reply
   // rather than freezing until the slowest one does.
-  const poles = useMemo(() => clusterPoles(cluster), [cluster]);
+  const plan = useMemo(() => stopPoleQueries(cluster, index.stops), [cluster, index.stops]);
+  const poles = plan.map(query => query.pole);
   const poleQueries = useQueries({
     queries: poles.map((pole) => ({
       queryKey: ["pole-lines", pole.operator, pole.stopId],
@@ -105,9 +107,9 @@ export function StopDetailView({
   const answered = poleQueries.filter((q) => q.data !== undefined);
   const pending = poles.length - answered.length;
   const merged = useMemo(
-    () => mergePoleLines(answered.map((q) => q.data!)),
+    () => scopedStopLines(plan, poleQueries.map(q => q.data)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [answered.map((q) => q.dataUpdatedAt).join(",")],
+    [plan, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
   );
   /*
    * Only the lines a rider can board here.
@@ -185,8 +187,11 @@ export function StopDetailView({
 
         <div className="px-4 pb-4 pt-1">
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
-            {stopLabel(cluster.name, { lang }) || t("stop.unnamed")}
+            {clusterTitle(cluster, true, lang) || t("stop.unnamed")}
           </h1>
+          {cluster.poles.length > 1 && <p className="mt-1 text-xs text-muted-foreground">
+            {cluster.poles.map(pole => `${t(`operator.${pole.operator}.short`)} ${stopLabel(pole.name, {lang,keepCode:true})} · ${pole.stopId}`).join(" / ")}
+          </p>}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {cluster.operators.map((op) => (
               <OperatorBadge key={op} operator={op} />

@@ -37,6 +37,7 @@
  *   node scripts/build-stop-index.mjs --routes-only                  (catalogue refresh)
  */
 
+import { execFileSync } from "node:child_process";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
@@ -1566,7 +1567,9 @@ async function main() {
   console.log(`  ${routes.length} route entries (${(routesBody.length / 1024).toFixed(0)} kB) -> ${ROUTES_FILE}`);
 }
 
-main().catch((err) => {
+main().then(() => {
+  execFileSync(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mjs"), join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
+}).catch((err) => {
   console.error(err);
   process.exit(1);
 });

@@ -1,5 +1,7 @@
 import {
   boardingFareStatus,
+  jointBoardingKey,
+  type StopPoleQuery,
   gmbUrls,
   nlbUrls,
   jointOperatorsForRoute,
@@ -193,17 +195,7 @@ async function fetchStopLines(
   }
 }
 
-/**
- * Every line at a physical stop, across all operators serving that kerb.
- * One query unit for the stop-detail screen.
- */
-/**
- * Every pole at this kerb.
- *
- * One operator can run several poles a few metres apart and each serves different routes
- * (see StopCluster.poles), so a "stop" is really N requests. They are exposed one at a
- * time so the screen can fill in row by row instead of waiting for the slowest pole.
- */
+/** Every own pole in the scoped group, with a compatibility fallback for older callers. */
 export function clusterPoles(cluster: StopCluster): SelectedStop[] {
   return cluster.poles?.length ? cluster.poles : cluster.members;
 }
@@ -282,4 +274,19 @@ export async function fetchLineAtStop(
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
   return fetchStopLines(stop, index, signal);
+}
+
+/** One scoped board: own poles plus only matching joint services from the partner's poles. */
+export function scopedStopLines(
+  plan: readonly StopPoleQuery[],
+  answers: readonly (LineGroup[] | undefined)[],
+): LineGroup[] {
+  const own = plan.flatMap((query, index) => query.own ? answers[index] ?? [] : []);
+  const present = new Set(own.map(line => jointBoardingKey(line.service))
+    .filter((key): key is string => key !== null));
+  const partners = plan.flatMap((query, index) => query.own ? [] : (answers[index] ?? []).filter(line => {
+    const key = jointBoardingKey(line.service);
+    return key !== null && present.has(key) && query.jointKeys.includes(key);
+  }));
+  return mergePoleLines([own, partners]);
 }

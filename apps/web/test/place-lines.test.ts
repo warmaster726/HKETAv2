@@ -1,19 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Arrival, LocalizedNames, Operator } from "@hkbus/core";
+import type { Arrival, LocalizedNames, Operator, StopPoleQuery } from "@hkbus/core";
 
-import { mergePoleLines, type LineGroup } from "../src/data/lines.js";
+import { scopedStopLines, mergePoleLines, type LineGroup } from "../src/data/lines.js";
 
-/**
- * One place, one list — at every stop, not just the one that was being looked at.
- *
- * A place is several poles: one company may run four along six metres of pavement and the
- * other one further along. The screen that opens on such a place has to hold **one** list —
- * one queue of arrivals, company after company, in the order the buses come — because that is
- * the question a rider opened it to ask. Grouping those rows by kerb (or by company) was tried
- * and withdrawn: see `docs/logic-spec.md` §5.8.
- *
- * The view renders whatever `mergePoleLines` returns, so this is where the property can be
- * checked for every stop at once, rather than by opening Holford Garden and hoping.
+/** The generic merger keeps a flat next-bus-sorted list. The scoped-board tests below
+ * separately assert which pole/partner answers are allowed to enter that merger (§5.7–5.8).
  */
 
 const names = (en: string): LocalizedNames => ({ en, tc: en, sc: null });
@@ -128,5 +119,45 @@ describe("one place, one list", () => {
       expect(row.arrivals.length + 0).toBeGreaterThanOrEqual(0);
       expect(Object.keys(row)).not.toContain("heading");
     }
+  });
+});
+
+
+describe("scoped stop board", () => {
+  const plan: StopPoleQuery[] = [
+    {pole:{operator:"KMB",stopId:"own",name:names("Test Stop"),lat:22.3,lng:114.17,distanceM:0},own:true,jointKeys:[]},
+    {pole:{operator:"CTB",stopId:"partner",name:names("Test Stop"),lat:22.3,lng:114.17,distanceM:5},own:false,jointKeys:["101:O","102:O"]},
+  ];
+  const own=pole([departure("KMB","own","101","O","22:20"),departure("KMB","own","1","O","22:10")]);
+  const partner=pole([
+    departure("CTB","partner","101","I","22:15"), // reversed 101 partner bound
+    departure("CTB","partner","101","O","22:01"), // wrong direction
+    departure("CTB","partner","102","O","22:02"), // not listed at own pole
+    departure("CTB","partner","798P","I","22:03"), // unrelated partner line
+  ]);
+  it("includes only the own board and its matching joint partner in one next-bus-sorted list",()=>{
+    const rows=scopedStopLines(plan,[own,partner]);
+    expect(rows.map(row=>row.service.route)).toEqual(["1","101"]);
+    expect(rows[1].operators.sort()).toEqual(["CTB","KMB"]);
+    expect(rows[1].arrivals.map(arrival=>arrival.service.direction)).toEqual(["I","O"]);
+  });
+  it("is symmetric when opening the corresponding Citybus stop",()=>{
+    const reverse:StopPoleQuery[]=[{...plan[1],own:true,jointKeys:[]},{...plan[0],own:false,jointKeys:["101:O"]}];
+    const rows=scopedStopLines(reverse,[partner,own]);
+    expect(rows.find(row=>row.service.route==="101"&&row.arrivals.some(a=>a.service.operator==="KMB"))?.operators.sort()).toEqual(["CTB","KMB"]);
+    expect(rows.some(row=>row.service.route==="1")).toBe(false,"unrelated KMB service not borrowed");
+    expect(rows.some(row=>row.service.route==="798P")).toBe(true,"own Citybus service retained");
+  });
+  it("does not import partner-only rows while own feed is pending or absent",()=>{
+    expect(scopedStopLines(plan,[undefined,partner])).toEqual([]);
+    expect(scopedStopLines(plan,[[],partner])).toEqual([]);
+    expect(scopedStopLines(plan,[own,undefined]).map(row=>row.service.route)).toEqual(["1","101"]);
+  });
+  it("allows partner arrivals when the own matching route is listed without predictions",()=>{
+    const silent={...own[0],arrivals:[],state:"no-signal" as const};
+    const rows=scopedStopLines(plan,[[silent],partner]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].service.route).toBe("101");
+    expect(rows[0].arrivals).toHaveLength(1);
   });
 });
