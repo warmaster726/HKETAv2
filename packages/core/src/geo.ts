@@ -1,5 +1,5 @@
 import { optimalPoleGroups } from "./poleGroups.js";
-import { hasDisjointPublishedRoutes, routeDirectionEvidence } from "./poleDirection.js";
+import { routeDirectionEvidence } from "./poleDirection.js";
 import type { StopInfo } from "./types.js";
 
 const EARTH_RADIUS_M = 6_371_008.8;
@@ -207,10 +207,9 @@ export function stopKind(
 
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
-  /** Maximum distance per chain link; proximity alone is never merge evidence. */
-  withinM: 40,
-  /** Compatible names still require direction evidence and 40 m links. */
-  sameNameM: 40,
+  /** Group membership has no distance limit; nearby search is filtered separately. */
+  withinM: Infinity,
+  sameNameM: Infinity,
 };
 
 
@@ -288,23 +287,20 @@ export function stopsWithin(
   return out;
 }
 
-/**
- * Canonical, connected-chain stop groups, shared by nearby, search and navigation.
- * Operators remain separate without explicit physical-pole evidence. Same-operator groups
- * need compatible names and direction compatibility: disjoint published lines may lack headings,
- * but known disagreement still vetoes. Confirmed terminal platforms retain their exception.
- * Each group needs a connected chain of links within 40 m. All pairs still need compatible
- * non-distance evidence; the overall span has no separate distance cap.
+/** Canonical groups shared by nearby, search and navigation.
+ * Membership uses names, operator/explicit shared-pole evidence and published route direction.
+ * There is no distance, chain-connectivity or heading requirement. All pairs must qualify.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
   point: { lat: number; lng: number },
   opts: {
     maxMeters?: number;
+    /** @deprecated Ignored: grouping no longer has a distance limit. */
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Optional tighter link radius; neither setting may exceed the hard 40 m limit. */
+    /** @deprecated Ignored: grouping no longer has a distance limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -315,8 +311,7 @@ export function clusterNearbyStops(
   } = {},
 ): StopCluster[] {
   const { maxMeters = 500, maxClusters = 8, maxPoles = 12 } = opts;
-  const radius = Math.min(CLUSTER_DEFAULTS.withinM, opts.withinM ?? CLUSTER_DEFAULTS.withinM, opts.sameNameM ?? CLUSTER_DEFAULTS.sameNameM);
-  const canonical = canonicalPoleGroups(stops, radius, maxPoles);
+  const canonical = canonicalPoleGroups(stops, maxPoles);
   const groups = opts.pool
     ? [...new Set(opts.pool.map(stop => canonical.byKey.get(`${stop.operator}:${stop.stopId}`)).filter((group): group is StopInfo[] => Boolean(group)))]
     : canonical.groups;
@@ -334,25 +329,29 @@ const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPo
  * Optimize each connected compatibility component independently: largest valid cluster first,
  * then next-largest clusters and total within-group distances. Incompatible poles cannot veto others.
  */
-function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPoles: number): CanonicalPoleGroups {
-  const settings = `${radius}:${maxPoles}`;
+function canonicalPoleGroups(stops: readonly StopInfo[], maxPoles: number): CanonicalPoleGroups {
+  const settings = `${maxPoles}`;
   let cache = poleGroupsCache.get(stops);
   if (!cache) { cache = new Map(); poleGroupsCache.set(stops, cache); }
   const cached = cache.get(settings);
   if (cached) return cached;
   const groups: StopInfo[][] = [], byKey = new Map<string, StopInfo[]>();
-  const grid = gridOf(stops);
   const sorted = [...stops].sort((a,b) => `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`));
-  const indices = new Map(sorted.map((stop,i) => [`${stop.operator}:${stop.stopId}`,i]));
   const adjacent = sorted.map(() => new Set<number>());
-  for (let i=0;i<sorted.length;i++) {
-    const stop = sorted[i]!;
-    for (const neighbor of stopsWithin(grid,stop,radius)) {
-      const j = indices.get(`${neighbor.operator}:${neighbor.stopId}`);
-      if (j === undefined || j <= i) continue;
-      if (haversineMeters(stop,neighbor) <= radius && canMergePoles(stop,neighbor)) {
-        adjacent[i]!.add(j); adjacent[j]!.add(i);
-      }
+  // A name/confirmed-physical-pole index, never a spatial window. Every compatible pair
+  // shares one of these keys, even when the poles are arbitrarily far apart.
+  const buckets=new Map<string,number[]>();
+  for(let i=0;i<sorted.length;i++) {
+    const stop=sorted[i]!;
+    const keys=stopNameKeys(stop,true).map(key=>`${stop.operator}:${key}`);
+    if(stop.pole?.sharedPoleId)keys.push(`physical:${stop.pole.sharedPoleId}`);
+    const candidates=new Set(keys.flatMap(key=>buckets.get(key)??[]));
+    for(const j of candidates)if(canMergePoles(stop,sorted[j]!)) {
+      adjacent[i]!.add(j);adjacent[j]!.add(i);
+    }
+    for(const key of keys) {
+      if(!buckets.has(key))buckets.set(key,[]);
+      buckets.get(key)!.push(i);
     }
   }
   const seen = new Set<number>();
@@ -366,12 +365,9 @@ function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPole
     }
     component.sort((a,b) => a-b);
     const local = new Map(component.map((global,index) => [global,index]));
-    const compatible = component.map((index,i) => new Set(component.flatMap((other,j) =>
-      i !== j && compatiblePoleEvidence(sorted[index]!,sorted[other]!) ? [j] : [])));
+    const compatible=component.map(index=>new Set([...adjacent[index]!].map(neighbor=>local.get(neighbor)!)));
     const partition = component.length === 1 ? [[sorted[i]!]] : optimalPoleGroups(
-      component.map(index => sorted[index]!),compatible,
-      maxPoles,haversineMeters,
-      component.map(index => new Set([...adjacent[index]!].map(neighbor => local.get(neighbor)!))),
+      component.map(index => sorted[index]!),compatible,maxPoles,haversineMeters,
     );
     for (const group of partition) {
       groups.push(group);
@@ -392,18 +388,25 @@ function projectCluster(group: readonly StopInfo[], point: {lat:number;lng:numbe
     distanceM:nearest.distanceM,poles,members,operators:members.map(p=>p.operator)};
 }
 
-/** A name is supporting evidence, never a reason to cross a road or extend the radius. */
-export function compatibleStopNames(a: StopInfo,b: StopInfo): boolean {
+/** Exact full-name or operator street-suffix stem matches, within the same language. */
+function stopNameKeys(stop:StopInfo,fullOnly=false):string[] {
   const normalize=(value:string|null|undefined)=>(value??"").replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i, "").replace(/\bBBI\b/gi,"Bus Bus Interchange").toUpperCase().replace(/[\s\p{P}]+/gu,"");
-  for(const lang of ["en","tc","sc"] as const) {
-    const x=normalize(a.name[lang]);const y=normalize(b.name[lang]);
-    if(x && y && x===y)return true;
-    // Operator names often append a street after a comma. The named stop must match in full.
-    const ax=normalize((a.name[lang]??"").split(/[,，]/)[0]);
-    const by=normalize((b.name[lang]??"").split(/[,，]/)[0]);
-    if(ax && by && ax===by)return true;
-  }
-  return false;
+  return [...new Set((["en","tc","sc"] as const).flatMap(lang=>{
+    const full=normalize(stop.name[lang]),stem=normalize((stop.name[lang]??"").split(/[,，]/)[0]);
+    return [...(full?[`full:${lang}:${full}`]:[]),...(!fullOnly&&stem?[`stem:${lang}:${stem}`]:[])];
+  }))];
+}
+
+/** Compatible names are required, except an explicitly confirmed shared physical pole. */
+export function compatibleStopNames(a: StopInfo,b: StopInfo): boolean {
+  const keys=new Set(stopNameKeys(a));
+  return stopNameKeys(b).some(key=>keys.has(key));
+}
+
+/** Group membership needs a full named location, not merely a common road prefix. */
+export function compatibleGroupingNames(a:StopInfo,b:StopInfo):boolean {
+  const keys=new Set(stopNameKeys(a,true));
+  return stopNameKeys(b,true).some(key=>keys.has(key));
 }
 
 export function headingDifference(a: number, b: number): number {
@@ -419,47 +422,30 @@ export function boardingHeading(stop: StopInfo): number | undefined {
   return stop.pole?.heading;
 }
 
-/** Shared published routes first; compass/bearing evidence only when routes are inconclusive. */
+/** Published-route compatibility only. Missing/ambiguous evidence is not a heading veto. */
 export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
-  const routes = routeDirectionEvidence(a,b);
-  if (routes !== 'unknown') return routes === 'same';
-  const one = boardingHeading(a), two = boardingHeading(b);
-  return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
+  const routes=routeDirectionEvidence(a,b);
+  return routes!=='opposite'&&routes!=='conflict';
 }
 
-/** A valid direct chain link; it does not impose the same distance on distant endpoints. */
+/** Canonical pair compatibility, without any distance or heading restriction. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
-  return haversineMeters(a,b) <= CLUSTER_DEFAULTS.withinM && compatiblePoleEvidence(a,b);
+  return compatiblePoleEvidence(a,b);
 }
 
-/** Non-distance rules apply to EVERY pair, including distant endpoints of a valid chain. */
+/** Every pair must pass; an intermediate pole cannot bypass opposing shared routes. */
 export function compatiblePoleEvidence(a: StopInfo, b: StopInfo): boolean {
-  if (stopKind(a)!==stopKind(b)) return false;
-  if (a.operator===b.operator && a.stopId===b.stopId) return true;
-  const shared=Boolean(a.pole?.sharedPoleId && a.pole.sharedPoleId===b.pole?.sharedPoleId);
-  if (a.operator!==b.operator && !shared) return false;
-  if (shared) {
-    const routes = routeDirectionEvidence(a,b);
-    if (a.operator===b.operator && a.pole?.terminal && b.pole?.terminal) return true;
-    if (routes === 'opposite' || routes === 'conflict') return false;
-    if (routes === 'same') return true;
-    const one = boardingHeading(a), two = boardingHeading(b);
-    if (one!==undefined && two!==undefined &&
-        headingDifference(one,two)>35 && !(a.operator===b.operator && a.pole?.terminal && b.pole?.terminal)) return false;
-    return true;
-  }
-  if (!compatibleStopNames(a,b)) return false;
-  if (a.pole?.terminal && b.pole?.terminal) return true;
-  if (hasDisjointPublishedRoutes(a,b)) {
-    // Disjoint lines do not require an invented heading, but known disagreement still vetoes.
-    const one=boardingHeading(a),two=boardingHeading(b);
-    return one===undefined || two===undefined || headingDifference(one,two)<=35;
-  }
+  if(stopKind(a)!==stopKind(b))return false;
+  if(a.operator===b.operator&&a.stopId===b.stopId)return true;
+  const shared=Boolean(a.pole?.sharedPoleId&&a.pole.sharedPoleId===b.pole?.sharedPoleId);
+  if(a.operator!==b.operator&&!shared)return false;
+  if(!shared&&!compatibleGroupingNames(a,b))return false;
+  if(a.operator===b.operator&&a.pole?.terminal&&b.pole?.terminal)return true;
   return sameBoardingDirection(a,b);
 }
 
 /** Find the requested operator's own cluster, not an arbitrary co-located operator's row. */
 export function clusterForStop(stops: readonly StopInfo[], stop: StopInfo): StopCluster | null {
-  const group = canonicalPoleGroups(stops,CLUSTER_DEFAULTS.withinM,12).byKey.get(`${stop.operator}:${stop.stopId}`);
+  const group = canonicalPoleGroups(stops,12).byKey.get(`${stop.operator}:${stop.stopId}`);
   return group ? projectCluster(group,stop) : null;
 }
