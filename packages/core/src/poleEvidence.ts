@@ -1,3 +1,4 @@
+import {buildJointStopPartners} from './jointStopPairs.js';
 import {compatibleStopNames, haversineMeters, headingDifference} from './geo.js';
 import {jointPartnerBound, isJointRoute} from './joint.js';
 import type {Operator, StopInfo, ServiceRef} from './types.js';
@@ -75,6 +76,17 @@ export function buildPoleEvidence(stops: readonly StopInfo[], journeys: readonly
     const keys=[...(joint.get(key)??[])].sort();
     const pole={...(stop.pole?.sharedPoleId?{sharedPoleId:stop.pole.sharedPoleId}:{}),...(heading!==undefined?{heading}:{}),...(terminal?{terminal:true}:{}),...(keys.length?{joint:keys}:{}),...(routes.has(key)?{routes:Object.fromEntries(Object.entries(routes.get(key)!).sort(([a],[b])=>a.localeCompare(b)).map(([route,value])=>[route,{...value,bounds:[...value.bounds].sort()}]))}:{})};
     if(Object.keys(pole).length)evidence.set(key,pole);
+  }
+  // Published call alignment, never a radius-based equivalence class or inferred shared pole.
+  const partners = buildJointStopPartners(stops.map(stop => ({
+    ...stop, pole: evidence.get(`${stop.operator}:${stop.stopId}`),
+  })), journeys.flatMap(journey => {
+    const key = jointBoardingKey({operator:journey.operator,
+      kind:journey.operator==='CTB'?'ctb':'kmb',route:journey.code,direction:journey.direction});
+    return key ? [{key,operator:journey.operator,stops:journey.stops}] : [];
+  }));
+  for (const [id, pole] of evidence) if (pole.joint?.length) {
+    pole.jointPartners = partners.get(id) ?? {};
   }
   return evidence;
 }

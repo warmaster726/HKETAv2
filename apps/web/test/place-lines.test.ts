@@ -160,4 +160,20 @@ describe("scoped stop board", () => {
     expect(rows[0].service.route).toBe("101");
     expect(rows[0].arrivals).toHaveLength(1);
   });
+  it("rejects answers and departures labelled with a different native pole",()=>{
+    const wrong = pole([departure("CTB","another-stop","101","I","22:05")]);
+    const rows=scopedStopLines(plan,[own,wrong]);
+    expect(rows.find(row=>row.service.route==="101")?.arrivals.map(a=>a.stop.stopId)).toEqual(["own"]);
+    const mixed = {...partner[0]!,arrivals:[departure("CTB","another-stop","101","I","22:05")]};
+    expect(scopedStopLines(plan,[own,[mixed]]).find(row=>row.service.route==="101")?.arrivals).toHaveLength(1);
+  });
+
+  it("keeps LWB's correctly addressed arrivals in the shared KMB stop-ID namespace",()=>{
+    const lwb=departure("LWB","own","E33","O","22:10");
+    lwb.service={kind:"kmb",operator:"LWB",route:"E33",direction:"O",serviceType:1};
+    const rows=scopedStopLines([plan[0]!],[pole([lwb])]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.operator).toBe("LWB");
+  });
+
 });

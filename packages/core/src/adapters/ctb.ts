@@ -11,7 +11,8 @@ export const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
  */
 export function parseCtbStopEta(payload: unknown, stopId: string, route: string): Arrival[] {
   const parsed = ctbStopEta.parse(payload);
-  return parsed.data.map((row) => {
+  return parsed.data.filter(row => (!row.stop || row.stop === stopId) &&
+    (!route || row.route === route)).map((row) => {
     const service: ServiceRef = {
       kind: "ctb",
       operator: "CTB",

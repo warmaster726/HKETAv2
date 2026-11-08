@@ -11,7 +11,7 @@ import {
   specialDepartures,
   sameDepartures,
 } from "../src/specials.js";
-import { buildLines, dropCopies, onePerTime, type DepartureLike } from "../src/lines.js";
+import { buildLines, dropCopies, onePerTime, sortLinesByNextArrival, type DepartureLike } from "../src/lines.js";
 
 const kmb = (over: Partial<Record<string, unknown>> = {}) => ({
   kind: "kmb" as const,
@@ -443,4 +443,30 @@ test("published NLB loops are circular without requiring equal endpoint pole IDs
   assert.deepEqual(detected.sort(), ["34S", "37A", "37H", "37M", "38", "38X", "39M", "B4", "N37", "NB2"].sort());
   const loop = index.nlbJourneys.find((j: {code: string}) => j.code === "39M");
   assert.notEqual(loop.first, loop.last, "native boarding/drop-off IDs must stay separate");
+});
+
+
+test("stop rows re-sort by the next unexpired timestamp as the clock advances", () => {
+  const rows = buildLines({departures: [
+    departure(kmb({route:"1"}), "2026-11-01T19:00:00+08:00"),
+    departure(kmb({route:"1"}), "2026-11-01T19:20:00+08:00"),
+    departure(ctb({route:"2"}), "2026-11-01T19:10:00+08:00"),
+    departure(kmb({route:"3"}), "2026-11-01T18:00:00+08:00"),
+    departure(kmb({route:"4"}), null),
+    departure(kmb({route:"5"}), "not-a-timestamp"),
+  ]});
+  const order = (now: string) => sortLinesByNextArrival(rows, Date.parse(now)).map(row => numberOf(row.service));
+  assert.deepEqual(order("2026-11-01T19:00:30+08:00"), ["1","2","3","4","5"]);
+  assert.deepEqual(order("2026-11-01T19:01:01+08:00"), ["2","1","3","4","5"]);
+  assert.equal(rows.length, 5, "expired-only and silent lines stay listed");
+  assert.equal(rows.find(row=>numberOf(row.service)==="1")?.arrivals.length, 2, "sort never mutates feeds");
+});
+
+test("row ordering uses absolute arrival time, across operators, scheduled/live states and midnight", () => {
+  const rows = buildLines({departures: [
+    departure(kmb({route:"1"}), "2026-11-02T00:03:00+08:00"),
+    departure(ctb({route:"2"}), "2026-11-01T23:59:00+08:00", {state:"scheduled"}),
+    departure(gmb({routeCode:"3"}), "2026-11-01T16:01:00Z"),
+  ]});
+  assert.deepEqual(sortLinesByNextArrival(rows, Date.parse("2026-11-01T23:58:00+08:00")).map(row=>numberOf(row.service)),["2","3","1"]);
 });

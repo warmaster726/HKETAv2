@@ -74,8 +74,27 @@ function bestState<D extends { state: string }>(departures: readonly D[]): D["st
   return best as D["state"];
 }
 
+/** One minute of grace, shared with the public core expiry helper and every view. */
+export const DEPARTURE_GRACE_MS = 60_000;
+
 function timeOf(departure: { etaIso: string | null }): number {
-  return departure.etaIso ? Date.parse(departure.etaIso) : Number.POSITIVE_INFINITY;
+  const time = departure.etaIso ? Date.parse(departure.etaIso) : NaN;
+  return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
+}
+
+/** Reorder without hiding rows or changing feed identity; call again when the clock ticks. */
+export function sortLinesByNextArrival<D extends DepartureLike>(
+  lines: readonly LineRow<D>[],
+  now = Number.NEGATIVE_INFINITY,
+): LineRow<D>[] {
+  const floor = now - DEPARTURE_GRACE_MS;
+  const next = (line: LineRow<D>) => line.arrivals.reduce((best, arrival) => {
+    const time = timeOf(arrival);
+    return time >= floor ? Math.min(best, time) : best;
+  }, Number.POSITIVE_INFINITY);
+  const times = new Map(lines.map(line => [line, next(line)]));
+  return [...lines].sort((a, b) => times.get(a)! - times.get(b)! ||
+    numberOf(a.service).localeCompare(numberOf(b.service)) || a.key.localeCompare(b.key));
 }
 
 function sortDepartures<D extends { etaIso: string | null }>(departures: readonly D[]): D[] {
@@ -244,11 +263,7 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
     };
   });
 
-  return merged.sort(
-    (a, b) =>
-      timeOf(a.arrivals[0] ?? { etaIso: null }) - timeOf(b.arrivals[0] ?? { etaIso: null }) ||
-      numberOf(a.service).localeCompare(numberOf(b.service)),
-  );
+  return sortLinesByNextArrival(merged);
 }
 
 /** Re-exported so a caller can ask the same question the builder asks. */

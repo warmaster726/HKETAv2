@@ -154,6 +154,7 @@ test('partner scope compares the matching joint services, not an unrelated oppos
   const a=pole('a',{'joint:101':route(['O']),'joint:112':route(['O'])});
   const b={...pole('b',{'joint:101':route(['O']),'joint:112':route(['I'],['City'])}),operator:'CTB' as const};
   a.pole!.joint=['101:O','112:O'];b.pole!.joint=['101:O','112:I'];
+  a.pole!.jointPartners={'101:O':['CTB:b']};b.pole!.jointPartners={'101:O':['KMB:a']};
   const cluster=clusterNearbyStops([a,b],a,{maxClusters:10}).find(c=>c.operators[0]==='KMB')!;
   const partner=stopPoleQueries(cluster,[a,b]).find(q=>!q.own);
   assert.deepEqual(partner?.jointKeys,['101:O']);

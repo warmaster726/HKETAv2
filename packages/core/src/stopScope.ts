@@ -1,10 +1,10 @@
-import { boardingHeading, compatibleStopNames, haversineMeters, headingDifference, gridOf, stopsWithin } from './geo.js';
+import { haversineMeters } from './geo.js';
 import type { SelectedStop, StopCluster } from './geo.js';
 import type { StopInfo } from './types.js';
-import { routeDirectionEvidence } from './poleDirection.js';
+import { compatibleJointStopCandidate, compatibleJointStopNames } from './jointStopPairs.js';
 
 /** Separate from pole grouping: partner feeds must remain directly local to an own pole. */
-export const JOINT_PARTNER_WITHIN_M=40;
+export { JOINT_PARTNER_WITHIN_M } from './jointStopPairs.js';
 
 export interface StopPoleQuery {
   pole: SelectedStop;
@@ -17,25 +17,35 @@ export function stopPoleQueries(cluster: StopCluster, stops: readonly StopInfo[]
   const own = cluster.poles?.length ? cluster.poles : cluster.members;
   const plan: StopPoleQuery[] = own.map(pole => ({ pole, own: true, jointKeys: [] }));
   const keys = new Set(own.map(p => `${p.operator}:${p.stopId}`));
+  const byKey = directoryByKey(stops);
   for (const pole of own) {
-    if (!pole.pole?.joint?.length) continue;
-    for (const candidate of stopsWithin(gridOf(stops), pole, JOINT_PARTNER_WITHIN_M)) {
-      if (keys.has(`${candidate.operator}:${candidate.stopId}`) || candidate.operator === pole.operator) continue;
-      if (haversineMeters(pole, candidate) > JOINT_PARTNER_WITHIN_M || !compatibleStopNames(pole, candidate)) continue;
-      const shared = pole.pole.joint.filter(key => candidate.pole?.joint?.includes(key));
-      if (!shared.length) continue;
-      // A published common canonical joint bound is direction evidence, including at bends
-      // where geometry is uncertain. Shared route evidence is primary; bearings are fallback.
-      const routes = routeDirectionEvidence(pole,candidate, shared.map(key => `joint:${key.slice(0,key.lastIndexOf(":"))}`));
-      if (routes === 'opposite' || routes === 'conflict') continue;
-      const one = boardingHeading(pole), two = boardingHeading(candidate);
-      if (routes !== 'same' && one !== undefined && two !== undefined &&
-          headingDifference(one, two) > 35 &&
-          !(pole.pole.terminal && candidate.pole?.terminal)) continue;
-      const existing = plan.find(query => query.pole.operator === candidate.operator && query.pole.stopId === candidate.stopId);
-      if (existing) existing.jointKeys = [...new Set([...existing.jointKeys, ...shared])];
-      else plan.push({ pole: { ...candidate, distanceM: haversineMeters(cluster, candidate) }, own: false, jointKeys: shared });
+    for (const key of pole.pole?.joint ?? []) {
+      const partners = pole.pole?.jointPartners?.[key] ?? [];
+      if (partners.length !== 1) continue;
+      for (const partnerId of partners) {
+        const candidate = byKey.get(partnerId);
+        if (!candidate || keys.has(partnerId) || !candidate.pole?.joint?.includes(key)) continue;
+        const counterpart = `${pole.operator}:${pole.stopId}`;
+        // Both records must agree: a stale or one-sided link cannot import a feed.
+        const reverse = candidate.pole?.jointPartners?.[key];
+        if (reverse?.length !== 1 || reverse[0] !== counterpart ||
+            !compatibleJointStopCandidate(pole, candidate, key) ||
+            !compatibleJointStopNames(pole, candidate, true)) continue;
+        const existing = plan.find(query => query.pole.operator === candidate.operator && query.pole.stopId === candidate.stopId);
+        if (existing) existing.jointKeys = [...new Set([...existing.jointKeys, key])].sort();
+        else plan.push({pole: {...candidate, distanceM: haversineMeters(cluster, candidate)}, own: false, jointKeys: [key]});
+      }
     }
   }
   return plan;
+}
+
+const directoryCache = new WeakMap<readonly StopInfo[], Map<string, StopInfo>>();
+function directoryByKey(stops: readonly StopInfo[]): Map<string, StopInfo> {
+  let byKey = directoryCache.get(stops);
+  if (!byKey) {
+    byKey = new Map(stops.map(stop => [`${stop.operator}:${stop.stopId}`, stop]));
+    directoryCache.set(stops, byKey);
+  }
+  return byKey;
 }

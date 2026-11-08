@@ -272,10 +272,15 @@ export function scopedStopLines(
   plan: readonly StopPoleQuery[],
   answers: readonly (LineGroup[] | undefined)[],
 ): LineGroup[] {
-  const own = plan.flatMap((query, index) => query.own ? answers[index] ?? [] : []);
+  // LWB uses the KMB stop-ID namespace; keep its company label without rejecting its feed.
+  const nativeOperator = (operator: string) => operator === "LWB" ? "KMB" : operator;
+  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => (answer ?? []).filter(line =>
+    nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
+    line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId));
+  const own = plan.flatMap((query, index) => query.own ? atPole(query, answers[index]) : []);
   const present = new Set(own.map(line => jointBoardingKey(line.service))
     .filter((key): key is string => key !== null));
-  const partners = plan.flatMap((query, index) => query.own ? [] : (answers[index] ?? []).filter(line => {
+  const partners = plan.flatMap((query, index) => query.own ? [] : atPole(query, answers[index]).filter(line => {
     const key = jointBoardingKey(line.service);
     return key !== null && present.has(key) && query.jointKeys.includes(key);
   }));
