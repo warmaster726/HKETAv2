@@ -574,3 +574,18 @@ test("poleCodeOf splits the operator's code from the name, and leaves real brack
   });
   assert.equal(stopNameBase({ en: "HIU YAN ESTATE (KT512a)", tc: "" }), "HIU YAN ESTATE");
 });
+
+
+test("Citybus rejects an explicitly different stop or route rather than relabel its ETA", () => {
+  const raw = fixture("ctb.eta.json") as {data: Record<string,unknown>[]};
+  const first = raw.data[0]!;
+  const route = first.route as string;
+  const payload = {...raw,data:[{...first,stop:"correct"},{...first,stop:"different"},{...first,stop:"correct",route:"WRONG"}]};
+  assert.equal(parseCtbStopEta(payload,"correct",route).length,1);
+});
+
+test("KMB rejects an explicitly different stop rather than relabel its ETA", () => {
+  const raw = fixture("kmb.stop-eta.json") as {data: Record<string,unknown>[]};
+  const first = raw.data[0]!;
+  assert.equal(parseKmbStopEta({...raw,data:[{...first,stop:"correct"},{...first,stop:"different"}]},"correct").length,1);
+});

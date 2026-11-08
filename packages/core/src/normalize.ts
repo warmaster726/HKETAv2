@@ -1,3 +1,5 @@
+import { DEPARTURE_GRACE_MS } from "@hkbus/domain";
+export { DEPARTURE_GRACE_MS } from "@hkbus/domain";
 import type { Arrival, Heading, LocalizedNames, ServiceRef } from "./types.js";
 
 /** Best-effort bilingual name from the operator's three variants. */
@@ -99,7 +101,7 @@ export function minutesUntil(etaIso: string | null, now: Date = new Date()): num
  * at 08:31:00, and a live prediction that slips past its minute by a few seconds should read
  * "Due" rather than vanish from under the rider's finger.
  */
-export const DEPARTURE_GRACE_MS = 60_000;
+// The grace duration is owned by the domain row/clock rule.
 
 /**
  * The departures that have not gone yet.

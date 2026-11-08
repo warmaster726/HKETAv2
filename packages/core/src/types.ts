@@ -38,6 +38,8 @@ export interface StopInfo extends StopRef {
     sharedPoleId?: string;
     /** Joint route + KMB-side bound, e.g. 101:O. */
     joint?: string[];
+    /** Verified reciprocal native call partners, by canonical joint route/bound. Empty means unproven. */
+    jointPartners?: Record<string, string[]>;
     /** Operator-qualified routes (joint routes use a canonical joint:number key). */
     routes?: Record<string, {
       bounds: ('O' | 'I')[];

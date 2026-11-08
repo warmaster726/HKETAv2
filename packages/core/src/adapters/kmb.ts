@@ -11,7 +11,7 @@ export const KMB_BASE = "https://data.etabus.gov.hk/v1/transport/kmb";
  */
 export function parseKmbStopEta(payload: unknown, stopId: string): Arrival[] {
   const parsed = kmbStopEta.parse(payload);
-  return parsed.data.map((row) => {
+  return parsed.data.filter(row => !row.stop || row.stop === stopId).map((row) => {
     const service: ServiceRef = {
       kind: "kmb",
       operator: row.co,

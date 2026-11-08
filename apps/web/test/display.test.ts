@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import {
+  clusterTitle,
   directionLabel,
   distanceLabel,
   ellipsize,
@@ -151,4 +152,16 @@ test("route search calls a published NLB loop Circular, while a one-way service 
   assert.equal(directionLabel(loop, "tc"), "循環線");
   assert.equal(directionLabel({...loop, destination: {en: "Tung Chung Station Bus Terminus", tc: "", sc: null}}, "en"), "Outbound");
   assert.equal(directionLabel({operator: "GMB", direction: "O"}, "en"), "");
+});
+
+
+test("merged stop titles omit generated operator/ID suffixes and pole codes, not geographic qualifiers", () => {
+  const title = (en: string, tc: string, operator: "KMB" | "CTB" = "KMB") => ({
+    name:{en,tc,sc:null}, operators:[operator],members:[{operator,stopId:"001115"}],
+  });
+  assert.equal(clusterTitle(title("Ngau Chi Wan Village (WT215)","牛池灣村 (WT215)"),true,"en"),"Ngau Chi Wan Village");
+  assert.equal(clusterTitle(title("Ngau Chi Wan Village (WT215)","牛池灣村 (WT215)"),true,"tc"),"牛池灣村");
+  assert.equal(clusterTitle(title("Pokfield Road","蒲飛路","CTB"),true,"en"),"Pokfield Road");
+  assert.equal(clusterTitle(title("Central (Ferry Piers)","中環（渡輪碼頭）"),true,"en"),"Central (Ferry Piers)");
+  assert.equal(clusterTitle(title("Pokfield Road, Pok Fu Lam Road","蒲飛路，薄扶林道","CTB"),true,"en"),"Pokfield Road, Pok Fu Lam Road");
 });

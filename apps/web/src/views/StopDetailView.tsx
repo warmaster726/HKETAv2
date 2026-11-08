@@ -15,7 +15,7 @@ import {
   nextOperatorDepartures,
   stopPoleQueries,
 } from "@hkbus/core";
-import { onePerTime } from "@hkbus/domain";
+import { onePerTime, sortLinesByNextArrival } from "@hkbus/domain";
 import {
   boardableOnly,
   scopedStopLines,
@@ -119,9 +119,9 @@ export function StopDetailView({
    * background — so the counts move when it lands, and stay whole if it never does.
    */
   const lines = useMemo(
-    () => boardableOnly(merged, stopFareBook()),
+    () => sortLinesByNextArrival(boardableOnly(merged, stopFareBook()), now),
     // The price list is a side effect of the catalogue load, so the catalogue is the trigger.
-    [merged, routes.length],
+    [merged, routes.length, now],
   );
 
   const isLoading = answered.length === 0;
@@ -239,7 +239,7 @@ export function StopDetailView({
         <ul className="divide-y divide-border">
           {lines.map((line) => (
             <li key={line.key}>
-              <LineRow
+              <StopLineRow
                 line={line}
                 now={now}
                 expanded={expanded.has(line.key)}
@@ -260,7 +260,7 @@ export function StopDetailView({
 
 /* ------------------------------------------------------------------ line row -- */
 
-function LineRow({
+export function StopLineRow({
   line,
   now,
   expanded,
@@ -469,7 +469,7 @@ function LineRow({
                           ◆
                         </span>
                       )}
-                      {joint && <OperatorBadge operator={runnerOf(a)} compact />}{clockOf(a.etaIso!)}
+                      {clockOf(a.etaIso!)}
                     </span>
                   ))}
                 </>
