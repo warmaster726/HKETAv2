@@ -495,8 +495,8 @@ test("clusterNearbyStops combines same-name poles only while they are the same s
   });
   assert.equal(wide.length, 2, "same name, different stop: two rows");
 
-  // 30 m apart with a shared name is one stop with two poles.
-  const close = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31677)], origin, {
+  // 20 m apart with a shared name and direction is one stop with two poles.
+  const close = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31668)], origin, {
     maxMeters: 500,
   });
   assert.equal(close.length, 1, "same name, one kerb: one row");

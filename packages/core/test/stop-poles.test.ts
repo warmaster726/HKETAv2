@@ -27,18 +27,18 @@ test('unknown, opposite, distant and differently named roadside poles stay separ
   for (const pair of [
     [stop('a'), stop('b', 1)],
     [stop('a', 0, 0), stop('b', 1, 180)],
-    [stop('a', 0, 0), stop('b', 40.1, 0)],
+    [stop('a', 0, 0), stop('b', 25.1, 0)],
     [stop('a', 0, 0), { ...stop('b', 1, 0), name: {en:'Other Street',tc:'另一街',sc:null} }],
   ]) assert.equal(groups(pair).length, 2);
-  assert.equal(groups([stop('a',0,359),stop('b',39.9,1)]).length,1,'bearing wrap and within 40m');
+  assert.equal(groups([stop('a',0,359),stop('b',24.9,1)]).length,1,'bearing wrap and within 25m');
 });
 
 test('complete-link grouping never extends along a chain or loses capped poles', () => {
-  const stops = [stop('a',0,0),stop('b',30,0),stop('c',60,0),stop('d',90,0)];
+  const stops = [stop('a',0,0),stop('b',20,0),stop('c',40,0),stop('d',60,0)];
   const clusters = groups(stops);
   assert.deepEqual(clusters.map(c=>c.poles.map(p=>p.stopId)),[['a','b'],['c','d']]);
   for (const cluster of clusters) for (const a of cluster.poles) for (const b of cluster.poles) {
-    assert.ok(haversineMeters(a,b)<=40);
+    assert.ok(haversineMeters(a,b)<=25);
   }
   const capped = clusterNearbyStops(stops,stops[0]!,{maxPoles:1,maxClusters:100});
   assert.equal(capped.flatMap(c=>c.poles).length,4);
@@ -49,7 +49,7 @@ test('same-operator confirmed terminal groups directions, but not operators or d
   a.pole!.terminal=b.pole!.terminal=true;
   assert.equal(groups([a,b]).length,1);
   assert.equal(groups([a,{...b,operator:'CTB'}]).length,2);
-  assert.equal(groups([a,{...b,lat:stop('c',41).lat}]).length,2);
+  assert.equal(groups([a,{...b,lat:stop('c',26).lat}]).length,2);
 });
 
 test('explicit compass wording is direction evidence; unrelated unknown stops are not', () => {
@@ -82,7 +82,7 @@ test('joint partner scope works in both directions, without a guessed heading or
   assert.ok(stopPoleQueries(clusterForStop([a,b],b)!,[a,b]).some(q=>q.pole.stopId==='a'&&!q.own));
   a.pole!.heading=0;
   assert.ok(!stopPoleQueries(clusterForStop([a,d],a)!,[a,d]).some(q=>!q.own));
-  b.lat=stop('x',41).lat;
+  b.lat=stop('x',26).lat;
   assert.equal(stopPoleQueries(clusterForStop([a,b],a)!,[a,b]).length,1);
 });
 
@@ -112,7 +112,7 @@ test('published sequences produce headings; contradictory routes, sharp bends an
 
 
 test('a chain has the same canonical partition from every nearby, search and direct-navigation origin',()=>{
-  const stops=Array.from({length:15},(_,i)=>stop(`p${String(i).padStart(2,'0')}`,i*30,0));
+  const stops=Array.from({length:15},(_,i)=>stop(`p${String(i).padStart(2,'0')}`,i*20,0));
   const all=groups(stops);
   for(const selected of stops) {
     const direct=clusterForStop(stops,selected)!;

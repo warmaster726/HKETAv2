@@ -1,4 +1,4 @@
-import {haversineMeters, headingDifference} from './geo.js';
+import {compatibleStopNames, haversineMeters, headingDifference} from './geo.js';
 import {jointPartnerBound, isJointRoute} from './joint.js';
 import type {Operator, StopInfo, ServiceRef} from './types.js';
 
@@ -12,12 +12,19 @@ export function jointBoardingKey(service: Pick<ServiceRef,'operator'|'kind'> & {
   return `${route}:${partner}`;
 }
 
-export interface PoleJourney {operator:Operator;code:string;direction:'O'|'I';stops:readonly string[]}
+export interface PoleJourney {operator:Operator;code:string;direction:'O'|'I';stops:readonly string[];destination?:StopInfo['name']}
 
 /** Build-time evidence only; no route API calls are needed when searching or opening a stop. */
 export function buildPoleEvidence(stops: readonly StopInfo[], journeys: readonly PoleJourney[]): Map<string,NonNullable<StopInfo['pole']>> {
   const byKey=new Map(stops.map(stop=>[`${stop.operator}:${stop.stopId}`,stop]));
   const through=new Set<string>();
+  type RouteEvidence = NonNullable<NonNullable<StopInfo['pole']>['routes']>;
+  const routes = new Map<string, RouteEvidence>();
+  const destinationNames = (name: StopInfo['name'] | undefined): string[] => name
+    ? [...new Set([name.en,name.tc].map(name => name
+      .replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i,'')
+      .toUpperCase().replace(/[\s\p{P}]+/gu,''))).values()].filter(Boolean)
+    : [];
   const headings=new Map<string,number[]>(), ends=new Map<string,Set<string>>(), joint=new Map<string,Set<string>>();
   const bearing=(a:StopInfo,b:StopInfo) => {
     const rad=Math.PI/180, delta=(b.lng-a.lng)*rad;
@@ -28,9 +35,22 @@ export function buildPoleEvidence(stops: readonly StopInfo[], journeys: readonly
   for (const journey of journeys) {
     const list=journey.stops.map(id=>byKey.get(`${journey.operator}:${id}`));
     const jointKey=jointBoardingKey({operator:journey.operator,kind:journey.operator==='CTB'?'ctb':'kmb',route:journey.code,direction:journey.direction});
+    const routeKey = jointKey ? `joint:${journey.code}` : `${journey.operator}:${journey.code}`;
+    const bound = jointKey ? jointKey.slice(-1) as 'O'|'I' : journey.direction;
+    const destinations = destinationNames(journey.destination ?? list[list.length-1]?.name);
+    const first = list[0], last = list[list.length-1];
+    const circular = Boolean(first && last && compatibleStopNames(first,last));
+    const counts = new Map<string,number>();
+    for (const id of journey.stops) counts.set(id,(counts.get(id)??0)+1);
     for (let i=0;i<list.length;i++) {
       const stop=list[i]; if (!stop) continue;
       const key=`${stop.operator}:${stop.stopId}`;
+      let memberships = routes.get(key);
+      if (!memberships) { memberships={}; routes.set(key,memberships); }
+      const membership = memberships[routeKey] ??= {bounds:[],destinations:[]};
+      if (!membership.bounds.includes(bound)) membership.bounds.push(bound);
+      membership.destinations = [...new Set([...membership.destinations,...destinations])].sort();
+      if (circular || (counts.get(stop.stopId)??0)>1) membership.ambiguous=true;
       if (jointKey && i<list.length-1) {if(!joint.has(key))joint.set(key,new Set());joint.get(key)!.add(jointKey);}
       if (i===0 || i===list.length-1) {if(!ends.has(key))ends.set(key,new Set());ends.get(key)!.add(journey.code);continue;}
       through.add(key);
@@ -53,7 +73,7 @@ export function buildPoleEvidence(stops: readonly StopInfo[], journeys: readonly
     const endCount=ends.get(key)?.size??0;
     const terminal=(endCount>=2 && !through.has(key)) || (endCount>0 && /terminus|terminal|interchange|總站|总站/i.test(stop.name.en+' '+stop.name.tc));
     const keys=[...(joint.get(key)??[])].sort();
-    const pole={...(stop.pole?.sharedPoleId?{sharedPoleId:stop.pole.sharedPoleId}:{}),...(heading!==undefined?{heading}:{}),...(terminal?{terminal:true}:{}),...(keys.length?{joint:keys}:{})};
+    const pole={...(stop.pole?.sharedPoleId?{sharedPoleId:stop.pole.sharedPoleId}:{}),...(heading!==undefined?{heading}:{}),...(terminal?{terminal:true}:{}),...(keys.length?{joint:keys}:{}),...(routes.has(key)?{routes:Object.fromEntries(Object.entries(routes.get(key)!).sort(([a],[b])=>a.localeCompare(b)).map(([route,value])=>[route,{...value,bounds:[...value.bounds].sort()}]))}:{})};
     if(Object.keys(pole).length)evidence.set(key,pole);
   }
   return evidence;

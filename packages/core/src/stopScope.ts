@@ -1,6 +1,7 @@
-import { boardingHeading, compatibleStopNames, haversineMeters, headingDifference, gridOf, stopsWithin } from './geo.js';
+import { CLUSTER_DEFAULTS, boardingHeading, compatibleStopNames, haversineMeters, headingDifference, gridOf, stopsWithin } from './geo.js';
 import type { SelectedStop, StopCluster } from './geo.js';
 import type { StopInfo } from './types.js';
+import { routeDirectionEvidence } from './poleDirection.js';
 
 export interface StopPoleQuery {
   pole: SelectedStop;
@@ -15,15 +16,17 @@ export function stopPoleQueries(cluster: StopCluster, stops: readonly StopInfo[]
   const keys = new Set(own.map(p => `${p.operator}:${p.stopId}`));
   for (const pole of own) {
     if (!pole.pole?.joint?.length) continue;
-    for (const candidate of stopsWithin(gridOf(stops), pole, 40)) {
+    for (const candidate of stopsWithin(gridOf(stops), pole, CLUSTER_DEFAULTS.withinM)) {
       if (keys.has(`${candidate.operator}:${candidate.stopId}`) || candidate.operator === pole.operator) continue;
-      if (haversineMeters(pole, candidate) > 40 || !compatibleStopNames(pole, candidate)) continue;
+      if (haversineMeters(pole, candidate) > CLUSTER_DEFAULTS.withinM || !compatibleStopNames(pole, candidate)) continue;
       const shared = pole.pole.joint.filter(key => candidate.pole?.joint?.includes(key));
       if (!shared.length) continue;
       // A published common canonical joint bound is direction evidence, including at bends
-      // where geometry is uncertain. Reject known contradictory roadside bearings.
+      // where geometry is uncertain. Shared route evidence is primary; bearings are fallback.
+      const routes = routeDirectionEvidence(pole,candidate, shared.map(key => `joint:${key.slice(0,key.lastIndexOf(":"))}`));
+      if (routes === 'opposite' || routes === 'conflict') continue;
       const one = boardingHeading(pole), two = boardingHeading(candidate);
-      if (one !== undefined && two !== undefined &&
+      if (routes !== 'same' && one !== undefined && two !== undefined &&
           headingDifference(one, two) > 35 &&
           !(pole.pole.terminal && candidate.pole?.terminal)) continue;
       const existing = plan.find(query => query.pole.operator === candidate.operator && query.pole.stopId === candidate.stopId);
