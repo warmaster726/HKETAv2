@@ -529,11 +529,26 @@ directions of one number.
   is what separates a timetable time from a prediction.
 * **one request per pole.** The batch service in front of NLB answers every route at a stop in
   the Citybus envelope, so NLB costs what KMB costs and nothing needs the Worker's fan-out.
-* **fares arrive with the stops.** NLB publishes the boarding fare per stop, and a dearer
-  `fareHoliday` on the routes that charge one; the table keeps both. A zero at the *last* stop
-  is the operator saying nobody boards there (§6 step 7); a zero anywhere else is a gap in its
-  price list, and four bounds have no weekday price at all and are left unpriced rather than
-  priced at nothing.
+* **fares are per journey, not merged by bound.** The fare key includes `routeId`. Both the
+  weekday and holiday prices are retained at every priced stop, including holiday-only routes.
+  One price is selected by the date in **Asia/Hong_Kong**: Sunday or an official general holiday
+  uses `fareHoliday`; an ordinary Saturday uses `fare`. The official 1823 calendar currently
+  covers 2025–2027 (`scripts/refresh-holidays.mjs` refreshes it). No price on the selected day
+  means unknown, never a guessed fare or the other day's price. Route summaries and boarding
+  columns use the same dated table.
+* **the final call is arrival-only**, even if NLB repeats a positive fare there. A circular
+  route that calls at the same stop earlier retains that boarding call. Intermediate zeroes
+  remain unpriced, not proof of no boarding. Thus inbound 7S is not offered for boarding at
+  Mui Wo, while outbound 7S to Lai Chi Yuen Cemetery remains listed.
+* **every journey stays selectable.** Within one number/bound the longest published stop list
+  is the baseline; the other journey IDs are counted alternates with their own stop lists and
+  the operator's endpoint wording. NLB's explicit `specialRoute` flag is also retained. At a
+  shared stop the batch feed cannot distinguish same-destination patterns, so it must not claim
+  an alternate; only a uniquely identifying stop supplies that evidence. `routeVariants` groups
+  NLB by number/bound, not by routeId (the minibus routeId grouping still applies to minibuses).
+* **all refresh paths preserve NLB.** A route-only rebuild includes its directory journeys and
+  retains its fare tables; a minibus-only refresh leaves both untouched. A targeted refresh is
+  available through `scripts/refresh-nlb.mjs`, using the same builder as the complete index.
 * **NLB is not only Lantau and it is not joint.** `1R` runs from Hung Hom, `NB2` from Shenzhen
   Bay, `36`/`36M` serve Disneyland and Sunny Bay — every number is included, and where an NLB
   stop is within the kerb radius of a KMB, Citybus or minibus stop it joins that place's one
@@ -566,3 +581,18 @@ Two packages may be involved in one rule; only one may own it. `@hkbus/core` hol
 the adapters and the generated data, and it *calls* the rules in `@hkbus/domain` — its fare
 lookups are adapters over `domain/fares.ts`, not a second implementation, so the two views that
 ask "what does boarding cost here" cannot get different answers.
+
+## 9. Exact-number search and joint departure summaries
+
+* Exact-code result slots are shared across operators before additional patterns consume the
+  budget. Each operator's ordinary bounds precede its alternate patterns; the related-number
+  reserve still applies. A heavily patterned KMB/Citybus/minibus number cannot hide the NLB
+  number. Both search truncations use this rule.
+* A joint stop row keeps both operators' next-departure information visible, with a company badge,
+  its own countdown/clock and its own boarding fare when published. Missing data explicitly reads
+  “No prediction”; another company's estimate is never substituted. Expanded departures retain
+  their operator badges. Existing published-pole rows are not hidden or merged by this change.
+* The major route plate follows the operator of the next **unexpired** departure. As the next
+  company changes, the main colour changes too; the joint-company strip remains. Two companies
+  predicting the same time are two departures, not one duplicate. Same-company service-type
+  copies can still collapse.

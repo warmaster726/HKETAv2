@@ -35,7 +35,7 @@ import type { RouteEntry, RoutePattern, ServiceRef } from "./types.js";
  * and Citybus does not publish enough to make it.
  */
 export function isSpecialVariant(entry: RouteEntry): boolean {
-  if (entry.variant !== undefined) return true;
+  if (entry.special || entry.variant !== undefined) return true;
   return (entry.serviceType ?? 1) !== 1;
 }
 
@@ -81,6 +81,7 @@ export function variantKind(
     return n === undefined ? { kind: "alternate" } : { kind: "alternate", n };
   }
 
+  if (entry.special) return { kind: "special" };
   if ((entry.serviceType ?? 1) === 1) return { kind: "standard" };
 
   const specials = siblings.filter((row) => ofNumber(row) && (row.serviceType ?? 1) !== 1);
@@ -244,8 +245,8 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
     }
   }
   return (line, stopId) => {
-    if (line.operator !== "CTB" || !line.route) return null;
-    const found = at.get(`CTB:${line.route}:${line.direction}:${stopId}`);
+    if ((line.operator !== "CTB" && line.operator !== "NLB") || !line.route) return null;
+    const found = at.get(`${line.operator}:${line.route}:${line.direction}:${stopId}`);
     return found ?? null;
   };
 }
@@ -362,7 +363,7 @@ export function routeVariants(routes: readonly RouteEntry[], entry: RouteEntry):
       r.operator === entry.operator &&
       r.code === entry.code &&
       r.direction === entry.direction &&
-      (entry.routeId === undefined || r.routeId === entry.routeId),
+      (entry.operator === "NLB" || entry.routeId === undefined || r.routeId === entry.routeId),
   );
 
   const seen = new Set<string>();

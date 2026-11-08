@@ -235,3 +235,69 @@ test("the grace is a minute, because times are published to the minute", () => {
   assert.equal(upcomingOnly([departure("2026-11-08T10:29:00+08:00")], now).length, 1);
   assert.equal(DEPARTURE_GRACE_MS, 60_000);
 });
+
+test("NLB patterns stay selectable by number and bound, not locked to a journey id", async () => {
+  const { routeVariants, isSpecialVariant, alternateIndex } = await import('../src/variants.js');
+  const { expandRouteRow } = await import('../src/catalogue.js');
+  const { readFileSync } = await import('node:fs');
+  const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
+  const entries: RouteEntry[] = raw.routes.map(expandRouteRow);
+  const eleven = entries.filter(r=>r.operator==='NLB' && r.code==='11');
+  assert.equal(eleven.length,4);
+  assert.ok(entries.filter(r=>r.operator==='NLB' && r.code==='7S').every(isSpecialVariant));
+  const standard = eleven.find(r=>r.variant===undefined && eleven.some(s=>s.direction===r.direction && s.variant!==undefined))!;
+  const variants = routeVariants(entries,standard);
+  assert.ok(variants.length>1);
+  assert.equal(variants[0]!.variant,undefined);
+  assert.ok(isSpecialVariant(variants[1]!));
+  assert.notEqual(variants[0]!.routeId,variants[1]!.routeId);
+  const own = variants.find(v=>v.variant && v.onlyStops?.length);
+  if (own) assert.equal(alternateIndex(entries)({operator:'NLB',route:'11',direction:own.direction},own.onlyStops![0]!)?.entry.routeId,own.routeId);
+});
+
+test("NLB holiday fares use Hong Kong's date, Sundays and official general holidays", async () => {
+  const { isHongKongHoliday } = await import('../src/calendar.js');
+  const { boardingFare, boardingFareStatus, fareTableForDate } = await import('../src/fares.js');
+  const { readFileSync } = await import('node:fs');
+  const { stopFares: book } = JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
+  const saturday=new Date('2026-11-07T12:00:00+08:00');
+  const sunday=new Date('2026-11-08T12:00:00+08:00');
+  assert.equal(isHongKongHoliday(saturday),false);
+  assert.equal(isHongKongHoliday(sunday),true);
+  assert.equal(isHongKongHoliday(new Date('2026-12-25T12:00:00+08:00')),true);
+  assert.equal(isHongKongHoliday(new Date('2026-11-07T16:01:00Z')),true,'already Sunday in Hong Kong');
+  assert.equal(boardingFare(book,'NLB','1','O','1',1,saturday),12.7);
+  assert.equal(boardingFare(book,'NLB','1','O','1',1,sunday),21.4);
+  const entry=Object.entries(book).find(([key,table])=>key.startsWith('NLB:7S:') && (table as {noboard:string[]}).noboard.includes('305'))!;
+  assert.ok(entry,'Mui Wo is recorded as arrival-only even when a repeated fare was supplied');
+  const [,code,dir,id]=entry[0].split(':');
+  assert.equal(boardingFareStatus(book,'NLB',code!,dir as 'O'|'I','305',Number(id),sunday),'no-boarding');
+  const holidayOnly = { 'NLB:1R:O:3':{full:56.5,priced:[],holiday:{A:56.5}} };
+  assert.equal(boardingFare(holidayOnly,'NLB','1R','O','A',3,saturday),null);
+  assert.equal(boardingFare(holidayOnly,'NLB','1R','O','A',3,sunday),56.5);
+  assert.equal(fareTableForDate(holidayOnly['NLB:1R:O:3'],saturday),undefined);
+  assert.equal(fareTableForDate(holidayOnly['NLB:1R:O:3'],sunday)?.full,56.5);
+});
+
+test("same-destination batch rows do not claim an alternate on a shared stop", () => {
+  const map = new Map(journeys);
+  map.set(14,{...map.get(14)!,variant:1});
+  map.set(18,{...map.get(18)!,variant:undefined});
+  const [bus]=parseNlbStopEta(payload([row('11','Tung Chung Station Bus Terminus')]),'78',map,[14,18]);
+  assert.equal(bus?.service.kind==='nlb' && bus.service.routeId,18);
+});
+
+test("joint summaries keep both operators and advance colour ownership past an expired bus", async () => {
+  const { nextOperatorDepartures, cycleOperator } = await import('../src/joint.js');
+  const now=Date.parse('2026-11-08T10:30:00+08:00');
+  const list=[
+    {service:{operator:'KMB' as const},etaIso:'2026-11-08T08:31:00+08:00'},
+    {service:{operator:'CTB' as const},etaIso:'2026-11-08T10:32:00+08:00'},
+    {service:{operator:'KMB' as const},etaIso:'2026-11-08T10:35:00+08:00'},
+  ];
+  const summaries=nextOperatorDepartures(list,['KMB','CTB'],now);
+  assert.equal(summaries[0]!.arrival,list[2]);
+  assert.equal(summaries[1]!.arrival,list[1]);
+  assert.equal(cycleOperator(upcomingOnly(list,now),'KMB'),'CTB');
+  assert.equal(nextOperatorDepartures([list[1]!],['KMB','CTB'],now)[0]!.arrival,null);
+});

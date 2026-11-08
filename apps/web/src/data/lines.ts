@@ -239,6 +239,7 @@ export function boardableOnly(
       line.service.route,
       line.service.direction,
       line.stop.stopId,
+      line.service.kind === "nlb" ? line.service.routeId : undefined,
     );
     return status !== "no-boarding";
   });
