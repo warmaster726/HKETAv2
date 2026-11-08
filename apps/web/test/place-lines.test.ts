@@ -126,13 +126,13 @@ describe("one place, one list", () => {
 describe("scoped stop board", () => {
   const plan: StopPoleQuery[] = [
     {pole:{operator:"KMB",stopId:"own",name:names("Test Stop"),lat:22.3,lng:114.17,distanceM:0},own:true,jointKeys:[]},
-    {pole:{operator:"CTB",stopId:"partner",name:names("Test Stop"),lat:22.3,lng:114.17,distanceM:5},own:false,jointKeys:["101:O","102:O"]},
+    {pole:{operator:"CTB",stopId:"partner",name:names("Test Stop"),lat:22.3,lng:114.17,distanceM:5},own:false,jointKeys:["101:O"]},
   ];
   const own=pole([departure("KMB","own","101","O","22:20"),departure("KMB","own","1","O","22:10")]);
   const partner=pole([
     departure("CTB","partner","101","I","22:15"), // reversed 101 partner bound
     departure("CTB","partner","101","O","22:01"), // wrong direction
-    departure("CTB","partner","102","O","22:02"), // not listed at own pole
+    departure("CTB","partner","102","O","22:02"), // not authorized by the published partner query
     departure("CTB","partner","798P","I","22:03"), // unrelated partner line
   ]);
   it("includes only the own board and its matching joint partner in one next-bus-sorted list",()=>{
@@ -148,10 +148,36 @@ describe("scoped stop board", () => {
     expect(rows.some(row=>row.service.route==="1")).toBe(false,"unrelated KMB service not borrowed");
     expect(rows.some(row=>row.service.route==="798P")).toBe(true,"own Citybus service retained");
   });
-  it("does not import partner-only rows while own feed is pending or absent",()=>{
-    expect(scopedStopLines(plan,[undefined,partner])).toEqual([]);
-    expect(scopedStopLines(plan,[[],partner])).toEqual([]);
+  it("keeps verified Citybus arrivals while the KMB feed is pending, empty or failed",()=>{
+    for (const ownAnswer of [undefined, []]) {
+      const rows = scopedStopLines(plan, [ownAnswer, partner]);
+      expect(rows.map(row => row.service.route)).toEqual(["101"]);
+      expect(rows[0]?.arrivals.map(a => [a.stop.stopId, a.service.direction, a.etaIso]))
+        .toEqual([["partner", "I", at("22:15")]]);
+    }
     expect(scopedStopLines(plan,[own,undefined]).map(row=>row.service.route)).toEqual(["1","101"]);
+    expect(scopedStopLines(plan,[undefined,undefined])).toEqual([]);
+  });
+  it("keeps the verified partner even when the own feed lists only unrelated routes",()=>{
+    const rows = scopedStopLines(plan, [[own[1]!], partner]);
+    expect(rows.map(row => row.service.route)).toEqual(["1", "101"]);
+    expect(rows[1]?.arrivals.map(a => a.stop.stopId)).toEqual(["partner"]);
+  });
+  it("also keeps verified KMB arrivals when opening a silent Citybus stop",()=>{
+    const reverse: StopPoleQuery[] = [
+      {...plan[1]!, own:true, jointKeys:[]},
+      {...plan[0]!, own:false, jointKeys:["101:O"]},
+    ];
+    for (const ownAnswer of [undefined, []]) {
+      const rows = scopedStopLines(reverse, [ownAnswer, own]);
+      expect(rows.map(row => row.service.route)).toEqual(["101"]);
+      expect(rows[0]?.arrivals.map(a => a.stop.stopId)).toEqual(["own"]);
+    }
+  });
+  it("never imports unverified routes or wrong native poles when the own feed is empty",()=>{
+    expect(scopedStopLines([{...plan[1]!, jointKeys:[]}], [partner])).toEqual([]);
+    const wrong = pole([departure("CTB", "another-stop", "101", "I", "22:05")]);
+    expect(scopedStopLines(plan, [[], wrong])).toEqual([]);
   });
   it("allows partner arrivals when the own matching route is listed without predictions",()=>{
     const silent={...own[0],arrivals:[],state:"no-signal" as const};
