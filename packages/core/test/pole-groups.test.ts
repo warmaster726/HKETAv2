@@ -14,19 +14,19 @@ const ids = (clusters:ReturnType<typeof groups>) => clusters.map(c=>c.poles.map(
 
 test('compatible subsets maximize the next-largest group after the largest group ties',()=>{
   // Compatibility path c-a-b-d: greedy a+b leaves c and d alone (3 rows).
-  // The optimal answer is a+c and b+d (2 rows), every pair still within 50m.
-  const stops=[stop('a',30),stop('b',60),stop('c',0),stop('d',90)];
+  // The optimal answer is a+c and b+d (2 rows), every pair still within 70m.
+  const stops=[stop('a',45),stop('b',90),stop('c',0),stop('d',135)];
   const actual=groups(stops);
   assert.deepEqual(ids(actual),['a,c','b,d']);
   for(const cluster of actual)for(const a of cluster.poles)for(const b of cluster.poles) {
-    assert.ok(haversineMeters(a,b)<=50);
+    assert.ok(haversineMeters(a,b)<=70);
     assert.ok(canMergePoles(a,b));
   }
 });
 
 test('equal-size-profile partitions prefer closer poles rather than the first compatible match',()=>{
-  const stops=[stop('a',0,0),stop('b',45,0),stop('c',0,35),stop('d',45,35)];
-  assert.deepEqual(ids(groups(stops)),['a,c','b,d'],'35m pairs beat 45m pairs');
+  const stops=[stop('a',0,0),stop('b',60,0),stop('c',0,50),stop('d',60,50)];
+  assert.deepEqual(ids(groups(stops)),['a,c','b,d'],'50m pairs beat 60m pairs');
 });
 
 test('incompatible directions/operators do not prevent a qualifying subset from merging',()=>{
@@ -35,7 +35,7 @@ test('incompatible directions/operators do not prevent a qualifying subset from 
 });
 
 test('optimal partial groups are canonical across input order, nearby, search and direct navigation',()=>{
-  const stops=[stop('a',30),stop('b',60),stop('c',0),stop('d',90)];
+  const stops=[stop('a',45),stop('b',90),stop('c',0),stop('d',135)];
   const expected=ids(groups(stops));
   assert.deepEqual(ids(groups([...stops].reverse())),expected);
   const hits=searchStops(stops,'Test Road',stops[0]!,20);
