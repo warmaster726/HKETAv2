@@ -474,7 +474,7 @@ function LineRow({
                 </>
               )}
             </p>
-            {joint && (
+            {joint && expanded && (
               <div className="mt-1 space-y-0.5">
                 {nextOperatorDepartures(arrivals, line.operators, now).map(({ operator, arrival: bus }) => {
                   const info = etaDisplay(bus, now, lang);
