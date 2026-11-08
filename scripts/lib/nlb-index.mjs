@@ -16,7 +16,7 @@ export async function buildNlbIndex(fetchJson) {
     const en = split('routeName_e'), tc = split('routeName_c'), sc = split('routeName_s');
     const ids = rows.map(s => String(s.stopId));
     journeys.push({ routeId:r.routeId, code:r.routeNo, dir,
-      orig:[en[0]??'',tc[0]??'',sc[0]??''], dest:[en[1]??'',tc[1]??'',sc[1]??''], stops:ids,
+      first:ids[0], last:ids.at(-1), orig:[en[0]??'',tc[0]??'',sc[0]??''], dest:[en[1]??'',tc[1]??'',sc[1]??''], stops:ids,
       ...(r.overnightRoute ? {night:1}:{}), ...(r.specialRoute ? {special:1}:{}) });
     const cheap = {}, holiday = {}, noboard = [];
     rows.forEach((s,i) => {

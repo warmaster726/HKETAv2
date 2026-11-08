@@ -39,7 +39,7 @@
     "variants:plan": "node scripts/plan-ctb-variants.mjs",
     "data:routes": "node scripts/build-stop-index.mjs --routes-only",
     "data:nlb": "node scripts/refresh-nlb.mjs",
-    "data:holidays": "node scripts/refresh-holidays.mjs"
+    "data:holidays": "node scripts/build-holidays.mjs"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

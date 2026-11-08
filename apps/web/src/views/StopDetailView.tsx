@@ -10,6 +10,7 @@ import {
   type RouteEntry,
   type StopAlternate,
   type StopCluster,
+  isHolidayFareDay,
   upcomingOnly,
   nextOperatorDepartures,
 } from "@hkbus/core";
@@ -297,6 +298,7 @@ function LineRow({
    * "next bus" heading for the rest of the session.
    */
   const arrivals = upcomingOnly(line.arrivals, now);
+  const day = { holiday: isHolidayFareDay(now) };
   // The row's summary is one bus per time: a route published under two service types
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
@@ -355,11 +357,19 @@ function LineRow({
    */
   const rowMarks = first !== null ? nextMarks : unclaimed;
   const joint = line.operators.length > 1;
+  /*
+   * One price, chosen by the date.
+   *
+   * New Lantao Bus publishes a holiday fare beside its weekday one, and printing both would ask
+   * the rider to work out which they are about to pay. `day` is the Hong Kong date at the moment
+   * the row renders, so the row re-prices itself at midnight without a reload.
+   */
   const fare = serviceBoardingFare(
     stopFareBook(),
     line.service,
     line.stop.stopId,
     gmbFareBook().flat,
+    day,
   );
 
   /*
