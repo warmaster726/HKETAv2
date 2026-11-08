@@ -460,48 +460,42 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   the selected pole. Operators are separate by default, including KMB/LWB labels. Only an
   explicit, source-confirmed `sharedPoleId` permits a cross-operator row; identical coordinates,
   names, routes or bearings do not establish a shared physical pole. No such IDs are inferred.
-* **40-metre neighbour links, not a whole-group diameter cap.** Same-operator poles require
-  compatible names and the following direction-compatibility checks. Shared published routes and their destination/bound
-  memberships are checked first: some overlap is enough; unrelated routes need not match. A
-  common unambiguous bound/destination supports the same direction; opposite bounds leading to
-  different destinations establish opposite directions. A route serving either pole in both
-  directions is ignored for this comparison, not counted as an opposing vote. Circular or
-  repeated-stop patterns are also inconclusive. Other shared routes can still decide. Conflicting
-  unambiguous shared routes keep the poles separate rather than taking a majority vote.
-  Only when route evidence is inconclusive do bearings within 35 degrees (including wraparound)
-  or explicit compass wording supply the fallback. **Disjoint published route lists are the
-  missing-heading exception:** if both poles have non-empty operator-qualified/canonical route
-  memberships and no route key in common, one or both headings may be unknown. No heading is
-  inferred from neighbouring poles or their positional layout. If both headings are known,
-  they must still agree within 35 degrees (including wraparound); known opposing/incompatible
-  headings keep the poles separate. A shared route with ambiguous/inconclusive direction is
-  still a shared line, so it does not qualify for this exception: use the existing heading
-  fallback, requiring both headings. Missing or empty route metadata is not proof of no shared
-  lines. Every pair in the group must pass these checks: an unknown-heading pole cannot bridge
-  two known-opposite poles. The confirmed-terminal exception below remains unchanged.
-  Each selected group must be connected through qualifying links of at most
-  40 m: A–B and B–C may connect A and C even when their separation exceeds 40 m. There is no
-  separate maximum overall span. **Only distance is transitive**: every pair, including distant
-  endpoints, must still satisfy the operator/confirmed-physical-pole, compatible-name and
-  direction rules. Intermediate headings, route overlaps or name similarities cannot dilute
-  those safeguards. Every connecting bridge must belong to the selected group; a pole assigned
-  to a different group (or an incompatible nearby pole) cannot supply connectivity. The
-  deterministic partition is computed for the complete directory, so panning or selecting a
-  different pole cannot repartition a chain. Within each connected set of compatible poles,
-  choose the valid partition with the **largest cluster first**, then the next-largest cluster,
-  comparing the descending cluster-size profiles. This deliberately takes priority over the
-  fewest rows: a valid three-pole cluster plus three singles is preferred to three two-pole
-  clusters. Equal size profiles minimize the sum of within-group pairwise distances. An
-  incompatible pole never blocks other qualifying subsets from merging. Equal-score ties use
-  stable pole identity, not input order or the user's location. Capacity limits start another
-  group, never drop a pole.
-* **confirmed terminus/interchange platforms are the direction exception.** Compatible-name,
-  same-operator terminal poles may group different directions along qualifying 40 m neighbour
-  links. Published sequence endpoints and terminal names establish terminal evidence; multiple
-  endpoints alone cannot turn a through roadside pole into a terminal. The detail heading
-  retains its disambiguating stop code/native ID, and each line retains its published
-  destination. The long merged-pole description/list beneath the heading is hidden.
-  Different roadside directions remain separate even at a confirmed shared physical pole.
+* **no distance or heading requirement for group membership.** Same-operator poles require
+  matching **full named locations**, ignoring pole codes, case, punctuation and the supported
+  BBI/interchange abbreviation. A full-name match in any corresponding language is sufficient;
+  every pair must match. A shared road prefix before a comma does not make different landmarks
+  one location. This stricter membership matcher is separate from the existing local
+  street-suffix aliases used for joint-feed matching and published-sequence interpretation.
+  There is no maximum pair distance, overall span, geometric heading tolerance, or chain-link
+  connectivity requirement. Missing, opposite or differing geometric/compass headings do not
+  split an otherwise qualifying group; no neighbour heading is inferred. This deliberately
+  permits matching full-name poles at geographically separate locations to group. Legacy
+  `withinM`/`sameNameM` grouping options are deprecated and ignored; `maxMeters` still
+  controls nearby-list inclusion.
+* **published shared-route direction still governs compatibility.** A shared route's
+  unambiguous opposite bounds leading to different destinations, or conflicting unambiguous
+  shared-route evidence, prevent merging. Some matching overlap is enough; unrelated routes
+  need not match. A service observed in both bounds, circular/repeated-stop patterns, distinct
+  short-working destinations in the same bound, and opposite bounds with the same destination
+  are inconclusive, not opposition. Missing, disjoint or inconclusive route evidence does not
+  create a heading requirement. No majority vote or intermediate pole may bypass a pair's
+  opposing/conflicting published route evidence. Every pair must pass the operator,
+  full-name/confirmed-physical-pole and route-compatibility checks.
+* **canonical, largest-clusters-first partition.** The deterministic partition is computed for
+  the complete directory, independent of search pools, viewport or selected pole. There is
+  a maximum of **12 poles per group**. Choose the largest valid cluster first, then the
+  next-largest, comparing descending size profiles; this takes priority over the fewest rows.
+  Equal size profiles minimize total within-group pairwise distance, which remains a tie-break
+  rather than a membership restriction. Equal-score ties use stable identities, not input order
+  or user location. Capacity limits start another group and never discard a pole. Candidate
+  groups are streamed with safe profile/cost bounds; the objective remains exact, not greedy.
+* **confirmed terminals retain the same-operator route-direction exception.** Compatible-name,
+  same-operator confirmed terminal/interchange platforms may group despite differing published
+  route directions. Published sequence endpoints and terminal names establish terminal evidence;
+  multiple endpoints alone cannot turn a through roadside pole into a terminal. Explicit shared
+  physical-pole confirmation permits cross-operator membership but does not grant this
+  same-operator terminal exception. The detail heading retains its disambiguating stop code/native
+  ID, and every line retains its published destination. The long merged-pole description stays hidden.
 * **original direction evidence is built from published sequences.** `scripts/build-pole-evidence.mts`
   reads the published KMB/Citybus stop orders in `fare-stops.json`, all Citybus variant stop
   orders, and NLB journey stop orders. It skips too-close neighbors and sharp bends, and
@@ -511,16 +505,17 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   circular/repeated-stop ambiguity. Unrelated operators' identical route numbers do not become
   shared-route evidence. Different short-working termini in the same bound, or opposite bounds
   sharing the same destination, are inconclusive rather than proof of opposition. Minibus stops
-  without published route memberships or explicit direction words stay uncertain; proximity
-  alone does not prove that their line lists are disjoint. Refresh paths rebuild the optional
-  original metadata, and its content
-  hash invalidates the browser's cached directory.
+  without published route memberships have no route-direction veto; matching full names and
+  operator/physical-pole rules still apply. Bearings remain available to the separate local
+  joint-feed query rule, not group membership. Refresh paths rebuild this optional metadata,
+  and its content hash invalidates the browser's cached directory.
 
 ## 5.8 A place screen stays one list
 
 The screen §5.7 opens holds **one flat list sorted by the next bus**: no operator sections,
-kerb sections, or separate NLB section. Scope, however, is the selected operator/poles/direction
-from §5.7, not every bus within a radius.
+kerb sections, or separate NLB section. Scope is the selected canonical operator/pole group
+from §5.7, not every nearby bus. The nearby-list radius still filters which groups appear;
+when any member qualifies, the whole canonical group is opened, including distant members.
 
 A matching joint-route partner is the one cross-operator arrival exception. The query plan
 matches compatible names within 40 m of an own pole and a common **canonical joint route/bound**, using the

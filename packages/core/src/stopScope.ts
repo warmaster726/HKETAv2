@@ -1,7 +1,10 @@
-import { CLUSTER_DEFAULTS, boardingHeading, compatibleStopNames, haversineMeters, headingDifference, gridOf, stopsWithin } from './geo.js';
+import { boardingHeading, compatibleStopNames, haversineMeters, headingDifference, gridOf, stopsWithin } from './geo.js';
 import type { SelectedStop, StopCluster } from './geo.js';
 import type { StopInfo } from './types.js';
 import { routeDirectionEvidence } from './poleDirection.js';
+
+/** Separate from pole grouping: partner feeds must remain directly local to an own pole. */
+export const JOINT_PARTNER_WITHIN_M=40;
 
 export interface StopPoleQuery {
   pole: SelectedStop;
@@ -16,9 +19,9 @@ export function stopPoleQueries(cluster: StopCluster, stops: readonly StopInfo[]
   const keys = new Set(own.map(p => `${p.operator}:${p.stopId}`));
   for (const pole of own) {
     if (!pole.pole?.joint?.length) continue;
-    for (const candidate of stopsWithin(gridOf(stops), pole, CLUSTER_DEFAULTS.withinM)) {
+    for (const candidate of stopsWithin(gridOf(stops), pole, JOINT_PARTNER_WITHIN_M)) {
       if (keys.has(`${candidate.operator}:${candidate.stopId}`) || candidate.operator === pole.operator) continue;
-      if (haversineMeters(pole, candidate) > CLUSTER_DEFAULTS.withinM || !compatibleStopNames(pole, candidate)) continue;
+      if (haversineMeters(pole, candidate) > JOINT_PARTNER_WITHIN_M || !compatibleStopNames(pole, candidate)) continue;
       const shared = pole.pole.joint.filter(key => candidate.pole?.joint?.includes(key));
       if (!shared.length) continue;
       // A published common canonical joint bound is direction evidence, including at bends

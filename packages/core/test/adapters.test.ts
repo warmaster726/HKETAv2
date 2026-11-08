@@ -476,7 +476,7 @@ test("searchRoutes also matches where the route goes", () => {
 
 /* ------------------------------------------------------- combining same names */
 
-test("clusterNearbyStops combines same-name poles only while they are the same stop", () => {
+test("clusterNearbyStops combines matching full-name poles independently of distance", () => {
   const pole = (stopId: string, lat: number) => ({
     operator: "KMB" as const,
     stopId,
@@ -487,13 +487,11 @@ test("clusterNearbyStops combines same-name poles only while they are the same s
   });
   const origin = { lat: 22.3165, lng: 114.169 };
 
-  // 75 m apart: two poles of one name but two different stops — KMB reuses a name for
-  // the poles on both sides of a road, and merging them put one direction's routes on the
-  // other's stop. They stay separate rows.
+  // Distance no longer distinguishes compatible full-name poles.
   const wide = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31718)], origin, {
     maxMeters: 500,
   });
-  assert.equal(wide.length, 2, "same name, different stop: two rows");
+  assert.equal(wide.length, 1, "same full name: distance does not split the group");
 
   // 20 m apart with a shared name and direction is one stop with two poles.
   const close = clusterNearbyStops([pole("MK523", 22.3165), pole("MK163", 22.31668)], origin, {

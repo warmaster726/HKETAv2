@@ -18,19 +18,15 @@ test('same coordinates, names and headings do not prove a cross-operator physica
   a.pole!.sharedPoleId = b.pole!.sharedPoleId = 'explicit-source-pole';
   assert.equal(groups([a,b]).length, 1);
   b.pole!.heading = 180;
-  assert.equal(groups([a,b]).length, 2, 'explicit opposite directions still split');
+  assert.equal(groups([a,b]).length, 1, 'geometric headings no longer split confirmed physical poles');
   a.pole!.terminal=b.pole!.terminal=true;
-  assert.equal(groups([a,b]).length,2,'the multi-direction terminal exception is same-operator only');
+  assert.equal(groups([a,b]).length,1,'explicit physical-pole evidence still permits the cross-operator group');
 });
 
-test('unknown, opposite, distant and differently named roadside poles stay separate', () => {
-  for (const pair of [
-    [stop('a'), stop('b', 1)],
-    [stop('a', 0, 0), stop('b', 1, 180)],
-    [stop('a', 0, 0), stop('b', 40.1, 0)],
-    [stop('a', 0, 0), { ...stop('b', 1, 0), name: {en:'Other Street',tc:'另一街',sc:null} }],
-  ]) assert.equal(groups(pair).length, 2);
-  assert.equal(groups([stop('a',0,359),stop('b',39.9,1)]).length,1,'bearing wrap and within 40m');
+test('unknown headings, opposite headings and distance do not split matching full-name poles',()=>{
+  for(const pair of [[stop('a'),stop('b',1)],[stop('a',0,0),stop('b',1,180)],[stop('a',0,0),stop('b',400,0)]])assert.equal(groups(pair).length,1);
+  const other={...stop('b',1),name:{en:'Other Street',tc:'另一街',sc:null}};
+  assert.equal(groups([stop('a'),other]).length,2);
 });
 
 test('40m neighbour chains extend beyond 40m overall without losing capped poles', () => {
@@ -42,12 +38,12 @@ test('40m neighbour chains extend beyond 40m overall without losing capped poles
   assert.equal(capped.flatMap(c=>c.poles).length,4);
 });
 
-test('same-operator confirmed terminal groups directions, but not operators or distant platforms', () => {
+test('same-operator confirmed terminal exception is independent of platform distance', () => {
   const a=stop('a',0,0),b=stop('b',20,180);
   a.pole!.terminal=b.pole!.terminal=true;
   assert.equal(groups([a,b]).length,1);
   assert.equal(groups([a,{...b,operator:'CTB'}]).length,2);
-  assert.equal(groups([a,{...b,lat:stop('c',41).lat}]).length,2);
+  assert.equal(groups([a,{...b,lat:stop('c',410).lat}]).length,1);
 });
 
 test('explicit compass wording is direction evidence; unrelated unknown stops are not', () => {
@@ -60,9 +56,9 @@ test('explicit compass wording is direction evidence; unrelated unknown stops ar
 
 test('search and direct navigation select the requested scoped cluster, not the closest other operator', () => {
   const stops=[stop('a',0,0,'CTB'),stop('b',0,0),stop('c',10,0),stop('d',15,180)];
-  assert.deepEqual(clusterForStop(stops,stops[1]!)!.poles.map(p=>p.stopId),['b','c']);
+  assert.deepEqual(clusterForStop(stops,stops[1]!)!.poles.map(p=>p.stopId),['b','c','d']);
   const hits=searchStops(stops,'Test Street',stops[0]!,20);
-  assert.equal(hits.length,3);
+  assert.equal(hits.length,2);
   assert.ok(hits.every(hit=>hit.cluster.operators.length===1));
   for(const hit of hits) assert.deepEqual(
     new Set(hit.cluster.poles.map(p=>p.stopId)),
@@ -123,11 +119,11 @@ test('a chain has the same canonical partition from every nearby, search and dir
 });
 
 
-test('an explicit shared-pole association never overrides published opposite compass directions',()=>{
+test('a confirmed physical-pole association does not require agreeing compass headings',()=>{
   const a=stop('a'),b=stop('b',1,undefined,'CTB');
   a.pole!.sharedPoleId=b.pole!.sharedPoleId='source-confirmed';
   a.name.en='Test Street northbound';b.name.en='Test Street southbound';
-  assert.ok(!canMergePoles(a,b));
+  assert.ok(canMergePoles(a,b));
 });
 
 test('compatible-name matching accepts operator street suffixes and interchange abbreviations, not arbitrary nearby names',()=>{
