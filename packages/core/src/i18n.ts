@@ -213,10 +213,6 @@ export const MESSAGES = {
     tc: "正追蹤 {time} 的班次{from}",
   },
   "route.followingFrom": { en: " from {stop}", tc: "（{stop} 開出）" },
-  "route.followingNote": {
-    en: "Best-effort following: ≈ marks an inferred match, not vehicle tracking. Hover a time for its status. Earlier times are remembered predictions, not actual arrival records. Gaps mean there is not enough data to match confidently. The heading keeps your original selection.",
-    tc: "盡力配對追蹤：≈ 代表推定配對，並非車輛定位。將游標移至時間可查看狀態。較早的時間是先前預測，並非實際到站紀錄。空缺代表資料不足，無法可靠配對。標題保留最初選取的時間。",
-  },
   "route.inferredPrediction": {en:"Inferred operator prediction — not a confirmed vehicle match",tc:"推定的營運商預測 — 並非已確認的車輛配對"},
   "route.earlierPredictionShort": {en:"earlier",tc:"先前預測"},
   "route.selectedPrediction": {en:"Selected operator prediction — not vehicle tracking",tc:"所選的營運商預測 — 並非車輛定位"},
