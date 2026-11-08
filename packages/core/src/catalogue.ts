@@ -27,6 +27,7 @@ export interface RawRouteRow {
   fare?: number;
   /** Citybus only: which published stop list this row is, when a number runs more than one. */
   v?: number;
+  special?: boolean;
   /** Citybus only: the baked stop sequence for a variant, in call order. */
   stops?: string[];
   /** Citybus only: the kerbs that only this pattern calls at. */
@@ -57,6 +58,7 @@ const FIELDS = {
   fare: "fare",
   patterns: "patterns",
   v: "variant",
+  special: "special",
   stops: "stops",
   onlyStops: "onlyStops",
 } as const satisfies Record<string, keyof RouteEntry>;

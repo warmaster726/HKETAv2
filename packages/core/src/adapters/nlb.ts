@@ -24,6 +24,7 @@ const NLB_BATCH = "https://rt.data.gov.hk/v1/transport/batch";
 /** One NLB journey, as the build recorded it: a routeId is a number **and** a direction. */
 export interface NlbJourney {
   code: string;
+  variant?: number;
   direction: "O" | "I";
   orig: LocalizedNames;
   dest: LocalizedNames;
@@ -68,10 +69,12 @@ export function parseNlbStopEta(
         Boolean(c.journey) && c.journey!.code.toUpperCase() === row.route.trim().toUpperCase(),
       );
 
-    const picked =
-      candidates.find((c) => c.journey.dest.en === row.dest) ??
-      candidates.find((c) => c.journey.orig.tc === row.dest) ??
-      candidates[0];
+    // Destination resolves the bound. At a shared kerb, a batch row cannot distinguish two
+    // same-terminus journeys: prefer the baseline and never label that bus an alternate.
+    const matched = candidates.filter(c => [c.journey.dest.en, c.journey.dest.tc, c.journey.dest.sc]
+      .some(name => name?.trim().toLowerCase() === (row.dest ?? "").trim().toLowerCase()));
+    const pool = matched.length ? matched : candidates;
+    const picked = pool.find(c => !c.journey.variant) ?? pool[0];
     if (!picked) continue;
 
     const service: ServiceRef = {

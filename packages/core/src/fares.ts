@@ -1,3 +1,4 @@
+import { isHongKongHoliday } from "./calendar.js";
 import {
   boardingFare as ruleBoardingFare,
   tableKey,
@@ -26,8 +27,12 @@ export type FareTable = FareEntry;
 /** Fare tables for the whole network, keyed by {@link fareTableKey}. */
 export type FareBook = Record<string, FareTable>;
 
-export function fareTableKey(operator: Operator, code: string, direction: "O" | "I"): string {
-  return tableKey(operator, code, direction);
+export function fareTableKey(operator: Operator, code: string, direction: "O" | "I", routeId?: number): string {
+  return datedFareKey(operator, code, direction, routeId);
+}
+function datedFareKey(operator: Operator, code: string, direction: "O" | "I", routeId?: number): string {
+  const key = tableKey(operator, code, direction);
+  return operator === "NLB" && routeId !== undefined ? `${key}:${routeId}` : key;
 }
 
 /**
@@ -47,8 +52,10 @@ export function boardingFare(
   code: string,
   direction: "O" | "I",
   stopId: string,
+  routeId?: number,
+  now: Date = new Date(),
 ): number | null {
-  return ruleBoardingFare(book, tableKey(operator, code, direction), stopId).fare;
+  return ruleBoardingFare(book, datedFareKey(operator, code, direction, routeId), stopId, isHongKongHoliday(now)).fare;
 }
 
 /** Why a stop has no fare, when it has none. */
@@ -74,8 +81,10 @@ export function boardingFareStatus(
   code: string,
   direction: "O" | "I",
   stopId: string,
+  routeId?: number,
+  now: Date = new Date(),
 ): BoardingFareStatus {
-  const { status } = ruleBoardingFare(book, tableKey(operator, code, direction), stopId);
+  const { status } = ruleBoardingFare(book, datedFareKey(operator, code, direction, routeId), stopId, isHongKongHoliday(now));
   if (status === "no-boarding") return "no-boarding";
   if (status === "unpriced") return "unpublished";
   return "priced";
@@ -116,7 +125,7 @@ export function serviceBoardingFare(
   if (service.kind === "gmb") {
     return gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
   }
-  return boardingFare(book, service.operator, service.route, service.direction, stopId);
+  return boardingFare(book, service.operator, service.route, service.direction, stopId, service.kind === "nlb" ? service.routeId : undefined);
 }
 
 /** What a saved line costs, and which question the number answers. */
@@ -191,4 +200,15 @@ export function lowestFare(table: FareTable | undefined): number | null {
   if (fares.length === 0) return null;
   const lowest = Math.min(...fares);
   return lowest < table.full ? lowest : null;
+}
+
+/** The single fare table in force on the Hong Kong date, also used for route summaries. */
+export function fareTableForDate(table: FareTable | undefined, now: Date = new Date()): FareTable | undefined {
+  if (!table) return undefined;
+  if (table.holiday && isHongKongHoliday(now)) {
+    const prices = Object.values(table.holiday).filter(fare => fare > 0);
+    if (!prices.length) return undefined;
+    return { ...table, full: Math.max(...prices), cheap: table.holiday };
+  }
+  return table.priced?.length === 0 ? undefined : table;
 }

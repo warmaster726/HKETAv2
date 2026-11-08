@@ -264,6 +264,7 @@ export { isSpecialDeparture };
  * on the same minute are a rarity at a kerb, and showing one of them is a smaller error than
  * showing the same one twice.
  *
+ * Operators never collide: KMB and Citybus at the same time are two buses.
  * Departures with no prediction keep their own place (there is no time to collide on), so a
  * "final bus, no prediction" line is not swallowed by another one.
  */
@@ -272,7 +273,7 @@ export function onePerTime<D extends { etaIso: string | null; service: ServiceLi
 ): D[] {
   const byTime = new Map<string, D>();
   for (const departure of departures) {
-    const key = departure.etaIso ?? `none:${byTime.size}`;
+    const key = departure.etaIso ? `${departure.service.operator}:${departure.etaIso}` : `none:${byTime.size}`;
     const existing = byTime.get(key);
     const isOrdinary = (row: D) => serviceTypeOf(row.service) === 1;
     if (!existing || (!isOrdinary(existing) && isOrdinary(departure))) byTime.set(key, departure);

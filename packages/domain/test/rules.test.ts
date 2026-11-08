@@ -393,3 +393,10 @@ test("a Citybus departure has only one service type to be", () => {
   const rows = onePerTime([ctbBus("2026-11-06T21:40:00+08:00")]);
   assert.equal(rows.length, 1);
 });
+
+test("two joint operators predicting the same minute are two buses, not duplicates", () => {
+  const time='2026-11-08T13:00:00+08:00';
+  const buses=[{etaIso:time,service:{kind:'kmb',operator:'KMB',route:'104',serviceType:1} as const},
+    {etaIso:time,service:{kind:'ctb',operator:'CTB',route:'104'} as const}];
+  assert.equal(onePerTime(buses).length,2);
+});

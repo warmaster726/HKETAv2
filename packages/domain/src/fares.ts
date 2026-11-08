@@ -19,6 +19,10 @@
 export interface FareEntry {
   /** The end-to-end adult fare for this pattern. */
   full: number;
+  /** Published Sunday/general-holiday boarding prices, when different by day. */
+  holiday?: Record<string, number>;
+  /** Explicit priced stops; absent means the traditional full-fare fallback applies. */
+  priced?: readonly string[];
   /** Kerbs whose boarding fare is below the full fare, by stop id. */
   cheap?: Record<string, number>;
   /** Kerbs where nobody boards: the operator publishes no ticket there. */
@@ -61,10 +65,16 @@ export function boardingFare(
   book: FareBook | null | undefined,
   pattern: string,
   stopId: string,
+  holiday = false,
 ): BoardingFare {
   const entry = book?.[pattern];
   if (!entry) return UNPRICED;
   if (entry.noboard?.includes(stopId)) return { fare: null, status: "no-boarding" };
+  if (holiday && entry.holiday) {
+    const fare = entry.holiday[stopId];
+    return typeof fare === "number" && fare > 0 ? { fare, status: "section" } : UNPRICED;
+  }
+  if (entry.priced && !entry.priced.includes(stopId)) return UNPRICED;
   const section = entry.cheap?.[stopId];
   if (typeof section === "number" && Number.isFinite(section) && section > 0) {
     return { fare: section, status: section < entry.full ? "section" : "full" };

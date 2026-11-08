@@ -134,6 +134,8 @@ export interface RouteEntry {
    * so the variant is rebuilt from the operator's route page and numbered here instead.
    */
   variant?: number;
+  /** NLB explicitly publishes this journey as a special route. */
+  special?: boolean;
 
   /**
    * Citybus only: the kerbs that only this pattern of the number calls at.

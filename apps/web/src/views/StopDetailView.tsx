@@ -11,6 +11,7 @@ import {
   type StopAlternate,
   type StopCluster,
   upcomingOnly,
+  nextOperatorDepartures,
 } from "@hkbus/core";
 import { onePerTime } from "@hkbus/domain";
 import {
@@ -334,7 +335,7 @@ function LineRow({
    * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
    * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  const marks = lineMarks(line, { alternate, patternAt, lang });
+  const marks = lineMarks({ ...line, arrivals }, { alternate, patternAt, lang });
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: Arrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
@@ -409,7 +410,7 @@ function LineRow({
           */}
           <RouteBadge
             label={routeLabel(line.service)}
-            operator={cycleOperator(line.arrivals, line.operator)}
+            operator={cycleOperator(arrivals, line.operator)}
             operators={line.operators}
           />
 
@@ -457,12 +458,25 @@ function LineRow({
                           ◆
                         </span>
                       )}
-                      {clockOf(a.etaIso!)}
+                      {joint && <OperatorBadge operator={runnerOf(a)} compact />}{clockOf(a.etaIso!)}
                     </span>
                   ))}
                 </>
               )}
             </p>
+            {joint && (
+              <div className="mt-1 space-y-0.5">
+                {nextOperatorDepartures(arrivals, line.operators, now).map(({ operator, arrival: bus }) => {
+                  const info = etaDisplay(bus, now, lang);
+                  const price = bus ? serviceBoardingFare(stopFareBook(), bus.service, bus.stop.stopId, gmbFareBook().flat) : null;
+                  return <div key={operator} className="flex flex-wrap items-center gap-1 text-[11px] text-muted">
+                    <OperatorBadge operator={operator} compact />
+                    <span className="num">{info.primary}{info.secondary ? ` · ${info.secondary}` : ""}</span>
+                    {price !== null && <span className="num"> · {money(price)}</span>}
+                  </div>;
+                })}
+              </div>
+            )}
             {/*
               The label of the bus this row is counting down to: it is that bus's attribute, not
               a heading for the row, so it sits inside the row — under the caption, where the
