@@ -203,14 +203,6 @@ export const MESSAGES = {
   "route.outbound": { en: "Outbound", tc: "去程" },
   "route.inbound": { en: "Inbound", tc: "回程" },
   "route.circular": { en: "Circular", tc: "循環線" },
-  "route.runningStandardOnly": {
-    en: "Running now: the standard service only — no special bus is out.",
-    tc: "現正行駛：只有正常班次 — 沒有特別班次在行駛。",
-  },
-  "route.runningSpecialOnly": {
-    en: "Running now: the special service only — no standard bus is out.",
-    tc: "現正行駛：只有特別班次 — 沒有正常班次在行駛。",
-  },
   "route.from": { en: "from {origin}", tc: "由 {origin} 開出" },
   "route.fullFare": { en: "· Full fare {fare}", tc: "· 全程 {fare}" },
   "route.fromFare": { en: " · from {fare}", tc: " · 由 {fare} 起" },
@@ -251,27 +243,6 @@ export const MESSAGES = {
   "route.youTapped": { en: "You tapped this stop", tc: "你點按的車站" },
   "route.distanceUnknown": { en: "distance unavailable", tc: "無法顯示距離" },
   "route.fareHere": { en: "Fare when boarding here", tc: "此站上車收費" },
-  "route.runningMany": {
-    en: "Running now: the standard service and {n} special variants.",
-    tc: "現正行駛：正常班次及 {n} 條特別走線。",
-  },
-  /*
-   * The named forms: a rider who is told "one special variant" still has to work out which one,
-   * while the pattern's own name is the timetable line to look up. Where the feeds cannot say
-   * whether the ordinary service is out, the sentence says only what it knows.
-   */
-  "route.runningNamed": {
-    en: "Running now: the standard service and {name}.",
-    tc: "現正行駛：正常班次及{name}。",
-  },
-  "route.runningSpecialNamed": {
-    en: "Running now: {name} only — no standard bus is out.",
-    tc: "現正行駛：只有{name} — 沒有正常班次在行駛。",
-  },
-  "route.runningSpecialKnown": {
-    en: "Running now: {name}.",
-    tc: "現正行駛：{name}。",
-  },
   /*
    * One wording for the operator's sentence about a pattern, wherever the row stands: the kerb
    * that only this pattern calls at, and the mid-way stops it shares with the ordinary service.
