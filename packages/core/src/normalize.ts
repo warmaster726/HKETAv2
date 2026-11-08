@@ -92,6 +92,42 @@ export function minutesUntil(etaIso: string | null, now: Date = new Date()): num
   return Math.round((t - now.getTime()) / 60_000);
 }
 
+/**
+ * How long after its own time a departure may still be shown.
+ *
+ * Departure times are published to the minute, so the 08:31 bus is due at 08:31:30 as much as
+ * at 08:31:00, and a live prediction that slips past its minute by a few seconds should read
+ * "Due" rather than vanish from under the rider's finger.
+ */
+export const DEPARTURE_GRACE_MS = 60_000;
+
+/**
+ * The departures that have not gone yet.
+ *
+ * Every list in this app counts down to a bus, and a bus that has left is not a countdown. Two
+ * ways a stale time used to survive for ever: a live prediction that had passed went on printing
+ * "Due", and a timetable time that had passed went on printing its clock time — at 10:30 a line
+ * still read 08:31, out of a payload fetched two hours earlier, because nothing in the app ever
+ * asked whether that bus had gone.
+ *
+ * The rule belongs here, at the bottom of the stack, so no view can forget it: retiring an old
+ * payload's times is then a property of the data rather than a thing three screens each have to
+ * remember. A departure with no time at all is kept — "this line stops here and there is no
+ * prediction" is an answer, and it never expires.
+ */
+export function upcomingOnly<D extends { etaIso: string | null }>(
+  departures: readonly D[],
+  now: number,
+  graceMs: number = DEPARTURE_GRACE_MS,
+): D[] {
+  const floor = now - graceMs;
+  return departures.filter((departure) => {
+    if (!departure.etaIso) return true;
+    const at = Date.parse(departure.etaIso);
+    return Number.isNaN(at) || at >= floor;
+  });
+}
+
 const STATE_ORDER: Record<Arrival["state"], number> = {
   live: 0,
   scheduled: 1,

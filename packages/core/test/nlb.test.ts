@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { nlbUrls, parseNlbStopEta, type NlbJourney } from "../src/adapters/nlb.js";
+import { DEPARTURE_GRACE_MS, upcomingOnly } from "../src/normalize.js";
 import { directionChoices, oppositeDirection } from "../src/variants.js";
 import type { RouteEntry } from "../src/types.js";
 import { names } from "../src/normalize.js";
@@ -202,4 +203,35 @@ test("3M's other way is the journey that mirrors it, not a short-working", () =>
   const outbound = nlbCatalogue[3]!;
   assert.equal(oppositeDirection(nlbCatalogue, outbound)?.routeId, 7);
   assert.equal(oppositeDirection(nlbCatalogue, nlbCatalogue[4]!)?.routeId, 6);
+});
+
+/**
+ * A bus that has left is not a countdown.
+ *
+ * Reported from use: at 10:30 a line still showed an arrival time of 08:31. Nothing in the app
+ * asked whether the bus had gone — a live prediction printed "Due" for ever, and a timetable
+ * time printed its own clock time for ever, out of a payload fetched hours earlier.
+ */
+const departure = (etaIso: string | null) => ({ etaIso });
+
+test("a departure that has gone is retired, one that is due is not", () => {
+  const now = Date.parse("2026-11-08T10:30:00+08:00");
+  const rows = [
+    departure("2026-11-08T08:31:00+08:00"), // two hours gone
+    departure("2026-11-08T10:29:30+08:00"), // half a minute past: still due
+    departure("2026-11-08T10:31:00+08:00"),
+    departure(null), // "this line stops here, no prediction" never expires
+  ];
+  const kept = upcomingOnly(rows, now);
+  assert.deepEqual(
+    kept.map((r) => r.etaIso),
+    ["2026-11-08T10:29:30+08:00", "2026-11-08T10:31:00+08:00", null],
+  );
+});
+
+test("the grace is a minute, because times are published to the minute", () => {
+  const now = Date.parse("2026-11-08T10:30:00+08:00");
+  assert.equal(upcomingOnly([departure("2026-11-08T10:28:59+08:00")], now).length, 0);
+  assert.equal(upcomingOnly([departure("2026-11-08T10:29:00+08:00")], now).length, 1);
+  assert.equal(DEPARTURE_GRACE_MS, 60_000);
 });
