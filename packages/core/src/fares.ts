@@ -1,6 +1,7 @@
 import {
   boardingFare as ruleBoardingFare,
   tableKey,
+  type FareDay,
   type FareEntry,
 } from "@hkbus/domain";
 import type { GmbFlatFares, GmbFullFares } from "./gmbFares.js";
@@ -47,8 +48,9 @@ export function boardingFare(
   code: string,
   direction: "O" | "I",
   stopId: string,
+  day?: FareDay,
 ): number | null {
-  return ruleBoardingFare(book, tableKey(operator, code, direction), stopId).fare;
+  return ruleBoardingFare(book, tableKey(operator, code, direction), stopId, day).fare;
 }
 
 /** Why a stop has no fare, when it has none. */
@@ -74,8 +76,9 @@ export function boardingFareStatus(
   code: string,
   direction: "O" | "I",
   stopId: string,
+  day?: FareDay,
 ): BoardingFareStatus {
-  const { status } = ruleBoardingFare(book, tableKey(operator, code, direction), stopId);
+  const { status } = ruleBoardingFare(book, tableKey(operator, code, direction), stopId, day);
   if (status === "no-boarding") return "no-boarding";
   if (status === "unpriced") return "unpublished";
   return "priced";
@@ -109,6 +112,7 @@ export function serviceBoardingFare(
   service: ServiceRef,
   stopId: string,
   gmbFares?: GmbFlatFares,
+  day?: FareDay,
 ): number | null {
   // A minibus has no fare table: it has one price, and every stop of the route costs it. That
   // is only known to be true when the operator's own table is flat (see `gmbFares.ts`), so an
@@ -116,7 +120,7 @@ export function serviceBoardingFare(
   if (service.kind === "gmb") {
     return gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
   }
-  return boardingFare(book, service.operator, service.route, service.direction, stopId);
+  return boardingFare(book, service.operator, service.route, service.direction, stopId, day);
 }
 
 /** What a saved line costs, and which question the number answers. */
@@ -164,8 +168,9 @@ export function serviceFareAtStop(
   stopId: string,
   gmbFares?: GmbFlatFares,
   gmbFull?: GmbFullFares,
+  day?: FareDay,
 ): LineFare | null {
-  const boarding = serviceBoardingFare(book, service, stopId, gmbFares);
+  const boarding = serviceBoardingFare(book, service, stopId, gmbFares, day);
   if (boarding !== null) return { amount: boarding, basis: "boarding" };
   if (service.kind !== "gmb") return null;
   // A minibus number can belong to more than one operator's route, so the numeric ids decide
@@ -185,8 +190,15 @@ export function serviceFareAtStop(
 }
 
 /** The cheapest boarding fare a table offers, when some stops cost less than the full one. */
-export function lowestFare(table: FareTable | undefined): number | null {
+export function lowestFare(table: FareTable | undefined, day?: FareDay): number | null {
   if (!table) return null;
+  // A holiday table is a different column, so "from $X" has to be read off the same one the
+  // row prices use: "11" starts at $11.9 on a weekday and $20.6 on a Sunday.
+  if (day?.holiday && table.holiday) {
+    const top = Math.max(...Object.values(table.holiday).filter((fare) => fare > 0), 0);
+    const holiday = Object.values(table.holiday).filter((fare) => fare > 0 && fare < top);
+    if (holiday.length > 0) return Math.min(...holiday);
+  }
   const fares = Object.values(table.cheap ?? {});
   if (fares.length === 0) return null;
   const lowest = Math.min(...fares);

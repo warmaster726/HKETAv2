@@ -5,6 +5,7 @@ import {
   patternSeqIndex,
   clusterNearbyStops,
   directionChoices,
+  isHolidayFareDay,
   jointOperatorsOf,
   pinKey,
   routeVariants,
@@ -231,6 +232,7 @@ export default function App() {
         pin.stop.stopId,
         gmbFareBook().flat,
         gmbFareBook().full,
+        { holiday: isHolidayFareDay(now) },
       ),
       loading: pinQueries[i]?.isLoading ?? false,
     };

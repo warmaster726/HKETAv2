@@ -277,6 +277,14 @@ test("every KMB number and direction is priced, however many rows the website pr
 
   for (const [key, table] of Object.entries(aligned)) {
     const [code, direction] = key.split("|");
+    /*
+     * An alignment outlives the number it was measured for. `data/fare-stops.json` is a cache of
+     * KMB's own price pages, so it still lists numbers the feed has since withdrawn — 8A went out
+     * of the open-data route list on 8 November and the cached table was the last thing that
+     * mentioned it. Nothing can price a number the catalogue does not publish, so only the
+     * alignments that meet a catalogue row are asked for a table; the rest are history.
+     */
+    if (!pairs.has(`${code}:${direction}`)) continue;
     assert.ok(table.ids.length > 0, `${key} aligned no stops`);
     assert.equal(table.f.length, table.ids.length, `${key} fares and stops disagree`);
     assert.ok(
