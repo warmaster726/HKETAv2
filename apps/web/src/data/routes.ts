@@ -1,6 +1,8 @@
 import {
   assembleRouteRows,
+  entryKey,
   runningServiceTypes,
+  routeRowKey,
   patternKey,
   uniqueStopsOf,
   ctbUrls,
@@ -15,6 +17,7 @@ import {
   parseKmbRouteStop,
   parseNlbRouteStops,
   parseNlbStopEta,
+  type Arrival,
   type AssembledRouteRow,
   type PublishedRouteStop,
   type RouteEntry,
@@ -50,14 +53,7 @@ interface RouteStopsResult {
  * one list out of two companies — shares this cache instead of doubling it.
  */
 export function routeStopsKey(entry: RouteEntry): string {
-  return [
-    entry.operator,
-    entry.code,
-    entry.direction,
-    entry.serviceType ?? "",
-    entry.routeSeq ?? "",
-    entry.variant ?? "",
-  ].join(":");
+  return `${entryKey(entry)}:${entry.stops?.join(",") ?? ""}`;
 }
 
 export async function fetchRouteStops(
@@ -130,10 +126,10 @@ export async function fetchRouteStops(
 
 /* ------------------------------------------------------- following one departure -- */
 
-/** Every prediction the operator publishes for a route, keyed by the stop it belongs to. */
-interface RouteTimeline {
-  /** `OPERATOR:stopId` → predicted arrivals at that stop, in epoch milliseconds. */
-  byStop: Map<string, number[]>;
+/** Predictions belong to a published call, not just to a physical pole visited twice. */
+export interface RouteTimeline {
+  /** `OPERATOR:stopId:seq` → predicted arrivals at this particular call. */
+  byCall: Map<string, number[]>;
 }
 
 /**
@@ -261,7 +257,7 @@ export async function fetchRouteTimeline(
   index: StopIndex,
   signal?: AbortSignal,
 ): Promise<RouteTimeline> {
-  const byStop = new Map<string, number[]>();
+  const byCall = new Map<string, number[]>();
   const keyOf = (stop: StopInfo) => `${stop.operator}:${stop.stopId}`;
 
   if (entry.operator === "KMB" || entry.operator === "LWB") {
@@ -278,9 +274,9 @@ export async function fetchRouteTimeline(
     }
     for (const row of rows) {
       const list = times.get(row.seq);
-      if (list) byStop.set(keyOf(row.stop), list);
+      if (list) byCall.set(routeRowKey(row), list);
     }
-    return { byStop };
+    return { byCall };
   }
 
   // A repeated call remains a distinct route row, but the feed is per pole: request it once.
@@ -294,22 +290,29 @@ export async function fetchRouteTimeline(
           const arrivals = await stopPredictions(entry, row.stop, index, signal);
           return { row, arrivals };
         } catch {
-          return { row, arrivals: [] as number[] };
+          return { row, arrivals: [] as Arrival[] };
         }
       }),
     );
     for (const { row, arrivals } of answers) {
-      if (arrivals.length > 0) byStop.set(keyOf(row.stop), arrivals);
+      const calls = rows.filter(call => keyOf(call.stop) === keyOf(row.stop));
+      for (const call of calls) {
+        // A sole call is identified by its native pole even when ETA/list numbering differs.
+        // A repeated pole requires the feed to identify the visit; NLB has no such sequence.
+        const times = arrivals.filter(a => calls.length === 1 || a.seq === call.seq)
+          .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite);
+        if (times.length) byCall.set(routeRowKey(call), times);
+      }
     }
   }
-  return { byStop };
+  return { byCall };
 
   async function stopPredictions(
     route: RouteEntry,
     stop: StopInfo,
     index2: StopIndex,
     abort?: AbortSignal,
-  ): Promise<number[]> {
+  ): Promise<Arrival[]> {
     if (route.operator === "CTB") {
       const payload = await getJson<{ data?: unknown[] }>(
         `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(route.code)}`,
@@ -332,9 +335,7 @@ export async function fetchRouteTimeline(
             a.service.route === route.code &&
             a.service.direction === route.direction &&
             a.etaIso,
-        )
-        .map((a) => Date.parse(a.etaIso!))
-        .filter((t) => Number.isFinite(t));
+        );
     }
 
     if (route.operator === "NLB") {
@@ -344,9 +345,7 @@ export async function fetchRouteTimeline(
         includeArrivalOnly: true,
       })
         .filter(a => a.service.kind === "nlb" && a.service.routeId === route.routeId &&
-          a.service.direction === route.direction && a.etaIso)
-        .map(a => Date.parse(a.etaIso!))
-        .filter(time => Number.isFinite(time));
+          a.service.direction === route.direction && Boolean(a.etaIso));
     }
 
     // Minibus: the stop endpoint answers every route at that stop.
@@ -358,8 +357,6 @@ export async function fetchRouteTimeline(
           a.service.routeId === route.routeId &&
           a.service.routeSeq === route.routeSeq &&
           a.etaIso,
-      )
-      .map((a) => Date.parse(a.etaIso!))
-      .filter((t) => Number.isFinite(t));
+      );
   }
 }

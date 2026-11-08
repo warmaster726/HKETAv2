@@ -160,3 +160,15 @@ test("when the number and the list disagree, the stop still decides the call", (
   ];
   assert.equal(callAtStop(rows, "CTB:002770", 1)?.seq, 2);
 });
+
+
+test("tracking requires an exact occurrence at a repeated pole without changing ordinary callers", () => {
+  const rows = [{seq:1,stop:{operator:'CTB' as const,stopId:'loop'}},
+    {seq:3,stop:{operator:'CTB' as const,stopId:'only'}},
+    {seq:5,stop:{operator:'CTB' as const,stopId:'loop'}}];
+  assert.equal(callAtStop(rows,'CTB:loop',null,true),null);
+  assert.equal(callAtStop(rows,'CTB:loop',4,true),null);
+  assert.equal(callAtStop(rows,'CTB:loop',5,true)?.seq,5);
+  assert.equal(callAtStop(rows,'CTB:only',99,true)?.seq,3);
+  assert.equal(callAtStop(rows,'CTB:loop',4)?.seq,5);
+});

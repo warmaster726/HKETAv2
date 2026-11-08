@@ -15,6 +15,7 @@ import {
   patternNote,
   routeRowKey,
   traceDeparture,
+  TRACE_HORIZON_MS,
   type Operator,
   type RouteEntry,
   type StopInfo,
@@ -131,6 +132,7 @@ export interface DepartureAnchor {
 export function RouteView({
   entry,
   index,
+  now,
   origin,
   variants,
   operators,
@@ -146,6 +148,7 @@ export function RouteView({
 }: {
   entry: RouteEntry;
   index: StopIndex;
+  now: number;
   origin: { lat: number; lng: number };
   /** Every published variant of this line, ordinary service first. */
   variants: RouteEntry[];
@@ -281,9 +284,10 @@ export function RouteView({
    * Following one bus down the route.
    *
    * The rider tapped a departure; what they want to know is when that same bus reaches the
-   * rest of the stops. No operator publishes a vehicle id, so this asks every stop for its
+   * rest of the stops. These prediction feeds provide no stable vehicle identity, so this asks each stop for its
    * own predictions (one call for KMB, one per stop for the others, cached) and lets
-   * `traceDeparture` pick the one that fits the chain — see packages/core/src/timeline.ts.
+   * `traceDeparture` keep only forced prediction-window matches — see packages/core/src/timeline.ts.
+   * Ambiguous matches are not vehicle identification and must not silently change buses.
    */
   /*
    * Which stop of *this* list the tap was at.
@@ -294,25 +298,27 @@ export function RouteView({
    * jointly operated route the two companies number their own directions in opposite ways.
    * The tapped stop's key is the one identifier both sides agree on.
    */
-  const anchorRow = anchor ? callAtStop(rows, anchor.stopKey, anchor.seq) : null;
-  const anchorSeq = anchorRow?.seq ?? anchor?.seq ?? null;
+  const anchorRow = anchor ? callAtStop(rows, anchor.stopKey, anchor.seq, true) : null;
+  const anchorSeq = anchorRow?.seq ?? null;
 
   const timeline = useQuery({
-    queryKey: ["route-timeline", key, anchorSeq],
+    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(",")],
     queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal),
-    enabled: Boolean(anchor) && rows.length > 0,
+    enabled: Boolean(anchorRow) && rows.length > 0,
     staleTime: 15_000,
     // The bus is moving; a rider watching this screen should see the chain move with it.
     refetchInterval: 25_000,
   });
 
   const traced = new Map<number, { atMs: number | null; state: string }>();
-  if (anchor && anchorSeq !== null && timeline.data) {
+  // A failed or stale refresh must not keep presenting a frozen selection as a current ETA.
+  const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
+  if (anchor && anchorSeq !== null && timelineUsable) {
     const predictions = rows.map((row) => ({
       seq: row.seq,
-      times: timeline.data.byStop.get(`${row.stop.operator}:${row.stop.stopId}`) ?? [],
+      times: timeline.data!.byCall.get(routeRowKey(row)) ?? [],
     }));
-    for (const stop of traceDeparture(predictions, anchorSeq, anchor.atMs)) {
+    for (const stop of traceDeparture(predictions, anchorSeq, anchor.atMs, TRACE_HORIZON_MS, now)) {
       traced.set(stop.seq, { atMs: stop.atMs, state: stop.state });
     }
   }
@@ -561,7 +567,6 @@ export function RouteView({
               </>
             )}
 
-
           </div>
           {/*
             Citybus runs some numbers as several patterns — same number, different hours or a
@@ -604,6 +609,9 @@ export function RouteView({
                 })}
               </p>
               <p className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingNote")}</p>
+              {!isLoading && !timeline.isLoading && (!anchorRow || !traced.has(anchorRow.seq) || traced.get(anchorRow.seq)?.atMs == null) && (
+                <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
+              )}
             </div>
             {onClearAnchor && (
               <button
