@@ -46,7 +46,6 @@ import {
   RouteBadge,
   routeLabel,
   clusterTitle,
-  stopLabel,
   toneClasses,
 } from "../ui.js";
 
@@ -189,9 +188,6 @@ export function StopDetailView({
           <h1 className="text-[19px] font-semibold leading-snug tracking-tight">
             {clusterTitle(cluster, true, lang) || t("stop.unnamed")}
           </h1>
-          {cluster.poles.length > 1 && <p className="mt-1 text-xs text-muted-foreground">
-            {cluster.poles.map(pole => `${t(`operator.${pole.operator}.short`)} ${stopLabel(pole.name, {lang,keepCode:true})} · ${pole.stopId}`).join(" / ")}
-          </p>}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {cluster.operators.map((op) => (
               <OperatorBadge key={op} operator={op} />
