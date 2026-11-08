@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs';
+import {expandRouteRow,type StopInfo} from '@hkbus/core';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {useQuery} from '@tanstack/react-query';
@@ -141,4 +143,37 @@ it('omits approximation markers and the matching explanation without removing us
   expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
+});
+
+
+it.each(['en','tc'] as const)('renders every published NLB partial-service flag in %s using native stop IDs',lang=>{
+  const raw=JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
+  const directory=JSON.parse(readFileSync(new URL('../../../data/stops.index.json',import.meta.url),'utf8'));
+  const entries:RouteEntry[]=raw.routes.filter((r:{o:string})=>r.o==='NLB').map(expandRouteRow);
+  const stops:StopInfo[]=directory.stops.filter((s:{o:string})=>s.o==='NLB').map((s:{id:string,n:string[],lat:number,lng:number})=>({
+    operator:'NLB',stopId:s.id,name:{en:s.n[0]!,tc:s.n[1]!,sc:s.n[2]??null},lat:s.lat,lng:s.lng,
+  }));
+  const byKey=new Map(stops.map(s=>[`NLB:${s.stopId}`,s]));
+  const index={gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(directory.nlbJourneys.map((j:{routeId:number})=>[j.routeId,j])),byKey,stops} as unknown as StopIndex;
+  const wording=lang==='tc'?'只限部分班次':'Some departures only';
+  let total=0;
+  vi.stubGlobal('localStorage',{getItem:()=>lang});
+  try{
+    for(const entry of entries){
+      const rows=entry.stops!.map((id,i)=>({seq:i+1,distanceM:0,stop:byKey.get(`NLB:${id}`)!}));
+      vi.mocked(useQuery).mockImplementation(((options:{queryKey:unknown[]})=>
+        options.queryKey[0]==='route-stops'
+          ? {data:{rows,published:rows.length},isLoading:false,isError:false}
+          : {data:undefined,isLoading:false,isError:false}) as typeof useQuery);
+      const html=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(RouteView,{
+        entry,index,now:referenceNow,origin:{lat:22.3,lng:114.17},variants:[entry],operators:['NLB'],directions:{O:entry,I:null},
+        anchor:null,backLabel:'Stops',onBack:()=>{},onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},
+      })));
+      const expected=rows.filter(row=>entry.optionalStops?.includes(row.stop.stopId)).length;
+      const actual=html.split(`>${wording}<`).length-1;
+      expect(actual,`NLB ${entry.code}, native journey ${entry.routeId}`).toBe(expected);
+      total+=actual;
+    }
+    expect(total).toBe(57);
+  }finally{vi.unstubAllGlobals();}
 });

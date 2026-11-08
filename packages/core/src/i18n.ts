@@ -31,6 +31,10 @@ export const MESSAGES = {
     en: "Real-time arrivals at nearby stops",
     tc: "附近車站的實時到站時間",
   },
+  "app.description": {
+    en: "Real-time arrivals for Hong Kong buses and green minibuses at the stops near you.",
+    tc: "查閱附近車站的香港巴士及綠色專線小巴實時到站時間。",
+  },
   "app.home": {
     en: "Back to nearby stops and clear the search",
     tc: "返回附近車站並清除搜尋",
@@ -39,8 +43,8 @@ export const MESSAGES = {
   "app.reload": { en: "Reload", tc: "重新載入" },
   "app.dismiss": { en: "Dismiss", tc: "關閉" },
   "app.loadingDirectory": {
-    en: "Loading the stop directory (3.2 MB) — cached for 12 hours after this",
-    tc: "正在載入車站目錄（3.2 MB）— 之後快取 12 小時",
+    en: "Loading the stop directory — cached for 12 hours after this",
+    tc: "正在載入車站目錄 — 之後快取 12 小時",
   },
   "app.footer": {
     en: "Data from DATA.GOV.HK (KMB, LWB, Citybus, New Lantao Bus, Green Minibus). Unofficial client — arrivals are indicative; always check the operator's own display.",
@@ -297,6 +301,43 @@ export const MESSAGES = {
   "error.upstream": {
     en: "The data source returned HTTP {status}.",
     tc: "資料來源回傳 HTTP {status}。",
+  },
+  "error.offlineDetail": {
+    en: "The request for {url} failed: {reason}. The browser may be offline, or a sandboxed frame may be blocking network access.",
+    tc: "無法連接 {url}：{reason}。瀏覽器可能未連接網絡，或沙盒框架阻擋了網絡存取。",
+  },
+  "error.httpDetail": {
+    en: "{url} returned HTTP {status}. A 404 may mean the data file is missing from the deployment; rebuild the app before deploying.",
+    tc: "{url} 回傳 HTTP {status}。404 可能表示部署中缺少資料檔案；請先重新建置應用程式再部署。",
+  },
+  "error.htmlDetail": {
+    en: "{url} returned a web page instead of JSON. The data file may be missing and the server may have fallen back to the app page.",
+    tc: "{url} 回傳網頁，而非 JSON。資料檔案可能缺失，伺服器因而回傳了應用程式網頁。",
+  },
+  "error.jsonDetail": {
+    en: "Could not parse {url}: {reason}",
+    tc: "無法解析 {url}：{reason}",
+  },
+  "error.directoryDamaged": {
+    en: "The stop directory is damaged and could not be replaced.",
+    tc: "車站目錄已損壞，且無法重新下載。",
+  },
+  "error.directoryDamagedDetail": {
+    en: "Storage may be full or blocked. Clear cached data and retry, or close other tabs of this app and reload.",
+    tc: "儲存空間可能已滿或遭封鎖。請清除快取資料後重試，或關閉此應用程式的其他分頁後重新載入。",
+  },
+  "error.directoryVersion": {
+    en: "The stop directory is version {actual}, but this app needs version {expected}.",
+    tc: "車站目錄的版本為 {actual}，但此應用程式需要版本 {expected}。",
+  },
+  "error.directoryVersionDetail": {
+    en: "A fresh download still contains an incompatible stop directory. Rebuild and redeploy the app's data files.",
+    tc: "重新下載後的車站目錄版本仍不相容。請重新建置及部署應用程式的資料檔案。",
+  },
+  "error.catalogue": { en: "The route catalogue could not be loaded.", tc: "無法載入路線目錄。" },
+  "error.catalogueDetail": {
+    en: "Searching by route number is unavailable; searching by stop still works.",
+    tc: "暫時無法按路線號碼搜尋；仍可搜尋車站。",
   },
   "error.noDetail": { en: "No further detail available.", tc: "沒有更多詳情。" },
   "error.retry": { en: "Try again", tc: "再試一次" },

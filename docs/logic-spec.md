@@ -758,8 +758,18 @@ all linked journey pages. These use the same route-page service-pattern block as
 with Chinese paired by printed footnote marker or parallel language block structure. Footnotes
 (e.g. via Mui Wo Old Town, via Sha Tsui, not via Chek Lap Kok New Village) are **not** invented
 journey IDs, stop sequences, live-running claims or fares. The operator's `partialService` flags
-mark stops “Some departures only” in the route list. A per-bus `routeVariantName` is retained and
-can label that departure; a timetable note alone never labels every bus at a shared stop.
+mark stops “Some departures only” / “只限部分班次” in the route list. Website stop IDs identify
+route-page records, **not** native API stops. `patterns:nlb` aligns the complete website/API call
+sequence, validating both published language names and coordinates before storing native IDs;
+counts, names or locations that disagree fail the refresh rather than guessing. The metadata
+records `stopIdNamespace: "nlb-api"`, and every build rejects optional IDs absent from that
+journey's native stop list. Repeated calls with conflicting flags also fail instead of marking
+unrelated visits. The audited snapshot contains 57 explicitly flagged calls across 15 journeys;
+51 formerly failed the ID comparison. Timetable notes do not invent extra partial-service flags:
+NLB's separate timetable/stop-flag inconsistencies remain unchanged.
+
+A per-bus `routeVariantName` is retained and can label that departure; a timetable note alone
+never labels every bus at a shared stop.
 
 Refresh with `npm run patterns:nlb`, then `npm run data:nlb`. Full and route-only builds use the
 same pattern decorator, so these notes and the corrected ordinary/special classification survive
