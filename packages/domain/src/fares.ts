@@ -19,12 +19,19 @@
 export interface FareEntry {
   /** The end-to-end adult fare for this pattern. */
   full: number;
-  /** Published Sunday/general-holiday boarding prices, when different by day. */
-  holiday?: Record<string, number>;
-  /** Explicit priced stops; absent means the traditional full-fare fallback applies. */
+  /** Explicit priced stops; absent retains the traditional full-fare fallback. */
   priced?: readonly string[];
   /** Kerbs whose boarding fare is below the full fare, by stop id. */
   cheap?: Record<string, number>;
+  /**
+   * The boarding fare on a Sunday or public holiday, by stop id.
+   *
+   * Only New Lantao Bus publishes one, and on its routes it is dearer than the weekday price
+   * ("11" costs $12.7 to Tai O on a weekday and $21.4 on a holiday). A kerb with no entry here
+   * charges the ordinary fare on a holiday too, which is why the weekday table is the fallback
+   * rather than a blank.
+   */
+  holiday?: Record<string, number>;
   /** Kerbs where nobody boards: the operator publishes no ticket there. */
   noboard?: readonly string[];
 }
@@ -65,15 +72,30 @@ export function boardingFare(
   book: FareBook | null | undefined,
   pattern: string,
   stopId: string,
-  holiday = false,
+  day?: FareDay | boolean,
 ): BoardingFare {
   const entry = book?.[pattern];
   if (!entry) return UNPRICED;
   if (entry.noboard?.includes(stopId)) return { fare: null, status: "no-boarding" };
-  if (holiday && entry.holiday) {
-    const fare = entry.holiday[stopId];
-    return typeof fare === "number" && fare > 0 ? { fare, status: "section" } : UNPRICED;
+
+  /*
+   * One price, chosen by the date — not both prices printed beside each other.
+   *
+   * A holiday price is a different number for the same kerb, so a screen that showed "$12.7 /
+   * $21.4" would be asking the rider to work out which one they are about to pay. The day
+   * decides (`isHolidayFareDay`), and the table's own holiday column answers; where the
+   * operator published no holiday price for this kerb, the ordinary one is what it charges.
+   */
+  const holiday = typeof day === "boolean" ? day : day?.holiday;
+  const holidayFare = holiday ? entry.holiday?.[stopId] : undefined;
+  if (typeof holidayFare === "number" && Number.isFinite(holidayFare) && holidayFare > 0) {
+    const top = holidayFull(entry);
+    return { fare: holidayFare, status: top !== null && holidayFare < top ? "section" : "full" };
   }
+
+  // An explicit journey table knows which stops have prices: never fill a gap with the full
+  // fare or the other day's column. Legacy tables without a priced-stop list keep their API.
+  if (holiday && entry.holiday && entry.priced) return UNPRICED;
   if (entry.priced && !entry.priced.includes(stopId)) return UNPRICED;
   const section = entry.cheap?.[stopId];
   if (typeof section === "number" && Number.isFinite(section) && section > 0) {
@@ -82,6 +104,18 @@ export function boardingFare(
   return typeof entry.full === "number" && entry.full > 0
     ? { fare: entry.full, status: "full" }
     : UNPRICED;
+}
+
+/** Which day's prices a question is about. Absent means the ordinary weekday table. */
+export interface FareDay {
+  /** Sunday or a public holiday — the days New Lantao Bus charges `holiday`. */
+  holiday: boolean;
+}
+
+/** The dearest holiday fare in a table: what "full fare" means on a holiday. */
+export function holidayFull(entry: FareEntry | undefined): number | null {
+  const values = Object.values(entry?.holiday ?? {}).filter((fare) => fare > 0);
+  return values.length > 0 ? Math.max(...values) : null;
 }
 
 /**
@@ -101,8 +135,13 @@ export function minibusFare(
 }
 
 /** The cheapest fare anywhere on a pattern — the "from $X" a line's header can carry. */
-export function cheapestFare(entry: FareEntry | undefined): number | null {
+export function cheapestFare(entry: FareEntry | undefined, day?: FareDay): number | null {
   if (!entry) return null;
+  if (day?.holiday && entry.holiday) {
+    const top = holidayFull(entry);
+    const holiday = Object.values(entry.holiday).filter((fare) => fare > 0 && top !== null && fare < top);
+    if (holiday.length > 0) return Math.min(...holiday);
+  }
   const sections = Object.values(entry.cheap ?? {}).filter((fare) => fare > 0 && fare < entry.full);
   return sections.length > 0 ? Math.min(...sections) : null;
 }
