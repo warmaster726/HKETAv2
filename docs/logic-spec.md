@@ -469,8 +469,20 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   repeated-stop patterns are also inconclusive. Other shared routes can still decide. Conflicting
   unambiguous shared routes keep the poles separate rather than taking a majority vote.
   Only when route evidence is inconclusive do bearings within 35 degrees (including wraparound)
-  or explicit compass wording supply the fallback. Opposite and uncertain roadside directions
-  remain separate. Each selected group must be connected through qualifying links of at most
+  or explicit compass wording supply the fallback. If a pole has no original heading, an
+  **aligned-neighbour geometric fallback** may fill it: at least two same-operator,
+  compatible-name poles within 40 m (or the caller's tighter link radius) must have original
+  headings agreeing pairwise within 35 degrees. Every pair of positions in the supporting
+  layout, including the unknown pole, must align with the consensus heading's axis within
+  35 degrees; either order along that axis is valid. Each positional baseline must be at least
+  1 m, so coincident coordinates cannot manufacture independent geometric support. Only
+  route-compatible anchors qualify; opposing/conflicting published route evidence is never
+  overridden. If multiple qualifying layouts disagree, retain uncertainty rather than take a
+  majority vote. Inference is one-pass from original evidence, not recursively from other
+  inferred headings; it never changes a known heading, infers a shared physical pole, or
+  crosses operators. The derived heading and supporting identities are retained separately
+  on immutable runtime copies, not written over published metadata. Otherwise opposite and
+  uncertain roadside directions remain separate. Each selected group must be connected through qualifying links of at most
   40 m: A–B and B–C may connect A and C even when their separation exceeds 40 m. There is no
   separate maximum overall span. **Only distance is transitive**: every pair, including distant
   endpoints, must still satisfy the operator/confirmed-physical-pole, compatible-name and
@@ -493,7 +505,7 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   retains its disambiguating stop code/native ID, and each line retains its published
   destination. The long merged-pole description/list beneath the heading is hidden.
   Different roadside directions remain separate even at a confirmed shared physical pole.
-* **direction evidence is built, not guessed at runtime.** `scripts/build-pole-evidence.mts`
+* **original direction evidence is built from published sequences.** `scripts/build-pole-evidence.mts`
   reads the published KMB/Citybus stop orders in `fare-stops.json`, all Citybus variant stop
   orders, and NLB journey stop orders. It skips too-close neighbors and sharp bends, and
   retains a bearing only when observations agree. It also records operator-qualified route
@@ -502,7 +514,8 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   circular/repeated-stop ambiguity. Unrelated operators' identical route numbers do not become
   shared-route evidence. Different short-working termini in the same bound, or opposite bounds
   sharing the same destination, are inconclusive rather than proof of opposition. Minibus stops
-  without sequence/route-direction evidence or explicit direction words stay uncertain. Refresh paths rebuild this optional metadata, and its content
+  without sequence/route-direction evidence, explicit direction words or a qualifying aligned
+  neighbour layout stay uncertain. Refresh paths rebuild the optional original metadata, and its content
   hash invalidates the browser's cached directory.
 
 ## 5.8 A place screen stays one list
