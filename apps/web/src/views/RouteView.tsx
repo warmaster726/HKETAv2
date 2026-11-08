@@ -218,10 +218,17 @@ export function RouteView({
    * places and whose sixteenth stop is its first). Until the list arrives the catalogue decides,
    * so the switch never appears for a loop and then disappears.
    */
+  const circularStops = rows.length
+    ? rows.map(row => ({ id: `${row.stop.operator}:${row.stop.stopId}`, name: row.stop.name }))
+    : (entry.stops ?? []).map(id => ({
+        id: `${entry.operator}:${id}`,
+        name: index.byKey.get(`${entry.operator}:${id}`)?.name,
+      }));
   const circular = isCircularRoute({
     origin: entry.origin,
     destination: entry.destination,
-    stops: rows.map((row) => `${row.stop.operator}:${row.stop.stopId}`),
+    stops: circularStops.map(stop => stop.id),
+    stopNames: circularStops.map(stop => stop.name),
   });
 
   // What boarding costs, stop by stop. One table per (operator, number, direction); the

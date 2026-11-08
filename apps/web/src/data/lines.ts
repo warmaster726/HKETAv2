@@ -100,26 +100,17 @@ async function fetchStopLines(
        * the pole's journeys come from the stop index and each row is matched to one by its
        * destination (see `parseNlbStopEta`).
        */
-      const allJourneys = nlbJourneysAt(index, stop.stopId);
-      /*
-       * A bus that finishes here is not a line you can board.
-       *
-       * The pole at a terminus answers for the arrivals as well as the departures, so NLB's
-       * feed lists "7S — Mui Wo Ferry Pier" at Mui Wo Ferry Pier: a bus coming in to end its
-       * run. Its boarding fare cannot settle the question, because 7S has no published weekday
-       * price at all, so the answer comes from the journey's own stop list — the last stop is
-       * this one and the first is not. Circulars survive it: 39M's first and last stop are both
-       * Mun Tung Estate, and its row there is a departure.
-       */
-      const journeys = new Map([...allJourneys].filter(([, journey]) => !journey.endsHere));
-      const atStop = [...journeys.keys()];
-      if (atStop.length === 0) return [];
+      // Resolve against all journeys first, including final arrival-only calls. Otherwise an
+      // incoming bus can be incorrectly assigned to the only remaining (opposing) departure.
+      const journeys = nlbJourneysAt(index, stop.stopId);
+      const boarding = [...journeys.entries()].filter(([, journey]) => !journey.endsHere);
+      if (boarding.length === 0) return [];
       const payload = await getJson(nlbUrls.stopEta(stop.stopId), signal);
-      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, atStop);
+      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()]);
 
       // A journey calling here with nothing predicted still gets a row: the pole must not look
       // like it is missing lines just because no bus is close.
-      const listed: ListedLine<StopRef, LocalizedNames>[] = [...journeys.entries()].map(
+      const listed: ListedLine<StopRef, LocalizedNames>[] = boarding.map(
         ([routeId, journey]) => ({
           service: {
             kind: "nlb" as const,

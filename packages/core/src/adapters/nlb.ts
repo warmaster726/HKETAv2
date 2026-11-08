@@ -1,3 +1,4 @@
+import { placeKey } from "@hkbus/domain";
 import { nlbRouteStops, nlbStopEta } from "../schemas.js";
 import { names } from "../normalize.js";
 import type { Arrival, LocalizedNames, ServiceRef } from "../types.js";
@@ -25,6 +26,8 @@ const NLB_BATCH = "https://rt.data.gov.hk/v1/transport/batch";
 export interface NlbJourney {
   code: string;
   variant?: number;
+  /** Final call only, with no earlier boarding visit at this same native stop. */
+  endsHere?: boolean;
   direction: "O" | "I";
   orig: LocalizedNames;
   dest: LocalizedNames;
@@ -39,29 +42,28 @@ export interface NlbJourney {
  * Tung Chung, Tung Chung → Tai O, Tai O from Sha Tsui → Tung Chung). The row only says which
  * number it is and where it is going.
  *
- * So the destination is the whole answer, and the catalogue is what turns it into a direction:
- * a row's `dest` is matched against the endpoint names the build recorded for that number's
- * journeys. Without that match the row still belongs on the screen — the number and the
- * destination are true — so it is filed under the number's first journey rather than dropped.
+ * The destination resolves the bound against every journey at this pole, including final
+ * arrival-only calls. Only then may a boarding board exclude those calls; otherwise a
+ * terminating bus can be accidentally assigned to an opposing departure. Circular annotations
+ * are not place names. An unmatched destination is retained only under an unambiguous bound,
+ * without rewriting it as a catalogue terminus.
  *
- * Two details of the feed that must not leak to the screen: `eta` is an **empty string** rather
- * than null when there is no prediction, and `rmk` is not a remark at all but the same
- * paragraph of boilerplate on every row ("Actual arrival time can be affected by traffic
- * conditions…"). The boilerplate is dropped; `noGPS` is what distinguishes a timetable time
- * from a prediction, and `departed: 1` is a bus that has already gone.
+ * `departed` means left the FIRST stop, not this stop. Keep downstream arrivals. A live time
+ * requires an already-started trip with GPS; future trips and no-GPS times are scheduled.
+ * Empty times and the repeated boilerplate remark never become predictions/announcements.
  */
 export function parseNlbStopEta(
   payload: unknown,
   stopId: string,
   journeys: ReadonlyMap<number, NlbJourney>,
   atStop: readonly number[],
+  options: { includeArrivalOnly?: boolean } = {},
 ): Arrival[] {
   const parsed = nlbStopEta.parse(payload);
   const arrivals: Arrival[] = [];
 
   for (const row of parsed.data) {
-    // The bus has left the stop; its time is history, not a departure.
-    if (row.departed === 1) continue;
+    if (row.stop && row.stop !== stopId) continue;
 
     const candidates = atStop
       .map((routeId) => ({ routeId, journey: journeys.get(routeId) }))
@@ -71,9 +73,15 @@ export function parseNlbStopEta(
 
     // Destination resolves the bound. At a shared kerb, a batch row cannot distinguish two
     // same-terminus journeys: prefer the baseline and never label that bus an alternate.
-    const matched = candidates.filter(c => [c.journey.dest.en, c.journey.dest.tc, c.journey.dest.sc]
-      .some(name => name?.trim().toLowerCase() === (row.dest ?? "").trim().toLowerCase()));
-    const pool = matched.length ? matched : candidates;
+    const destinationKey = placeKey(row.dest);
+    const matched = destinationKey ? candidates.filter(c =>
+      [c.journey.dest.en, c.journey.dest.tc, c.journey.dest.sc]
+        .some(name => Boolean(placeKey(name)) && placeKey(name) === destinationKey)) : [];
+    const resolved = matched.length ? matched : candidates;
+    // A batch row gives no bound. Never guess between opposing journeys, even when one
+    // of them ends here: filtering it first would make the wrong bound look unambiguous.
+    if (new Set(resolved.map(c => c.journey.direction)).size !== 1) continue;
+    const pool = resolved.filter(c => options.includeArrivalOnly || !c.journey.endsHere);
     const picked = pool.find(c => !c.journey.variant) ?? pool[0];
     if (!picked) continue;
 
@@ -85,19 +93,22 @@ export function parseNlbStopEta(
       routeId: picked.routeId,
     };
 
-    const time = row.eta && row.eta.trim() ? row.eta : null;
+    const rawTime = row.eta?.trim();
+    const time = rawTime && Number.isFinite(Date.parse(rawTime)) ? rawTime : null;
     arrivals.push({
       service,
       stop: { operator: "NLB", stopId },
       etaSeq: row.eta_seq ?? 1,
       etaIso: time,
-      destination: picked.journey.dest,
+      destination: matched.length || !row.dest?.trim()
+        ? picked.journey.dest
+        : names(row.dest, null, null),
       // A variant name is the operator's evidence about this bus, unlike timetable footnotes
       // which describe possible workings rather than identifying a particular arrival.
       routeDescription: row.routeVariantName?.trim() ? names(row.routeVariantName, null, null) : null,
       // Never the feed's own paragraph: it is the same caveat on every row.
       remark: null,
-      state: time ? (row.noGPS === 1 ? "scheduled" : "live") : "no-signal",
+      state: time ? (row.departed === 1 && row.noGPS === 0 ? "live" : "scheduled") : "no-signal",
       seq: row.seq ?? null,
       dataTimestamp: row.data_timestamp ?? parsed.generated_timestamp ?? null,
     });
