@@ -1,4 +1,28 @@
-# The mobile site publishes the variants we have been reconstructing
+# Citybus mobile API — current role and discovery notes
+
+## Current project role
+
+The committed mobile census contains **381 numbers and 946 journeys**. It supplies published
+stop order, bilingual journey descriptions and fares to the build; the searchable catalogue
+currently contains **925 Citybus direction/variant rows**, including 232 variant rows.
+These are different counts for different layers, not missing buses. Baseline: `2105c28`.
+
+Refresh with `npm run variants:ctb -- --all`, `npm run variants:names -- --all` and
+`npm run variants:build`, then rebuild the catalogue with `npm run data:routes`. The routine
+`data:refresh` chain builds from the existing mobile census cache; it does not fetch that
+census itself. See [data-sources.md](data-sources.md) for the complete sequence and cautions.
+
+The browser does **not** perform this PHP journey crawl when a rider opens a line. It uses
+the built catalogue and the normal runtime stop/ETA adapters. The production region gate
+still sees asset/index requests; prebuilding avoids extra mobile-site requests, not every
+Worker invocation.
+
+## Historical API discovery and sizing notes
+
+The endpoint/session investigation below is retained for maintainers. Its sample prices,
+126/148-variant plans, byte budgets and statements about the then-current pipeline are
+historical measurements/proposals, not the current shipped inventory or a new performance
+benchmark. Current behaviour is specified in [logic-spec.md](logic-spec.md).
 
 `mobile.citybus.com.hk` is a server-rendered PHP app (`/nwp3/`) that loads its screens as HTML
 fragments over XHR. Three of those fragments are, between them, a complete answer to the
@@ -108,8 +132,8 @@ labelled — which is exactly the ambiguity `attributeDirection()` has been pape
 A variant can be paid for in two currencies, and the exchange rate is worth writing down:
 
 - **materialised** — bytes in `data/routes.index.json`. Paid once per build, downloaded in the
-  background, cached per device by content hash. The Worker never sees the request, because the
-  row is already in the file.
+  background, cached per device by content hash. No per-variant mobile-site request is needed;
+  the index download still passes through the currently configured Worker region gate.
 - **resolved** — zero bytes up front, then one Worker invocation plus three upstream requests
   per open (route search, variant list, stop list), on a free plan that allows 100,000 requests
   a day, 50 subrequests per invocation and 10 ms of CPU. And it puts an undocumented PHP host
