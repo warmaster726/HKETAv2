@@ -1,3 +1,4 @@
+import { upcomingOnly } from "./normalize.js";
 import { JOINT_BOUNDS, JOINT_ROUTES } from "./data/jointRoutes.js";
 import type { LocalizedNames, Operator, ServiceRef } from "./types.js";
 
@@ -266,4 +267,18 @@ export function cycleOperator<T extends {
 /** Operators in the order their first arrival appears, for labelling a joint row. */
 export function orderedOperators(operators: readonly Operator[]): Operator[] {
   return [...new Set(operators)];
+}
+
+/** Both companies' own next buses; missing predictions never borrow the partner's answer. */
+export function nextOperatorDepartures<T extends {
+  service: { operator: Operator };
+  remark?: LocalizedNames | null;
+  etaIso: string | null;
+}>(arrivals: readonly T[], operators: readonly Operator[], now: number): Array<{ operator: Operator; arrival: T | null }> {
+  const future = upcomingOnly(arrivals, now).sort((a, b) =>
+    (a.etaIso ? Date.parse(a.etaIso) : Infinity) - (b.etaIso ? Date.parse(b.etaIso) : Infinity));
+  return [...new Set(operators)].map(operator => ({
+    operator,
+    arrival: future.find(arrival => runnerOf(arrival) === operator) ?? null,
+  }));
 }

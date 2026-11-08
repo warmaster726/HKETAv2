@@ -2,6 +2,7 @@ import { Fragment, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
+  fareTableForDate,
   boardingFareStatus,
   callAtStop,
   entryKey,
@@ -226,7 +227,8 @@ export function RouteView({
   // What boarding costs, stop by stop. One table per (operator, number, direction); the
   // stops not listed in it cost the full fare, which is why most rows repeat one number.
   const fareBook = stopFareBook();
-  const fareTable = fareBook[fareTableKey(entry.operator, entry.code, entry.direction)];
+  const rawFareTable = fareBook[fareTableKey(entry.operator, entry.code, entry.direction, entry.routeId)];
+  const fareTable = fareTableForDate(rawFareTable);
   /*
    * A green minibus has no fare table in the franchised sense: the department prices it with
    * one number per route — and, for some routes, a section table whose sections are places.
@@ -256,9 +258,9 @@ export function RouteView({
   const fullFare =
     entry.operator === "GMB"
       ? (gmbFullFare(gmb.full, entry.routeId, entry.routeSeq) ?? entry.fare ?? null)
-      : (entry.fare ?? null);
+      : (entry.operator === "NLB" ? fareTable?.full || null : entry.fare ?? null);
   const fareAt = (stopId: string) =>
-    gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId);
+    gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
   /*
    * A blank fare column means one of two things, and the route screen is the one place both
    * appear side by side: "nobody boards here" (KMB's tunnel interchanges and every line's
@@ -268,7 +270,7 @@ export function RouteView({
   const fareStatusAt = (stopId: string) =>
     gmbFlat !== null
       ? "priced"
-      : boardingFareStatus(fareBook, entry.operator, entry.code, entry.direction, stopId);
+      : boardingFareStatus(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
 
   /*
    * Following one bus down the route.
