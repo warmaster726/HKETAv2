@@ -11,18 +11,27 @@ function compareProfiles(a: readonly number[], b: readonly number[]): number {
 }
 
 /** Exact largest-clusters-first partition of one connected compatibility component.
- * Each output group is a clique: compatibility with one pole never licenses another pair.
+ * All pairs must satisfy non-distance compatibility; each selected group must also be
+ * connected by its own distance links. Bridges assigned to another group do not count.
  * Maximize descending group sizes lexicographically (largest, then next largest, and so on).
  * With equal size profiles, minimize the sum of within-group walking distances.
  * Components are spatially local and small in the published directory. Memoizing
  * remaining subsets avoids revisiting partitions; complete components finish immediately.
  */
-export function optimalPoleGroups(stops: readonly StopInfo[], compatible: readonly ReadonlySet<number>[], maxPoles: number, distance: (a: StopInfo, b: StopInfo) => number): StopInfo[][] {
+export function optimalPoleGroups(stops: readonly StopInfo[], compatible: readonly ReadonlySet<number>[], maxPoles: number, distance: (a: StopInfo, b: StopInfo) => number, links: readonly ReadonlySet<number>[] = compatible): StopInfo[][] {
   const n = stops.length;
   if (!n) return [];
   const capacity = Math.max(1, Math.floor(maxPoles));
   const bits = stops.map((_,i) => 1n << BigInt(i));
   const distances = stops.map(a => stops.map(b => distance(a,b)));
+  const connected = (group: readonly number[]): boolean => {
+    if (group.length<=1) return true;
+    const allowed=new Set(group), seen=new Set([group[0]!]), queue=[group[0]!];
+    for (let i=0;i<queue.length;i++) for (const next of links[queue[i]!]!) {
+      if (allowed.has(next) && !seen.has(next)) { seen.add(next); queue.push(next); }
+    }
+    return seen.size===group.length;
+  };
   const memo = new Map<bigint, Partition>();
   memo.set(0n,{groups:[],sizes:[],cost:0});
   const members = (mask: bigint): number[] => bits.flatMap((bit,i) => (mask & bit) !== 0n ? [i] : []);
@@ -35,7 +44,7 @@ export function optimalPoleGroups(stops: readonly StopInfo[], compatible: readon
     const cached = memo.get(mask);
     if (cached) return cached;
     const remaining = members(mask);
-    if (remaining.length <= capacity && remaining.every((a,i) => remaining.slice(i+1).every(b => compatible[a]!.has(b)))) {
+    if (remaining.length <= capacity && connected(remaining) && remaining.every((a,i) => remaining.slice(i+1).every(b => compatible[a]!.has(b)))) {
       const result = {groups:[remaining],sizes:[remaining.length],cost:costOf(remaining)};
       memo.set(mask,result);
       return result;
@@ -43,7 +52,9 @@ export function optimalPoleGroups(stops: readonly StopInfo[], compatible: readon
     const first = remaining[0]!;
     const candidates: Array<{group:number[];mask:bigint;cost:number}> = [];
     const enumerate = (group: number[], available: number[], chosen: bigint, cost: number): void => {
-      candidates.push({group,mask:chosen,cost});
+      // An unconnected partial set may gain a bridge later: continue enumeration even if
+      // it cannot yet be selected as a group.
+      if (connected(group)) candidates.push({group,mask:chosen,cost});
       if (group.length >= capacity) return;
       for (let i=0;i<available.length;i++) {
         const next = available[i]!;
