@@ -415,6 +415,39 @@ The line view does not display a "Running now: …" sentence or poll route-wide 
 status solely for that sentence. Published variant switches, pattern descriptions and
 per-departure information remain unchanged.
 
+### 5.5b Following a selected departure
+
+Following uses the tapped arrival's native journey: KMB/LWB direction and service type,
+NLB direction and `routeId`, or minibus `routeId` and `routeSeq`. A missing catalogue row keeps
+those identifiers in the fallback; it must not select another journey with the same number.
+Citybus's existing published stop-specific pattern selection is unchanged. Stop-list cache keys
+include `routeId`, sequence, service type, variant and any baked stop list. Timeline cache keys
+also identify the complete rendered call list, never just the printed route number.
+
+Predictions are keyed by operator, native stop ID **and call sequence**. Repeated visits are
+separate calls, queried once per pole where appropriate. KMB's route-level sequence is retained;
+other feeds must identify the visit before a pole's prediction is assigned to repeated calls.
+If they cannot (including NLB's sequence-less batch feed), leave those calls unpredicted instead
+of copying one pole's times to both laps. A repeated tapped stop requires an exact published
+sequence; a sole native-stop match still wins over differing ETA/list sequence numbers.
+
+The selected time is a reference, not an immutable live ETA. The current anchor prediction
+window must still contain that unexpired time; a changed, missing, failed or stale anchor
+clears the trace rather than selecting the nearest bus. The heading retains the original
+selection and the screen explains when it can no longer be identified. Timeline answers older
+than one minute or in a failed-query state are not presented as current predictions.
+
+At each observed call, compare the **whole prediction windows**, in bus order, within the
+existing 90-minute horizon. A counterpart must be mandatory and unique across all maximal
+nondecreasing one-to-one associations, **including partial overlaps at window boundaries**.
+Maximizing overlap alone is unsafe: two equally sized windows may contain different leading
+and trailing buses. Mere chronological plausibility, equal ordinal, nearest time and minimum
+travel time are not identity proof. If a maximal association can skip the selected bus or give
+it another counterpart, stop that direction of the trace. Empty prediction windows remain gaps, without fabricated times. Time
+expiry uses the same grace as the stop view. These are conservative matches of published
+predictions, not GPS or a guarantee of physical vehicle identity. No average-speed estimates,
+per-route exceptions, invented ETAs, fare changes or expansion of stop-feed scope are introduced.
+
 ### 5.6 The violet appears wherever a row about that line appears
 
 * the **stop view** — under the next bus's countdown, and on every later departure's row;
