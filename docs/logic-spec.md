@@ -41,15 +41,18 @@ A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 
 `CIRCULAR` services. (`circular.isCircularRoute`)
 
 1. **Decided from the published shape, not from a list.** A route is circular when its two ends
-   name the same place, when the operator's own remark for the pattern says 循環 / Circular, or
-   when the published stop list comes back to the stop it started at — Citybus 12A is titled
+   name the same place, when the operator's own endpoint annotation or pattern remark says
+   循環 / 循环 / Circular (Route), or when the published stop list comes back to its first
+   stop ID or full stop name (departure and drop-off poles may have distinct IDs). Citybus 12A is titled
    "Admiralty (Tamar Street) → MacDonnell Road" and is still a loop, because its sixteenth stop
    is its first. A hand-maintained list of loops is the thing that goes stale.
 2. **Same place means the same whole name**, compared with case, spacing, width and a trailing
-   "(Circular)" folded away — never by substring. Two different "Central" piers are two places.
+   circular annotation in English or Chinese folded away — never by substring. A place called
+   "Loop Road" or "Circular Road" is not a circular-service annotation. Two different "Central"
+   piers are two places.
 3. **No direction switch on a loop.** There is nothing to switch to, so no dead button: the
-   line view prints 循環線 / Circular where the switch would be, which is the answer the rider
-   reached for. A one-way route is not a loop — no return trip is published, which is a
+   line view prints 循環線 / Circular where the switch would be; route-search subtitles use
+   the same label instead of an artificial Outbound. A one-way route is not a loop — no return trip is published, which is a
    different fact about a different shape.
 4. **"Inbound" is not the return trip** on a loop, because there is no return trip. The terminus
    printed on a row is where the rider boards.
@@ -583,11 +586,28 @@ directions of one number.
   the orientation and every other journey is outbound if it ends where that one ends, inbound if
   it ends where that one starts — so a short-working ("Tong Fuk (from Shui Hau) → Mui Wo Ferry
   Pier") lands on the bound a rider would say it is. Each stop carries the journey ids that call
-  there, and a row is placed by matching its destination against those journeys.
+  there, and a row is placed by matching its destination against those journeys. Match whole
+  multilingual names after width, case, spacing, punctuation and circular-annotation folding.
+  Resolve against **all** journeys at the pole before excluding arrival-only calls, so a
+  terminating bus cannot be relabelled as a departure in the opposite direction. A destination
+  that matches no journey may use the number only when its bound is unambiguous; retain the
+  feed's destination rather than replace it with an invented terminus. Ambiguous rows do not
+  supply an ETA to either bound; the published boarding lines remain listed.
 * **the feed's traps are dropped at the adapter.** `eta` is an empty string when nothing is
   predicted, `rmk` is the same paragraph of boilerplate on every row ("Actual arrival time can be
-  affected by traffic conditions…"), and `departed: 1` is a bus that has already gone. `noGPS`
-  is what separates a timetable time from a prediction.
+  affected by traffic conditions…"). **`departed: 1` means left the route's first stop**, not
+  passed this stop: keep its downstream ETA. A timestamp is live only when `departed === 1`
+  and `noGPS === 0`; not-yet-started trips, no-GPS trips and unknown flag combinations are
+  scheduled. Empty or invalid timestamps are no prediction. Old timestamps expire through the
+  common clock-based grace rule, not through `departed`. See the
+  [NLB API documentation](https://www.nlb.com.hk/datagovhk/BusServiceOpenAPIDocumentation2.0.pdf)
+  for `departed`; the [reference adapter](https://github.com/hkbus/hk-bus-eta/blob/master/src/nlb.ts)
+  corroborates the timetable/live flag combination (the official dictionary's `noGPS` wording
+  is inverted relative to that usage).
+* **route tracking uses NLB, never the minibus API.** Each stop's NLB batch response is
+  resolved to the selected journey before constructing the trace. Tracking may include a final
+  arrival-only call; boarding boards may not. Shared-stop rows do not prove a special journey
+  merely because its destination equals the ordinary journey's.
 * **one request per pole.** The batch service in front of NLB answers every route at a stop in
   the Citybus envelope, so NLB costs what KMB costs and nothing needs the Worker's fan-out.
 * **fares are per journey, not merged by bound.** The fare key includes `routeId`. Both the

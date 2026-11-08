@@ -11,7 +11,7 @@ import {
   type RouteEntry,
   type ServiceRef,
 } from "@hkbus/core";
-import { remarkKindOf } from "@hkbus/domain";
+import { isCircularRoute, remarkKindOf } from "@hkbus/domain";
 import type { LineMark } from "./lineLabels.js";
 import {
   pickName,
@@ -393,14 +393,16 @@ export function routeLabel(service: { kind: string; route?: string; routeCode?: 
  * KMB and Citybus state a bound and their poles are labelled with it, so the word goes in
  * the subtitle. A minibus is driven by its termini, never by "outbound", and its two
  * directions are already distinguishable by the terminus pair on each row — so the label is
- * left off there. (The route screen still offers the Outbound/Inbound switch, because a
+ * left off there. Published loops use Circular, never an artificial Outbound.
+ * (The route screen still offers the Outbound/Inbound switch, because a
  * switch is a control rather than a claim, and `routeSeq` gives minibuses a real direction.)
  */
 export function directionLabel(
-  entry: { operator: string; direction: string },
+  entry: { operator: string; direction: string } & Partial<Pick<RouteEntry, "origin" | "destination" | "stops">>,
   lang: Lang = "en",
 ): string {
   if (entry.operator === "GMB") return "";
+  if (isCircularRoute(entry)) return translate(lang, "route.circular");
   return translate(lang, entry.direction === "O" ? "route.outbound" : "route.inbound");
 }
 
