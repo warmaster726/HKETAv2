@@ -47,3 +47,11 @@ test("a blocked visitor is told where they were seen", () => {
   assert.equal(typeof countryName("ZZ"), "string");
   assert.ok(countryName("ZZ").length > 0);
 });
+
+
+test("country names and unknown locations have Traditional Chinese counterparts", () => {
+  assert.equal(countryName("US", "tc"), "美國");
+  assert.match(countryName("HK", "tc"), /香港/);
+  assert.equal(countryName("XX", "tc"), "未知地區");
+  assert.equal(typeof countryName("invalid", "tc"), "string");
+});

@@ -290,14 +290,14 @@ async function buildId(request: Request, env: Env): Promise<string> {
  * not for them. The two halves are the same three sentences — the English is not a summary of
  * the Chinese, and neither is a translation of the other's layout.
  *
- * The place name stays as the code's own English name: it is the name Cloudflare's header
- * carries for the country it saw, and inventing a Chinese name for a country we were only told
- * a two-letter code for would be a guess printed as a fact.
+ * Country codes are rendered with the platform's localized Intl.DisplayNames vocabulary.
+ * The Chinese block receives the Traditional Chinese name, not a copy of the English name.
  */
 function blockedPage(country: string, build: string): string {
   const where = country === "XX" ? "an unknown location" : countryName(country);
-  const whereTc = country === "XX" ? "未知地區" : countryName(country);
+  const whereTc = countryName(country, "tc");
   const stamp = build ? ` Build ${escapeHtml(build)}.` : "";
+  const stampTc = build ? ` 版本 ${escapeHtml(build)}。` : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -361,7 +361,7 @@ function blockedPage(country: string, build: string): string {
 
   <footer>The location comes from your connection's IP address, not from your phone's GPS.
     Nothing about you was stored.${stamp}
-    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。</span></footer>
+    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。${stampTc}</span></footer>
 </main></body></html>`;
 }
 
