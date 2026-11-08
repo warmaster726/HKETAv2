@@ -69,13 +69,17 @@ test('search and direct navigation select the requested scoped cluster, not the 
 test('joint partner scope works in both directions, without a guessed heading or unrelated route', () => {
   const a=stop('a'),b=stop('b',10,0,'CTB'),c=stop('c',5,0,'CTB'),d=stop('d',8,180,'CTB');
   a.pole!.joint=b.pole!.joint=['101:O'];
+  a.pole!.jointPartners={'101:O':['CTB:b']};b.pole!.jointPartners={'101:O':['KMB:a']};
+  d.pole!.jointPartners={'101:O':['KMB:a']};
   c.pole!.joint=['101:I'];d.pole!.joint=['101:O'];
   // The known opposite roadside is excluded when both headings are available.
   const plan=stopPoleQueries(clusterForStop([a,b,c],a)!,[a,b,c]);
   assert.deepEqual(plan.map(q=>[q.pole.stopId,q.own,q.jointKeys]),[['a',true,[]],['b',false,['101:O']]]);
   assert.ok(stopPoleQueries(clusterForStop([a,b],b)!,[a,b]).some(q=>q.pole.stopId==='a'&&!q.own));
   a.pole!.heading=0;
+  a.pole!.jointPartners={'101:O':['CTB:d']};
   assert.ok(!stopPoleQueries(clusterForStop([a,d],a)!,[a,d]).some(q=>!q.own));
+  a.pole!.jointPartners={'101:O':['CTB:b']};
   b.lat=stop('x',41).lat;
   assert.equal(stopPoleQueries(clusterForStop([a,b],a)!,[a,b]).length,1);
 });
@@ -129,6 +133,7 @@ test('a confirmed physical-pole association does not require agreeing compass he
 test('compatible-name matching accepts operator street suffixes and interchange abbreviations, not arbitrary nearby names',()=>{
   const a=stop('a'),b=stop('b',1,0,'CTB');
   a.pole!.joint=b.pole!.joint=['101:O'];
+  a.pole!.jointPartners={'101:O':['CTB:b']};b.pole!.jointPartners={'101:O':['KMB:a']};
   a.name.en='CROSS HARBOUR TUNNEL BBI (HH506)';a.name.tc='';
   b.name.en='Cross Harbour Tunnel Bus-Bus Interchange';b.name.tc='';
   assert.equal(stopPoleQueries(clusterForStop([a,b],a)!,[a,b]).length,2);
@@ -152,6 +157,8 @@ test('joint partners must be directly within 40m of an own chain member, not cha
   const partners=[stop('p',90,0,'CTB'),stop('q',120,0,'CTB')];
   const directory=[...own,...partners];
   for(const pole of directory)pole.pole!.joint=['101:O'];
+  own[2]!.pole!.jointPartners={'101:O':['CTB:p']};partners[0]!.pole!.jointPartners={'101:O':['KMB:c']};
+  partners[1]!.pole!.jointPartners={'101:O':['CTB:p']};
   const cluster=clusterForStop(directory,own[0]!)!;
   assert.equal(cluster.poles.length,3);
   const plan=stopPoleQueries(cluster,directory);

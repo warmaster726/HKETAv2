@@ -113,6 +113,7 @@ test('joint-route partner feeds retain their separate direct 40m radius',()=>{
   assert.equal(JOINT_PARTNER_WITHIN_M,40);
   const a=pole('a',0),b=pole('b',39.9),c=pole('c',40.1);b.operator=c.operator='CTB';
   a.pole!.joint=b.pole!.joint=c.pole!.joint=['101:O'];
+  a.pole!.jointPartners={'101:O':['CTB:b']};b.pole!.jointPartners={'101:O':['KMB:a']};
   const directory=[a,b,c],cluster=clusterForStop(directory,a)!;
   assert.deepEqual(stopPoleQueries(cluster,directory).filter(q=>!q.own).map(q=>q.pole.stopId),['b']);
 });
