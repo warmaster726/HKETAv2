@@ -132,7 +132,12 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
   };
   const departures = line.arrivals.map((arrival) => {
     const marks = [...naming];
-    const service = serviceMark(arrival.service, arrival.routeDescription ?? line.description, lang);
+    // NLB's variant name belongs to one bus. A row assembled from that bus must not lend
+    // its name to the ordinary departures beside it.
+    const description = arrival.service.kind === "nlb"
+      ? arrival.routeDescription ?? null
+      : arrival.routeDescription ?? line.description;
+    const service = serviceMark(arrival.service, description, lang);
     if (service) marks.push(service);
     /*
      * This bus's own pattern, where its sequence places it on exactly one. It joins `naming`
@@ -300,6 +305,10 @@ function serviceMark(
   // A minibus says nothing in its service reference; the name of the run is the whole of it,
   // and it is the same name on the line page as on the feed, so both go through one test.
   if (service.kind === "gmb") return gmbMark(description, lang);
+  if (service.kind === "nlb" && description) {
+    const text = pickName(description, lang);
+    if (text) return {reason: "pattern", text: displayName(text), special: true};
+  }
 
   return null;
 }

@@ -75,6 +75,13 @@ export function variantKind(
   const ofNumber = (row: RouteEntry): boolean =>
     row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction;
 
+  if (entry.special && entry.operator === "NLB") {
+    const specials = siblings.filter(row => ofNumber(row) && row.special);
+    const ordered = [...specials].sort((a,b) => (a.routeId ?? 0)-(b.routeId ?? 0));
+    const index = ordered.findIndex(row => entryKey(row) === entryKey(entry));
+    return {kind:"special", n: index < 0 ? 1 : index+1};
+  }
+
   if (entry.variant !== undefined) {
     const alternates = siblings.filter((row) => ofNumber(row) && row.variant !== undefined);
     const n = ordinalAmong(entry, alternates, (row) => row.variant ?? 0);

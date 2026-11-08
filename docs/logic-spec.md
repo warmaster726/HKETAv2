@@ -540,9 +540,11 @@ directions of one number.
   route that calls at the same stop earlier retains that boarding call. Intermediate zeroes
   remain unpriced, not proof of no boarding. Thus inbound 7S is not offered for boarding at
   Mui Wo, while outbound 7S to Lai Chi Yuen Cemetery remains listed.
-* **every journey stays selectable.** Within one number/bound the longest published stop list
-  is the baseline; the other journey IDs are counted alternates with their own stop lists and
-  the operator's endpoint wording. NLB's explicit `specialRoute` flag is also retained. At a
+* **every journey stays selectable.** Within one number/bound the operator's explicit
+  “Special departures” designation distinguishes short-workings/extensions from the ordinary
+  journey, not stop-list length. They receive counted “Special trip 1”, “Special trip 2” pills,
+  their own stop lists/fares and the operator's endpoint wording. Other distinct journeys remain
+  counted alternates. NLB's explicit `specialRoute` flag is also retained. At a
   shared stop the batch feed cannot distinguish same-destination patterns, so it must not claim
   an alternate; only a uniquely identifying stop supplies that evidence. `routeVariants` groups
   NLB by number/bound, not by routeId (the minibus routeId grouping still applies to minibuses).
@@ -597,3 +599,17 @@ ask "what does boarding cost here" cannot get different answers.
   company changes, the main colour changes too; the joint-company strip remains. Two companies
   predicting the same time are two departures, not one duplicate. Same-company service-type
   copies can still collapse.
+
+### NLB timetable-only pattern provision
+
+`data/nlb-patterns.json` records the operator's own service notes and timetable footnotes from
+all linked journey pages. These use the same route-page service-pattern block as other operators,
+with Chinese paired by printed footnote marker or parallel language block structure. Footnotes
+(e.g. via Mui Wo Old Town, via Sha Tsui, not via Chek Lap Kok New Village) are **not** invented
+journey IDs, stop sequences, live-running claims or fares. The operator's `partialService` flags
+mark stops “Some departures only” in the route list. A per-bus `routeVariantName` is retained and
+can label that departure; a timetable note alone never labels every bus at a shared stop.
+
+Refresh with `npm run patterns:nlb`, then `npm run data:nlb`. Full and route-only builds use the
+same pattern decorator, so these notes and the corrected ordinary/special classification survive
+all refresh paths. NLB fare keys continue to contain the original journey ID.

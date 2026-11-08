@@ -743,6 +743,9 @@ export function RouteView({
                   <p className="truncate text-[14px] font-semibold leading-tight">
                     {stopLabel(row.stop.name, { lang })}
                   </p>
+                  {entry.optionalStops?.includes(row.stop.stopId) && (
+                    <p className="mt-0.5 text-[11px] font-medium text-special">{t("route.someDeparturesOnly")}</p>
+                  )}
                   <p className="num mt-0.5 text-[11px] text-faint">
                     {row === anchorRow
                       ? t("route.youTapped")
