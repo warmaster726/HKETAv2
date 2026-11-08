@@ -1,4 +1,4 @@
-import {patternAtStop, type Arrival, type LocalizedNames, type RouteEntry} from '@hkbus/core';
+import {patternAtStop, serviceKey, type Arrival, type LocalizedNames, type RouteEntry} from '@hkbus/core';
 
 /** Resolve the tapped departure's native journey, never the merged line's representative. */
 export function entryForDeparture(
@@ -29,4 +29,11 @@ export function entryForDeparture(
     ...(service.kind === 'nlb' ? {routeId:service.routeId} : {}),
     ...(service.kind === 'gmb' ? {routeId:service.routeId,routeSeq:service.routeSeq} : {}),
   };
+}
+
+/** Initial temporal context must not mix a joint partner, another variant or another pole. */
+export function departurePredictionWindow(selected: Arrival, arrivals: readonly Arrival[]): number[] {
+  return [...new Set(arrivals.filter(a => serviceKey(a.service) === serviceKey(selected.service) &&
+    a.stop.operator === selected.stop.operator && a.stop.stopId === selected.stop.stopId && a.etaIso)
+    .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite))].sort((a,b)=>a-b);
 }
