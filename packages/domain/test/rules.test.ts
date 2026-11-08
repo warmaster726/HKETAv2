@@ -400,3 +400,47 @@ test("two joint operators predicting the same minute are two buses, not duplicat
     {etaIso:time,service:{kind:'ctb',operator:'CTB',route:'104'} as const}];
   assert.equal(onePerTime(buses).length,2);
 });
+
+
+test("circular endpoint annotations are multilingual, not place-name substrings", () => {
+  for (const label of ["Airport (Circular)", "Airport (Circular Route)", "Airport（CIRCULAR ROUTE）", "Airport [Loop]", "機場 (循環線)", "机场（循环线）"]) {
+    for (const side of ["origin", "destination"]) {
+      assert.equal(isCircularRoute({origin: {en: "First"}, destination: {en: "Last"},
+        [side]: {en: label}, stops: ["boarding", "middle", "dropoff"]}), true, label);
+    }
+  }
+  assert.equal(isCircularRoute({origin: {en: "First"}, destination: {tc: "機場（循環線）"}}), true);
+  assert.equal(isCircularRoute({origin: {en: "First"}, destination: {sc: "机场（循环线）"}}), true);
+  for (const place of ["Loop Road", "Circular Road", "Circular Quay", "Loophole Street"]) {
+    assert.equal(isCircularRoute({origin: {en: "First"}, destination: {en: place}}), false, place);
+    assert.equal(isCircularRoute({remark: `Via ${place}`}), false, place);
+  }
+});
+
+test("a loop can return to a separately numbered drop-off pole of the same full named terminus", () => {
+  assert.equal(isCircularRoute({
+    origin: {en: "Origin Terminus"}, destination: {en: "Far End"},
+    stops: ["307", "117", "313"],
+    stopNames: [{en: "HZMB Hong Kong Port"}, {en: "Airport"}, {en: "HZMB Hong Kong Port"}],
+  }), true);
+  assert.equal(isCircularRoute({stops: ["A", "B", "C"],
+    stopNames: [{en: "Central Pier 1"}, {en: "Airport"}, {en: "Central Pier 2"}]}), false);
+  assert.equal(isCircularRoute({stops: ["A", "A", "A"]}), false, "never left the first stop");
+  assert.equal(isCircularRoute({stops: ["", "B", ""]}), false, "empty IDs are not evidence");
+  assert.equal(isCircularRoute({stops: ["A", "B", "C"], stopNames: [{en: "Terminal"}, {en: "Terminal"}]}), false, "unaligned names");
+  assert.equal(samePlace({tc: "滿東邨（循環線）"}, {tc: "滿東邨"}), true);
+});
+
+test("published NLB loops are circular without requiring equal endpoint pole IDs", async () => {
+  const {readFileSync} = await import("node:fs");
+  const index = JSON.parse(readFileSync(new URL("../../../data/stops.index.json", import.meta.url), "utf8"));
+  const catalogue = JSON.parse(readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"));
+  const tuple = (value: string[]) => ({en: value[0], tc: value[1], sc: value[2]});
+  const detected: string[] = [];
+  for (const route of catalogue.routes.filter((r: {o: string}) => r.o === "NLB")) {
+    if (isCircularRoute({origin: tuple(route.orig), destination: tuple(route.dest), stops: route.stops})) detected.push(route.code);
+  }
+  assert.deepEqual(detected.sort(), ["34S", "37A", "37H", "37M", "38", "38X", "39M", "B4", "N37", "NB2"].sort());
+  const loop = index.nlbJourneys.find((j: {code: string}) => j.code === "39M");
+  assert.notEqual(loop.first, loop.last, "native boarding/drop-off IDs must stay separate");
+});

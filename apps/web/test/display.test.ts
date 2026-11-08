@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import {
+  directionLabel,
   distanceLabel,
   ellipsize,
   englishOrdinal,
@@ -140,4 +141,14 @@ test("a departure whose time has gone reads as no prediction, not as a clock tim
   // Half a minute past its minute is still due: times are published to the minute.
   const due = { ...gone("live"), etaIso: "2026-11-08T10:29:30+08:00" };
   assert.equal(etaDisplay(due, now, "en").primary, "Due");
+});
+
+
+test("route search calls a published NLB loop Circular, while a one-way service keeps its bound", () => {
+  const loop = {operator: "NLB", direction: "O", origin: {en: "Yat Tung Estate", tc: "", sc: null},
+    destination: {en: "Tung Chung Station Bus Terminus (Circular)", tc: "東涌站巴士總站（循環線）", sc: null}};
+  assert.equal(directionLabel(loop, "en"), "Circular");
+  assert.equal(directionLabel(loop, "tc"), "循環線");
+  assert.equal(directionLabel({...loop, destination: {en: "Tung Chung Station Bus Terminus", tc: "", sc: null}}, "en"), "Outbound");
+  assert.equal(directionLabel({operator: "GMB", direction: "O"}, "en"), "");
 });

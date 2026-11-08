@@ -114,13 +114,19 @@ export const ctbStopEta = kmbEnvelope.extend({
   ),
 });
 
+/** Empty numeric flags mean unknown, not zero/GPS-present. Keep numeric-string support. */
+const nlbFlag = z.preprocess(
+  value => typeof value === "string" && !value.trim() ? null : value,
+  z.coerce.number().nullish(),
+);
+
 /**
  * NLB's real-time feed, which is the batch service's envelope in front of NLB's own rows.
  *
  * `dir` and `seq` exist here and are always null — NLB publishes neither — and the extra
  * fields the batch service adds (`noGPS`, `departed`, `routeVariantName`) are the ones that
- * matter: `noGPS` separates a timetable time from a prediction, `departed` marks a bus that
- * has already gone, and `eta` arrives as an empty string when nothing is predicted.
+ * matter: `departed` means left the FIRST stop, not this stop. Together with `noGPS` it
+ * distinguishes scheduled trips from in-service predictions. Empty `eta` means no prediction.
  */
 export const nlbStopEta = kmbEnvelope.extend({
   data: z.array(
@@ -136,8 +142,8 @@ export const nlbStopEta = kmbEnvelope.extend({
         dest: z.string().nullish(),
         rmk: z.string().nullish(),
         routeVariantName: z.string().nullish(),
-        departed: z.coerce.number().nullish(),
-        noGPS: z.coerce.number().nullish(),
+        departed: nlbFlag,
+        noGPS: nlbFlag,
         wheelChair: z.coerce.number().nullish(),
         data_timestamp: z.string().nullish(),
       })

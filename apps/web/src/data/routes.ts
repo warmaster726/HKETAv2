@@ -14,13 +14,14 @@ import {
   parseKmbRouteEta,
   parseKmbRouteStop,
   parseNlbRouteStops,
+  parseNlbStopEta,
   type AssembledRouteRow,
   type PublishedRouteStop,
   type RouteEntry,
   type StopInfo,
 } from "@hkbus/core";
 import { getJson, getRelayedJson, relayBase } from "../api.js";
-import { gmbResolver } from "./stopIndex.js";
+import { gmbResolver, nlbJourneysAt } from "./stopIndex.js";
 import type { StopIndex } from "./stopIndex.js";
 
 /** One stop on a route, in the order the bus calls there. */
@@ -246,6 +247,8 @@ export async function fetchRunningPatterns(
  *  - Citybus has no route-level endpoint, only per (stop, route). Those go through the
  *    Worker's batch relay, so the browser still opens one connection per stop but never
  *    more than six at a time.
+ *  - NLB uses its batch stop endpoint, resolves destinations against this pole's journeys,
+ *    then keeps the selected journey (including its final arrival-only call).
  *  - Minibuses are per stop as well, but their stop endpoint returns every route at that
  *    stop, so the rows are filtered to this route id afterwards.
  *
@@ -280,9 +283,11 @@ export async function fetchRouteTimeline(
     return { byStop };
   }
 
+  // A repeated call remains a distinct route row, but the feed is per pole: request it once.
+  const queryRows = [...new Map(rows.map(row => [keyOf(row.stop), row])).values()];
   const chunk = 6;
-  for (let start = 0; start < rows.length; start += chunk) {
-    const batch = rows.slice(start, start + chunk);
+  for (let start = 0; start < queryRows.length; start += chunk) {
+    const batch = queryRows.slice(start, start + chunk);
     const answers = await Promise.all(
       batch.map(async (row) => {
         try {
@@ -330,6 +335,18 @@ export async function fetchRouteTimeline(
         )
         .map((a) => Date.parse(a.etaIso!))
         .filter((t) => Number.isFinite(t));
+    }
+
+    if (route.operator === "NLB") {
+      const payload = await getJson(nlbUrls.stopEta(stop.stopId), abort);
+      const journeys = nlbJourneysAt(index2, stop.stopId);
+      return parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], {
+        includeArrivalOnly: true,
+      })
+        .filter(a => a.service.kind === "nlb" && a.service.routeId === route.routeId &&
+          a.service.direction === route.direction && a.etaIso)
+        .map(a => Date.parse(a.etaIso!))
+        .filter(time => Number.isFinite(time));
     }
 
     // Minibus: the stop endpoint answers every route at that stop.
