@@ -38,6 +38,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mjs";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
@@ -387,7 +388,7 @@ async function buildGmb() {
 
   await applyGmbOperatorNames(routes);
 
-  return { stops: [...seen.values()], routes: [...routes.values()] };
+  return { stops: [...seen.values()], gmbRoutes: validatedGmbRoutes([...routes.values()]) };
 }
 
 /**
@@ -685,7 +686,7 @@ function withoutNormalDescriptions(routes) {
 }
 
 function gmbCatalogue(gmbRoutes) {
-  return gmbRoutes.map((r) => ({
+  return validatedGmbRoutes(gmbRoutes).map((r) => ({
     o: "GMB",
     code: r.code,
     dir: r.dir ?? "O",
@@ -1472,7 +1473,7 @@ async function main() {
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
     const gmb = await buildGmb();
     const stops = [...existing.stops.filter((s) => s.o !== "GMB"), ...gmb.stops];
-    const gmbRoutes = withoutNormalDescriptions(gmb.routes);
+    const gmbRoutes = withoutNormalDescriptions(gmb.gmbRoutes);
     const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
     const out = {
       ...existing,
@@ -1519,7 +1520,7 @@ async function main() {
   if (opts.includeCtb) sources.push(await buildCtb());
 
   const stops = sources.flatMap((s) => s.stops);
-  const gmbRoutes = withoutNormalDescriptions(sources.flatMap((s) => s.routes ?? []));
+  const gmbRoutes = withoutNormalDescriptions(collectGmbRoutes(sources));
   const ctbRoutes = sources.flatMap((s) => s.ctbRoutes ?? []);
   const nlbJourneys = sources.flatMap((s) => s.journeys ?? []);
   const nlbStopRoutes = Object.assign({}, ...sources.map((s) => s.nlbStopRoutes ?? {}));

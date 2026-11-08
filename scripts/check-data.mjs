@@ -16,6 +16,7 @@ import { readFileSync, statSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { validatedGmbRoutes } from "./lib/gmb-catalogue.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DOC = join(ROOT, "docs", "data-sources.md");
@@ -155,9 +156,29 @@ const GMB_FARES = join(DATA, "gmb-fares.json");
 const STOPS_INDEX = join(DATA, "stops.index.json");
 if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
   const fares = JSON.parse(readFileSync(GMB_FARES, "utf8"));
-  const variants = (JSON.parse(readFileSync(STOPS_INDEX, "utf8")).gmbRoutes ?? []).map(
-    (row) => `${row.routeId}|${row.routeSeq}`,
-  );
+  const gmbRoutes = JSON.parse(readFileSync(STOPS_INDEX, "utf8")).gmbRoutes ?? [];
+  try {
+    validatedGmbRoutes(gmbRoutes);
+    const catalogue = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8"))
+      .routes.filter(row => row.o === "GMB");
+    const byKey = new Map(gmbRoutes.map(row => [`${row.routeId}:${row.routeSeq}`,row]));
+    const keys = new Set(byKey.keys());
+    if (catalogue.some(row => !Number.isSafeInteger(row.rid) || row.rid <= 0 ||
+      !Number.isSafeInteger(row.rseq) || row.rseq <= 0 ||
+      byKey.get(`${row.rid}:${row.rseq}`)?.code !== row.code)) {
+      throw new Error("GMB catalogue contains an invalid native identity or mismatched route code");
+    }
+    const catalogueKeys = catalogue.map(row => `${row.rid}:${row.rseq}`);
+    if (catalogueKeys.length !== keys.size || new Set(catalogueKeys).size !== keys.size ||
+      catalogueKeys.some(key => !keys.has(key))) {
+      throw new Error("GMB catalogue does not exactly match native stop-index journeys");
+    }
+    rows.push(`· Minibus identities: ${keys.size} valid native journeys, catalogue matches exactly`);
+  } catch (error) {
+    failures += 1;
+    rows.push(`  ✗ Minibus identity check: ${error.message}`);
+  }
+  const variants = gmbRoutes.map(row => `${row.routeId}|${row.routeSeq}`);
   const shipped = new Set(variants);
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
