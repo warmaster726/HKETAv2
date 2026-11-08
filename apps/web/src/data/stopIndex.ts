@@ -187,14 +187,14 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
     throw new DataLoadError(
       "The stop directory is damaged and could not be replaced.",
       "Storage may be full or blocked. Try 'Clear cached data'; if that fails, close other tabs of this app and reload.",
-      INDEX_PATH,
+      INDEX_PATH, "error.directoryDamaged", {}, "error.directoryDamagedDetail",
     );
   }
   if (remaining) {
     throw new DataLoadError(
       `The stop directory is ${remaining}, but this build needs version ${INDEX_VERSION}.`,
       `A fresh copy was fetched from ${INDEX_PATH} and is still ${remaining}, so the file deployed at that URL is older than the app. Rebuild it (npm run refresh:data) and redeploy.`,
-      INDEX_PATH,
+      INDEX_PATH, "error.directoryVersion", {actual:String(raw.version), expected:INDEX_VERSION}, "error.directoryVersionDetail",
     );
   }
 
@@ -361,7 +361,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
     throw new DataLoadError(
       "The route catalogue could not be loaded.",
       "Searching by bus number is unavailable; searching by stop still works.",
-      ROUTES_PATH,
+      ROUTES_PATH, "error.catalogue", {}, "error.catalogueDetail",
     );
   }
   return expand(raw);

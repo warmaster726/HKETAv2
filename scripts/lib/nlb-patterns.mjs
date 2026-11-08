@@ -24,8 +24,48 @@ function textLines(html = '') {
     .split('\n').map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
+/**
+ * Website stop IDs identify route-page records, not the native stops used by the API.
+ * Align the complete ordered call list only when both published names and coordinates
+ * agree. A changed/mismatched source fails the refresh instead of silently guessing.
+ */
+export function nlbOptionalStops(detail, apiStops) {
+  const website = detail.stops;
+  const fail = reason => { throw new Error(`NLB journey ${detail.routeId}: ${reason}`); };
+  if (!Array.isArray(website) || !website.length || !Array.isArray(apiStops) || website.length !== apiStops.length) {
+    fail('website/API stop counts do not match');
+  }
+  const nameKey = value => String(value ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const flags = new Map();
+  website.forEach((stop, index) => {
+    const native = apiStops[index];
+    for (const [language, field] of [['en', 'stopName_e'], ['tc', 'stopName_c']]) {
+      const name = nameKey(stop.name?.[language]);
+      if (!name || name !== nameKey(native[field])) fail(`stop ${index + 1}: ${language} names do not match`);
+    }
+    // About one metre; paired sources currently publish identical coordinates. Small rounding
+    // differences are harmless, but an adjacent/opposing pole is not an acceptable match.
+    for (const coordinate of ['latitude', 'longitude']) {
+      const a = Number(stop[coordinate]), b = Number(native[coordinate]);
+      if (stop[coordinate] == null || native[coordinate] == null || !Number.isFinite(a) || !Number.isFinite(b)
+          || String(stop[coordinate]).trim() === '' || String(native[coordinate]).trim() === '' || Math.abs(a - b) > 0.00001) {
+        fail(`stop ${index + 1}: coordinates do not match`);
+      }
+    }
+    const id = String(native.stopId ?? '').trim();
+    if (!id) fail(`stop ${index + 1}: missing native stop ID`);
+    if (typeof stop.partialService !== 'boolean') fail(`stop ${index + 1}: missing partial-service flag`);
+    const partial = stop.partialService;
+    // The current UI flags native stop IDs. Do not smear one optional call over another
+    // visit to the same pole if a future source publishes conflicting call-level flags.
+    if (flags.has(id) && flags.get(id) !== partial) fail(`conflicting partial-service flags for repeated stop ${id}`);
+    flags.set(id, partial);
+  });
+  return [...flags].filter(([, partial]) => partial).map(([id]) => id);
+}
+
 /** Keep operator-written footnotes, not inferred paths or invented departure schedules. */
-export function nlbPatternMetadata(detail, listing) {
+export function nlbPatternMetadata(detail, listing, apiStops) {
   const english = textLines(detail.timetableHtml?.en);
   const chinese = textLines(detail.timetableHtml?.tc);
   const marker = line => line.match(/^([a-zA-Z]|[#$*]+)(?=\s|[A-Z\u3400-\u9fff])/)?.[1];
@@ -51,6 +91,6 @@ export function nlbPatternMetadata(detail, listing) {
     ...(serviceNote ? {serviceNote} : {}),
     specialDeparture,
     patterns,
-    optionalStops: detail.stops.filter(stop => stop.partialService).map(stop => String(stop.id)),
+    optionalStops: nlbOptionalStops(detail, apiStops),
   };
 }

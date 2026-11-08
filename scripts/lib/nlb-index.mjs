@@ -1,5 +1,7 @@
 import {readFileSync} from "node:fs";
-const metadata = JSON.parse(readFileSync(new URL("../../data/nlb-patterns.json", import.meta.url), "utf8")).journeys;
+const census = JSON.parse(readFileSync(new URL("../../data/nlb-patterns.json", import.meta.url), "utf8"));
+if (census.stopIdNamespace !== 'nlb-api') throw new Error('NLB pattern stop IDs must use the native API namespace; refresh patterns:nlb first');
+const metadata = census.journeys;
 
 /** Build every NLB journey separately: routeId is a pattern, not just a number. */
 export async function buildNlbIndex(fetchJson) {
@@ -48,7 +50,10 @@ export function decorateNlbJourneys(journeys) {
   for (const journey of journeys) {
     const source = metadata[journey.routeId];
     if (!source) throw new Error(`Missing official pattern census for NLB ${journey.routeId}`);
-    journey.optionalStops = source.optionalStops;
+    if (source.optionalStops.some(id => !journey.stops.includes(id))) {
+      throw new Error(`NLB journey ${journey.routeId}: optional stop is absent from its native stop sequence`);
+    }
+    journey.optionalStops = [...source.optionalStops];
     journey.patterns = [
       ...(source.serviceNote?.en ? [{note: source.serviceNote.en, ...(source.serviceNote.tc ? {noteTc:source.serviceNote.tc}: {})}] : []),
       ...source.patterns,
