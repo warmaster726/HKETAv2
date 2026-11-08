@@ -214,8 +214,12 @@ export const MESSAGES = {
   },
   "route.followingFrom": { en: " from {stop}", tc: "（{stop} 開出）" },
   "route.followingNote": {
-    en: "Each stop shows when this bus is predicted to reach it, from the operator’s own predictions. A dash means no time is listed for it there — it is not a guess.",
-    tc: "每個車站顯示這班車預計到達的時間，數據來自營運商本身的預測。顯示破折號代表該站沒有列出時間 — 並非估計。",
+    en: "The heading keeps the time you selected. Stop times are conservative matches of the operator’s current predictions, not vehicle tracking. A dash means no unambiguous match is available.",
+    tc: "標題保留你選取的時間。各站時間是從營運商最新預測保守配對的結果，並非車輛定位追蹤。破折號代表沒有明確可配對的預測。",
+  },
+  "route.followingUnavailable": {
+    en: "This departure cannot be identified in the current predictions. Open a stop to select a current departure.",
+    tc: "目前的預測無法辨認這班車。請開啟車站選取現有班次。",
   },
   "route.stopTracing": { en: "Stop", tc: "停止" },
   "route.tracing": { en: "Tracing…", tc: "追蹤中…" },
@@ -233,12 +237,12 @@ export const MESSAGES = {
     tc: "此路線的車站不在本機車站目錄內。請重新載入應用程式以取得更新的目錄。",
   },
   "route.noEarlier": {
-    en: "{operator} lists no time for this bus at the stops before here — open a stop to see the buses it lists now.",
-    tc: "{operator} 沒有為這班車列出之前各站的時間 — 可開啟車站查看它現時列出的班次。",
+    en: "No unambiguous {operator} prediction matches this departure at the stops before here — open a stop to see its current arrivals.",
+    tc: "之前各站沒有可明確配對這班車的 {operator} 預測 — 可開啟車站查看最新班次。",
   },
   "route.noLater": {
-    en: "{operator} lists no time for this bus at the stops after here — open a stop to see the buses it lists now.",
-    tc: "{operator} 沒有為這班車列出之後各站的時間 — 可開啟車站查看它現時列出的班次。",
+    en: "No unambiguous {operator} prediction matches this departure at the stops after here — open a stop to see its current arrivals.",
+    tc: "之後各站沒有可明確配對這班車的 {operator} 預測 — 可開啟車站查看最新班次。",
   },
   "route.youTapped": { en: "You tapped this stop", tc: "你點按的車站" },
   "route.distanceUnknown": { en: "distance unavailable", tc: "無法顯示距離" },

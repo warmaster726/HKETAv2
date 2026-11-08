@@ -113,8 +113,8 @@ describe("NLB route arrival tracking", () => {
     const rows = ["A", "X", "B"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(out), rows, indexFor([out, back]));
     expect(get).toHaveBeenCalledTimes(3);
-    expect([...result.byStop.keys()]).toEqual(["NLB:A", "NLB:X", "NLB:B"]);
-    expect([...result.byStop.values()]).toEqual([[Date.parse(eta)], [Date.parse(eta)], [Date.parse(eta)]]);
+    expect([...result.byCall.keys()]).toEqual(["NLB:A:1", "NLB:X:2", "NLB:B:3"]);
+    expect([...result.byCall.values()]).toEqual([[Date.parse(eta)], [Date.parse(eta)], [Date.parse(eta)]]);
   });
 
   it("queries a repeated loop pole once without dropping its separate route calls", async () => {
@@ -126,7 +126,9 @@ describe("NLB route arrival tracking", () => {
     const rows = ["A", "X", "A"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(loop), rows, indexFor([loop]));
     expect(get).toHaveBeenCalledTimes(2);
-    expect(result.byStop.get("NLB:A")).toEqual([Date.parse(eta)]);
+    expect(result.byCall.has("NLB:A:1")).toBe(false);
+    expect(result.byCall.has("NLB:A:3")).toBe(false);
+    expect(result.byCall.get("NLB:X:2")).toEqual([Date.parse(eta)]);
     expect(rows).toHaveLength(3);
   });
 
@@ -139,7 +141,7 @@ describe("NLB route arrival tracking", () => {
     });
     const rows = ["X", "Y"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(special), rows, indexFor([ordinary, special]));
-    expect(result.byStop.has("NLB:X")).toBe(false);
-    expect(result.byStop.get("NLB:Y")).toEqual([Date.parse(eta)]);
+    expect(result.byCall.has("NLB:X:1")).toBe(false);
+    expect(result.byCall.get("NLB:Y:2")).toEqual([Date.parse(eta)]);
   });
 });

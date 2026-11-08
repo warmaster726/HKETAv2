@@ -112,10 +112,14 @@ export function callAtStop<R extends { seq: number; stop: { operator: Operator; 
   rows: readonly R[],
   stopKey: string,
   publishedSeq: number | null = null,
+  strictRepeatedCall = false,
 ): R | null {
   const atStop = rows.filter((row) => `${row.stop.operator}:${row.stop.stopId}` === stopKey);
   const first = atStop[0];
-  if (first === undefined || atStop.length === 1 || publishedSeq === null) return first ?? null;
+  if (first === undefined || atStop.length === 1) return first ?? null;
+  // Tracking must not guess which lap was tapped when the native pole repeats.
+  if (strictRepeatedCall) return atStop.find(row => row.seq === publishedSeq) ?? null;
+  if (publishedSeq === null) return first;
   // The visit the feed numbered. `reduce` without a seed keeps the earliest of two equally near
   // calls, which is the one a rider scrolling the list reaches first.
   return atStop.reduce((best, row) =>
