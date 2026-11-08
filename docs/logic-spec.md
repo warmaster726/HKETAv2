@@ -409,20 +409,11 @@ publish a route “69”. Wherever the app names the operator of a minibus it na
 instead of the bare word “Minibus”: the stop view, the saved board, the line page, the search
 results. (`ui.operatorName`, `ui.regionName`, `stopIndex.gmbRegionOf`)
 
-### 5.5a Which pattern is on the road now
+### 5.5a No running-now sentence in the line view
 
-The line view says so in one sentence, and names the pattern rather than counting it: "Running
-now: From Stanley Prison." is a timetable line to look up, "one special variant" is not.
-
-The two operators answer in different currencies, and one of them not at all:
-
-* **KMB / LWB** — one `route-eta` call per service type settles it, and the answer is exact.
-* **Citybus** — no route-level endpoint. What it does publish is a stop list per pattern, so a
-  stop only one pattern calls at answers instead: a prediction there is a bus of that pattern
-  (`variants.uniqueStopsOf`, probed at both ends of the pattern's own run).
-* **The ordinary service is three-valued.** `null` — not "no" — when every one of its stops is
-  shared, because then nothing was asked on its behalf and the sentence must not claim either
-  way. Only a clean sweep of "no predictions at its own stops" is a "no".
+The line view does not display a "Running now: …" sentence or poll route-wide running-pattern
+status solely for that sentence. Published variant switches, pattern descriptions and
+per-departure information remain unchanged.
 
 ### 5.6 The violet appears wherever a row about that line appears
 
