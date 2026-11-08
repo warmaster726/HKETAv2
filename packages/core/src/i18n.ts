@@ -175,6 +175,10 @@ export const MESSAGES = {
   },
   "stop.away": { en: "{distance} away", tc: "相距 {distance}" },
   "stop.updated": { en: "updated {time}", tc: "更新於 {time}" },
+  "stop.updatedStale": {
+    en: "updated {time} · not refreshing",
+    tc: "更新於 {time} · 未能更新",
+  },
   "stop.linesCount": { en: "{n} lines", tc: "{n} 條路線" },
   "stop.unnamed": { en: "Unnamed stop", tc: "未命名車站" },
   "stop.poles": { en: "{done}/{total} poles", tc: "{done}/{total} 個站牌" },

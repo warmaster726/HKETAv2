@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { stopKind, stopNameBase, type LineFare, type StopCluster } from "@hkbus/core";
+import {
+  stopKind,
+  stopNameBase,
+  upcomingOnly,
+  type LineFare,
+  type StopCluster,
+} from "@hkbus/core";
 import type { LocationSource, LocationStatus } from "../data/location.js";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
 import {
@@ -342,7 +348,9 @@ export function StopsView({
                * service it is.
                */
               const marks = row.marks;
-              const arrivals = line?.arrivals ?? [];
+              // Same rule as the stop screen: a bus that has left is not a countdown, so a
+              // saved line cannot sit on yesterday's time either.
+              const arrivals = line ? upcomingOnly(line.arrivals, now) : [];
               /*
                * One row per bus, not one row per listing.
                *
@@ -351,7 +359,7 @@ export function StopsView({
                * stop screen has collapsed those pairs for a long time; this list did not, and
                * the rule now lives once, in `onePerTime`.
                */
-              const departures = line ? onePerTime(line.arrivals) : [];
+              const departures = onePerTime(arrivals);
               /* Each surviving bus keeps its own labels: the marks were read per arrival. */
               const marksOf = (arrival: (typeof arrivals)[number]): LineMark[] => {
                 const index = arrivals.indexOf(arrival);
@@ -614,9 +622,9 @@ export function StopsView({
                           {pinLoading ? t("saved.checking") : t("saved.noPrediction")}
                         </p>
                       )}
-                      {line && line.arrivals.length > SAVED_LINE_DEPARTURES && (
+                      {line && arrivals.length > SAVED_LINE_DEPARTURES && (
                         <p className="mt-1.5 text-[11px] text-faint">
-                          {t("saved.more", { n: line.arrivals.length - SAVED_LINE_DEPARTURES })}
+                          {t("saved.more", { n: arrivals.length - SAVED_LINE_DEPARTURES })}
                         </p>
                       )}
                     </div>

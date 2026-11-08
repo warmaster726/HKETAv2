@@ -42,6 +42,8 @@ export { appendPin, movePin, orderPins } from "./pins.js";
 export {
   arrivalState,
   minutesUntil,
+  upcomingOnly,
+  DEPARTURE_GRACE_MS,
   names,
   headingOf,
   isEmptyNames,
