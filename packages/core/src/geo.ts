@@ -1,3 +1,4 @@
+import { routeDirectionEvidence } from "./poleDirection.js";
 import type { StopInfo } from "./types.js";
 
 const EARTH_RADIUS_M = 6_371_008.8;
@@ -206,9 +207,9 @@ export function stopKind(
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
   /** Hard maximum pairwise spacing; proximity alone is never merge evidence. */
-  withinM: 40,
-  /** Compatible names still require direction evidence and the same 40 m maximum. */
-  sameNameM: 40,
+  withinM: 25,
+  /** Compatible names still require direction evidence and the same 25 m maximum. */
+  sameNameM: 25,
 };
 
 
@@ -290,7 +291,7 @@ export function stopsWithin(
  * Canonical, complete-link stop groups, shared by nearby, search and navigation.
  * Operators remain separate without explicit physical-pole evidence. Same-operator groups
  * need compatible names and positive direction evidence, except confirmed terminal platforms.
- * Every pair must be within 40 m; neither names nor intermediate poles extend that limit.
+ * Every pair must be within 25 m; neither names nor intermediate poles extend that limit.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -300,7 +301,7 @@ export function clusterNearbyStops(
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Optional tighter radius; neither setting may exceed the hard 40 m limit. */
+    /** Optional tighter radius; neither setting may exceed the hard 25 m limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -311,7 +312,7 @@ export function clusterNearbyStops(
   } = {},
 ): StopCluster[] {
   const { maxMeters = 500, maxClusters = 8, maxPoles = 12 } = opts;
-  const radius = Math.min(40, opts.withinM ?? 40, opts.sameNameM ?? 40);
+  const radius = Math.min(CLUSTER_DEFAULTS.withinM, opts.withinM ?? CLUSTER_DEFAULTS.withinM, opts.sameNameM ?? CLUSTER_DEFAULTS.sameNameM);
   const canonical = canonicalPoleGroups(stops, radius, maxPoles);
   const groups = opts.pool
     ? [...new Set(opts.pool.map(stop => canonical.byKey.get(`${stop.operator}:${stop.stopId}`)).filter((group): group is StopInfo[] => Boolean(group)))]
@@ -392,19 +393,25 @@ export function boardingHeading(stop: StopInfo): number | undefined {
   return stop.pole?.heading;
 }
 
-/** Positive evidence only. Unknown roadside bearings do not mean the same direction. */
+/** Shared published routes first; compass/bearing evidence only when routes are inconclusive. */
 export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
+  const routes = routeDirectionEvidence(a,b);
+  if (routes !== 'unknown') return routes === 'same';
   const one = boardingHeading(a), two = boardingHeading(b);
   return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
 }
 
-/** The agreed operator, direction, physical-pole and 40 m constraints, shared by all lists. */
+/** The agreed operator, direction, physical-pole and 25 m constraints, shared by all lists. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
-  if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>40) return false;
+  if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>CLUSTER_DEFAULTS.withinM) return false;
   if (a.operator===b.operator && a.stopId===b.stopId) return true;
   const shared=Boolean(a.pole?.sharedPoleId && a.pole.sharedPoleId===b.pole?.sharedPoleId);
   if (a.operator!==b.operator && !shared) return false;
   if (shared) {
+    const routes = routeDirectionEvidence(a,b);
+    if (a.operator===b.operator && a.pole?.terminal && b.pole?.terminal) return true;
+    if (routes === 'opposite' || routes === 'conflict') return false;
+    if (routes === 'same') return true;
     const one = boardingHeading(a), two = boardingHeading(b);
     if (one!==undefined && two!==undefined &&
         headingDifference(one,two)>35 && !(a.operator===b.operator && a.pole?.terminal && b.pole?.terminal)) return false;
@@ -417,6 +424,6 @@ export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
 
 /** Find the requested operator's own cluster, not an arbitrary co-located operator's row. */
 export function clusterForStop(stops: readonly StopInfo[], stop: StopInfo): StopCluster | null {
-  const group = canonicalPoleGroups(stops,40,12).byKey.get(`${stop.operator}:${stop.stopId}`);
+  const group = canonicalPoleGroups(stops,CLUSTER_DEFAULTS.withinM,12).byKey.get(`${stop.operator}:${stop.stopId}`);
   return group ? projectCluster(group,stop) : null;
 }
