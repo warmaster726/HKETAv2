@@ -1,7 +1,7 @@
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,it,expect} from 'vitest';
-import type {Arrival} from '@hkbus/core';
+import type {Arrival, Operator} from '@hkbus/core';
 import {mergePoleLines, type LineGroup} from '../src/data/lines.js';
 import {LanguageProvider} from '../src/i18n.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
@@ -20,9 +20,9 @@ const pole = (arrival: Arrival): LineGroup => ({
   operators:[arrival.service.operator],
 });
 const line = mergePoleLines([[pole(bus('KMB','02')),pole(bus('CTB','05')),pole(bus('KMB','10'))]])[0]!;
-const render = (expanded: boolean) => renderToStaticMarkup(createElement(LanguageProvider,null,
+const render = (expanded: boolean, row: LineGroup = line, stopOperator: Operator = 'KMB', now = Date.parse('2026-11-01T19:00:00+08:00')) => renderToStaticMarkup(createElement(LanguageProvider,null,
   createElement(StopLineRow,{
-    line,now:Date.parse('2026-11-01T19:00:00+08:00'),expanded,pinned:false,alternate:null,
+    line:row,stopOperator,now,expanded,pinned:false,alternate:null,
     patternAt:()=>null,onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{},
   })));
 const badgeCount = (html: string) => (html.match(/inline-flex items-center rounded-md font-medium/g) ?? []).length;
@@ -39,4 +39,39 @@ describe('joint stop-row operator tags',()=>{
     expect(html).toContain('Follow this departure down the route');
     expect(badgeCount(html)).toBe(6); // Nearest + two company summaries + three departures.
   });
+});
+
+
+describe('joint stop-row colour without a predicted bus', () => {
+  it('retains both operator-specific summaries when an empty joint row is expanded', () => {
+    const html = render(true,{...line,arrivals:[]},'CTB');
+    expect(html).toContain('No prediction');
+    expect(badgeCount(html)).toBe(2);
+  });
+  const styles = {KMB:'bg-danger-soft text-danger', CTB:'bg-accent-soft text-accent'};
+  for (const stopOperator of ['KMB','CTB'] as const) {
+    for (const mode of ['empty','no-time','expired'] as const) {
+      it(`uses ${stopOperator}'s stop colour and no collapsed operator tag for ${mode} arrivals`, () => {
+        const other = stopOperator === 'CTB' ? 'KMB' : 'CTB';
+        const arrival = bus(other, '02');
+        const arrivals = mode === 'empty' ? [] : [mode === 'no-time'
+          ? {...arrival,etaIso:null,state:'no-signal' as const,remark:{en:`${other} Cycle`,tc:'',sc:null}}
+          : arrival];
+        const html = render(false,{...line,operator:other,arrivals},stopOperator,
+          Date.parse('2026-11-01T19:10:00+08:00'));
+        expect(html).toContain('No prediction');
+        const plate = html.match(/<span class="relative flex w-16[^>]+>/)?.[0];
+        expect(plate).toContain(styles[stopOperator]);
+        expect(badgeCount(html)).toBe(0);
+        expect(html).toContain('absolute inset-x-0 bottom-0 flex h-[3px]');
+      });
+    }
+    it(`follows the next bus instead of the ${stopOperator} stop colour when a time exists`, () => {
+      const other = stopOperator === 'CTB' ? 'KMB' : 'CTB';
+      const arrival = bus(other,'05');
+      const html = render(false,{...line,arrivals:[arrival]},stopOperator);
+      expect(html.match(/<span class="relative flex w-16[^>]+>/)?.[0]).toContain(styles[other]);
+      expect(badgeCount(html)).toBe(1);
+    });
+  }
 });

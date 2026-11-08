@@ -158,9 +158,9 @@ export function plateOperator(operator: Operator, operators?: readonly Operator[
  *
  * The plate is the company's colour — the tinted ground and the ink that goes with it, as the
  * stop screen has always drawn it. One company at a time, on purpose: for a jointly operated
- * number the caller passes the company whose *cycle* is on the road now (`cycleOperator`), so the
- * plate answers "whose bus am I waiting for" without the number's own characters changing colour
- * to suit a two-tone ground.
+ * number the stop caller passes the next predicted bus's company (`cycleOperator`), or the
+ * opened stop's company when no upcoming time exists. The number's own characters never need
+ * to change colour to suit a two-tone ground.
  *
  * That the number is run by two companies is the line along the bottom: one segment per company,
  * hard-edged, each in its own colour. The plate is a glance, so the number's colour says whose bus
