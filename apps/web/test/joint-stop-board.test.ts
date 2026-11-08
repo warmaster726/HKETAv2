@@ -59,7 +59,7 @@ describe('verified joint stop board with only the other company operating', () =
       .toEqual([[opened === 'KMB' ? 'CTB' : 'KMB', opened === 'KMB' ? 'CTB-1' : 'KMB-1', eta]]);
     for (const expanded of [false, true]) {
       const html = renderToStaticMarkup(createElement(LanguageProvider, null, createElement(StopLineRow, {
-        line:rows[0]!,now:Date.parse(generated),expanded,pinned:false,alternate:null,
+        line:rows[0]!,stopOperator:opened,now:Date.parse(generated),expanded,pinned:false,alternate:null,
         patternAt:() => null,onToggle:() => {},onPin:() => {},onTraceDeparture:() => {},
       })));
       expect(html).toContain('20:05');

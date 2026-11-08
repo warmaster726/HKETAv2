@@ -681,7 +681,12 @@ ask "what does boarding cost here" cannot get different answers.
   reads “No prediction”; another company's estimate is never substituted. Expanded departures retain
   their operator badges. Existing published-pole rows are not hidden or merged by this change.
 * The major route plate follows the operator of the next **unexpired** departure. As the next
-  company changes, the main colour changes too; the joint-company strip remains. Two companies
+  company changes, the main colour changes too; the joint-company strip remains. With no upcoming
+  timed departure (including empty, no-time and expired-only feeds), a joint stop row instead uses
+  the opened stop's primary operator colour: Citybus blue, KMB red, or the corresponding operator
+  colour. Its collapsed operator badge is omitted because there is no predicted bus to identify;
+  expanded operator-specific information remains unchanged. Placeholder remarks and expired
+  departures must not override the stop colour or restore that collapsed badge. Two companies
   predicting the same time are two departures, not one duplicate. Same-company service-type
   copies can still collapse.
 
