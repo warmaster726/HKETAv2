@@ -9,6 +9,7 @@
  */
 export * from "./identity.js";
 export * from "./circular.js";
+export * from "./holidays.js";
 export * from "./fares.js";
 export * from "./joint.js";
 export * from "./specials.js";

@@ -533,7 +533,7 @@ directions of one number.
   weekday and holiday prices are retained at every priced stop, including holiday-only routes.
   One price is selected by the date in **Asia/Hong_Kong**: Sunday or an official general holiday
   uses `fareHoliday`; an ordinary Saturday uses `fare`. The official 1823 calendar currently
-  covers 2025–2027 (`scripts/refresh-holidays.mjs` refreshes it). No price on the selected day
+  covers 2025–2027 (`scripts/build-holidays.mjs` refreshes it). No price on the selected day
   means unknown, never a guessed fare or the other day's price. Route summaries and boarding
   columns use the same dated table.
 * **the final call is arrival-only**, even if NLB repeats a positive fare there. A circular
