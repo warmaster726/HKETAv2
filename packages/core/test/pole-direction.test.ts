@@ -43,15 +43,15 @@ test('a service calling at either pole in both directions is ignored, not an opp
   assert.ok(!canMergePoles(a,b),'other unambiguous routes can still establish opposition');
 });
 
-test('ambiguous-only shared routes fall back to bearings, otherwise keep uncertain poles separate',()=>{
+test('ambiguous-only shared routes do not impose a heading requirement',()=>{
   const a=pole('a',{'KMB:1':route(['O','I'])});
   const b=pole('b',{'KMB:1':route(['O'])});
   assert.equal(routeDirectionEvidence(a,b),'unknown');
-  assert.ok(!canMergePoles(a,b));
+  assert.ok(canMergePoles(a,b));
   a.pole!.heading=359;b.pole!.heading=1;
   assert.ok(canMergePoles(a,b));
   b.pole!.heading=180;
-  assert.ok(!canMergePoles(a,b));
+  assert.ok(canMergePoles(a,b),'headings are not grouping constraints');
 });
 
 test('conflicting unambiguous shared routes stay separate rather than taking a majority vote',()=>{
@@ -123,17 +123,17 @@ test('joint-route metadata canonicalizes reversed operator bounds and retains th
   assert.equal(stopPoleQueries(cluster,[a,b]).length,1);
 });
 
-test('40m chains can span farther, but disconnected poles cannot join',()=>{
+test('compatible poles merge without a chain of nearby neighbours',()=>{
   const a=pole('a',{'KMB:1':route(['O'])}),b=pole('b',{'KMB:1':route(['O'])}),c=pole('c',{'KMB:1':route(['O'])});
   b.lat+=10/111195;c.lat+=20/111195;
   assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,1);
   c.lat=a.lat+40.1/111195;
   assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,1,'middle pole connects the endpoints');
   c.lat=a.lat+60/111195;
-  assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,2,'a 50m gap has no valid link');
-  // Close endpoints cannot pull in an isolated pole with no link within 40m.
+  assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,1,'a 50m gap is not a grouping barrier');
+  // An isolated location is also allowed when its full name and route evidence qualify.
   b.lat=a.lat+55/111195;c.lat=a.lat+1/111195;
-  assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,2);
+  assert.equal(clusterNearbyStops([a,b,c],a,{maxClusters:10}).length,1);
 });
 
 
@@ -143,10 +143,10 @@ test('the builder prefers a published journey destination over the last stop dis
   assert.deepEqual(rows[1]!.pole!.routes!['KMB:1']!.destinations,['AIRPORT','機場']);
 });
 
-test('caller-supplied larger radii cannot bypass the 40m maximum',()=>{
+test('legacy grouping-radius options no longer restrict compatible membership',()=>{
   const a=pole('a',{'KMB:1':route(['O'])}),b=pole('b',{'KMB:1':route(['O'])});
   b.lat+=55/111195;
-  assert.equal(clusterNearbyStops([a,b],a,{withinM:100,sameNameM:100,maxClusters:10}).length,2);
+  assert.equal(clusterNearbyStops([a,b],a,{withinM:1,sameNameM:1,maxClusters:10}).length,1);
 });
 
 

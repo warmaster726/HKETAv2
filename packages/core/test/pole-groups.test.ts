@@ -27,9 +27,9 @@ test('equal-size-profile partitions prefer closer poles when non-distance incomp
   assert.deepEqual(partition.map(group=>group.map(p=>p.stopId).sort().join(',')).sort(),['a,c','b,d']);
 });
 
-test('incompatible directions/operators do not prevent a qualifying subset from merging',()=>{
+test('operators stay separate while headings do not restrict a qualifying subset',()=>{
   const stops=[stop('a',0),stop('b',5),stop('c',8,0,180),{...stop('d',10),operator:'CTB' as const}];
-  assert.deepEqual(ids(groups(stops)),['a,b','c','d']);
+  assert.deepEqual(ids(groups(stops)),['a,b,c','d']);
 });
 
 test('optimal partial groups are canonical across input order, nearby, search and direct navigation',()=>{
@@ -131,11 +131,11 @@ test('connected-subset optimizer matches the independent oracle across all five-
   }
 });
 
-test('a distance chain cannot dilute the direction agreement required between its endpoints',()=>{
+test('differing geometric headings no longer split otherwise compatible poles',()=>{
   const stops=[stop('a',0,0,0),stop('b',30,0,30),stop('c',60,0,60)];
   const actual=groups(stops);
-  assert.equal(actual.length,2);
-  assert.ok(actual.every(group=>group.poles.length<=2));
+  assert.equal(actual.length,1);
+  assert.equal(actual[0]!.poles.length,3);
   for(const group of actual)for(const a of group.poles)for(const b of group.poles)assert.ok(compatiblePoleEvidence(a,b));
 });
 
@@ -147,9 +147,9 @@ test('a distance chain cannot dilute the compatible-name requirement between its
   assert.equal(groups(stops).length,2);
 });
 
-test('an incompatible nearby pole cannot bridge otherwise disconnected endpoints',()=>{
+test('an opposite geometric heading and a distance gap are no longer barriers',()=>{
   const stops=[stop('a',0),stop('b',30,0,180),stop('c',60)];
-  assert.equal(groups(stops).length,3);
+  assert.equal(groups(stops).length,1);
 });
 
 test('an opposing shared route between distant endpoints still vetoes a chained group',()=>{
@@ -176,4 +176,17 @@ test('disconnected partial candidates are still considered when a later pole can
   const links=[new Set([2]),new Set([2]),new Set([0,1]),new Set<number>()];
   const actual=optimalPoleGroups(stops,graph,12,haversineMeters,links);
   assert.deepEqual(actual.map(group=>group.map(p=>p.stopId)),[['0','1','2'],['3']]);
+});
+
+test('streamed cost bounds preserve the exact oracle on larger complete graphs and uneven capacities',()=>{
+  const stops=Array.from({length:7},(_,i)=>stop(String(i),i));
+  const graph=stops.map((_,i)=>new Set(stops.flatMap((_,j)=>i===j?[]:[j])));
+  for(let seed=1;seed<=20;seed++)for(const capacity of [3,4,6]) {
+    const distance=(a:number,b:number)=>a===b?0:1+((Math.min(a,b)*31+Math.max(a,b)*17+seed*13)%43);
+    const expected=oracle(graph,capacity,distance);
+    const actual=optimalPoleGroups(stops,graph,capacity,(a,b)=>distance(Number(a.stopId),Number(b.stopId)));
+    const cost=actual.reduce((sum,group)=>sum+group.reduce((n,a,i)=>n+group.slice(i+1).reduce((m,b)=>m+distance(Number(a.stopId),Number(b.stopId)),0),0),0);
+    assert.deepEqual(actual.map(group=>group.length).sort((a,b)=>b-a),expected.sizes);
+    assert.equal(cost,expected.cost,`seed ${seed}, capacity ${capacity}`);
+  }
 });
