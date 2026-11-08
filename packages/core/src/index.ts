@@ -174,6 +174,7 @@ export {
 } from "./routeStops.js";
 
 export { TRACE_HORIZON_MS, traceDeparture, type StopPredictions, type TracedStop, type TraceState } from "./timeline.js";
+export {followDepartureBestEffort, refreshDepartureTime, type BestEffortOptions, type FollowMemory, type FollowSession, type FollowedStop} from './bestEffortTimeline.js';
 
 export {
   ctbUrls,
