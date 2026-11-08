@@ -92,6 +92,9 @@ export function parseNlbStopEta(
       etaSeq: row.eta_seq ?? 1,
       etaIso: time,
       destination: picked.journey.dest,
+      // A variant name is the operator's evidence about this bus, unlike timetable footnotes
+      // which describe possible workings rather than identifying a particular arrival.
+      routeDescription: row.routeVariantName?.trim() ? names(row.routeVariantName, null, null) : null,
       // Never the feed's own paragraph: it is the same caveat on every row.
       remark: null,
       state: time ? (row.noGPS === 1 ? "scheduled" : "live") : "no-signal",

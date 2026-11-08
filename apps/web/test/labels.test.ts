@@ -629,3 +629,12 @@ test("the operator's description renames the plate, and only the plate", () => {
     ["Alternate 2"],
   );
 });
+
+test("NLB pattern names mark only the departure the feed actually names", () => {
+  const service:ServiceRef={kind:'nlb',operator:'NLB',route:'1',direction:'O',routeId:1};
+  const named=arrival(service,{description:names('via Sha Tsui','經沙咀')});
+  const ordinary=arrival(service);
+  const marks=lineMarks({service,description:names("via Sha Tsui"),arrivals:[named,ordinary]});
+  assert.ok(marks.departures[0]!.some(mark=>mark.reason==='pattern' && /Sha Tsui/i.test(mark.text)));
+  assert.equal(marks.departures[1]!.length,0);
+});

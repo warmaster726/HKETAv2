@@ -214,6 +214,7 @@ export const MESSAGES = {
   "route.from": { en: "from {origin}", tc: "由 {origin} 開出" },
   "route.fullFare": { en: "· Full fare {fare}", tc: "· 全程 {fare}" },
   "route.fromFare": { en: " · from {fare}", tc: " · 由 {fare} 起" },
+  "route.someDeparturesOnly": { en: "Some departures only", tc: "只限部分班次" },
   "route.patternBlock": { en: "Service patterns", tc: "服務走線" },
   "route.followingDeparture": {
     en: "Following the {time} departure{from}",

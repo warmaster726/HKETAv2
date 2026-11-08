@@ -397,10 +397,12 @@ function RouteRow({
           // it. Its name for the journey comes first — 「經鶴咀班次」 — because that is
           // what the timetable prints; the pattern remark ("Mon–Fri only, morning peak
           // only") is the fallback for a number whose journey the operator never named.
-          (entry.operator === "CTB" || entry.operator === "NLB")
-            ? (entry.description && displayName(pickName(entry.description, lang))) ||
-              patternNote(entry.patterns?.[0], lang)
-            : null,
+          entry.operator === "NLB"
+            ? entry.description && displayName(pickName(entry.description, lang))
+            : entry.operator === "CTB"
+              ? (entry.description && displayName(pickName(entry.description, lang))) ||
+                patternNote(entry.patterns?.[0], lang)
+              : null,
         ]
   )
     .filter(Boolean)

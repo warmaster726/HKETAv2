@@ -127,7 +127,7 @@ export interface RouteEntry {
    */
   fare?: number;
   /**
-   * Citybus only: which of the number's published stop lists this row is, when it runs more
+   * Citybus/NLB: which of the number's published stop lists this row is, when it runs more
    * than one. Absent on the ordinary journey.
    *
    * KMB splits the same idea into `service_type`, which the feed publishes; Citybus does not,
@@ -138,7 +138,7 @@ export interface RouteEntry {
   special?: boolean;
 
   /**
-   * Citybus only: the kerbs that only this pattern of the number calls at.
+   * Citybus/NLB: the kerbs that only this pattern of the number calls at.
    *
    * Compared against every pattern the operator publishes for the number and direction, not
    * just the ordinary one: 6 runs two outbound patterns that add the same seven stops and
@@ -147,9 +147,11 @@ export interface RouteEntry {
    * evidence used to decide which pattern a departure belongs to.
    */
   onlyStops?: string[];
+  /** Stops the operator explicitly says only some departures serve. */
+  optionalStops?: string[];
 
   /**
-   * Citybus only: the stop sequence for a variant, in call order.
+   * Citybus/NLB: the stop sequence for a variant, in call order.
    *
    * Baked at build time from the operator's own stop table. The feed has one sequence per
    * (number, direction) and no way to ask for another, so this is the only source for the
@@ -157,7 +159,7 @@ export interface RouteEntry {
    */
   stops?: string[];
   /**
-   * Citybus only: the operator's description of each service pattern run in this direction.
+   * Citybus/NLB: the operator's description of each service pattern run in this direction.
    *
    * Its feed splits a number by nothing at all — 1P exists, but not the fact that one
    * pattern is Mon–Fri mornings and the reverse is Mon–Fri evenings — while the route page

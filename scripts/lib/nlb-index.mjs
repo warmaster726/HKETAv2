@@ -1,3 +1,6 @@
+import {readFileSync} from "node:fs";
+const metadata = JSON.parse(readFileSync(new URL("../../data/nlb-patterns.json", import.meta.url), "utf8")).journeys;
+
 /** Build every NLB journey separately: routeId is a pattern, not just a number. */
 export async function buildNlbIndex(fetchJson) {
   const base = 'https://rt.data.gov.hk/v2/transport/nlb';
@@ -34,16 +37,45 @@ export async function buildNlbIndex(fetchJson) {
       cheap: Object.fromEntries(Object.entries(cheap).filter(([,fare])=>fare<full)), holiday,noboard,
     };
   }
-  // The longest published journey is the baseline. Other journeys remain independently
-  // addressable alternates; the operator's own endpoint wording describes their difference.
-  const groups = new Map();
-  for (const j of journeys) { const key=`${j.code}:${j.dir}`; (groups.get(key) ?? (groups.set(key,[]),groups.get(key))).push(j); }
-  for (const group of groups.values()) {
-    group.sort((a,b) => b.stops.length-a.stops.length || a.routeId-b.routeId);
-    group.slice(1).forEach((j,i) => {j.variant=i+1;});
-    for (const j of group) j.onlyStops=j.stops.filter(id => !group.some(other => other!==j && other.stops.includes(id)));
-  }
-  const routeRows = journeys.map(j => ({o:'NLB',code:j.code,dir:j.dir,rid:j.routeId,orig:j.orig,dest:j.dest,
-    stops:j.stops,onlyStops:j.onlyStops,...(j.special ? {special:true}:{}),...(j.variant ? {v:j.variant,desc:j.orig.map((s,i)=>`${s} > ${j.dest[i]}`)}:{})}));
+  decorateNlbJourneys(journeys);
+  const routeRows = nlbRouteRows(journeys);
   return {stops:[...stops.values()],journeys,nlbStopRoutes:stopRoutes,nlbStopFares:stopFares,routeRows};
+}
+
+/** Use the operator's own "Special departures" designation, not journey length. */
+export function decorateNlbJourneys(journeys) {
+  const groups = new Map();
+  for (const journey of journeys) {
+    const source = metadata[journey.routeId];
+    if (!source) throw new Error(`Missing official pattern census for NLB ${journey.routeId}`);
+    journey.optionalStops = source.optionalStops;
+    journey.patterns = [
+      ...(source.serviceNote?.en ? [{note: source.serviceNote.en, ...(source.serviceNote.tc ? {noteTc:source.serviceNote.tc}: {})}] : []),
+      ...source.patterns,
+    ];
+    journey.specialDeparture = source.specialDeparture;
+    delete journey.variant;
+    const key = `${journey.code}:${journey.dir}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(journey);
+  }
+  for (const group of groups.values()) {
+    // Full-length is not necessarily ordinary: route 4's Shui Hau extension is the exception.
+    group.sort((a,b) => Number(a.specialDeparture)-Number(b.specialDeparture) || a.routeId-b.routeId);
+    group.slice(1).forEach((journey,index) => { journey.variant = index+1; });
+    for (const journey of group) journey.onlyStops = journey.stops.filter(id =>
+      !group.some(other => other !== journey && other.stops.includes(id)));
+  }
+  return journeys;
+}
+
+/** The same catalogue translation in full, route-only, and NLB-only builds. */
+export function nlbRouteRows(journeys) {
+  decorateNlbJourneys(journeys);
+  return journeys.map(j => ({
+    o:'NLB', code:j.code, dir:j.dir, rid:j.routeId, orig:j.orig, dest:j.dest,
+    stops:j.stops, onlyStops:j.onlyStops, optionalStops:j.optionalStops, patterns:j.patterns,
+    ...(j.special || j.specialDeparture ? {special:true} : {}),
+    ...(j.variant ? {v:j.variant, desc:j.orig.map((s,i)=>`${s} > ${j.dest[i]}`)} : {}),
+  }));
 }

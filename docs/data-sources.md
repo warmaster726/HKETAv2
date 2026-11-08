@@ -22,7 +22,8 @@ running step 3 alone rebuilds yesterday's prices into today's catalogue.
 | 1 | `npm run fares:ctb` | `data/ctb-fares.json` | hkbus + the operator's own route pages |
 | 2 | `npm run fares:index` | `data/fares.json` | `data/ctb-fares.json`, KMB's route pages |
 | 3 | `npm run fares:stops` | `data/fare-stops.json` | `data/fares.json`, both operators' stop lists |
-| 4 | `npm run index:stops` | `data/routes.index.json`, `data/stops.index.json` | `data/fare-stops.json`, `data/ctb-variants.json`, TD's directory |
+| 4 | `npm run index:stops` | `data/nlb-patterns.json` | NLB's official service notes, timetable footnotes, explicit special-departure designations and stops served by some departures only, per journey ID | `https://www.nlb.com.hk/en/route` and all 66 linked journey pages, their embedded public route data | `npm run patterns:nlb`, then `npm run data:nlb` to fold it into the indexes | `generatedAt` in the census; refresh after NLB announces a route/timetable change. No stop sequence is invented from a timetable footnote. |
+| `data/routes.index.json`, `data/stops.index.json` | `data/fare-stops.json`, `data/ctb-variants.json`, TD's directory |
 | 5 | `npm test` | — | the rebuilt files |
 
 `npm run data:refresh` is steps 1–4 in one command. `--routes-only` on step 4 rebuilds the
