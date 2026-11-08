@@ -12,7 +12,8 @@
  *
  * The test is on the *published* shape rather than on a hand-maintained list, because the list
  * is the thing that goes stale: a route is circular when its two ends name the same place, or
- * when the operator's own remark for the pattern says 「循環」/"Circular".
+ * when the operator labels an endpoint or pattern 「循環」/"Circular". Departure and
+ * drop-off poles at the same terminus need not have the same native ID.
  */
 
 export interface Names {
@@ -21,12 +22,20 @@ export interface Names {
   sc?: string | null;
 }
 
+/** Only explicit service annotations, never a place such as Loop Road. NFKC folds （）. */
+const CIRCULAR_ANNOTATION = /[([]\s*(?:circular(?:\s+route)?|loop(?:\s+route)?|循環[線綫]?|循环[线綫]?)\s*[)\]]/gi;
+
+function hasCircularAnnotation(value: string | null | undefined): boolean {
+  // String.match avoids sharing a stateful RegExp.test lastIndex across routes.
+  return Boolean(value?.normalize("NFKC").match(CIRCULAR_ANNOTATION));
+}
+
 /** Compare the way the operators write the same place twice: case, spacing and width folded. */
 export function placeKey(name: string | null | undefined): string {
   return (name ?? "")
     .normalize("NFKC")
     .toLowerCase()
-    .replace(/\(circular\)/g, "")
+    .replace(CIRCULAR_ANNOTATION, "")
     .replace(/\bcicrular\b/g, "")
     .replace(/[\s,.'’()\-]/g, "");
 }
@@ -48,8 +57,9 @@ export function samePlace(a: Names | null | undefined, b: Names | null | undefin
 /**
  * Is this route a loop?
  *
- * Two independent signals, either of which is enough. The shape is the operator's own publishing
- * (both ends the same place); the remark is what it prints on the pattern for that journey. A
+ * Published endpoint annotations, pattern remarks and the full stop sequence are independent
+ * signals. An NLB loop often labels its far end Circular while returning to a separate
+ * drop-off pole at the origin, so neither endpoint equality nor native-ID equality suffices. A
  * route whose ends merely *look* alike — two different "Central" piers — is caught by comparing
  * whole names, never by substring.
  */
@@ -65,12 +75,28 @@ export function isCircularRoute(input: {
    * the sixteenth stop is the first one again. The list says so where the names do not.
    */
   stops?: readonly string[];
+  /** Full published names, aligned with stops; distinct boarding/drop-off IDs can share a name. */
+  stopNames?: readonly (Names | null | undefined)[];
 }): boolean {
-  if (input.remark && /循環|circular|loop/i.test(input.remark)) return true;
+  for (const endpoint of [input.origin, input.destination]) {
+    if ([endpoint?.en, endpoint?.tc, endpoint?.sc].some(hasCircularAnnotation)) return true;
+  }
+  const remark = input.remark?.normalize("NFKC").trim() ?? "";
+  if (hasCircularAnnotation(remark) || /循環|循环/i.test(remark) ||
+      /^(?:circular|loop)[.!]?$/i.test(remark) ||
+      /\b(?:circular|loop)\s+(?:route|service)\b/i.test(remark)) return true;
   if (samePlace(input.origin ?? null, input.destination ?? null)) return true;
   const stops = input.stops ?? [];
   // Two stops are never a loop: a return trip ends where it started only when it went away.
-  return stops.length > 2 && stops[0] === stops[stops.length - 1];
+  if (stops.length <= 2 || !stops[0]) return false;
+  if (stops[0] === stops[stops.length - 1] && stops.some(id => id !== stops[0])) return true;
+  const stopNames = input.stopNames ?? [];
+  // Missing names are not evidence. Keep the two physical pole IDs/calls separate.
+  return stopNames.length === stops.length &&
+    samePlace(stopNames[0], stopNames[stopNames.length - 1]) &&
+    stopNames.slice(1, -1).some(name =>
+      [name?.en, name?.tc, name?.sc].some(value => Boolean(placeKey(value))) &&
+      !samePlace(name, stopNames[0]));
 }
 
 /**

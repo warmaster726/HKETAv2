@@ -13,7 +13,7 @@ import { names } from "../src/normalize.js";
  * NLB's `dir` is null on every row — a direction is a separate routeId — so a row has to be
  * placed by its destination against the journeys the build recorded. Three things about its
  * payload are traps rather than data: `eta` is an empty string when nothing is predicted, `rmk`
- * is the same paragraph of boilerplate on every row, and `departed: 1` is a bus that has gone.
+ * is the same paragraph of boilerplate on every row, and `departed: 1` means left the route's first stop, NOT this stop.
  */
 
 const journey = (code: string, direction: "O" | "I", from: string, to: string): NlbJourney => ({
@@ -90,6 +90,7 @@ test("a row whose destination matches no journey is filed under the number, not 
   assert.ok(only);
   assert.equal((only.service as { route: string }).route, "N38");
   assert.deepEqual(only.stop, { operator: "NLB", stopId: "78" });
+  assert.equal(only.destination.en, "Somewhere else entirely", "retain the feed destination");
 });
 
 test("an empty eta is no prediction, not a time at the epoch", () => {
@@ -104,27 +105,21 @@ test("an empty eta is no prediction, not a time at the epoch", () => {
   assert.equal(only.state, "no-signal");
 });
 
-test("a timetable time is not a prediction, and a departed bus is not a departure", () => {
-  const [timetabled, live] = parseNlbStopEta(
-    payload([
-      row("N38", "Tung Chung Station Bus Terminus", { noGPS: 1 }),
-      row("N38", "Tung Chung Station Bus Terminus", { noGPS: 0 }),
-    ]),
-    "78",
-    journeys,
-    atStop,
-  );
-  assert.ok(timetabled && live);
-  assert.equal(timetabled.state, "scheduled");
-  assert.equal(live.state, "live");
-
-  const gone = parseNlbStopEta(
-    payload([row("N38", "Tung Chung Station Bus Terminus", { departed: 1 })]),
-    "78",
-    journeys,
-    atStop,
-  );
-  assert.equal(gone.length, 0);
+test("departed means left the first stop: retain downstream buses, classify by both flags", () => {
+  const buses = parseNlbStopEta(payload([
+    row("N38", "Tung Chung Station Bus Terminus", { departed: 0, noGPS: 0 }),
+    row("N38", "Tung Chung Station Bus Terminus", { departed: 0, noGPS: 1 }),
+    row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: 0 }),
+    row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: 1 }),
+    row("N38", "Tung Chung Station Bus Terminus", { departed: null, noGPS: null }),
+    row("N38", "Tung Chung Station Bus Terminus", { departed: "1", noGPS: "0" }),
+    row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: "" }),
+  ]), "78", journeys, atStop);
+  assert.equal(buses.length, 7, "an in-service bus with a future arrival is not discarded");
+  assert.deepEqual(buses.map(bus => bus.state), [
+    "scheduled", "scheduled", "live", "scheduled", "scheduled", "live", "scheduled",
+  ]);
+  assert.ok(buses.every(bus => bus.etaIso === "2026-11-08T00:10:00+08:00"));
 });
 
 test("the feed's own paragraph never becomes a remark on the row", () => {
@@ -329,4 +324,48 @@ test("NLB retains a published per-bus variant name, but does not manufacture one
   ]),'78',journeys,atStop);
   assert.equal(named?.routeDescription?.en,'via Sha Tsui');
   assert.equal(ordinary?.routeDescription,null);
+});
+
+
+test("circular destinations match despite width, punctuation, spaces and translated annotations", () => {
+  const map = new Map<number, NlbJourney>([
+    [95, {code: "39M", direction: "O", orig: names("Tung Chung Station Bus Terminus", null, null),
+      dest: names("Mun Tung Estate  (Circular Route)", "滿東邨 (循環線)", "满东邨 (循环线)")}],
+    [96, {code: "39M", direction: "I", orig: names("Other", null, null), dest: names("Another Terminus", null, null)}],
+  ]);
+  for (const destination of ["  MUN TUNG ESTATE（Circular） ", "Mun Tung Estate", "滿東邨（循環線）", "满东邨 (循环线)"]) {
+    const [bus] = parseNlbStopEta(payload([row("39M", destination, {departed: 1})]), "78", map, [...map.keys()]);
+    assert.equal(bus?.service.kind === "nlb" && bus.service.routeId, 95, destination);
+    assert.equal(bus?.destination.en, "Mun Tung Estate  (Circular Route)");
+  }
+});
+
+test("unrecognised destinations never choose an arbitrary opposing bound", () => {
+  for (const dest of ["Unknown", "", "   "]) {
+    assert.equal(parseNlbStopEta(payload([row("11", dest)]), "78", journeys, atStop).length, 0);
+  }
+});
+
+test("resolve a terminating arrival before excluding it from boarding", () => {
+  const map = new Map<number, NlbJourney>([
+    [44, {...journey("N38", "O", "Yat Tung Estate", "Tung Chung Station Bus Terminus"), endsHere: true}],
+    [45, journey("N38", "I", "Tung Chung Station Bus Terminus", "Yat Tung Estate")],
+  ]);
+  const incoming = payload([row("N38", "Tung Chung Station Bus Terminus", {departed: 1})]);
+  assert.equal(parseNlbStopEta(incoming, "78", map, [44, 45]).length, 0, "not reassigned to Yat Tung");
+  const [tracked] = parseNlbStopEta(incoming, "78", map, [44, 45], {includeArrivalOnly: true});
+  assert.equal(tracked?.service.kind === "nlb" && tracked.service.routeId, 44);
+  assert.equal(tracked?.state, "live", "the same final call can still be traced as an arrival");
+  const [boarding] = parseNlbStopEta(payload([row("N38", "Yat Tung Estate")]), "78", map, [44, 45]);
+  assert.equal(boarding?.service.kind === "nlb" && boarding.service.routeId, 45);
+});
+
+test("bad timestamps and a different pole's rows cannot become countdowns", () => {
+  const buses = parseNlbStopEta(payload([
+    row("N38", "Tung Chung Station Bus Terminus", {eta: "not-a-time", departed: 1}),
+    row("N38", "Tung Chung Station Bus Terminus", {eta: "  ", departed: 1}),
+    row("N38", "Tung Chung Station Bus Terminus", {stop: "79", departed: 1}),
+  ]), "78", journeys, atStop);
+  assert.equal(buses.length, 2);
+  assert.deepEqual(buses.map(bus => [bus.etaIso, bus.state]), [[null, "no-signal"], [null, "no-signal"]]);
 });

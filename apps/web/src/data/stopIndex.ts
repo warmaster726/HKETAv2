@@ -55,6 +55,8 @@ interface NlbJourneyRow {
   dir: "O" | "I";
   orig: [string, string, string];
   dest: [string, string, string];
+  /** Full call order; repeated final IDs may also have an earlier boarding call. */
+  stops?: string[];
 }
 
 interface CtbRoute {
@@ -241,7 +243,9 @@ export function nlbJourneysAt(index: StopIndex, stopId: string) {
     out.set(routeId, {
       code: row.code,
       variant: row.variant,
-      endsHere: row.last === stopId && row.first !== stopId,
+      endsHere: row.last === stopId && !(row.stops?.length
+        ? row.stops.slice(0, -1).includes(stopId)
+        : row.first === stopId),
       direction: row.dir,
       orig: names(row.orig[0], row.orig[1], row.orig[2] || null),
       dest: names(row.dest[0], row.dest[1], row.dest[2] || null),
