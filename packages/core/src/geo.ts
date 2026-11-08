@@ -85,6 +85,7 @@ export function nearestStops(
  * Deduplicate stops that are physically the same kerb but published by two
  * operators (KMB + CTB often share a pole). Keeps the closest of each cluster so
  * the board doesn't show "Central Ferry" three times.
+ * @deprecated Proximity is not physical-pole evidence; never use this for selectable stops.
  */
 export function dedupeStopsByProximity(stops: readonly NearbyStop[], withinM = 25): NearbyStop[] {
   const kept: NearbyStop[] = [];
@@ -106,6 +107,7 @@ export interface SelectedStop extends StopInfo {
  * SAME operator, so only the closest one per operator within `sameOperatorM` is
  * kept. Do not use `dedupeStopsByProximity` for this: it hides one operator's stop
  * behind the other's.
+ * @deprecated Low-level legacy selector; UI stop scope must use clusterNearbyStops/clusterForStop.
  */
 export function selectNearbyStops(
   stops: readonly StopInfo[],
@@ -180,15 +182,7 @@ export interface StopCluster {
   distanceM: number;
   /** One entry per operator serving this kerb — used for display and pinning. */
   members: SelectedStop[];
-  /**
-   * EVERY stop within the kerb radius, not just one per operator.
-   *
-   * Operators publish one id per physical pole, and busy places have many poles a few
-   * metres apart: Tsim Sha Tsui (Star Ferry) has eight KMB poles within 40 m carrying
-   * 11 different routes between them (YT905 = HK1, YT907 = 5C/5P, YT910 = 7, …).
-   * Querying only the nearest pole per operator silently deleted 9 of those 11 routes.
-   * This is the list to fetch from; `members` is the list to display.
-   */
+  /** Every qualifying pole in this scoped group, not just its display member. */
   poles: SelectedStop[];
   operators: StopInfo["operator"][];
 }
@@ -211,10 +205,10 @@ export function stopKind(
 
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
-  /** Poles this close are one physical kerb, whatever they are called. */
-  withinM: 20,
-  /** Poles with the identical name up to this far apart are one stop. */
-  sameNameM: 50,
+  /** Hard maximum pairwise spacing; proximity alone is never merge evidence. */
+  withinM: 40,
+  /** Compatible names still require direction evidence and the same 40 m maximum. */
+  sameNameM: 40,
 };
 
 
@@ -293,23 +287,10 @@ export function stopsWithin(
 }
 
 /**
- * Group nearby stops that are the same physical kerb.
- *
- * This is the "select a bus stop" unit in the UI: a passenger standing at a kerb sees one
- * stop with the operator badges that serve it — but each operator is still queried with its
- * own stop id, because KMB, Citybus and GMB publish different ids for the same pole.
- *
- * Two rules, deliberately tight:
- *
- *  1. Same name — operators name one kerb differently ("STAR FERRY, HARBOUR CITY (YT905)"
- *     is Tsim Sha Tsui's Citybus stop), so identical names within `sameNameM` combine.
- *  2. Same spot — anything within `withinM` combines even under a different name, because
- *     at that distance it is one place and not two.
- *
- * Anything further apart stays its own row even when the name matches: KMB reuses one name
- * for poles on opposite sides of a road (YT905–YT915 at 8 m, YT900–YT904 at 79 m), and
- * folding those together put one direction's routes on the other direction's stop.
- * Buses and minibuses are never combined at all.
+ * Canonical, complete-link stop groups, shared by nearby, search and navigation.
+ * Operators remain separate without explicit physical-pole evidence. Same-operator groups
+ * need compatible names and positive direction evidence, except confirmed terminal platforms.
+ * Every pair must be within 40 m; neither names nor intermediate poles extend that limit.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -319,7 +300,7 @@ export function clusterNearbyStops(
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Same-name poles further apart than `withinM` still combine out to this radius. */
+    /** Optional tighter radius; neither setting may exceed the hard 40 m limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -329,63 +310,113 @@ export function clusterNearbyStops(
     pool?: readonly StopInfo[];
   } = {},
 ): StopCluster[] {
-  const {
-    maxMeters = 500,
-    withinM = CLUSTER_DEFAULTS.withinM,
-    maxClusters = 8,
-    maxPoles = 12,
-    sameNameM = CLUSTER_DEFAULTS.sameNameM,
-    pool = stops,
-  } = opts;
+  const { maxMeters = 500, maxClusters = 8, maxPoles = 12 } = opts;
+  const radius = Math.min(40, opts.withinM ?? 40, opts.sameNameM ?? 40);
+  const canonical = canonicalPoleGroups(stops, radius, maxPoles);
+  const groups = opts.pool
+    ? [...new Set(opts.pool.map(stop => canonical.byKey.get(`${stop.operator}:${stop.stopId}`)).filter((group): group is StopInfo[] => Boolean(group)))]
+    : canonical.groups;
+  return groups.map(group => projectCluster(group, point))
+    .filter(cluster => cluster.distanceM <= maxMeters)
+    .sort((a,b) => a.distanceM - b.distanceM || a.id.localeCompare(b.id))
+    .slice(0,maxClusters);
+}
 
-  const candidates: SelectedStop[] = [];
-  for (const stop of pool) {
-    const distanceM = haversineMeters(point, stop);
-    if (distanceM <= maxMeters) candidates.push({ ...stop, distanceM });
-  }
-  candidates.sort((a, b) => a.distanceM - b.distanceM);
+interface CanonicalPoleGroups { groups: StopInfo[][]; byKey: Map<string, StopInfo[]> }
+const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPoleGroups>>();
 
-  const clusters: StopCluster[] = [];
-  for (const stop of candidates) {
-    const kind = stopKind(stop);
-    const key = stopNameBase(stop.name);
-    const home = clusters.find((c) => {
-      // Bus and minibus stops are never one row, even at the same coordinates.
-      if (stopKind(c) !== kind) return false;
-      if (haversineMeters(c, stop) <= withinM) return true;
-      if (!key || stopNameBase(c.name) !== key) return false;
-      // Same name: measured to the nearest pole carrying it, so a cluster anchored on one
-      // pole still accepts the next one along instead of splitting the stop in two.
-      return c.poles.some(
-        (pole) => stopNameBase(pole.name) === key && haversineMeters(pole, stop) <= sameNameM,
-      );
-    });
-
-    if (home) {
-      // Every pole is kept (candidates are distance-sorted, so this stays ordered),
-      // because each pole serves a different set of routes.
-      if (!home.poles.some((p) => p.operator === stop.operator && p.stopId === stop.stopId)) {
-        if (home.poles.length < maxPoles) home.poles.push(stop);
-      }
-      // One member per operator — the closest.
-      if (!home.members.some((m) => m.operator === stop.operator)) {
-        home.members.push(stop);
-        home.operators.push(stop.operator);
-      }
-      continue;
+/** Partition the immutable directory once, not a different subset around each search hit.
+ * Otherwise a long chain changes its partition when the first pole falls outside a window.
+ */
+function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPoles: number): CanonicalPoleGroups {
+  const settings = `${radius}:${maxPoles}`;
+  let cache = poleGroupsCache.get(stops);
+  if (!cache) { cache = new Map(); poleGroupsCache.set(stops, cache); }
+  const cached = cache.get(settings);
+  if (cached) return cached;
+  const groups: StopInfo[][] = [], byKey = new Map<string, StopInfo[]>();
+  const order = new Map<StopInfo[], number>();
+  const grid = gridOf(stops);
+  const sorted = [...stops].sort((a,b) => `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`));
+  for (const stop of sorted) {
+    const adjacent = new Set<StopInfo[]>();
+    for (const neighbor of stopsWithin(grid, stop, radius)) {
+      const group = byKey.get(`${neighbor.operator}:${neighbor.stopId}`);
+      if (group) adjacent.add(group);
     }
-    if (clusters.length >= maxClusters) continue;
-    clusters.push({
-      id: `${stop.operator}:${stop.stopId}`,
-      name: stop.name,
-      lat: stop.lat,
-      lng: stop.lng,
-      distanceM: stop.distanceM,
-      members: [stop],
-      poles: [stop],
-      operators: [stop.operator],
-    });
+    let home = [...adjacent].sort((a,b) => order.get(a)! - order.get(b)!)
+      .find(group => group.length < maxPoles && group.every(pole =>
+        haversineMeters(pole,stop) <= radius && canMergePoles(pole,stop)));
+    if (!home) { home = []; order.set(home,groups.length); groups.push(home); }
+    home.push(stop);
+    byKey.set(`${stop.operator}:${stop.stopId}`,home);
   }
+  const result = { groups, byKey };
+  cache.set(settings,result);
+  return result;
+}
 
-  return clusters;
+function projectCluster(group: readonly StopInfo[], point: {lat:number;lng:number}): StopCluster {
+  const poles = group.map(stop => ({...stop,distanceM:haversineMeters(point,stop)}))
+    .sort((a,b) => a.distanceM - b.distanceM || a.stopId.localeCompare(b.stopId));
+  const nearest = poles[0]!;
+  const members = poles.filter((pole,index,list) => list.findIndex(p=>p.operator===pole.operator)===index);
+  return {id:`${group[0]!.operator}:${group[0]!.stopId}`,name:nearest.name,lat:nearest.lat,lng:nearest.lng,
+    distanceM:nearest.distanceM,poles,members,operators:members.map(p=>p.operator)};
+}
+
+/** A name is supporting evidence, never a reason to cross a road or extend the radius. */
+export function compatibleStopNames(a: StopInfo,b: StopInfo): boolean {
+  const normalize=(value:string|null|undefined)=>(value??"").replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i, "").replace(/\bBBI\b/gi,"Bus Bus Interchange").toUpperCase().replace(/[\s\p{P}]+/gu,"");
+  for(const lang of ["en","tc","sc"] as const) {
+    const x=normalize(a.name[lang]);const y=normalize(b.name[lang]);
+    if(x && y && x===y)return true;
+    // Operator names often append a street after a comma. The named stop must match in full.
+    const ax=normalize((a.name[lang]??"").split(/[,，]/)[0]);
+    const by=normalize((b.name[lang]??"").split(/[,，]/)[0]);
+    if(ax && by && ax===by)return true;
+  }
+  return false;
+}
+
+export function headingDifference(a: number, b: number): number {
+  return Math.abs(((a-b+540)%360)-180);
+}
+
+/** Prefer explicit published direction wording to a geometric estimate. */
+export function boardingHeading(stop: StopInfo): number | undefined {
+  const explicit = stop.name.en.match(/\b(north|south|east|west)[ -]?bound\b/i)?.[1]?.toLowerCase();
+  if (explicit) return {north:0,east:90,south:180,west:270}[explicit];
+  const chinese = `${stop.name.tc} ${stop.name.sc ?? ""}`.match(/[北南東东西]行/)?.[0];
+  if (chinese) return {北行:0,南行:180,東行:90,东行:90,西行:270}[chinese];
+  return stop.pole?.heading;
+}
+
+/** Positive evidence only. Unknown roadside bearings do not mean the same direction. */
+export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
+  const one = boardingHeading(a), two = boardingHeading(b);
+  return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
+}
+
+/** The agreed operator, direction, physical-pole and 40 m constraints, shared by all lists. */
+export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
+  if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>40) return false;
+  if (a.operator===b.operator && a.stopId===b.stopId) return true;
+  const shared=Boolean(a.pole?.sharedPoleId && a.pole.sharedPoleId===b.pole?.sharedPoleId);
+  if (a.operator!==b.operator && !shared) return false;
+  if (shared) {
+    const one = boardingHeading(a), two = boardingHeading(b);
+    if (one!==undefined && two!==undefined &&
+        headingDifference(one,two)>35 && !(a.operator===b.operator && a.pole?.terminal && b.pole?.terminal)) return false;
+    return true;
+  }
+  if (!compatibleStopNames(a,b)) return false;
+  if (a.pole?.terminal && b.pole?.terminal) return true;
+  return sameBoardingDirection(a,b);
+}
+
+/** Find the requested operator's own cluster, not an arbitrary co-located operator's row. */
+export function clusterForStop(stops: readonly StopInfo[], stop: StopInfo): StopCluster | null {
+  const group = canonicalPoleGroups(stops,40,12).byKey.get(`${stop.operator}:${stop.stopId}`);
+  return group ? projectCluster(group,stop) : null;
 }

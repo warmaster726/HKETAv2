@@ -40,7 +40,8 @@
     "data:routes": "node scripts/build-stop-index.mjs --routes-only",
     "data:nlb": "node scripts/refresh-nlb.mjs",
     "data:holidays": "node scripts/build-holidays.mjs",
-    "patterns:nlb": "node scripts/build-nlb-patterns.mjs"
+    "patterns:nlb": "node scripts/build-nlb-patterns.mjs",
+    "data:poles": "tsx scripts/build-pole-evidence.mts"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

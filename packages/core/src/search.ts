@@ -1,5 +1,5 @@
 import { samePlace } from "@hkbus/domain";
-import { clusterNearbyStops, gridOf, haversineMeters, stopsWithin } from "./geo.js";
+import { clusterForStop, gridOf, haversineMeters } from "./geo.js";
 import type { StopCluster } from "./geo.js";
 import { isJointRoute, jointOperatorsOf, jointPartnerBound } from "./joint.js";
 import { jointHasTwin, jointSameJourney, realisationKey } from "./jointLedger.js";
@@ -369,26 +369,14 @@ export function searchStops(
     }
   };
 
-  /*
-   * Fold one operator's poles at a place into one row, and nothing else.
-   *
-   * A search result is a *choice of stop to wait at*, so the list has to offer the stops the
-   * operators publish: at Holford Garden on Mei Tin Road there is a KMB stop (four poles along
-   * six metres of kerb) and, fifteen metres away, Citybus's, and a rider who is told there is
-   * one stop where there are two cannot tell which bus they are being offered. The row they
-   * tap is the stop; the *place* — both companies at one kerb, which is what the stop screen
-   * shows — is assembled when the row is opened, where there is room to say "KMB + Citybus".
-   *
-   * The pool is filtered by company rather than the whole directory being re-clustered, so the
-   * distance test, the name test and the bus/minibus split in `clusterNearbyStops` still do the
-   * work; only the crossing of company lines is withheld. KMB and LWB count as one company,
-   * because they are one fleet publishing under two names.
+  /* Every candidate resolves through the same canonical operator/direction/pole grouping
+   * as nearby and direct navigation. Opening a result preserves that scope; joint partner
+   * arrivals are an allowlisted detail-board augmentation, not another stop-row grouping.
    */
   //
   // Folding stops as soon as `limit` rows are on the screen rather than walking a fixed
   // sixty candidates: each candidate used to cost a full sweep of the 14k-stop directory,
   // and almost none of them could still reach the list.
-  const grid = gridOf(stops);
   const shown: Array<{ keys: Set<string> }> = [];
   const hits: StopSearchHit[] = [];
   const candidates = Math.min(scored.length, MAX_SCAN_HITS);
@@ -397,14 +385,7 @@ export function searchStops(
     const candidate = scored[order];
     if (!candidate) break;
 
-    const company = companyOf(candidate.stop.operator);
-    const [cluster] = clusterNearbyStops(stops, candidate.stop, {
-      maxMeters: 200,
-      maxClusters: 1,
-      pool: stopsWithin(grid, candidate.stop, 200).filter(
-        (nearby) => companyOf(nearby.operator) === company,
-      ),
-    });
+    const cluster = clusterForStop(stops, candidate.stop);
     const merged: StopCluster = cluster
       ? { ...cluster, distanceM: candidate.distanceM }
       : {
