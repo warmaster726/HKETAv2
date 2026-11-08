@@ -10,6 +10,7 @@ import {
   type RouteEntry,
   type StopAlternate,
   type StopCluster,
+  upcomingOnly,
 } from "@hkbus/core";
 import { onePerTime } from "@hkbus/domain";
 import {
@@ -47,6 +48,14 @@ import {
 } from "../ui.js";
 
 const POLL_MS = 30_000;
+/**
+ * How old a stop's last successful answer may be before the header says so.
+ *
+ * The feeds are polled every 30 s; five minutes of failure is not a hiccup, it is a picture
+ * that has stopped moving, and the times in it are no longer being refreshed behind the rider.
+ */
+const DATA_STALE_MS = 5 * 60 * 1000;
+
 const MAX_LISTED_DEPARTURES = 5;
 
 export function StopDetailView({
@@ -157,6 +166,15 @@ export function StopDetailView({
         timeZone: "Asia/Hong_Kong",
       })
     : null;
+  /*
+   * How old is this picture?
+   *
+   * A refresh that keeps failing leaves the last successful answer on screen, and its stamp —
+   * "updated 08:31" — is the only thing that tells the truth about it. Past a few minutes the
+   * rider should see that the picture has stopped moving, rather than reading old times as if
+   * they were being counted down.
+   */
+  const stale = dataUpdatedAt !== 0 && now - dataUpdatedAt > DATA_STALE_MS;
 
   return (
     <div className="space-y-4">
@@ -175,7 +193,9 @@ export function StopDetailView({
               {t("stop.away", { distance: distanceLabel(cluster.distanceM) })}
             </span>
             {updated && (
-              <span className="text-[11px] text-faint">· {t("stop.updated", { time: updated })}</span>
+              <span className={`text-[11px] ${stale ? "font-medium text-danger" : "text-faint"}`}>
+                · {stale ? t("stop.updatedStale", { time: updated }) : t("stop.updated", { time: updated })}
+              </span>
             )}
           </div>
         </div>
@@ -266,7 +286,16 @@ function LineRow({
 }) {
   const { lang } = useLanguage();
   const t = useT();
-  const arrivals = line.arrivals;
+  /*
+   * A bus that has left is not a countdown.
+   *
+   * The rule lives in @hkbus/core (`upcomingOnly`) and is applied here, at the top of the row,
+   * so that everything derived from this list — the next bus, the later times, the marks — is
+   * talking about buses that are still coming. An old payload therefore retires itself: at
+   * 10:30 a timetable time of 08:31 is simply not there any more, instead of sitting under a
+   * "next bus" heading for the rest of the session.
+   */
+  const arrivals = upcomingOnly(line.arrivals, now);
   // The row's summary is one bus per time: a route published under two service types
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);

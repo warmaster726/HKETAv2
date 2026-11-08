@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   variantKind,
   minutesUntil,
+  DEPARTURE_GRACE_MS,
   poleCodeOf,
   stopNameBase,
   type Arrival,
@@ -627,6 +628,20 @@ export function etaDisplay(arrival: Arrival | null, now: number, lang: Lang = "e
     if (arrival?.state === "suspended") {
       return { primary: translate(lang, "eta.suspended"), secondary: null, tone: "muted" };
     }
+    return { primary: translate(lang, "eta.noPrediction"), secondary: null, tone: "muted" };
+  }
+
+  /*
+   * A time that has gone is not an arrival.
+   *
+   * The lists retire their own gone departures (`upcomingOnly`), so this is the second net: a
+   * departure shown on its own — the bus a rider tapped to trace, a saved line's only bus — has
+   * no list to retire it, and would otherwise print "Due" for ever, or a timetable time that is
+   * two hours old. Whatever the operator last said about a bus that has left is history, and
+   * this screen does not say history.
+   */
+  const at = Date.parse(arrival.etaIso);
+  if (Number.isFinite(at) && at < now - DEPARTURE_GRACE_MS) {
     return { primary: translate(lang, "eta.noPrediction"), secondary: null, tone: "muted" };
   }
 
