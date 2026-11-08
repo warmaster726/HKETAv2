@@ -208,9 +208,9 @@ export function stopKind(
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
   /** Hard maximum pairwise spacing; proximity alone is never merge evidence. */
-  withinM: 40,
-  /** Compatible names still require direction evidence and the same 40 m maximum. */
-  sameNameM: 40,
+  withinM: 50,
+  /** Compatible names still require direction evidence and the same 50 m maximum. */
+  sameNameM: 50,
 };
 
 
@@ -292,7 +292,7 @@ export function stopsWithin(
  * Canonical, complete-link stop groups, shared by nearby, search and navigation.
  * Operators remain separate without explicit physical-pole evidence. Same-operator groups
  * need compatible names and positive direction evidence, except confirmed terminal platforms.
- * Every pair must be within 40 m; neither names nor intermediate poles extend that limit.
+ * Every pair must be within 50 m; neither names nor intermediate poles extend that limit.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -302,7 +302,7 @@ export function clusterNearbyStops(
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Optional tighter radius; neither setting may exceed the hard 40 m limit. */
+    /** Optional tighter radius; neither setting may exceed the hard 50 m limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -329,8 +329,8 @@ const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPo
 
 /** Partition the immutable directory once, not a different subset around each search hit.
  * Otherwise a long chain changes its partition when the first pole falls outside a window.
- * Optimize each connected compatibility component independently: fewest valid rows first,
- * then shortest total within-group distances, without letting an incompatible pole veto others.
+ * Optimize each connected compatibility component independently: largest valid cluster first,
+ * then next-largest clusters and total within-group distances. Incompatible poles cannot veto others.
  */
 function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPoles: number): CanonicalPoleGroups {
   const settings = `${radius}:${maxPoles}`;
@@ -423,7 +423,7 @@ export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
   return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
 }
 
-/** The agreed operator, direction, physical-pole and 40 m constraints, shared by all lists. */
+/** The agreed operator, direction, physical-pole and 50 m constraints, shared by all lists. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
   if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>CLUSTER_DEFAULTS.withinM) return false;
   if (a.operator===b.operator && a.stopId===b.stopId) return true;
