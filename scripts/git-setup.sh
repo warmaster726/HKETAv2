@@ -23,7 +23,7 @@ if [[ -f .push-remote ]]; then
   fi
   echo "origin -> $REMOTE_URL"
 else
-  echo "No .push-remote yet. See docs/02-git-and-deploy.md, then:" >&2
+  echo "No .push-remote yet. Set the destination repository, then re-run:" >&2
   echo "  echo 'git@github.com:YOU/REPO.git' > .push-remote" >&2
 fi
 
