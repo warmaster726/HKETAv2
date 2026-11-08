@@ -241,6 +241,7 @@ export function StopDetailView({
             <li key={line.key}>
               <StopLineRow
                 line={line}
+                stopOperator={cluster.members[0]?.operator ?? cluster.operators[0] ?? line.operator}
                 now={now}
                 expanded={expanded.has(line.key)}
                 onToggle={() => toggle(line.key)}
@@ -262,6 +263,7 @@ export function StopDetailView({
 
 export function StopLineRow({
   line,
+  stopOperator,
   now,
   expanded,
   onToggle,
@@ -272,6 +274,8 @@ export function StopLineRow({
   onTraceDeparture,
 }: {
   line: LineGroup;
+  /** The opened stop, not the company selected by a merged feed row. */
+  stopOperator: Operator;
   now: number;
   expanded: boolean;
   onToggle: () => void;
@@ -414,14 +418,13 @@ export function StopLineRow({
           className="flex min-w-0 flex-1 items-center gap-3 text-left"
         >
           {/*
-            The plate takes the colour of the company working this number *now* — the one whose
-            bus is next, or whose bus was last out. A joint number is worked in cycles, and the
-            row already names both companies in words, so the colour is free to answer the
-            question a rider asks at a glance: whose bus am I waiting for.
+            With a predicted bus, the plate follows that bus's operator. Without an upcoming
+            time, a joint route uses the opened stop's colour, not a placeholder or stale cycle.
+            The joint-company strip remains in either case.
           */}
           <RouteBadge
             label={routeLabel(line.service)}
-            operator={cycleOperator(arrivals, line.operator)}
+            operator={joint && withTime.length === 0 ? stopOperator : cycleOperator(arrivals, line.operator)}
             operators={line.operators}
           />
 
@@ -431,7 +434,7 @@ export function StopLineRow({
             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
               <span className="min-w-0 truncate">{displayName(pickName(line.destination, lang))}</span>
               {/* On a joint route the rider needs to know whose bus the next one is. */}
-              {joint && first && <OperatorBadge operator={runnerOf(first)} compact />}
+              {joint && first?.etaIso && <OperatorBadge operator={runnerOf(first)} compact />}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
