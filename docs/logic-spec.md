@@ -460,7 +460,7 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   the selected pole. Operators are separate by default, including KMB/LWB labels. Only an
   explicit, source-confirmed `sharedPoleId` permits a cross-operator row; identical coordinates,
   names, routes or bearings do not establish a shared physical pole. No such IDs are inferred.
-* **70 metres between every pair, including a connected chain.** Same-operator poles require compatible names
+* **40-metre neighbour links, not a whole-group diameter cap.** Same-operator poles require compatible names
   and positive boarding-direction evidence. Shared published routes and their destination/bound
   memberships are checked first: some overlap is enough; unrelated routes need not match. A
   common unambiguous bound/destination supports the same direction; opposite bounds leading to
@@ -470,8 +470,13 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   unambiguous shared routes keep the poles separate rather than taking a majority vote.
   Only when route evidence is inconclusive do bearings within 35 degrees (including wraparound)
   or explicit compass wording supply the fallback. Opposite and uncertain roadside directions
-  remain separate. Every pair in a group must be at most 70 m apart. Equal names cannot extend that
-  distance; A close to B and B close to C is not proof that A and C belong together. The
+  remain separate. Each selected group must be connected through qualifying links of at most
+  40 m: A–B and B–C may connect A and C even when their separation exceeds 40 m. There is no
+  separate maximum overall span. **Only distance is transitive**: every pair, including distant
+  endpoints, must still satisfy the operator/confirmed-physical-pole, compatible-name and
+  direction rules. Intermediate headings, route overlaps or name similarities cannot dilute
+  those safeguards. Every connecting bridge must belong to the selected group; a pole assigned
+  to a different group (or an incompatible nearby pole) cannot supply connectivity. The
   deterministic partition is computed for the complete directory, so panning or selecting a
   different pole cannot repartition a chain. Within each connected set of compatible poles,
   choose the valid partition with the **largest cluster first**, then the next-largest cluster,
@@ -482,8 +487,8 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   stable pole identity, not input order or the user's location. Capacity limits start another
   group, never drop a pole.
 * **confirmed terminus/interchange platforms are the direction exception.** Compatible-name,
-  same-operator terminal poles may group different directions within the same all-pairs 70 m
-  limit. Published sequence endpoints and terminal names establish terminal evidence; multiple
+  same-operator terminal poles may group different directions along qualifying 40 m neighbour
+  links. Published sequence endpoints and terminal names establish terminal evidence; multiple
   endpoints alone cannot turn a through roadside pole into a terminal. The detail heading
   retains its disambiguating stop code/native ID, and each line retains its published
   destination. The long merged-pole description/list beneath the heading is hidden.
@@ -507,7 +512,7 @@ kerb sections, or separate NLB section. Scope, however, is the selected operator
 from §5.7, not every bus within a radius.
 
 A matching joint-route partner is the one cross-operator arrival exception. The query plan
-matches compatible names within 70 m and a common **canonical joint route/bound**, using the
+matches compatible names within 40 m of an own pole and a common **canonical joint route/bound**, using the
 published KMB/Citybus bound mapping rather than equating raw `O`/`I` letters. That published
 common bound supplies positive route-direction evidence even where a bend makes a geometric
 heading uncertain. Shared route/destination evidence takes priority; an inconclusive comparison
@@ -515,7 +520,8 @@ falls back to bearings, with known opposite roadside headings excluding the cand
 comparison is scoped to the matching joint services; an unrelated route at a mixed-direction
 pole cannot veto a correctly matched joint service. The partner
 query is allowlisted to those keys **and to routes actually listed by the selected stop's own
-answer**. Opening either corresponding stop includes both companies' matching joint arrivals,
+answer**. Partner queries do not recursively expand through other partner poles. Opening either
+corresponding stop includes both companies' matching joint arrivals,
 but not unrelated partner lines, other bounds, or nearby NLB/minibus services. A pending or
 failed own query does not license a partner-only board. Non-joint lines on an explicitly
 confirmed shared physical pole remain legitimate own-pole lines.

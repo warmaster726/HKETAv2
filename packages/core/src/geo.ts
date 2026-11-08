@@ -207,10 +207,10 @@ export function stopKind(
 
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
-  /** Hard maximum pairwise spacing; proximity alone is never merge evidence. */
-  withinM: 70,
-  /** Compatible names still require direction evidence and the same 70 m maximum. */
-  sameNameM: 70,
+  /** Maximum distance per chain link; proximity alone is never merge evidence. */
+  withinM: 40,
+  /** Compatible names still require direction evidence and 40 m links. */
+  sameNameM: 40,
 };
 
 
@@ -289,10 +289,11 @@ export function stopsWithin(
 }
 
 /**
- * Canonical, complete-link stop groups, shared by nearby, search and navigation.
+ * Canonical, connected-chain stop groups, shared by nearby, search and navigation.
  * Operators remain separate without explicit physical-pole evidence. Same-operator groups
  * need compatible names and positive direction evidence, except confirmed terminal platforms.
- * Every pair must be within 70 m; neither names nor intermediate poles extend that limit.
+ * Each group needs a connected chain of links within 40 m. All pairs still need compatible
+ * non-distance evidence; the overall span has no separate distance cap.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -302,7 +303,7 @@ export function clusterNearbyStops(
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Optional tighter radius; neither setting may exceed the hard 70 m limit. */
+    /** Optional tighter link radius; neither setting may exceed the hard 40 m limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -364,10 +365,12 @@ function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPole
     }
     component.sort((a,b) => a-b);
     const local = new Map(component.map((global,index) => [global,index]));
+    const compatible = component.map((index,i) => new Set(component.flatMap((other,j) =>
+      i !== j && compatiblePoleEvidence(sorted[index]!,sorted[other]!) ? [j] : [])));
     const partition = component.length === 1 ? [[sorted[i]!]] : optimalPoleGroups(
-      component.map(index => sorted[index]!),
-      component.map(index => new Set([...adjacent[index]!].map(neighbor => local.get(neighbor)!))),
+      component.map(index => sorted[index]!),compatible,
       maxPoles,haversineMeters,
+      component.map(index => new Set([...adjacent[index]!].map(neighbor => local.get(neighbor)!))),
     );
     for (const group of partition) {
       groups.push(group);
@@ -423,9 +426,14 @@ export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
   return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
 }
 
-/** The agreed operator, direction, physical-pole and 70 m constraints, shared by all lists. */
+/** A valid direct chain link; it does not impose the same distance on distant endpoints. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
-  if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>CLUSTER_DEFAULTS.withinM) return false;
+  return haversineMeters(a,b) <= CLUSTER_DEFAULTS.withinM && compatiblePoleEvidence(a,b);
+}
+
+/** Non-distance rules apply to EVERY pair, including distant endpoints of a valid chain. */
+export function compatiblePoleEvidence(a: StopInfo, b: StopInfo): boolean {
+  if (stopKind(a)!==stopKind(b)) return false;
   if (a.operator===b.operator && a.stopId===b.stopId) return true;
   const shared=Boolean(a.pole?.sharedPoleId && a.pole.sharedPoleId===b.pole?.sharedPoleId);
   if (a.operator!==b.operator && !shared) return false;

@@ -27,19 +27,17 @@ test('unknown, opposite, distant and differently named roadside poles stay separ
   for (const pair of [
     [stop('a'), stop('b', 1)],
     [stop('a', 0, 0), stop('b', 1, 180)],
-    [stop('a', 0, 0), stop('b', 70.1, 0)],
+    [stop('a', 0, 0), stop('b', 40.1, 0)],
     [stop('a', 0, 0), { ...stop('b', 1, 0), name: {en:'Other Street',tc:'另一街',sc:null} }],
   ]) assert.equal(groups(pair).length, 2);
-  assert.equal(groups([stop('a',0,359),stop('b',69.9,1)]).length,1,'bearing wrap and within 70m');
+  assert.equal(groups([stop('a',0,359),stop('b',39.9,1)]).length,1,'bearing wrap and within 40m');
 });
 
-test('complete-link grouping never extends along a chain or loses capped poles', () => {
-  const stops = [stop('a',0,0),stop('b',45,0),stop('c',90,0),stop('d',135,0)];
+test('40m neighbour chains extend beyond 40m overall without losing capped poles', () => {
+  const stops = [stop('a',0,0),stop('b',30,0),stop('c',60,0),stop('d',90,0)];
   const clusters = groups(stops);
-  assert.deepEqual(clusters.map(c=>c.poles.map(p=>p.stopId)),[['a','b'],['c','d']]);
-  for (const cluster of clusters) for (const a of cluster.poles) for (const b of cluster.poles) {
-    assert.ok(haversineMeters(a,b)<=70);
-  }
+  assert.deepEqual(clusters.map(c=>c.poles.map(p=>p.stopId)),[['a','b','c','d']]);
+  assert.ok(haversineMeters(stops[0]!,stops[3]!)>40, 'no overall-span cap');
   const capped = clusterNearbyStops(stops,stops[0]!,{maxPoles:1,maxClusters:100});
   assert.equal(capped.flatMap(c=>c.poles).length,4);
 });
@@ -49,7 +47,7 @@ test('same-operator confirmed terminal groups directions, but not operators or d
   a.pole!.terminal=b.pole!.terminal=true;
   assert.equal(groups([a,b]).length,1);
   assert.equal(groups([a,{...b,operator:'CTB'}]).length,2);
-  assert.equal(groups([a,{...b,lat:stop('c',71).lat}]).length,2);
+  assert.equal(groups([a,{...b,lat:stop('c',41).lat}]).length,2);
 });
 
 test('explicit compass wording is direction evidence; unrelated unknown stops are not', () => {
@@ -82,7 +80,7 @@ test('joint partner scope works in both directions, without a guessed heading or
   assert.ok(stopPoleQueries(clusterForStop([a,b],b)!,[a,b]).some(q=>q.pole.stopId==='a'&&!q.own));
   a.pole!.heading=0;
   assert.ok(!stopPoleQueries(clusterForStop([a,d],a)!,[a,d]).some(q=>!q.own));
-  b.lat=stop('x',71).lat;
+  b.lat=stop('x',41).lat;
   assert.equal(stopPoleQueries(clusterForStop([a,b],a)!,[a,b]).length,1);
 });
 
@@ -151,4 +149,15 @@ test('multiple short-working endpoints do not relabel a through roadside pole as
     {operator:'KMB' as const,code:'3',direction:'O' as const,stops:['b','c']},
   ];
   assert.equal(buildPoleEvidence(stops,journeys).get('KMB:b')?.terminal,undefined);
+});
+
+test('joint partners must be directly within 40m of an own chain member, not chained through another partner',()=>{
+  const own=[stop('a',0,0),stop('b',30,0),stop('c',60,0)];
+  const partners=[stop('p',90,0,'CTB'),stop('q',120,0,'CTB')];
+  const directory=[...own,...partners];
+  for(const pole of directory)pole.pole!.joint=['101:O'];
+  const cluster=clusterForStop(directory,own[0]!)!;
+  assert.equal(cluster.poles.length,3);
+  const plan=stopPoleQueries(cluster,directory);
+  assert.deepEqual(plan.filter(query=>!query.own).map(query=>query.pole.stopId),['p']);
 });
