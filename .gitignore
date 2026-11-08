@@ -10,6 +10,12 @@ dist/
 .ssh-local/
 .push-remote
 
+# Workspace-home configuration when the checkout lives at /home/user
+/.config/
+/.local/
+/.npm/
+/.ssh/
+
 # tooling / caches
 .cache/
 .playwright-cli/
