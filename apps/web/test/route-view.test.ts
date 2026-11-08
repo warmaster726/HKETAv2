@@ -116,7 +116,9 @@ it('updates the tapped ETA when its captured window supports a bounded predictio
   expect(html).toContain('>20:07<');
   expect(html).toContain('>20:09<');
   expect(html).toContain('Inferred operator prediction');
-  expect(html).toContain('≈');
+  expect(html).not.toContain('≈');
+  expect(html).not.toContain('Best-effort following:');
+  expect(html).not.toContain('Hover a time for its status.');
   expect(html).not.toContain('There is not enough current data');
 });
 
@@ -127,4 +129,16 @@ it('shows more than the tapped row for an ordinary multi-bus prediction window',
   expect(html).toContain('>20:09<');
   expect(html).toContain('not vehicle tracking');
   expect(html).not.toContain('>20:19<');
+});
+
+
+it('omits approximation markers and the matching explanation without removing useful stop times',()=>{
+  const html=followingHtml();
+  expect(html).not.toContain('≈');
+  expect(html).not.toContain('Best-effort following:');
+  expect(html).not.toContain('The heading keeps your original selection.');
+  expect(html).toContain('Following the 20:05 departure');
+  expect(html).toContain('>20:01<');
+  expect(html).toContain('>20:05<');
+  expect(html).toContain('>20:09<');
 });

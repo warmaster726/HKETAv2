@@ -450,8 +450,9 @@ still match. A gap with published candidates on both sides can be filled only by
 published timestamp between those bounds. All displayed times come from the operator: no
 interpolated or average-speed ETAs and no per-route exceptions.
 
-An inferred current match carries **≈** and an accessible status label. Remember predictions
-already observed for earlier calls, labelling them **earlier predictions, not actual arrivals**.
+The line view shows matched times without approximation symbols or a best-effort explanation
+paragraph, as requested. Keep the per-time tooltip and accessible prediction status. Remember
+predictions already observed for earlier calls, labelling them **earlier predictions, not actual arrivals**.
 Do not invent historical times for calls the app never matched. After the tapped call passes,
 continue from a recently matched upcoming call rather than switch to a later bus back at the
 original stop. A missing current anchor must not erase independently supported matches or

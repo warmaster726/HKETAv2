@@ -624,7 +624,6 @@ export function RouteView({
                     : "",
                 })}
               </p>
-              <p className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingNote")}</p>
               {!isLoading && !timeline.isLoading && !hasCurrentMatch && (
                 <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
               )}
@@ -741,7 +740,6 @@ export function RouteView({
                       ? "" // the divider above already said why
                       : traced.get(row.seq)?.atMs != null
                         ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
-                            {traced.get(row.seq)!.state !== 'anchor' && <span aria-hidden="true">≈ </span>}
                             {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
                             {traced.get(row.seq)!.state === 'earlier' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.earlierPredictionShort")}</span>}
                             <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
