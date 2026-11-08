@@ -10,6 +10,7 @@ import {
   isSpecialVariant,
   gmbFlatFare,
   gmbFullFare,
+  isHolidayFareDay,
   lowestFare,
   patternKey,
   patternNote,
@@ -243,7 +244,8 @@ export function RouteView({
     entry.operator === "GMB" && gmbKey !== null && gmbFlat === null
       ? (gmb.lowest[gmbKey] ?? null)
       : null;
-  const cheapest = gmbFlat !== null ? null : (lowestFare(fareTable) ?? gmbLowest);
+  const day = { holiday: isHolidayFareDay(Date.now()) };
+  const cheapest = gmbFlat !== null ? null : (lowestFare(fareTable, day) ?? gmbLowest);
   /*
    * What the whole route costs, for the header.
    *
@@ -253,12 +255,15 @@ export function RouteView({
    * A special departure the route file leaves unpriced then still shows a figure instead of
    * nothing.
    */
+  // Which day's prices this screen is quoting: a Sunday or public holiday is New Lantao Bus's
+  // dearer fare, and the column, the header and the "from" figure all move together (see `day`
+  // above, declared before the first fare question is asked).
   const fullFare =
     entry.operator === "GMB"
       ? (gmbFullFare(gmb.full, entry.routeId, entry.routeSeq) ?? entry.fare ?? null)
       : (entry.fare ?? null);
   const fareAt = (stopId: string) =>
-    gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId);
+    gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId, day);
   /*
    * A blank fare column means one of two things, and the route screen is the one place both
    * appear side by side: "nobody boards here" (KMB's tunnel interchanges and every line's
