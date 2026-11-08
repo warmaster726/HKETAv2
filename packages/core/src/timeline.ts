@@ -1,97 +1,81 @@
-/**
- * Following one departure down its route.
- *
- * A stop screen tells you when the next three buses reach *that stop*. A rider who taps
- * "15:40" is asking a different question: where will **that bus** have got to by the time it
- * reaches the stops further along? The operators do not publish a vehicle id, so there is no
- * direct answer — but every stop's own prediction list does contain an arrival for that bus,
- * and a bus cannot reach stop 12 before it reaches stop 11.
- *
- * So the departure is followed by consistency: from the tapped stop's time, each next stop's
- * prediction list is read for the *earliest arrival that is not before the previous stop's*.
- * That is a derivation from published predictions, not an estimate — no travel times, no
- * average speeds, no interpolated minutes. Where the chain has nothing to match, the stop is
- * reported as having no prediction rather than being given a made-up time.
- */
+import { DEPARTURE_GRACE_MS } from '@hkbus/domain';
 
-/** One stop's published predictions, as epoch milliseconds, in any order. */
+/** One published call's prediction window, in any order. No vehicle IDs are inferred. */
 export interface StopPredictions {
-  /** Position on the route, 1-based, as the operator numbers it. */
   seq: number;
   times: readonly number[];
 }
 
-export type TraceState =
-  /** The stop the rider tapped: the anchor of the whole trace. */
-  | "anchor"
-  /** A time was matched from the operator's own predictions for this stop. */
-  | "traced"
-  /** The bus is not projected to reach here — the feed has nothing to match. */
-  | "no-prediction";
-
+export type TraceState = 'anchor' | 'traced' | 'no-prediction';
 export interface TracedStop {
   seq: number;
-  /** Predicted arrival of *this* departure, in epoch milliseconds. */
   atMs: number | null;
   state: TraceState;
 }
 
-/**
- * How far from the anchor a matched time is still believable.
- *
- * Each stop lists roughly the next hour of arrivals. A stop whose only match is three hours
- * out is not this bus, and showing it as one would be worse than showing nothing.
- */
 export const TRACE_HORIZON_MS = 90 * 60 * 1000;
 
-const uniqueSorted = (times: readonly number[]): number[] =>
-  [...new Set(times.filter((t) => Number.isFinite(t)))].sort((a, b) => a - b);
+const uniqueSorted = (times: readonly number[], now: number): number[] =>
+  [...new Set(times.filter(t => Number.isFinite(t) && t >= now - DEPARTURE_GRACE_MS))].sort((a,b) => a-b);
 
 /**
- * Follow the departure that is at `anchorSeq` at `anchorMs` to both ends of the route.
- *
- * `stops` must be the whole route, in call order. The anchor stop is returned with the time
- * the rider tapped, even when the feed's own list has moved on since the screen rendered —
- * that is the bus they asked about.
+ * Match prediction windows without assuming they contain the same set of buses.
+ * Even equal-sized windows can have different leading/trailing vehicles. Consider ALL
+ * maximal order-preserving associations, not just the alignment with the most matches.
+ * A usable edge must occur in every such association; no time/rank/distance tiebreak.
+ */
+function forcedMatch(
+  from: readonly number[], to: readonly number[], selected: number, forward: boolean, horizon: number,
+): number | null {
+  const edges: Array<{i:number;j:number}> = [];
+  for (let i=0;i<from.length;i++) for (let j=0;j<to.length;j++) {
+    const elapsed = forward ? to[j]! - from[i]! : from[i]! - to[j]!;
+    if (elapsed >= 0 && elapsed <= horizon) edges.push({i,j});
+  }
+  const candidates = edges.filter(edge => edge.i === selected);
+  if (candidates.length !== 1) return null;
+  const match = candidates[0]!;
+  // Any incomparable edge belongs to a maximal association that omits this match.
+  // Conversely, an edge comparable to every other edge can be inserted into any
+  // association omitting it, so every maximal association must contain it.
+  const forced = edges.every(edge => edge === match ||
+    (edge.i < match.i && edge.j < match.j) || (edge.i > match.i && edge.j > match.j));
+  return forced ? match.j : null;
+}
+
+/**
+ * Follow an unexpired selection only while the current anchor window still contains its time.
+ * If the anchor changes/disappears, do not freeze its old ETA or switch to the nearest bus.
+ * Across calls, require a forced, order-preserving window match; ambiguous/non-matching
+ * windows end the trace in that direction. Entirely absent windows remain explicit gaps.
+ * These are conservative matches of published predictions, not GPS/vehicle identification.
  */
 export function traceDeparture(
   stops: readonly StopPredictions[],
   anchorSeq: number,
   anchorMs: number,
   horizonMs = TRACE_HORIZON_MS,
+  now = Number.NEGATIVE_INFINITY,
 ): TracedStop[] {
-  const ordered = [...stops].sort((a, b) => a.seq - b.seq);
-  const anchorIndex = ordered.findIndex((stop) => stop.seq === anchorSeq);
-  if (anchorIndex === -1) return ordered.map((stop) => ({ seq: stop.seq, atMs: null, state: "no-prediction" as const }));
-
-  const traced: TracedStop[] = ordered.map((stop) => ({ seq: stop.seq, atMs: null, state: "no-prediction" }));
-  traced[anchorIndex] = { seq: anchorSeq, atMs: anchorMs, state: "anchor" };
-
-  // Forwards: the earliest prediction at each stop that is not before the previous one.
-  let previous = anchorMs;
-  for (let i = anchorIndex + 1; i < ordered.length; i += 1) {
-    const candidates = uniqueSorted(ordered[i]!.times).filter(
-      (t) => t >= previous && t <= anchorMs + horizonMs,
-    );
-    const next = candidates[0];
-    if (next === undefined) continue; // nothing to match: stays "no-prediction", chain bound holds
-    traced[i] = { seq: ordered[i]!.seq, atMs: next, state: "traced" };
-    previous = next;
+  const ordered = [...stops].sort((a,b) => a.seq-b.seq);
+  const traced: TracedStop[] = ordered.map(stop => ({seq:stop.seq,atMs:null,state:'no-prediction'}));
+  const anchorIndex = ordered.findIndex(stop => stop.seq === anchorSeq);
+  if (anchorIndex < 0 || !Number.isFinite(anchorMs) || !Number.isFinite(horizonMs) || horizonMs < 0) return traced;
+  const windows = ordered.map(stop => uniqueSorted(stop.times,now));
+  const selected = windows[anchorIndex]!.indexOf(anchorMs);
+  if (selected < 0) return traced;
+  traced[anchorIndex] = {seq:anchorSeq,atMs:anchorMs,state:'anchor'};
+  for (const step of [1,-1]) {
+    let window = windows[anchorIndex]!, bus = selected;
+    for (let i=anchorIndex+step;i>=0 && i<ordered.length;i+=step) {
+      const next = windows[i]!;
+      if (next.length === 0) continue;
+      const match = forcedMatch(window,next,bus,step === 1,horizonMs);
+      if (match === null || Math.abs(next[match]! - anchorMs) > horizonMs) break;
+      traced[i] = {seq:ordered[i]!.seq,atMs:next[match]!,state:'traced'};
+      window = next;
+      bus = match;
+    }
   }
-
-  // Backwards: the latest prediction at each stop that is not after the following one.
-  previous = anchorMs;
-  for (let i = anchorIndex - 1; i >= 0; i -= 1) {
-    const candidates = uniqueSorted(ordered[i]!.times).filter(
-      (t) => t <= previous && t >= anchorMs - horizonMs,
-    );
-    const next = candidates[candidates.length - 1];
-    if (next === undefined) continue;
-    traced[i] = { seq: ordered[i]!.seq, atMs: next, state: "traced" };
-    previous = next;
-  }
-
   return traced;
 }
-
-

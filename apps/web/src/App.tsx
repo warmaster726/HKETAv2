@@ -10,7 +10,6 @@ import {
   jointOperatorsOf,
   pinKey,
   routeVariants,
-  patternAtStop,
   searchRoutes,
   searchStops,
   serviceFareAtStop,
@@ -34,6 +33,7 @@ import {
   stopFareBook,
 } from "./data/stopIndex.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
+import { entryForDeparture } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -254,46 +254,7 @@ export default function App() {
       const atMs = Date.parse(arrival.etaIso);
       if (!Number.isFinite(atMs)) return;
 
-      const service = arrival.service;
-      const operator = service.operator;
-      const code = service.kind === "gmb" ? (service.routeCode ?? "") : service.route;
-      const direction = "direction" in service ? service.direction : null;
-
-      const candidates = routeCatalogue.filter(
-        (entry) =>
-          entry.operator === operator &&
-          entry.code.toUpperCase() === code.toUpperCase() &&
-          (direction === null || entry.direction === direction) &&
-          (service.kind === "gmb"
-            ? entry.routeId === service.routeId
-            : entry.serviceType === (service.kind === "kmb" ? service.serviceType : entry.serviceType)),
-      );
-
-      /*
-       * Which of a Citybus number's published patterns this bus is on.
-       *
-       * Citybus publishes no variant field, and two of its patterns often share both termini —
-       * 6 runs Central to Stanley either way — so neither the destination nor the feed can say
-       * which stop list applies. The kerb can: this departure was answering for the stop the
-       * rider tapped, and if only one published pattern calls there, the bus is on it. Where
-       * two patterns both call there, nothing is claimed and the ordinary one is shown.
-       */
-      const fromCatalogue =
-        (operator === "CTB" ? patternAtStop(candidates, arrival.stop.stopId) : null) ??
-        candidates[0] ??
-        null;
-
-      const entry: RouteEntry =
-        fromCatalogue ??
-        {
-          operator,
-          code,
-          direction: (direction ?? "O") as "O" | "I",
-          origin: line.destination ?? { en: "", tc: "", sc: null },
-          destination: arrival.destination,
-          ...(service.kind === "kmb" ? { serviceType: service.serviceType } : {}),
-          ...(service.kind === "gmb" ? { routeId: service.routeId, routeSeq: service.routeSeq } : {}),
-        };
+      const entry = entryForDeparture(arrival, routeCatalogue, line.destination);
 
       push({
         kind: "route",
@@ -549,6 +510,7 @@ export default function App() {
       {view.kind === "route" && index ? (
         <RouteView
           entry={view.entry}
+          now={now}
           index={index}
           origin={position}
           variants={routeVariantList}
