@@ -588,9 +588,10 @@ ask "what does boarding cost here" cannot get different answers.
   budget. Each operator's ordinary bounds precede its alternate patterns; the related-number
   reserve still applies. A heavily patterned KMB/Citybus/minibus number cannot hide the NLB
   number. Both search truncations use this rule.
-* A joint stop row keeps both operators' next-departure information visible, with a company badge,
-  its own countdown/clock and its own boarding fare when published. Missing data explicitly reads
-  “No prediction”; another company's estimate is never substituted. Expanded departures retain
+* A collapsed joint stop row shows the combined next arrival, not separate next-arrival summaries
+  for each company. Its next-bus operator badge and changing plate colour remain. Only the expanded
+  row shows each operator's own next prediction and published boarding fare. Missing data explicitly
+  reads “No prediction”; another company's estimate is never substituted. Expanded departures retain
   their operator badges. Existing published-pole rows are not hidden or merged by this change.
 * The major route plate follows the operator of the next **unexpired** departure. As the next
   company changes, the main colour changes too; the joint-company strip remains. Two companies
