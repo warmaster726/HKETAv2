@@ -1,3 +1,4 @@
+import { optimalPoleGroups } from "./poleGroups.js";
 import { routeDirectionEvidence } from "./poleDirection.js";
 import type { StopInfo } from "./types.js";
 
@@ -207,9 +208,9 @@ export function stopKind(
 /** Defaults, exported so callers and tests agree on one set of numbers. */
 export const CLUSTER_DEFAULTS = {
   /** Hard maximum pairwise spacing; proximity alone is never merge evidence. */
-  withinM: 25,
-  /** Compatible names still require direction evidence and the same 25 m maximum. */
-  sameNameM: 25,
+  withinM: 40,
+  /** Compatible names still require direction evidence and the same 40 m maximum. */
+  sameNameM: 40,
 };
 
 
@@ -291,7 +292,7 @@ export function stopsWithin(
  * Canonical, complete-link stop groups, shared by nearby, search and navigation.
  * Operators remain separate without explicit physical-pole evidence. Same-operator groups
  * need compatible names and positive direction evidence, except confirmed terminal platforms.
- * Every pair must be within 25 m; neither names nor intermediate poles extend that limit.
+ * Every pair must be within 40 m; neither names nor intermediate poles extend that limit.
  */
 export function clusterNearbyStops(
   stops: readonly StopInfo[],
@@ -301,7 +302,7 @@ export function clusterNearbyStops(
     withinM?: number;
     maxClusters?: number;
     maxPoles?: number;
-    /** Optional tighter radius; neither setting may exceed the hard 25 m limit. */
+    /** Optional tighter radius; neither setting may exceed the hard 40 m limit. */
     sameNameM?: number;
     /**
      * A pre-narrowed set of stops to consider (see `stopsWithin`). Optional: without it the
@@ -328,6 +329,8 @@ const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPo
 
 /** Partition the immutable directory once, not a different subset around each search hit.
  * Otherwise a long chain changes its partition when the first pole falls outside a window.
+ * Optimize each connected compatibility component independently: fewest valid rows first,
+ * then shortest total within-group distances, without letting an incompatible pole veto others.
  */
 function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPoles: number): CanonicalPoleGroups {
   const settings = `${radius}:${maxPoles}`;
@@ -336,21 +339,40 @@ function canonicalPoleGroups(stops: readonly StopInfo[], radius: number, maxPole
   const cached = cache.get(settings);
   if (cached) return cached;
   const groups: StopInfo[][] = [], byKey = new Map<string, StopInfo[]>();
-  const order = new Map<StopInfo[], number>();
   const grid = gridOf(stops);
   const sorted = [...stops].sort((a,b) => `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`));
-  for (const stop of sorted) {
-    const adjacent = new Set<StopInfo[]>();
-    for (const neighbor of stopsWithin(grid, stop, radius)) {
-      const group = byKey.get(`${neighbor.operator}:${neighbor.stopId}`);
-      if (group) adjacent.add(group);
+  const indices = new Map(sorted.map((stop,i) => [`${stop.operator}:${stop.stopId}`,i]));
+  const adjacent = sorted.map(() => new Set<number>());
+  for (let i=0;i<sorted.length;i++) {
+    const stop = sorted[i]!;
+    for (const neighbor of stopsWithin(grid,stop,radius)) {
+      const j = indices.get(`${neighbor.operator}:${neighbor.stopId}`);
+      if (j === undefined || j <= i) continue;
+      if (haversineMeters(stop,neighbor) <= radius && canMergePoles(stop,neighbor)) {
+        adjacent[i]!.add(j); adjacent[j]!.add(i);
+      }
     }
-    let home = [...adjacent].sort((a,b) => order.get(a)! - order.get(b)!)
-      .find(group => group.length < maxPoles && group.every(pole =>
-        haversineMeters(pole,stop) <= radius && canMergePoles(pole,stop)));
-    if (!home) { home = []; order.set(home,groups.length); groups.push(home); }
-    home.push(stop);
-    byKey.set(`${stop.operator}:${stop.stopId}`,home);
+  }
+  const seen = new Set<number>();
+  for (let i=0;i<sorted.length;i++) {
+    if (seen.has(i)) continue;
+    const component = [i]; seen.add(i);
+    for (let next=0;next<component.length;next++) {
+      for (const neighbor of adjacent[component[next]!]!) if (!seen.has(neighbor)) {
+        seen.add(neighbor); component.push(neighbor);
+      }
+    }
+    component.sort((a,b) => a-b);
+    const local = new Map(component.map((global,index) => [global,index]));
+    const partition = component.length === 1 ? [[sorted[i]!]] : optimalPoleGroups(
+      component.map(index => sorted[index]!),
+      component.map(index => new Set([...adjacent[index]!].map(neighbor => local.get(neighbor)!))),
+      maxPoles,haversineMeters,
+    );
+    for (const group of partition) {
+      groups.push(group);
+      for (const stop of group) byKey.set(`${stop.operator}:${stop.stopId}`,group);
+    }
   }
   const result = { groups, byKey };
   cache.set(settings,result);
@@ -401,7 +423,7 @@ export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
   return one !== undefined && two !== undefined && headingDifference(one,two) <= 35;
 }
 
-/** The agreed operator, direction, physical-pole and 25 m constraints, shared by all lists. */
+/** The agreed operator, direction, physical-pole and 40 m constraints, shared by all lists. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
   if (stopKind(a)!==stopKind(b) || haversineMeters(a,b)>CLUSTER_DEFAULTS.withinM) return false;
   if (a.operator===b.operator && a.stopId===b.stopId) return true;
