@@ -14,14 +14,14 @@
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
     "build": "npm run build -w @hkbus/web",
-    "test": "npm test -w @hkbus/core && npm test -w @hkbus/domain && npm test -w @hkbus/web",
+    "test": "node --test scripts/test/nlb-patterns.test.mjs && npm test -w @hkbus/core && npm test -w @hkbus/domain && npm test -w @hkbus/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "index:stops": "node scripts/build-stop-index.mjs",
     "fares:ctb": "node scripts/build-ctb-fares.mjs",
     "fares:index": "node scripts/build-fares.mjs",
     "fares:stops": "node scripts/build-fare-stops.mjs",
     "fares:gmb": "tsx scripts/build-gmb-fares.mts",
-    "data:refresh": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run data:nlb && npm run data:holidays && npm run data:check && npm run audit:routes && npm test",
+    "data:refresh": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:check && npm run audit:routes && npm test",
     "data:check": "node scripts/check-data.mjs",
     "refresh:data": "node scripts/build-stop-index.mjs --include-ctb",
     "worker:dev": "wrangler dev",
@@ -39,7 +39,8 @@
     "variants:plan": "node scripts/plan-ctb-variants.mjs",
     "data:routes": "node scripts/build-stop-index.mjs --routes-only",
     "data:nlb": "node scripts/refresh-nlb.mjs",
-    "data:holidays": "node scripts/build-holidays.mjs"
+    "data:holidays": "node scripts/build-holidays.mjs",
+    "patterns:nlb": "node scripts/build-nlb-patterns.mjs"
   },
   "devDependencies": {
     "tsx": "^4.19.2",

@@ -37,7 +37,7 @@
  *   node scripts/build-stop-index.mjs --routes-only                  (catalogue refresh)
  */
 
-import { buildNlbIndex } from "./lib/nlb-index.mjs";
+import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -644,21 +644,6 @@ async function buildRouteCatalogue(stopRoutes) {
  * repeat of the same service: the minibus feed lists one code under several routeSeq
  * values whose names are identical, and those stay one row (the lowest routeSeq wins).
  */
-/**
- * The catalogue rows of the NLB journeys.
- *
- * One row per (number, bound, termini): the four journey ids of "11" are three outbound runs
- * and one inbound, and two of the outbound ones share termini, so `dedupeRoutes` folds them.
- * The variant that is left over is a short-working, which is a journey rather than a line: it
- * reaches the screen through its routeId, not through a catalogue row of its own.
- */
-function nlbRouteRows(journeys) {
-  return journeys.map(j => ({ o: "NLB", code: j.code, dir: j.dir, rid: j.routeId,
-    orig: j.orig, dest: j.dest, stops: j.stops, onlyStops: j.onlyStops,
-    ...(j.special ? {special:true} : {}),
-    ...(j.variant ? {v: j.variant, desc: j.orig.map((s,i) => `${s} > ${j.dest[i]}`)} : {}) }));
-}
-
 function dedupeRoutes(routes) {
   const seen = new Map();
   for (const r of routes) {

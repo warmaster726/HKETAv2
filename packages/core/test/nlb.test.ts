@@ -301,3 +301,32 @@ test("joint summaries keep both operators and advance colour ownership past an e
   assert.equal(cycleOperator(upcomingOnly(list,now),'KMB'),'CTB');
   assert.equal(nextOperatorDepartures([list[1]!],['KMB','CTB'],now)[0]!.arrival,null);
 });
+
+test("NLB explicit short-workings use counted special-trip pills, not longest-as-standard", async () => {
+  const { expandRouteRow } = await import('../src/catalogue.js');
+  const { routeVariants, variantKind } = await import('../src/variants.js');
+  const { readFileSync } = await import('node:fs');
+  const raw=JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
+  const entries:RouteEntry[]=raw.routes.map(expandRouteRow);
+  const four=entries.find(r=>r.operator==='NLB' && r.routeId===9)!;
+  const patterns=routeVariants(entries,four);
+  assert.equal(patterns[0]?.routeId,9);
+  assert.equal(patterns[1]?.routeId,12);
+  assert.deepEqual(variantKind(patterns[1]!,patterns),{kind:'special',n:1});
+  const eleven=entries.find(r=>r.operator==='NLB' && r.routeId===14)!;
+  const inbound=routeVariants(entries,eleven);
+  assert.deepEqual(inbound.map(r=>r.routeId),[14,17,18]);
+  assert.deepEqual(variantKind(inbound[2]!,inbound),{kind:'special',n:2});
+  const one=entries.find(r=>r.operator==='NLB' && r.routeId===1)!;
+  assert.equal(one.patterns?.length,3);
+  assert.ok(one.optionalStops?.includes('2'));
+  assert.equal(one.variant,undefined,'a note is not a separately published stop sequence');
+});
+
+test("NLB retains a published per-bus variant name, but does not manufacture one", () => {
+  const [named,ordinary]=parseNlbStopEta(payload([
+    row('11','Tai O',{routeVariantName:'via Sha Tsui'}),row('11','Tai O',{routeVariantName:'  '}),
+  ]),'78',journeys,atStop);
+  assert.equal(named?.routeDescription?.en,'via Sha Tsui');
+  assert.equal(ordinary?.routeDescription,null);
+});
