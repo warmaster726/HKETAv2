@@ -69,7 +69,7 @@ test('recent matched call memory resolves a later ambiguous prediction window',(
 test('past calls remain visible as earlier predictions and an upcoming match continues the trace',()=>{
   const first=followDepartureBestEffort(windows([[1],[5],[9],[13]]),2,at(5),options());
   const second=followDepartureBestEffort(windows([[21],[25],[9.5],[13.5]]),2,at(5),{
-    ...options(7),previous:{...first.session,memory:first.session.memory.map(m=>({...m,seenAt:at(5)}))},
+    ...options(9),previous:{...first.session,memory:first.session.memory.map(m=>({...m,seenAt:at(7)}))},
   });
   assert.deepEqual(second.stops.map(s=>s.atMs),[1,5,9.5,13.5].map(at));
   assert.deepEqual(second.stops.map(s=>s.state),['earlier','earlier','inferred','inferred']);
@@ -94,7 +94,7 @@ test('stale or failed current snapshots cannot supply current ETA cells',()=>{
   const first=followDepartureBestEffort(windows([[1],[5],[9]]),2,at(5),options());
   for(const observedAt of [at(0),Number.NEGATIVE_INFINITY]){
     const next=followDepartureBestEffort(windows([[21],[25],[29]]),2,at(5),{
-      now:at(7),observedAt,previous:first.session,
+      now:at(9),observedAt,previous:first.session,
     });
     assert.deepEqual(next.stops.map(s=>s.state),['earlier','earlier','no-prediction']);
   }

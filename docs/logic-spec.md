@@ -641,6 +641,17 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   joint-feed query rule, not group membership. Refresh paths rebuild this optional metadata,
   and its content hash invalidates the browser's cached directory.
 
+### Clock-based departure grace
+
+The shared departure grace is **three minutes after the current published ETA**. A live
+prediction can read “Due” through that boundary; once it is more than three minutes past,
+it leaves upcoming lists and a standalone display reads “No prediction”. Scheduled times
+keep their clock-time format rather than becoming live countdowns, and expire at the same
+boundary. Sorting and prediction following use the same shared expiry constant; matching,
+continuity and repeated-call protections are otherwise unchanged. A feed update can revise
+the ETA; this grace is not evidence that a vehicle remains at or has departed from the stop.
+There is no additional seven-minute last-bus notice or inferred departure wording.
+
 ## 5.8 A place screen stays one list
 
 The screen §5.7 opens holds **one flat list sorted by the next unexpired bus**, re-evaluated
