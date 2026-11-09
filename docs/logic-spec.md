@@ -509,6 +509,23 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   one sign was told the stop did not exist. The letter mask that rejects names cheaply uses the
   stemmed letters too — otherwise the stemmed comparison could never run, because "gardens"
   carries an `s` that "garden" does not publish.
+* **word fragments and initials can be mixed in one query.** Stop names and route origins/
+  destinations share the same scorer. `cen fp` / `cenfp` finds Central Ferry Piers; `hk uni`,
+  `hkuni`, `hongk ust` and `hongkust` can find Hong Kong University of Science and Technology.
+  Each query token may be a word prefix or an ordered run of full words, word fragments and
+  initials. Inside a compact token, a partial word needs at least three letters; shorter
+  prefixes use spaces (`hk un`). Whole short words and one-letter initials remain valid.
+  This keeps `hkust` from matching HKU Station by cutting Station down to `st`.
+  Function words such as “of”, “and” and “the” are optional in both the query and the name.
+  New expansions follow consecutive meaningful words, in order, starting anywhere in the name;
+  they are not arbitrary character subsequences. Existing loose, unordered multiword-prefix
+  matching remains as a weaker fallback.
+* **literal answers stay ahead of abbreviation expansions.** Exact names, literal prefixes,
+  substrings, whole compact names and existing acronym matches retain their stronger tiers.
+  Ordered mixed expansions precede the loose multiword fallback. Exact/prefix route-number
+  ranking, operator fairness, stop grouping and distance tie-breaking are unchanged. Names and
+  query tokens are prepared once per index/keystroke; memoized failed states avoid generating
+  exponentially many abbreviation strings.
 * **a row and its opened stop have the same scope.** Nearby, search, and route-stop
   navigation use one canonical partition of the directory, not a newly assembled place around
   the selected pole. Operators are separate by default, including KMB/LWB labels. Only an
