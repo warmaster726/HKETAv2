@@ -52,6 +52,7 @@ const FIELD_OF: Record<string, string> = {
   orig: "origin",
   dest: "destination",
   st: "serviceType",
+  end: "endCall",
   rid: "routeId",
   rseq: "routeSeq",
   desc: "description",

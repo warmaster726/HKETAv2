@@ -636,21 +636,40 @@ Applied in this order:
 6. rows sort by the next bus, then by number — never by the order the feed happened to send;
 7. a row nobody can board at this kerb is not listed at all (`lines.boardableOnly`).
 
-Step 7 is the price list answering a question the feed cannot. A pattern's last stop sells no
-ticket, and Citybus's drop-off tails sell none either: the operator writes a zero in its own
-price list at those kerbs, which the build records as `noboard` and the domain reads as
-`no-boarding`. The bus does call there — to set down — but it will not take a fare, so the row
-was answering "does this number stop here" with a yes that no rider could act on, and then had
-nothing to print in the fare column because there is no fare. Such rows are dropped from the
-stop screen.
+Step 7 uses **published native stop order, independently of fare information**. A journey's
+final arrival-only call is excluded from the opened stop board whether its fare is positive,
+missing, zero, or not yet loaded. This applies to KMB/LWB, Citybus, GMB and NLB; it does not
+infer a terminus from its name, physical proximity, a direction label alone, or the last priced
+stop. A native stop ID that also occurs earlier in the same circular/repeated-stop journey
+retains its real boarding service rather than losing the whole row.
 
-The line not to cross: **"no boarding" is not "unpublished"**. A special variant running its own
-loop, a number whose price list could not be fetched, a minibus that charges one price for the
-whole run — none of those say the kerb is closed, and a rule that dropped them would delete real
-lines to hide a missing number. Only an operator's explicit zero removes a row, and if the price
-list never arrives nothing is removed at all: ignorance fails open. The route screen keeps the
-terminating stop (§7: a rider reading where a bus goes needs it), and the saved board keeps the
-line the rider pinned.
+The catalogue carries compact final-call evidence (`end` → `RouteEntry.endCall`: final native
+stop ID plus whether that ID occurs earlier) for KMB/LWB and GMB. KMB uses the published ordered
+native IDs already retained alongside the fare tables, **not their price values**; missing
+sequences are fetched from the native route-stop API at build time. GMB uses TD's published
+`routeId` + `routeSeq` stop order, retained through full, minibus-only and routes-only builds.
+Citybus and NLB use their published ordered `stops`; Citybus ordinary sequences missing from
+the catalogue are filled from the existing native ID tables or the official route-stop API.
+There is no extra route-stop request on each ETA poll.
+
+The check is native-service scoped: KMB/LWB route + bound + `serviceType`, GMB `routeId` +
+`routeSeq`, and NLB `routeId`. Citybus does not identify its native variant in an ETA, so a row
+is removed only when **every applicable published pattern** proves this is a final-only call.
+Patterns known not to serve this pole do not count; a possible through or unknown pattern
+keeps the row. Unknown stop order fails open, but unknown fare cannot override known final-call
+evidence.
+
+Checks run on individual arrivals and listed/no-prediction calls at each native pole **before
+scoped/joint merging**. An ending KMB service type cannot hide a through service type, and an
+ending joint operator cannot hide the other company's valid departure. A partially surviving
+row is rebuilt from its surviving arrivals so its representative service, state and ETA do not
+come from the removed arrival-only service.
+
+The existing fare-based rule remains independent: an operator's explicit no-boarding/drop-off
+tail (`noboard` → `no-boarding`) is still excluded even before the final stop. **Missing fare
+alone is not no boarding** and does not remove a nonterminal row. The route screen keeps the
+terminating stop (§7: a rider reading where a bus goes needs it), and the saved board's existing
+behaviour is unchanged; this additional filter is for opened stop boards only.
 
 ## 6a. New Lantao Bus — a direction is not a property of a bus
 
