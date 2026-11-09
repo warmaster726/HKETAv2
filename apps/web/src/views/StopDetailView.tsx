@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
+  stopDisplayOperators,
   alternateIndex,
   patternSeqIndex,
   cycleOperator,
@@ -180,7 +181,7 @@ export function StopDetailView({
             {clusterTitle(cluster, true, lang) || t("stop.unnamed")}
           </h1>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {cluster.operators.map((op) => (
+            {stopDisplayOperators(cluster).map((op) => (
               <OperatorBadge key={op} operator={op} />
             ))}
             <span className="font-mono text-[11px] tabular-nums text-faint">

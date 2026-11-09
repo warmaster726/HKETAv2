@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  stopDisplayOperators,
   stopKind,
   stopNameBase,
   upcomingOnly,
@@ -711,7 +712,7 @@ function StopGroup({
                     t("stop.unnamed")}
                 </p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  {cluster.operators.map((op) => (
+                  {stopDisplayOperators(cluster).map((op) => (
                     <OperatorBadge key={op} operator={op} compact />
                   ))}
                   <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
