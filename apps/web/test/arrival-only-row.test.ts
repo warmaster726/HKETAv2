@@ -40,6 +40,25 @@ describe('arrival-only text without hiding rows', () => {
     }
   });
 
+  it.each(['KMB', 'LWB', 'CTB', 'NLB', 'GMB'] as const)('%s renders Arrival Only in both languages, collapsed and expanded', operator => {
+    const service: ServiceRef = operator === 'KMB' || operator === 'LWB'
+      ? { kind: 'kmb', operator, route: '1', direction: 'O', serviceType: 1 }
+      : operator === 'CTB' ? { kind: 'ctb', operator, route: '1', direction: 'O' }
+      : operator === 'NLB' ? { kind: 'nlb', operator, route: '1', direction: 'O', routeId: 1 }
+      : { kind: 'gmb', operator, region: 'HKI', routeCode: '1', routeId: 1, routeSeq: 1 };
+    const native: RouteEntry = { ...entry, operator: operator === 'LWB' ? 'KMB' : operator,
+      code: '1', routeId: 1, routeSeq: 1, stops: ['START', 'END'] };
+    const source = row();
+    source.service = service; source.operator = operator; source.operators = [operator]; source.stop = { operator, stopId: 'END' };
+    source.arrivals = source.arrivals.map(arrival => ({ ...arrival, service, stop: source.stop }));
+    for (const predicted of [true, false]) {
+      const [line] = markArrivalOnly([{ ...source, arrivals: predicted ? source.arrivals : [] }], {}, [native]);
+      for (const lang of ['en', 'tc'] as const) for (const expanded of [true, false]) {
+        expect(render(line!, expanded, lang)).toContain(lang === 'en' ? 'Arrival Only' : '只供落客');
+      }
+    }
+  });
+
   it('translates the same suffix and expanded call labels into Traditional Chinese', () => {
     const [line] = markArrivalOnly([row()], {}, [entry]);
     for (const expanded of [false, true]) {
