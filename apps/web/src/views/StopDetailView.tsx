@@ -17,7 +17,6 @@ import {
 } from "@hkbus/core";
 import { onePerTime, sortLinesByNextArrival } from "@hkbus/domain";
 import {
-  boardableOnly,
   scopedStopLines,
   fetchPoleLines,
   type LineGroup,
@@ -105,24 +104,15 @@ export function StopDetailView({
 
   const answered = poleQueries.filter((q) => q.data !== undefined);
   const pending = poles.length - answered.length;
+  // Apply boarding rules to each native pole and service before joint/scoped merging.
+  // Published final calls are excluded even with a positive fare; unknown order stays visible.
   const merged = useMemo(
-    () => scopedStopLines(plan, poleQueries.map(q => q.data)),
+    () => scopedStopLines(plan, poleQueries.map(q => q.data), stopFareBook(), routes),
+    // The fare book loads with the catalogue; both must trigger a fresh boarding check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
+    [plan, routes, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
   );
-  /*
-   * Only the lines a rider can board here.
-   *
-   * A number whose pattern ends at this kerb sells no ticket at it, and a listing that includes
-   * it says "this bus calls here" about a bus that will only open its doors for people getting
-   * off. The filter reads the operator's own price list, which arrives with the catalogue in the
-   * background — so the counts move when it lands, and stay whole if it never does.
-   */
-  const lines = useMemo(
-    () => sortLinesByNextArrival(boardableOnly(merged, stopFareBook()), now),
-    // The price list is a side effect of the catalogue load, so the catalogue is the trigger.
-    [merged, routes.length, now],
-  );
+  const lines = useMemo(() => sortLinesByNextArrival(merged, now), [merged, now]);
 
   const isLoading = answered.length === 0;
   const isError = poleQueries.length > 0 && poleQueries.every((q) => q.isError);
