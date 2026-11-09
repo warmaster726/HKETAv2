@@ -8,7 +8,6 @@
  * proxy instead — no other code changes.
  */
 import { Dexie, type Table } from "dexie";
-import { CTB_BATCH_CONCURRENCY, CTB_MAX_ROUTES, UPSTREAM_TIMEOUT_MS } from "@hkbus/core";
 import type { Pin } from "@hkbus/core";
 import type { MessageKey, Translate } from "./i18n";
 
@@ -57,29 +56,9 @@ export class UpstreamError extends Error {
     readonly status: number,
     readonly url: string,
   ) {
-    super(`Upstream ${status} for ${new URL(url, "https://hketa.invalid").pathname}`);
+    super(`Upstream ${status} for ${new URL(url).pathname}`);
     this.name = "UpstreamError";
   }
-}
-
-/** A failed deadline must reject the query, not masquerade as an empty ETA answer. */
-export class RequestTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
-    super(`Data request timed out after ${timeoutMs} ms`);
-    this.name = "RequestTimeoutError";
-  }
-}
-
-export const REQUEST_TIMEOUT_MS = 15_000;
-
-/** Citybus batches are sequential waves of up to six, each with an 8-second upstream limit. */
-export function requestTimeoutMs(url: string): number {
-  const parsed = new URL(url, "https://hketa.invalid");
-  if (parsed.pathname.endsWith("/api/stop-eta")) {
-    const routes = new Set((parsed.searchParams.get("routes") ?? "").split(",").filter(Boolean));
-    return Math.max(REQUEST_TIMEOUT_MS, Math.ceil(Math.min(routes.size, CTB_MAX_ROUTES) / CTB_BATCH_CONCURRENCY) * UPSTREAM_TIMEOUT_MS + 5_000);
-  }
-  return REQUEST_TIMEOUT_MS;
 }
 
 /**
@@ -100,33 +79,9 @@ async function fetchJson<T>(
       : RELAY_URL
         ? `${RELAY_URL}/?url=${encodeURIComponent(url)}`
         : url;
-  signal?.throwIfAborted();
-  const controller = new AbortController();
-  const onCancel = () => controller.abort(signal?.reason);
-  signal?.addEventListener("abort", onCancel, {once: true});
-  const timeoutMs = requestTimeoutMs(url);
-  const timer = setTimeout(() => controller.abort(new RequestTimeoutError(timeoutMs)), timeoutMs);
-  let onAbort: () => void;
-  const interrupted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(controller.signal.reason);
-    controller.signal.addEventListener("abort", onAbort, {once: true});
-  });
-  try {
-    // Cover both connection and JSON-body stalls. Racing also settles a broken transport
-    // that ignores abort; the native request is still cancelled to release its resources.
-    return await Promise.race([
-      (async () => {
-        const res = await fetch(target, {signal: controller.signal, headers: {accept: "application/json"}});
-        if (!res.ok) throw new UpstreamError(res.status, url);
-        return (await res.json()) as T;
-      })(),
-      interrupted,
-    ]);
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", onCancel);
-    controller.signal.removeEventListener("abort", onAbort!);
-  }
+  const res = await fetch(target, { signal, headers: { accept: "application/json" } });
+  if (!res.ok) throw new UpstreamError(res.status, url);
+  return (await res.json()) as T;
 }
 
 /** Fetch through the same-origin relay. Required for Citybus; usable for anything. */

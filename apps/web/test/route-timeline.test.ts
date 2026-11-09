@@ -1,4 +1,3 @@
-import { PartialArrivalError } from '../src/data/arrivalQuery.js';
 import {afterEach,expect,it,vi} from 'vitest';
 import type {Operator,RouteEntry,StopInfo} from '@hkbus/core';
 import * as api from '../src/api.js';
@@ -69,10 +68,7 @@ it('keeps reachable predictions when an independent pole request fails', async (
     if(url.includes('stop=bad')) throw new Error('Unreachable');
     return envelope([{co:'CTB',route:'1',dir:'O',seq:1,eta:iso('05')}]);
   });
-  const error=await fetchRouteTimeline(entry('CTB'),[row('CTB','bad',1),row('CTB','good',2)],index).catch(error=>error);
-  expect(error).toBeInstanceOf(PartialArrivalError);
-  expect(error.failures).toEqual(['CTB:bad']);
-  const result=error.data;
+  const result=await fetchRouteTimeline(entry('CTB'),[row('CTB','bad',1),row('CTB','good',2)],index);
   expect(result.byCall.has('CTB:bad:1')).toBe(false);
   expect(result.byCall.get('CTB:good:2')).toEqual([Date.parse(iso('05'))]);
 });

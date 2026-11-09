@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import {
   stopDisplayOperators,
   alternateIndex,
@@ -25,7 +25,6 @@ import {
 } from "../data/lines.js";
 import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { lineMarks, unclaimedMarks, type LineMark } from "../lineLabels.js";
-import { arrivalQueryFn } from "../data/arrivalQuery.js";
 import { useLanguage, useT, type Lang, type Translate } from "../i18n.js";
 import { BackBar, Card, Chevron, SkeletonRows } from "../components.js";
 import {
@@ -90,7 +89,6 @@ export function StopDetailView({
 }) {
   const { lang } = useLanguage();
   const t = useT();
-  const queryClient = useQueryClient();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   // One query per pole: each answers independently, so the list fills in as poles reply
@@ -100,14 +98,14 @@ export function StopDetailView({
   const poleQueries = useQueries({
     queries: poles.map((pole) => ({
       queryKey: ["pole-lines", pole.operator, pole.stopId],
-      queryFn: arrivalQueryFn(queryClient, ["pole-lines", pole.operator, pole.stopId], signal => fetchPoleLines(pole, index, signal)),
+      queryFn: ({ signal }: { signal: AbortSignal }) => fetchPoleLines(pole, index, signal),
       refetchInterval: POLL_MS,
       staleTime: 15_000,
     })),
   });
 
   const answered = poleQueries.filter((q) => q.data !== undefined);
-  const pending = poleQueries.filter(q => q.isPending).length;
+  const pending = poles.length - answered.length;
   // Annotate arrival-only calls at each native pole before scoped/joint merging.
   // Keep all rows and predictions, regardless of fare; unknown order stays unlabelled.
   const merged = useMemo(
@@ -118,9 +116,8 @@ export function StopDetailView({
   );
   const lines = useMemo(() => sortLinesByNextArrival(merged, now), [merged, now]);
 
-  const isLoading = answered.length === 0 && pending > 0;
-  const hasFailure = poleQueries.some(q => q.isError || q.failureReason);
-  const isError = hasFailure && answered.length === 0;
+  const isLoading = answered.length === 0;
+  const isError = poleQueries.length > 0 && poleQueries.every((q) => q.isError);
   const dataUpdatedAt = answered.reduce((latest, q) => Math.max(latest, q.dataUpdatedAt || 0), 0);
 
   /*
@@ -225,9 +222,9 @@ export function StopDetailView({
           <span className="ml-auto text-faint">{t("stop.tapLine")}</span>
         </div>
 
-        {hasFailure && <p role="status" className="px-4 py-3 text-sm text-danger">{isError ? t("stop.loadError") : t("eta.partialError")}</p>}
+        {isError && <p className="px-4 py-4 text-sm text-danger">{t("stop.loadError")}</p>}
         {isLoading && <SkeletonRows rows={5} />}
-        {!isLoading && !hasFailure && lines.length === 0 && (
+        {!isLoading && !isError && lines.length === 0 && (
           <p className="px-4 py-4 text-sm text-muted">{t("stop.noLines")}</p>
         )}
 

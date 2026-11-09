@@ -49,7 +49,6 @@ export interface PinRow {
    */
   fare: LineFare | null;
   loading: boolean;
-  error?: boolean;
 }
 
 /** How many upcoming departures an opened saved line lists. Beyond that it is a timetable. */
@@ -539,7 +538,6 @@ export function StopsView({
                     )}
                   </div>
 
-                  {row.error && <p role="status" className="px-4 pb-2 text-xs text-danger">{t("eta.partialError")}</p>}
                   {open && !board.arranging && (
                     <div
                       id={`saved-line-${pinId}`}
@@ -620,7 +618,7 @@ export function StopsView({
                             );
                           })}
                         </ul>
-                      ) : !row.error && (
+                      ) : (
                         <p className="mt-2 text-[13px] text-muted">
                           {pinLoading ? t("saved.checking") : t("saved.noPrediction")}
                         </p>

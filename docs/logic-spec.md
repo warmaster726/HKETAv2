@@ -66,42 +66,6 @@ row**: it does not create separate KMB/LWB rows, change grouping or scoped membe
 Joint LWB/Citybus numbers still name both companies and retain their scoped partner rules;
 an opened Citybus no-info joint row remains Citybus-blue.
 
-### 1.2. ETA failures must recover without reloading the app
-
-A native API read has a **15-second deadline**, covering both connection and JSON-body
-consumption (`api.fetchJson`), shared by direct and relayed requests. A Citybus stop batch
-gets the larger of that deadline and `ceil(unique routes / 6) × 8 seconds + 5 seconds`, bounded
-by the relay's 60-route limit, so legitimate multi-wave batches are not cut off after one wave.
-Timeout cancels the underlying transport and rejects the query. Navigation cancellation is
-forwarded immediately; timers/listeners are removed on every outcome. The static catalogue
-loader and its cache policy are unchanged.
-
-A failed pole is **not a successful empty ETA answer**. Stop-detail poles remain independent
-queries: errors reach the existing React Query lifecycle (one automatic retry, followed by
-normal foreground polling), while other poles stay visible. Stop and saved-line queries keep
-previously obtained data on a wholly failed update. A genuine successful empty feed remains
-empty without triggering failure retries. Exhausted initial failures show an error rather than
-an endless loading skeleton or a claim that the stop has no routes. Feedback is available in
-English and Traditional Chinese; saved rows do not claim "no prediction" when retrieval failed.
-
-Citybus batch responses retain their published rows and reachable arrivals, but their
-`failures` field is consumed rather than ignored. `PartialArrivalError` carries reachable data;
-`arrivalQueryFn` publishes that data under the **existing query key**, then rejects the attempt
-so the same bounded retry/poll lifecycle can recover missing predictions. No separate retry
-loop or wider feed scope is introduced. Partial route-timeline answers similarly keep only
-reachable calls, with the existing freshness and selected-call continuity checks unchanged.
-Cancellation cannot publish a late partial answer. A later complete answer clears the warning.
-
-The Citybus Worker reports malformed upstream data as a failure and does **not** cache partial
-batches (`Cache-Control: no-store`); complete batches keep the existing 20-second cache. Its
-upstream HTTP-error responses are not edge-cached. Development batching uses the same
-8-second per-upstream timeout and failure reporting. Existing handling of an upstream 404 as
-an empty route answer is unchanged.
-
-These are general transport/query rules, not route/stop exceptions. Operator-native IDs,
-stop grouping, allowlisted joint partners, fare logic, pins/settings, request sharing and
-prediction matching are unchanged. No refresh button or pull/swipe-to-refresh feature is added.
-
 ## 2. Circular routes
 
 A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 5M, most minibus
@@ -537,9 +501,7 @@ continue from a recently matched upcoming call rather than switch to a later bus
 original stop. A missing current anchor must not erase independently supported matches or
 remembered earlier predictions. Ambiguous repeated visits still require native call evidence.
 
-Timeline answers older than one minute or from a wholly failed update do not supply current
-ETAs. An explicitly partial answer may supply only its freshly reachable calls; failed calls
-remain gaps, and partial status cannot bypass selected-call continuity or renew stale evidence.
+Timeline answers older than one minute or in a failed-query state do not supply current ETAs.
 Clock ticks do not renew evidence age. Remembered non-anchor future matches can seed continuity
 for at most three minutes; earlier predictions are retained for at most the existing 90-minute horizon.
 Reset this memory when the native journey, tapped call or selected departure changes. Fares,
