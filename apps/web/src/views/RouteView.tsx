@@ -424,7 +424,7 @@ export function RouteView({
               "publishes no stop list" — keep naming one company, because that is all they know:
               the page is one page for both companies, but only one of their feeds is behind it.
             */}
-            <span>{operatorLine ?? operatorNames(operators, false, lang)}</span>
+            <span>{operatorLine ?? operatorNames(operators, false, lang, entry.code)}</span>
             {/*
               The line's own mark, in the same violet the stop screen uses: KMB's service type
               and Citybus's numbered alternate are one concept, and a rider who opened this page
@@ -665,7 +665,7 @@ export function RouteView({
           <p className="px-4 py-4 text-sm text-muted">
             {published === 0
               ? t("route.noPublished", {
-                  operator: operatorNames([entry.operator], false, lang),
+                  operator: operatorNames([entry.operator], false, lang, entry.code),
                 })
               : t("route.stopsMissing")}
           </p>
@@ -674,7 +674,7 @@ export function RouteView({
         <ul className="divide-y divide-border">
           {earlierUnknown && (
             <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
-              {t("route.noEarlier", { operator: operatorNames([entry.operator], false, lang) })}
+              {t("route.noEarlier", { operator: operatorNames([entry.operator], false, lang, entry.code) })}
             </li>
           )}
           {rows.map((row, position) => (
@@ -687,7 +687,7 @@ export function RouteView({
               row.seq > lastTraced &&
               (position === 0 || (rows[position - 1]?.seq ?? 0) <= lastTraced) && (
                 <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
-                  {t("route.noLater", { operator: operatorNames([entry.operator], false, lang) })}
+                  {t("route.noLater", { operator: operatorNames([entry.operator], false, lang, entry.code) })}
                 </li>
               )}
             <li>
