@@ -470,3 +470,25 @@ test("row ordering uses absolute arrival time, across operators, scheduled/live 
   ]});
   assert.deepEqual(sortLinesByNextArrival(rows, Date.parse("2026-11-01T23:58:00+08:00")).map(row=>numberOf(row.service)),["2","3","1"]);
 });
+
+test("arrival-only annotations retain the same rows and predictions and require consensus across native calls", () => {
+  const ending = departure(kmb(), "2026-11-01T19:05:00+08:00", {arrivalOnly: true});
+  const through = departure(kmb({serviceType: 2}), "2026-11-01T19:06:00+08:00", {arrivalOnly: false});
+  const [mixed] = buildLines({departures: [ending, through]});
+  assert.equal(mixed?.arrivalOnly, false);
+  assert.deepEqual(mixed?.arrivals, [ending, through]);
+  const [allEnding] = buildLines({departures: [ending, {...through, etaIso: "2026-11-01T19:15:00+08:00", arrivalOnly: true}]});
+  assert.equal(allEnding?.arrivalOnly, true);
+  assert.equal(allEnding?.arrivals.length, 2);
+});
+
+test("listed joint calls participate in arrival-only consensus even without predictions", () => {
+  const ending = departure(kmb(), "2026-11-01T19:05:00+08:00", {arrivalOnly: true});
+  for (const arrivalOnly of [true, false]) {
+    const rows = buildLines({departures: [ending], listed: [{ service: ctb(), stop: {}, destination: names("Central"), arrivalOnly }],
+      jointTable: {has: () => true}});
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]?.arrivalOnly, arrivalOnly);
+    assert.deepEqual(rows[0]?.arrivals, [ending]);
+  }
+});

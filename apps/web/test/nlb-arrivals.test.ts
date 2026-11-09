@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { names, parseNlbStopEta, type RouteEntry, type StopInfo } from "@hkbus/core";
 import * as api from "../src/api.js";
 import { etaDisplay } from "../src/ui.js";
-import { fetchPoleLines } from "../src/data/lines.js";
+import { fetchPoleLines, fetchLineAtStop } from "../src/data/lines.js";
 import { fetchRouteTimeline } from "../src/data/routes.js";
 import { nlbJourneysAt, type StopIndex } from "../src/data/stopIndex.js";
 
@@ -70,9 +70,13 @@ describe("NLB boarding information", () => {
     const get = vi.spyOn(api, "getJson").mockResolvedValue(payload("X", "N38", out.dest[0]));
     const lines = await fetchPoleLines(stop("X"), indexFor([out, back]));
     expect(get).toHaveBeenCalledTimes(1);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]?.service.direction).toBe("I");
-    expect(lines[0]?.arrivals).toHaveLength(0);
+    expect(lines).toHaveLength(2);
+    const incoming = lines.find(line => line.service.direction === "O");
+    expect(incoming?.arrivalOnly).toBe(true);
+    expect(incoming?.arrivals[0]?.etaIso).toBe(eta);
+    const departing = lines.find(line => line.service.direction === "I");
+    expect(departing?.arrivals).toHaveLength(0);
+    expect(departing?.arrivalOnly).toBe(false);
   });
 
   it("does not use a no-prediction reply to invent an ETA for either ambiguous bound", async () => {
@@ -82,6 +86,19 @@ describe("NLB boarding information", () => {
     const lines = await fetchPoleLines(stop("X"), indexFor([out, back]));
     expect(lines).toHaveLength(2);
     expect(lines.every(line => line.arrivals.length === 0)).toBe(true);
+  });
+
+  it("retains terminal-only NLB rows with no prediction, without changing saved-board fetching", async () => {
+    const ending = journey(1, "1", "O", "First", "Last", ["A", "END"]);
+    const index = indexFor([ending]);
+    const get = vi.spyOn(api, "getJson").mockResolvedValue({ ...payload("END", "1", "Last"), data: [] });
+    const lines = await fetchPoleLines(stop("END"), index);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.arrivalOnly).toBe(true);
+    expect(lines[0]?.arrivals).toEqual([]);
+    expect(await fetchLineAtStop(stop("END"), index)).toEqual([]);
+    expect(get).toHaveBeenCalledTimes(1); // Legacy saved-board terminal handling stays unchanged.
   });
 
   it("a repeated final stop retains every earlier boarding call, not just the first stop", () => {

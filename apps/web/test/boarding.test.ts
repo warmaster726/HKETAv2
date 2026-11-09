@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Arrival, FareBook, LocalizedNames, Operator, ServiceRef, RouteEntry, StopPoleQuery } from "@hkbus/core";
 
-import { boardableOnly, scopedStopLines, mergePoleLines, type LineGroup } from "../src/data/lines.js";
+import { markArrivalOnly, scopedStopLines, mergePoleLines, type LineGroup } from "../src/data/lines.js";
 
 /** Final arrival-only calls are independent of prices; unknown order still fails open. */
 
@@ -54,19 +54,20 @@ const BOOK: FareBook = {
 };
 
 describe("a row nobody can board", () => {
-  it("is dropped when the operator's own price list sells no ticket at this kerb", () => {
-    const rows = boardableOnly([line(kmb("263", "O"), "ST942")], BOOK);
-    expect(rows).toHaveLength(0);
+  it("is retained and labelled when the operator sells no ticket at this kerb", () => {
+    const rows = markArrivalOnly([line(kmb("263", "O"), "ST942")], BOOK);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.arrivalOnly).toBe(true);
   });
 
   it("keeps the same number at the kerb where the operator does sell one", () => {
-    const rows = boardableOnly([line(kmb("263", "O"), "ST937")], BOOK);
+    const rows = markArrivalOnly([line(kmb("263", "O"), "ST937")], BOOK);
     expect(rows.map((row) => row.stop.stopId)).toEqual(["ST937"]);
   });
 
-  it("is dropped for a Citybus drop-off tail as well", () => {
+  it("labels a Citybus drop-off tail without dropping it", () => {
     const book: FareBook = { "CTB:7:I": { full: 6.1, noboard: ["001422"] } };
-    expect(boardableOnly([line(ctb("7", "I"), "001422")], book)).toHaveLength(0);
+    expect(markArrivalOnly([line(ctb("7", "I"), "001422")], book)[0]?.arrivalOnly).toBe(true);
   });
 });
 
@@ -74,7 +75,7 @@ describe("a row we simply have no price for", () => {
   it("stays — a missing table is ignorance, not a closed kerb", () => {
     // No "KMB:86K:I" entry at all: the variant may run its own loop, or the list may be
     // missing. Either way the bus takes fares and we do not know the number.
-    const rows = boardableOnly([line(kmb("86K", "I"), "ST938")], BOOK);
+    const rows = markArrivalOnly([line(kmb("86K", "I"), "ST938")], BOOK);
     expect(rows).toHaveLength(1);
   });
 
@@ -87,19 +88,19 @@ describe("a row we simply have no price for", () => {
       routeSeq: 1,
       routeCode: "54",
     };
-    expect(boardableOnly([line(gmb, "20003166")], BOOK)).toHaveLength(1);
+    expect(markArrivalOnly([line(gmb, "20003166")], BOOK)).toHaveLength(1);
   });
 
   it("stays when neither fare nor final-call evidence has arrived", () => {
-    const rows = boardableOnly([line(kmb("263", "O"), "ST942")], undefined);
+    const rows = markArrivalOnly([line(kmb("263", "O"), "ST942")], undefined);
     expect(rows).toHaveLength(1);
-    expect(boardableOnly([line(kmb("263", "O"), "ST942")], {})).toHaveLength(1);
+    expect(markArrivalOnly([line(kmb("263", "O"), "ST942")], {})).toHaveLength(1);
   });
 });
 
 describe("the rest of the list", () => {
-  it("keeps its order and its rows — the rule removes, it never sorts", () => {
-    const rows = boardableOnly(
+  it("keeps every row and its order — the rule only annotates", () => {
+    const rows = markArrivalOnly(
       [
         line(kmb("80", "I"), "ST942"),
         line(ctb("7", "I"), "001422"),
@@ -110,6 +111,8 @@ describe("the rest of the list", () => {
     );
     expect(rows.map((row) => `${row.service.operator}:${"route" in row.service ? row.service.route : ""}`)).toEqual([
       "KMB:80",
+      "CTB:7",
+      "KMB:263",
       "KMB:263",
     ]);
   });
@@ -132,31 +135,31 @@ describe("published final calls, independently of fares", () => {
   it.each([
     kmb("1", "O"), { ...kmb("1", "O"), operator: "LWB" } as ServiceRef,
     ctb("1", "O"), gmb, nlb,
-  ])("removes a final-only call for $operator with positive, missing or absent fare data", service => {
+  ])("labels a final-only call for $operator with positive, missing or absent fare data", service => {
     const entry = route(service, service.kind === "ctb" || service.kind === "nlb"
       ? { stops: ["START", "END"] } : { endCall: ["END", false] });
     // LWB's feed uses the KMB catalogue namespace.
     if (service.operator === "LWB") entry.operator = "KMB";
     for (const book of [undefined, {}, { [`${service.operator}:1:O`]: { full: 12.5 } }]) {
-      expect(boardableOnly([line(service, "END")], book, [entry])).toEqual([]);
-      expect(boardableOnly([line(service, "START")], book, [entry])).toHaveLength(1);
+      expect(markArrivalOnly([line(service, "END")], book, [entry])[0]?.arrivalOnly).toBe(true);
+      expect(markArrivalOnly([line(service, "START")], book, [entry])[0]?.arrivalOnly).toBe(false);
     }
   });
 
-  it("removes listed/no-prediction final calls too", () => {
+  it("retains and labels listed/no-prediction final calls too", () => {
     const row = { ...line(ctb("1", "O"), "END"), arrivals: [], state: "no-signal" as const };
-    expect(boardableOnly([row], undefined, [route(row.service, { stops: ["A", "END"] })])).toEqual([]);
+    expect(markArrivalOnly([row], undefined, [route(row.service, { stops: ["A", "END"] })])[0]?.arrivalOnly).toBe(true);
   });
 
   it.each([kmb("1", "O"), gmb, ctb("1", "O"), nlb])("keeps an earlier boarding visit to a repeated final stop: $operator", service => {
     const entry = route(service, service.kind === "ctb" || service.kind === "nlb"
       ? { stops: ["END", "MID", "END"] } : { endCall: ["END", true] });
-    expect(boardableOnly([line(service, "END")], undefined, [entry])).toHaveLength(1);
+    expect(markArrivalOnly([line(service, "END")], undefined, [entry])[0]?.arrivalOnly).toBe(false);
   });
 
   it("fails open for unknown order, even when the destination name matches the stop", () => {
     for (const service of [kmb("1", "O"), ctb("1", "O"), gmb, nlb]) {
-      expect(boardableOnly([line(service, "END")], {}, [route(service)])).toHaveLength(1);
+      expect(markArrivalOnly([line(service, "END")], {}, [route(service)])[0]?.arrivalOnly).toBe(false);
     }
   });
 
@@ -164,16 +167,16 @@ describe("published final calls, independently of fares", () => {
     const service = kmb("1", "O");
     const entries = [route(kmb("1", "I"), { endCall: ["END", false] }),
       route({ ...service, serviceType: 2 } as ServiceRef, { endCall: ["END", false] })];
-    expect(boardableOnly([line(service, "END")], undefined, entries)).toHaveLength(1);
+    expect(markArrivalOnly([line(service, "END")], undefined, entries)[0]?.arrivalOnly).toBe(false);
   });
 
   it("matches minibuses by native routeId AND routeSeq, not code or derived direction", () => {
     const entries = [route({ ...gmb, routeSeq: 2 }, { endCall: ["END", false] }),
       route({ ...gmb, routeId: 11 }, { endCall: ["END", false] })];
-    expect(boardableOnly([line(gmb, "END")], undefined, entries)).toHaveLength(1);
+    expect(markArrivalOnly([line(gmb, "END")], undefined, entries)[0]?.arrivalOnly).toBe(false);
   });
 
-  it("rebuilds a coalesced KMB row from the surviving native through service", () => {
+  it("retains both native services and annotates only the ending KMB variant", () => {
     const ending = kmb("1", "O");
     const through = { ...ending, serviceType: 2 } as ServiceRef;
     const a = line(ending, "END");
@@ -181,30 +184,31 @@ describe("published final calls, independently of fares", () => {
     b.arrivals[0]!.etaIso = "2026-11-07T23:12:00+08:00";
     const coalesced = mergePoleLines([[a, b]]);
     expect(coalesced).toHaveLength(1);
-    const rows = boardableOnly(coalesced, undefined, [
+    const rows = markArrivalOnly(coalesced, undefined, [
       route(ending, { endCall: ["END", false] }), route(through, { endCall: ["LATER", false] }),
     ]);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.service).toEqual(through);
-    expect(rows[0]!.arrivals).toEqual(b.arrivals);
-    expect(a.arrivals).toHaveLength(1); // Filtering never mutates route/saved inputs.
+    expect(rows[0]!.arrivalOnly).toBe(false);
+    expect(rows[0]!.arrivals.map(a => [a.service, a.arrivalOnly])).toEqual([[ending, true], [through, false]]);
+    expect(rows[0]!.arrivals.map(a => a.etaIso)).toEqual([a.arrivals[0]!.etaIso, b.arrivals[0]!.etaIso]);
+    expect(a.arrivals).toHaveLength(1); // Annotation never mutates route/saved inputs.
   });
 
   it("keeps a Citybus row if an applicable pattern is through or unknown", () => {
     const service = ctb("1", "O");
     const end = route(service, { stops: ["A", "END"] });
     for (const other of [route(service, { stops: ["A", "END", "LATER"] }), route(service)]) {
-      expect(boardableOnly([line(service, "END")], undefined, [end, other])).toHaveLength(1);
+      expect(markArrivalOnly([line(service, "END")], undefined, [end, other])[0]?.arrivalOnly).toBe(false);
     }
   });
 
   it("ignores Citybus patterns that do not call at this native pole", () => {
     const service = ctb("1", "O");
     const entries = [route(service, { stops: ["A", "END"] }), route(service, { stops: ["B", "LATER"] })];
-    expect(boardableOnly([line(service, "END")], undefined, entries)).toEqual([]);
+    expect(markArrivalOnly([line(service, "END")], undefined, entries)[0]?.arrivalOnly).toBe(true);
   });
 
-  it.each(["KMB", "CTB"] as const)("checks native poles before joint merging: ending $0 cannot hide through partner", endingOperator => {
+  it.each(["KMB", "CTB"] as const)("checks native poles before joint merging: ending %s does not mislabel its through partner", endingOperator => {
     const own = line(kmb("101", "O"), "OWN");
     const partner = line(ctb("101", "I"), "PARTNER");
     const plan: StopPoleQuery[] = [
@@ -215,6 +219,8 @@ describe("published final calls, independently of fares", () => {
       route(partner.service, { stops: endingOperator === "CTB" ? ["A", "PARTNER"] : ["A", "PARTNER", "LATER"] })];
     const rows = scopedStopLines(plan, [[own], [partner]], undefined, entries);
     expect(rows).toHaveLength(1);
-    expect(rows[0]!.arrivals.map(a => a.service.operator)).toEqual([endingOperator === "KMB" ? "CTB" : "KMB"]);
+    expect(rows[0]!.arrivalOnly).toBe(false);
+    expect(rows[0]!.arrivals).toHaveLength(2);
+    for (const arrival of rows[0]!.arrivals) expect(arrival.arrivalOnly).toBe(arrival.service.operator === endingOperator);
   });
 });
