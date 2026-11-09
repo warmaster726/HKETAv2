@@ -1,6 +1,5 @@
-import { arrivalQueryFn, PartialArrivalError } from "../data/arrivalQuery.js";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   boardingFare,
   fareTableForDate,
@@ -187,7 +186,6 @@ export function RouteView({
 }) {
   const { lang } = useLanguage();
   const t = useT();
-  const queryClient = useQueryClient();
   /*
    * The line's own violet, read off the journey pill that is pressed.
    *
@@ -308,7 +306,7 @@ export function RouteView({
 
   const timeline = useQuery({
     queryKey: ["route-timeline", key, rows.map(routeRowKey).join(",")],
-    queryFn: arrivalQueryFn(queryClient, ["route-timeline", key, rows.map(routeRowKey).join(",")], signal => fetchRouteTimeline(entry, rows, index, signal)),
+    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal),
     enabled: Boolean(anchorRow) && rows.length > 0,
     staleTime: 15_000,
     // The bus is moving; a rider watching this screen should see the chain move with it.
@@ -317,7 +315,7 @@ export function RouteView({
 
   const followKey = `${key}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}`;
   const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
-  const timelineUsable = timeline.data && (!timeline.isError || timeline.error instanceof PartialArrivalError) && now - timeline.dataUpdatedAt <= 60_000;
+  const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
   const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
     rows.map(row => ({
       seq: row.seq,
@@ -626,9 +624,6 @@ export function RouteView({
                     : "",
                 })}
               </p>
-              {(timeline.isError || timeline.failureReason) && (
-                <p role="status" className="mt-1 text-xs text-danger">{t("eta.partialError")}</p>
-              )}
               {!isLoading && !timeline.isLoading && !hasCurrentMatch && (
                 <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
               )}

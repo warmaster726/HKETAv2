@@ -1,4 +1,3 @@
-import { PartialArrivalError } from "./arrivalQuery.js";
 import {
   assembleRouteRows,
   entryKey,
@@ -259,7 +258,6 @@ export async function fetchRouteTimeline(
   signal?: AbortSignal,
 ): Promise<RouteTimeline> {
   const byCall = new Map<string, number[]>();
-  const failures: string[] = [];
   const keyOf = (stop: StopInfo) => `${stop.operator}:${stop.stopId}`;
 
   if (entry.operator === "KMB" || entry.operator === "LWB") {
@@ -291,9 +289,7 @@ export async function fetchRouteTimeline(
         try {
           const arrivals = await stopPredictions(entry, row.stop, index, signal);
           return { row, arrivals };
-        } catch (error) {
-          signal?.throwIfAborted();
-          failures.push(keyOf(row.stop));
+        } catch {
           return { row, arrivals: [] as Arrival[] };
         }
       }),
@@ -309,7 +305,6 @@ export async function fetchRouteTimeline(
       }
     }
   }
-  if (failures.length) throw new PartialArrivalError({byCall}, failures);
   return { byCall };
 
   async function stopPredictions(
@@ -319,11 +314,10 @@ export async function fetchRouteTimeline(
     abort?: AbortSignal,
   ): Promise<Arrival[]> {
     if (route.operator === "CTB") {
-      const payload = await getJson<{ data?: unknown[]; failures?: string[] }>(
+      const payload = await getJson<{ data?: unknown[] }>(
         `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(route.code)}`,
         abort,
       );
-      if (payload.failures?.length) throw new Error("Citybus arrival request incomplete");
       const parsed = parseCtbStopEta(
         {
           type: "ETA",

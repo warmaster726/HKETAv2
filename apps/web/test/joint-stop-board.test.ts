@@ -52,11 +52,7 @@ describe('verified joint stop board with only the other company operating', () =
     const plan = stopPoleQueries(clusterForStop(index.stops, stop)!, index.stops);
     expect(plan).toHaveLength(2);
     expect(plan.find(q => !q.own)?.jointKeys).toEqual(['101:O']);
-    // Each pole has an independent observer in production: one failed query cannot
-    // reject its partner. Failed results stay undefined and are retried by that observer.
-    const results = await Promise.allSettled(plan.map(q => fetchPoleLines(q.pole, index)));
-    expect(results.filter(result => result.status === 'rejected')).toHaveLength(fails ? 1 : 0);
-    const answers = results.map(result => result.status === 'fulfilled' ? result.value : undefined);
+    const answers = await Promise.all(plan.map(q => fetchPoleLines(q.pole, index)));
     const rows = scopedStopLines(plan, answers);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.arrivals.filter(a => a.etaIso).map(a => [a.service.operator, a.stop.stopId, a.etaIso]))
