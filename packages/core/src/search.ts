@@ -18,6 +18,9 @@ import type { Operator, RouteEntry, StopInfo } from "./types.js";
  *   "hkust"            → "H.K.U.S.T." and "Hong Kong University of Science and Technology"
  *   "tsimshatsui"      → "Tsim Sha Tsui"
  *   "ferry piers"      → "Central Ferry Piers"
+ *   "cen fp"           → "Central Ferry Piers" (word prefix + initials)
+ *   "hongk ust"        → "Hong Kong University of Science and Technology"
+ *   "tsimst"           → "Tsim Sha Tsui" (whole word + initials)
  *   "尖沙咀"            → "Tsim Sha Tsui" (Chinese name field)
  *
  * The trick is to compare *tokens*, not strings: punctuation and spaces are stripped, and
@@ -57,6 +60,9 @@ interface PreparedName {
    */
   stems: string[];
   initials: string;
+  /** Meaningful words in call order, shared by acronym and mixed-abbreviation matching. */
+  abbreviationWords: string[];
+  abbreviationLength: number;
   /**
    * One bit per letter a–z that occurs in the name.
    *
@@ -80,12 +86,15 @@ function letterMask(value: string): number {
 function prepareName(text: string): PreparedName {
   const norm = text ? normalize(text) : "";
   const words = norm ? norm.split(" ") : [];
+  const abbreviationWords = words.filter((w) => !ACRONYM_STOP_WORDS.has(w));
   return {
     text,
     norm,
     words,
     stems: words.map(stem),
-    initials: words.filter((w) => !ACRONYM_STOP_WORDS.has(w)).map((w) => w[0] ?? "").join(""),
+    initials: abbreviationWords.map((w) => w[0] ?? "").join(""),
+    abbreviationWords,
+    abbreviationLength: abbreviationWords.reduce((sum, word) => sum + word.length, 0),
     letters: letterMask(norm),
   };
 }
@@ -215,6 +224,10 @@ function matchesWithoutSpaces(words: readonly string[], queryCompact: string): b
  * acronym or space-insensitive match.
  */
 interface PreparedQuery {
+  /** Latin mixed abbreviations only; existing Chinese/numeric matching is unchanged. */
+  abbreviationWords: string[];
+  abbreviationLength: number;
+  hybrid: boolean;
   norm: string;
   compact: string;
   words: string[];
@@ -223,7 +236,9 @@ interface PreparedQuery {
   /**
    * The letter mask the cheap reject uses: the query's letters *after* stemming.
    *
-   * It has to be the stemmed set, because the tier that folds plurals would otherwise be
+   * Function words are excluded for eligible hybrid queries; the new matcher can ignore
+   * them even if the published name omits them. For other words it has to be the stemmed
+   * set, because the tier that folds plurals would otherwise be
    * unreachable — "Holford Gardens" carries an `s` that "HOLFORD GARDEN" does not publish, and
    * the mask rejected the name before the comparison that tolerates it ever ran. The mask is
    * then a subset of the raw letters, which is what it must be: it may only ever say
@@ -243,13 +258,88 @@ function prepareQuery(rawQuery: string): PreparedQuery {
   const norm = normalize(rawQuery);
   const words = norm ? norm.split(" ") : [];
   const stems = words.map(stem);
+  const abbreviationWords = words.filter((word) => !ACRONYM_STOP_WORDS.has(word));
+  const abbreviationLength = abbreviationWords.reduce((sum, word) => sum + word.length, 0);
+  const hybrid = /^[a-z ]+$/.test(norm) && abbreviationLength >= 2;
   return {
+    abbreviationWords,
+    abbreviationLength,
+    hybrid,
     norm,
     compact: norm.replace(/\s+/g, ""),
     words,
     stems,
-    letters: letterMask(stems.join("")),
+    // Function words are optional in a hybrid query. Their letters must not make the
+    // cheap filter reject a name before that matcher can ignore them.
+    letters: letterMask((hybrid ? abbreviationWords.map(stem) : stems).join("")),
   };
+}
+
+/**
+ * Mix word prefixes and groups of initials without generating every possible abbreviation.
+ *
+ * Each space-delimited token can be one word prefix ("cen"), or an ordered run of
+ * words/initials ("fp", "hongk", "ust"). Compact word fragments need three letters
+ * ("cenfp", "hkuni"); shorter prefixes need spaces ("hk un"). This prevents "hkust"
+ * from consuming "HKU" plus the first two letters of Station. Whole short words and
+ * one-letter initials still work; never match arbitrary character subsequences.
+ *
+ * Failed states are memoized, so repeated/ambiguous initials do not cause exponential
+ * backtracking. Prepared words and query tokens are shared across the whole scan.
+ */
+function matchesMixedAbbreviation(name: PreparedName, query: PreparedQuery): boolean {
+  if (!query.hybrid || query.abbreviationLength > name.abbreviationLength) return false;
+  const words = name.abbreviationWords;
+  const tokens = query.abbreviationWords;
+  const first = tokens[0]?.[0];
+  if (!first || words.length < tokens.length || !name.initials.includes(first)) return false;
+  // A single compact token cannot gain a new one-word prefix match: that literal tier
+  // already ran. Avoid building a state graph for the common one-word stop names.
+  if (words.length === 1 && tokens.length === 1 && query.norm === tokens[0]) return false;
+  const stride = query.abbreviationLength + 1;
+  const tokenStride = tokens.length + 1;
+  let failed: Set<number> | undefined;
+  const visit = (wordIndex: number, tokenIndex: number, offset: number): boolean => {
+    if (tokenIndex === tokens.length) return true;
+    if (wordIndex === words.length) return false;
+    const key = (wordIndex * tokenStride + tokenIndex) * stride + offset;
+    if (failed?.has(key)) return false;
+    const word = words[wordIndex]!;
+    const token = tokens[tokenIndex]!;
+    if (word[0] === token[offset]) {
+      // A separately typed fragment is allowed to stop anywhere within one word.
+      if (offset === 0 && word.startsWith(token) && visit(wordIndex + 1, tokenIndex + 1, 0)) return true;
+      // A compact token can expand a complete word, or just that word's initial.
+      if (word.length > 1 && token.startsWith(word, offset)) {
+        const end = offset + word.length;
+        if (end === token.length
+          ? visit(wordIndex + 1, tokenIndex + 1, 0)
+          : visit(wordIndex + 1, tokenIndex, end)) return true;
+      }
+      // Three or more letters can stand for an unfinished word even without a space.
+      // Whole words were handled above; trying longer fragments first keeps common
+      // typed prefixes cheap, while memoized failures bound ambiguous alternatives.
+      let prefix = 0;
+      while (prefix < word.length && token[offset + prefix] === word[prefix]) prefix += 1;
+      for (let length = Math.min(prefix, word.length - 1); length >= 3; length -= 1) {
+        const end = offset + length;
+        if (end === token.length
+          ? visit(wordIndex + 1, tokenIndex + 1, 0)
+          : visit(wordIndex + 1, tokenIndex, end)) return true;
+      }
+      const end = offset + 1;
+      if (end === token.length
+        ? visit(wordIndex + 1, tokenIndex + 1, 0)
+        : visit(wordIndex + 1, tokenIndex, end)) return true;
+    }
+    (failed ??= new Set<number>()).add(key);
+    return false;
+  };
+  // A place can be a suffix of a longer operator stop description.
+  for (let start = 0; start < words.length; start += 1) {
+    if (words[start]![0] === first && visit(start, 0, 0)) return true;
+  }
+  return false;
 }
 
 function scoreName(name: PreparedName, query: PreparedQuery): number {
@@ -281,6 +371,10 @@ function scoreName(name: PreparedName, query: PreparedQuery): number {
   // initials of a spelled-out name.
   if (name.initials.startsWith(queryCompact)) return 5;
   if (queryCompact.length >= 3 && name.initials.includes(queryCompact)) return 6;
+
+  // Ordered mixed word/initial expansions rank below the existing literal/acronym tiers,
+  // but above the loose, unordered word-prefix fallback.
+  if (matchesMixedAbbreviation(name, query)) return 6.5;
 
   // Every word of the query appears somewhere in the name, in any order and possibly with
   // words in between: "tsim sha tsui middle road" still finds "TSIM SHA TSUI BBI - MIDDLE

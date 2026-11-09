@@ -275,8 +275,8 @@ export const MESSAGES = {
   "search.minibusStops": { en: "Minibus stops", tc: "小巴站" },
   "search.viaStops": { en: "Routes going there", tc: "途經此站的路線" },
   "search.none": {
-    en: "Nothing matches “{query}”. Try fewer letters — punctuation and spacing are ignored, and “hkust” finds “H.K.U.S.T.”",
-    tc: "沒有符合「{query}」的結果。可試試少打幾個字 — 標點與空格會被忽略，「hkust」也能找到「H.K.U.S.T.」。",
+    en: "Nothing matches “{query}”. Try fewer letters or mix words and initials — “cen fp” finds “Central Ferry Piers”.",
+    tc: "沒有符合「{query}」的結果。可試試少打幾個字，或混合英文單字開頭與首字母搜尋，例如「cen fp」可找到「中環碼頭」。",
   },
   "search.keys": {
     en: "↑ ↓ to choose · Enter to open · Esc to close",
