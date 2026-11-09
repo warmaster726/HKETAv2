@@ -489,7 +489,7 @@ export function StopsView({
                             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                               <span className="min-w-0 truncate">{destination}</span>
                               {line && line.operators.length > 1 && departures[0] && (
-                                <OperatorBadge operator={runnerOf(departures[0])} compact />
+                                <OperatorBadge operator={runnerOf(departures[0])} route={routeLabel(departures[0].service)} compact />
                               )}
                             </p>
                             <p className="flex items-baseline gap-1.5 text-xs text-faint">

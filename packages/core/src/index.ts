@@ -1,3 +1,4 @@
+export { routeDisplayOperator } from "./operators.js";
 export {
   boardingFare,
   boardingFareStatus,

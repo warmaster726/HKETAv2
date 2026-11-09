@@ -33,6 +33,27 @@ Rules:
    numbers; that number identifies a pattern and never changes which line a row belongs to.
 4. **A blank number never matches.** An empty number is "we do not know", not a wildcard.
 
+### 1.1. Rider-facing LWB branding is not a new feed identity
+
+The KMB API and shipped catalogue also carry Long Win routes under the native `KMB`
+namespace. For display only, `routeDisplayOperator` maps those published LWB route numbers
+to **LWB / 龍運**, using the existing amber plate/badge colour; ordinary KMB routes remain
+**KMB / 九巴** in red. Search result captions, route headers, stop rows, saved route plates,
+expanded operator badges and joint-company strips use this same mapping.
+
+Ownership comes from TD's [official franchised-bus GeoJSON](https://static.data.gov.hk/td/routes-fares-geojson/JSON_BUS.json):
+`companyCode` containing `LWB`, including `LWB+CTB`, supplies the 57 route numbers stored in
+`packages/core/src/data/lwbRoutes.ts`. Refresh that reference from the published company
+field, not an A/E/N/NA/R/S prefix heuristic. TD stop IDs are not imported for this purpose.
+A Citybus or minibus with the same printed number never becomes LWB.
+
+This does **not** rewrite operator-native services, physical stop IDs, catalogue identities,
+query/cache/pin keys, fare keys, native directions, joint matching or prediction following.
+Existing pins continue to match their feeds. A physical pole with no route context retains
+its native operator label; it is not declared exclusively LWB from one route using it.
+Joint LWB/Citybus numbers still name both companies and retain their scoped partner rules;
+an opened Citybus no-info joint row remains Citybus-blue.
+
 ## 2. Circular routes
 
 A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 5M, most minibus
