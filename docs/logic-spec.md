@@ -66,6 +66,32 @@ row**: it does not create separate KMB/LWB rows, change grouping or scoped membe
 Joint LWB/Citybus numbers still name both companies and retain their scoped partner rules;
 an opened Citybus no-info joint row remains Citybus-blue.
 
+### 1.2. Saved-board startup and recovery
+
+The saved board owns one arrival query per **native operator + native stop ID**, not one
+whole-stop request per saved row. KMB and LWB share the native KMB feed namespace only;
+stored pins and their display identities are not rewritten. Each row still selects its exact
+native service, direction and variant, including NLB journey ID and minibus route sequence.
+No other, opposite-direction or consecutive stop's feed is borrowed.
+
+Waiting for the stop directory is **loading**, not a successful empty prediction. A failed
+request gets a localized saved-line warning; only a successful response with no matching
+arrivals gets the normal no-prediction message. Existing predictions may remain visible with
+a warning when an update fails.
+
+Saved arrival requests have a 15-second deadline. Citybus allows enough time for the existing
+relay's route-count/concurrency waves and upstream timeout, plus five seconds, with a
+15-second minimum. Cancellation or expiry stops the saved request lifecycle and ignores late
+results. Failures get two automatic retries after one and two seconds; the existing 30-second
+polling and 15-second freshness remain, with stale queries refetched on focus/reconnect.
+Recovery does not require opening another stop or search view.
+
+A partial Citybus batch preserves good lines and marks only saved routes reported as failed.
+It retries automatically; recovering Citybus requests use a saved-only URL cache-buster so a
+cached partial batch does not block the retry. The relay itself, global transport and other
+views' query policies are unchanged. This adds no manual refresh control and does not change
+pin persistence, scoped/repeated-call protections or prediction-following rules.
+
 ## 2. Circular routes
 
 A loop is published as **one** bound and ends where it starts: Citybus 12A, KMB 5M, most minibus

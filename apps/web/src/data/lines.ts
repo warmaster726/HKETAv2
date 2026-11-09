@@ -87,11 +87,12 @@ async function fetchStopLines(
   index: StopIndex,
   signal?: AbortSignal,
   includeArrivalOnly = false,
+  read: typeof getJson = getJson,
 ): Promise<LineGroup[]> {
   switch (stop.operator) {
     case "KMB":
     case "LWB": {
-      const payload = await getJson(kmbUrls.stopEta(stop.stopId), signal);
+      const payload = await read(kmbUrls.stopEta(stop.stopId), signal);
       return toLines(parseKmbStopEta(payload, stop.stopId));
     }
 
@@ -109,7 +110,7 @@ async function fetchStopLines(
       const journeys = nlbJourneysAt(index, stop.stopId);
       const boarding = [...journeys.entries()].filter(([, journey]) => includeArrivalOnly || !journey.endsHere);
       if (boarding.length === 0) return [];
-      const payload = await getJson(nlbUrls.stopEta(stop.stopId), signal);
+      const payload = await read(nlbUrls.stopEta(stop.stopId), signal);
       const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], { includeArrivalOnly })
         .map(arrival => ({ ...arrival, arrivalOnly: includeArrivalOnly &&
           arrival.service.kind === "nlb" && journeys.get(arrival.service.routeId)?.endsHere === true }));
@@ -135,7 +136,7 @@ async function fetchStopLines(
     }
 
     case "GMB": {
-      const payload = await getJson(gmbUrls.stopEta(stop.stopId), signal);
+      const payload = await read(gmbUrls.stopEta(stop.stopId), signal);
       return toLines(parseGmbStopEta(payload, stop.stopId, gmbResolver(index)));
     }
 
@@ -146,7 +147,7 @@ async function fetchStopLines(
       // One request for every route at this stop, served by the Worker so we never
       // open a connection per route from the browser.
       const routes = [...new Set(pairs.map((p) => p.route))];
-      const payload = await getJson<{ data?: unknown[] }>(
+      const payload = await read<{ data?: unknown[] }>(
         `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(routes.join(","))}`,
         signal,
       );
@@ -296,8 +297,9 @@ export async function fetchLineAtStop(
   stop: StopRef,
   index: StopIndex,
   signal?: AbortSignal,
+  read: typeof getJson = getJson,
 ): Promise<LineGroup[]> {
-  return fetchStopLines(stop, index, signal);
+  return fetchStopLines(stop, index, signal, false, read);
 }
 
 /** One scoped board: own poles plus only matching joint services from the partner's poles. */
