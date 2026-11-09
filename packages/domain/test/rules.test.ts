@@ -457,7 +457,8 @@ test("stop rows re-sort by the next unexpired timestamp as the clock advances", 
   ]});
   const order = (now: string) => sortLinesByNextArrival(rows, Date.parse(now)).map(row => numberOf(row.service));
   assert.deepEqual(order("2026-11-01T19:00:30+08:00"), ["1","2","3","4","5"]);
-  assert.deepEqual(order("2026-11-01T19:01:01+08:00"), ["2","1","3","4","5"]);
+  assert.deepEqual(order("2026-11-01T19:03:00+08:00"), ["1","2","3","4","5"]);
+  assert.deepEqual(order("2026-11-01T19:03:00.001+08:00"), ["2","1","3","4","5"]);
   assert.equal(rows.length, 5, "expired-only and silent lines stay listed");
   assert.equal(rows.find(row=>numberOf(row.service)==="1")?.arrivals.length, 2, "sort never mutates feeds");
 });
