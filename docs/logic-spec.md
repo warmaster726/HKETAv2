@@ -49,8 +49,20 @@ A Citybus or minibus with the same printed number never becomes LWB.
 
 This does **not** rewrite operator-native services, physical stop IDs, catalogue identities,
 query/cache/pin keys, fare keys, native directions, joint matching or prediction following.
-Existing pins continue to match their feeds. A physical pole with no route context retains
-its native operator label; it is not declared exclusively LWB from one route using it.
+Existing pins continue to match their feeds.
+
+Stop search results, the nearby-stop list and the stop-detail header use `stopDisplayOperators`
+for their company tags. It reads the published serving-route keys on **every own scoped pole**
+(`cluster.poles`, falling back to `cluster.members` only when that list is empty), not nearby
+poles or borrowed joint-company partner feeds. On native KMB-family poles, the same published
+route-company mapping above gives **KMB + LWB** for mixed service, **LWB** for LWB-only service,
+and **KMB** for ordinary KMB service. Missing route evidence retains that pole's native label.
+Canonical joint route keys are interpreted only for the pole's own company; Citybus, NLB and
+minibus poles never acquire LWB merely from a shared printed number. Tags are deduplicated
+in KMB, LWB, Citybus, NLB, minibus order. This is a display-only union on the **existing stop
+row**: it does not create separate KMB/LWB rows, change grouping or scoped membership, mutate
+`cluster.operators`, or add requests.
+
 Joint LWB/Citybus numbers still name both companies and retain their scoped partner rules;
 an opened Citybus no-info joint row remains Citybus-blue.
 

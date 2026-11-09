@@ -1,4 +1,4 @@
-export { routeDisplayOperator } from "./operators.js";
+export { routeDisplayOperator, stopDisplayOperators } from "./operators.js";
 export {
   boardingFare,
   boardingFareStatus,
