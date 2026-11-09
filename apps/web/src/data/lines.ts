@@ -22,7 +22,7 @@ import {
   type RouteEntry,
   type ServiceRef,
 } from "@hkbus/core";
-import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
+import { buildLines, samePlace, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import { getJson, relayBase } from "../api.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
@@ -237,14 +237,24 @@ export function markArrivalOnly(
     list.push(route);
     patterns.set(key, list);
   }
-  const arrivalOnly = (service: ServiceRef, stop: StopRef): boolean => {
-    const candidates = (patterns.get(boardingServiceKey(service)) ?? []).filter(route =>
+  const arrivalOnly = (service: ServiceRef, stop: StopRef, destination: LocalizedNames | null, seq: number | null = null): boolean => {
+    let candidates = (patterns.get(boardingServiceKey(service)) ?? []).filter(route =>
       !route.stops?.length || route.stops.includes(stop.stopId));
-    // Citybus ETAs do not identify a native pattern. Label only when every applicable
-    // pattern proves this is its final-only call. A through or unknown pattern stays unlabelled.
+    // A Citybus number/bound can terminate here on one pattern and continue on another.
+    // Use the feed's published call position and destination to narrow the native patterns,
+    // not the stop's name or the existence of a fare. Contradictory/unknown order fails open.
+    const callSeq = service.kind === "ctb" && seq !== null && Number.isInteger(seq) && seq > 0 ? seq : null;
+    if (service.kind === "ctb") {
+      if (callSeq !== null) candidates = candidates.filter(route => !route.stops?.length || route.stops[callSeq - 1] === stop.stopId);
+      const named = candidates.filter(route => samePlace(route.destination, destination));
+      if (named.length > 0) candidates = named;
+    }
     const finalOnly = candidates.length > 0 && candidates.every(route => {
       const ids = route.stops;
-      if (ids?.length) return ids.at(-1) === stop.stopId && !ids.slice(0, -1).includes(stop.stopId);
+      if (ids?.length) {
+        if (callSeq !== null) return ids.length === callSeq && ids.at(-1) === stop.stopId;
+        return ids.at(-1) === stop.stopId && !ids.slice(0, -1).includes(stop.stopId);
+      }
       return route.endCall?.[0] === stop.stopId && route.endCall[1] === false;
     });
     if (finalOnly) return true;
@@ -254,10 +264,10 @@ export function markArrivalOnly(
   };
   return lines.map(line => {
     const arrivals = line.arrivals.map(arrival => ({ ...arrival,
-      arrivalOnly: arrival.arrivalOnly === true || arrivalOnly(arrival.service, arrival.stop) }));
+      arrivalOnly: arrival.arrivalOnly === true || arrivalOnly(arrival.service, arrival.stop, arrival.destination, arrival.seq) }));
     return { ...line, arrivals, arrivalOnly: arrivals.length
       ? arrivals.every(arrival => arrival.arrivalOnly)
-      : line.arrivalOnly === true || arrivalOnly(line.service, line.stop) };
+      : line.arrivalOnly === true || arrivalOnly(line.service, line.stop, line.destination) };
   });
 }
 

@@ -16,7 +16,7 @@ const line = (service: ServiceRef, stopId: string, operator: Operator = service.
     destination: names("Somewhere"),
     remark: null,
     state: "live",
-    seq: 1,
+    seq: null,
     dataTimestamp: "2026-11-07T23:00:00+08:00",
   };
   return {
@@ -222,5 +222,49 @@ describe("published final calls, independently of fares", () => {
     expect(rows[0]!.arrivalOnly).toBe(false);
     expect(rows[0]!.arrivals).toHaveLength(2);
     for (const arrival of rows[0]!.arrivals) expect(arrival.arrivalOnly).toBe(arrival.service.operator === endingOperator);
+  });
+});
+
+describe("Citybus final arrivals use their published native call evidence", () => {
+  const service = ctb("1", "O");
+  const ending = route(service, { destination: names("Short terminus"), stops: ["A", "END"] });
+  const through = route(service, { destination: names("Further terminus"), stops: ["A", "END", "LATER"] });
+  it("labels a short-working final call without mislabelling the through bus at the same pole", () => {
+    const short = line(service, "END");
+    short.arrivals[0]!.seq = 2;
+    short.arrivals[0]!.destination = names("Short terminus");
+    const longer = line(service, "END");
+    longer.arrivals[0]!.seq = 2;
+    longer.arrivals[0]!.destination = names("Further terminus");
+    const marked = markArrivalOnly([short, longer], undefined, [ending, through]);
+    expect(marked.map(row => row.arrivalOnly)).toEqual([true, false]);
+  });
+  it("labels the published terminating destination even with no prediction or sequence", () => {
+    const listed = { ...line(service, "END"), destination: ending.destination, arrivals: [] };
+    const [marked] = markArrivalOnly([listed], undefined, [ending, through]);
+    expect(marked?.arrivalOnly).toBe(true);
+    expect(marked?.arrivals).toEqual([]);
+  });
+  it("uses call order even when two published patterns have the same destination", () => {
+    const row = line(service, "END");
+    row.arrivals[0]!.seq = 2;
+    const other = route(service, { stops: ["A", "MID", "END", "LATER"] });
+    expect(markArrivalOnly([row], undefined, [route(service, { stops: ["A", "END"] }), other])[0]?.arrivalOnly).toBe(true);
+  });
+  it("distinguishes the final occurrence from an earlier boarding call on a circular Citybus pattern", () => {
+    const loop = route(service, { stops: ["END", "MID", "END"] });
+    const first = line(service, "END");
+    first.arrivals[0]!.seq = 1;
+    const last = line(service, "END");
+    last.arrivals[0]!.seq = 3;
+    expect(markArrivalOnly([first, last], undefined, [loop]).map(row => row.arrivalOnly)).toEqual([false, true]);
+  });
+  it("does not label contradictory or indistinguishable native patterns as arrival-only", () => {
+    const row = line(service, "END");
+    row.arrivals[0]!.seq = 99;
+    expect(markArrivalOnly([row], undefined, [ending])[0]?.arrivalOnly).toBe(false);
+    row.arrivals[0]!.seq = 2;
+    row.arrivals[0]!.destination = ending.destination;
+    expect(markArrivalOnly([row], undefined, [ending, { ...through, destination: ending.destination }])[0]?.arrivalOnly).toBe(false);
   });
 });

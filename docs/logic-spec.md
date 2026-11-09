@@ -640,8 +640,7 @@ Applied in this order:
 Step 7 uses **published native stop order, independently of fare information**. A journey's
 final arrival-only call stays visible on the opened stop board and is labelled **Arrival Only**,
 whether its fare is positive, missing, zero, or not yet loaded. This applies to KMB/LWB, Citybus,
-GMB and NLB; it does not
-infer a terminus from its name, physical proximity, a direction label alone, or the last priced
+GMB and NLB; it does not infer a terminus from its name, physical proximity, a direction label alone, or the last priced
 stop. A native stop ID that also occurs earlier in the same circular/repeated-stop journey
 retains its real boarding service rather than losing the whole row.
 
@@ -655,11 +654,27 @@ the catalogue are filled from the existing native ID tables or the official rout
 There is no extra route-stop request on each ETA poll.
 
 The check is native-service scoped: KMB/LWB route + bound + `serviceType`, GMB `routeId` +
-`routeSeq`, and NLB `routeId`. Citybus does not identify its native variant in an ETA, so a row
-is labelled only when **every applicable published pattern** proves this is a final-only call.
-Patterns known not to serve this pole do not count; a possible through or unknown pattern
-leaves the row unlabelled. Unknown stop order/price does not imply arrival-only, but unknown
-fare cannot override known final-call evidence.
+`routeSeq`, and NLB `routeId`. Citybus does not publish a variant ID in an ETA. Its native
+stop position (`seq`) and whole published multilingual destination narrow the applicable
+patterns **within that operator, route and bound**. A short-working final call is therefore
+labelled even where another pattern continues through the same pole. A valid position that
+matches no published pattern is contradictory evidence, not permission to assume a terminus.
+With no per-call position, destination evidence can still narrow the listed patterns.
+
+A Citybus call is labelled only when **every remaining applicable pattern** proves it is final.
+Patterns known not to serve that pole/position or published destination do not count. An
+indistinguishable through or unknown pattern leaves the call unlabelled rather than inventing
+its identity. Position evidence also distinguishes the last occurrence from an earlier
+boarding occurrence of the same Citybus stop ID; without that evidence the earlier boarding
+visit is protected. Unknown stop order/price does not imply arrival-only, but unknown fare
+cannot override known final-call evidence.
+
+Catalogue-wide regression checks cover KMB, the LWB-to-KMB native namespace, Citybus, NLB and
+GMB, not just minibuses. Component checks require the label in both languages, in collapsed
+and expanded rows, with and without a prediction. Of the current 925 Citybus final-call
+patterns, 924 can be identified using the published pole, position and destination; one shares
+all that evidence with a through pattern and intentionally remains unclaimed. This is a data
+ambiguity, not an operator exemption.
 
 Checks run on individual arrivals and listed/no-prediction calls at each native pole **before
 scoped/joint merging**. Nothing is removed by this rule: the same rows, native service identities,
