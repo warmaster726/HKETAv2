@@ -155,13 +155,12 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
       const res = await fetch(ctbEtaUrl(stop, route), {
         signal: controller.signal,
         headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
-        cf: { cacheTtlByStatus: {"200-299": EDGE_TTL_SECONDS, "400-599": -1}, cacheEverything: true },
+        cf: { cacheTtl: EDGE_TTL_SECONDS, cacheEverything: true },
       });
       if (res.ok) {
         const payload = (await res.json()) as { data?: unknown[] };
         // One dead route must not blank the stop, but we report how many failed.
         if (Array.isArray(payload.data)) rows.push(...payload.data);
-        else failures.push(`${route}:invalid`);
       } else if (res.status !== 404) {
         failures.push(`${route}:${res.status}`);
       }
@@ -183,10 +182,10 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
     status: 200,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": failures.length ? "no-store" : `public, max-age=${EDGE_TTL_SECONDS}`,
+      "cache-control": `public, max-age=${EDGE_TTL_SECONDS}`,
     },
   });
-  if (!failures.length) ctx.waitUntil(cache.put(cacheKey, out.clone()));
+  ctx.waitUntil(cache.put(cacheKey, out.clone()));
   out.headers.set("x-relay-cache", "miss");
   return out;
 }
