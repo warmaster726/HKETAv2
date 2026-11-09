@@ -19,6 +19,8 @@ export interface RawRouteRow {
   dest: [string, string, string];
   /** KMB service_type. */
   st?: number;
+  /** Published final native stop id and whether it also occurs earlier. */
+  end?: [string, boolean];
   /** GMB numeric ids. */
   rid?: number;
   rseq?: number;
@@ -53,6 +55,7 @@ const FIELDS = {
   orig: "origin",
   dest: "destination",
   st: "serviceType",
+  end: "endCall",
   rid: "routeId",
   rseq: "routeSeq",
   desc: "description",

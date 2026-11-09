@@ -38,6 +38,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mjs";
 import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mjs";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mjs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -288,7 +289,7 @@ async function buildGmb() {
   tdBuiltAt = new Date().toISOString();
   const seen = new Map();
   const routes = new Map();
-  /** Ordered stops per variant, kept only to work out which way each variant runs. */
+  /** Ordered stops per variant, used for direction and arrival-only final-call evidence. */
   const sequences = new Map();
 
   for (const feature of geo.features) {
@@ -331,7 +332,7 @@ async function buildGmb() {
       });
     }
     const sequence = sequences.get(key) ?? [];
-    sequence.push({ seq: Number(p.stopSeq) || 0, lat, lng });
+    sequence.push({ seq: Number(p.stopSeq) || 0, id, lat, lng });
     sequences.set(key, sequence);
   }
 
@@ -385,6 +386,12 @@ async function buildGmb() {
   console.log(
     `  ${seen.size} unique stops, ${routes.size} route variants (${returnDirections} return directions)`,
   );
+
+  for (const route of routes.values()) {
+    const calls = [...(sequences.get(`${route.routeId}:${route.routeSeq}`) ?? [])].sort((a, b) => a.seq - b.seq);
+    const end = endCall(calls.map(call => call.id));
+    if (end) route.end = end;
+  }
 
   await applyGmbOperatorNames(routes);
 
@@ -692,6 +699,7 @@ function gmbCatalogue(gmbRoutes) {
     dir: r.dir ?? "O",
     rid: r.routeId,
     rseq: r.routeSeq,
+    ...(r.end ? { end: r.end } : {}),
     orig: r.orig ?? ["", "", ""],
     dest: r.dest,
     ...(r.fare ? { fare: r.fare } : {}),
@@ -1438,6 +1446,19 @@ function buildStopFares(routes) {
 
 /* --------------------------------------------------------------------- main -- */
 
+/** Final-call evidence is separate from pricing and is refreshed on every catalogue path. */
+async function boardingEndpoints(routes) {
+  const tables = existsSync(FARE_STOPS_FILE) ? JSON.parse(await readFile(FARE_STOPS_FILE, "utf8")) : {};
+  return withBoardingEndpoints(routes, tables, async row => {
+    const bound = row.dir === "I" ? "inbound" : "outbound";
+    const url = row.o === "KMB"
+      ? `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${row.code}/${bound}/${row.st ?? 1}`
+      : `${CTB_BASE}/route-stop/CTB/${row.code}/${bound}`;
+    const payload = await fetchCached(url);
+    return [...(payload.data ?? [])].sort((a, b) => Number(a.seq) - Number(b.seq)).map(call => String(call.stop));
+  });
+}
+
 const only = argValue("--only")?.split(",");
 
 async function main() {
@@ -1449,7 +1470,7 @@ async function main() {
       ...gmbCatalogue(existing.gmbRoutes ?? []),
       ...nlbRouteRows(existing.nlbJourneys ?? []),
     ];
-    const routes = applyFares(dedupeRoutes([...all, ...citybusVariantRows(all)]));
+    const routes = await boardingEndpoints(applyFares(dedupeRoutes([...all, ...citybusVariantRows(all)])));
     const previous = JSON.parse(await readFile(ROUTES_FILE, "utf8"));
     const nlbFares = Object.fromEntries(Object.entries(previous.stopFares ?? {}).filter(([key]) => key.startsWith("NLB:")));
     const stopFares = { ...buildStopFares(routes), ...nlbFares };
@@ -1493,9 +1514,9 @@ async function main() {
     const previous = JSON.parse(await readFile(ROUTES_FILE, "utf8"));
     const existingRoutes = previous.routes;
     const kept = [...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)];
-    const routes = applyFares(
+    const routes = await boardingEndpoints(applyFares(
       dedupeRoutes([...kept.filter((r) => r.o !== "CTB" || r.v === undefined), ...citybusVariantRows(kept)]),
-    );
+    ));
     const routesBody = JSON.stringify({
       version: 1,
       generatedAt: new Date().toISOString(),
@@ -1528,9 +1549,9 @@ async function main() {
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
   const base = [...(await buildRouteCatalogue(ctbStopRoutes)), ...gmbCatalogue(gmbRoutes)];
-  const routes = applyFares(
+  const routes = await boardingEndpoints(applyFares(
     dedupeRoutes([...base, ...citybusVariantRows(base), ...nlbRouteRows(nlbJourneys)]),
-  );
+  ));
   const routesBody = JSON.stringify({
     version: 1,
     generatedAt: new Date().toISOString(),

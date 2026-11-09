@@ -19,6 +19,8 @@ import {
   type StopCluster,
   type SelectedStop,
   type StopRef,
+  type RouteEntry,
+  type ServiceRef,
 } from "@hkbus/core";
 import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import { getJson, relayBase } from "../api.js";
@@ -200,42 +202,61 @@ export async function fetchPoleLines(
   return fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[]);
 }
 
+/** Native identity, not a printed number, destination name, fare or compass direction. */
+function boardingServiceKey(service: ServiceRef): string {
+  switch (service.kind) {
+    case "kmb": return `KMB:${service.route}:${service.direction}:${service.serviceType}`;
+    case "ctb": return `CTB:${service.route}:${service.direction}`;
+    case "gmb": return `GMB:${service.routeId}:${service.routeSeq}`;
+    case "nlb": return `NLB:${service.routeId}`;
+  }
+}
+
 /**
- * The rows a rider can board here.
+ * The rows a rider can board here. Published final calls are arrival-only regardless of
+ * fare. A repeated final stop retains its earlier boarding visit. Unknown native order
+ * fails open; an explicit fare-table drop-off tail still applies independently.
  *
- * A pattern's last stop sells no ticket, and Citybus's drop-off tails sell none either: the
- * operator writes a zero in its own price list at those kerbs, which the builder turns into
- * `noboard` (`scripts/build-stop-index.mjs`). The bus stops there, opens its doors for people
- * getting off, and will not take a fare — so a row for it at that kerb answers a question
- * nobody asked: it says the number calls here, and then has nothing to say about price,
- * because there is no price to say. Those rows are dropped from the stop screen.
- *
- * Only "no boarding" is dropped. "Unpublished" — a special variant running its own loop, a
- * number whose price list could not be had, a minibus that publishes one price for the run —
- * is ignorance, and ignorance must not hide a line: the trip may well be boardable and we
- * simply do not know the fare. The same distinction the route screen draws between a dash and
- * a blank (§6), used here to decide what to list rather than what to print.
- *
- * Two places deliberately keep the row: the route screen, where a rider reading where a bus
- * goes needs the terminating stop, and the saved board, where the rider chose the line.
+ * Filter each native departure before rebuilding a partially surviving row, and before
+ * scoped poles / joint companies are merged. Route details and pinned boards do not use
+ * this filter and retain their existing behaviour.
  */
 export function boardableOnly(
   lines: readonly LineGroup[],
   book: FareBook | undefined,
+  routes: readonly RouteEntry[] = [],
 ): LineGroup[] {
-  return lines.filter((line) => {
-    // A minibus charges one price for the whole run and publishes no drop-off list, so nothing
-    // can say a kerb is closed to boarding.
-    if (line.service.kind === "gmb") return true;
-    const status = boardingFareStatus(
-      book,
-      line.service.operator,
-      line.service.route,
-      line.service.direction,
-      line.stop.stopId,
-      line.service.kind === "nlb" ? line.service.routeId : undefined,
-    );
-    return status !== "no-boarding";
+  const patterns = new Map<string, RouteEntry[]>();
+  for (const route of routes) {
+    const key = route.operator === "GMB" ? `GMB:${route.routeId}:${route.routeSeq}`
+      : route.operator === "NLB" ? `NLB:${route.routeId}`
+      : route.operator === "CTB" ? `CTB:${route.code}:${route.direction}`
+      : `KMB:${route.code}:${route.direction}:${route.serviceType ?? 1}`;
+    const list = patterns.get(key) ?? [];
+    list.push(route);
+    patterns.set(key, list);
+  }
+  const boardable = (service: ServiceRef, stop: StopRef): boolean => {
+    const candidates = (patterns.get(boardingServiceKey(service)) ?? []).filter(route =>
+      !route.stops?.length || route.stops.includes(stop.stopId));
+    // Citybus ETAs do not identify a native pattern. Remove only when every applicable
+    // pattern proves this is its final-only call. A through or unknown pattern keeps it.
+    const finalOnly = candidates.length > 0 && candidates.every(route => {
+      const ids = route.stops;
+      if (ids?.length) return ids.at(-1) === stop.stopId && !ids.slice(0, -1).includes(stop.stopId);
+      return route.endCall?.[0] === stop.stopId && route.endCall[1] === false;
+    });
+    if (finalOnly) return false;
+    if (service.kind === "gmb") return true;
+    return boardingFareStatus(book, service.operator, service.route, service.direction,
+      stop.stopId, service.kind === "nlb" ? service.routeId : undefined) !== "no-boarding";
+  };
+  return lines.flatMap(line => {
+    if (!line.arrivals.length) return boardable(line.service, line.stop) ? [line] : [];
+    const arrivals = line.arrivals.filter(arrival => boardable(arrival.service, arrival.stop));
+    if (arrivals.length === line.arrivals.length) return [line];
+    // Do not leave an ending variant as representative, or its state/ETA on a through row.
+    return arrivals.length ? toLines(arrivals) : [];
   });
 }
 
@@ -271,12 +292,14 @@ export async function fetchLineAtStop(
 export function scopedStopLines(
   plan: readonly StopPoleQuery[],
   answers: readonly (LineGroup[] | undefined)[],
+  book?: FareBook,
+  routes: readonly RouteEntry[] = [],
 ): LineGroup[] {
   // LWB uses the KMB stop-ID namespace; keep its company label without rejecting its feed.
   const nativeOperator = (operator: string) => operator === "LWB" ? "KMB" : operator;
-  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => (answer ?? []).filter(line =>
+  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => boardableOnly((answer ?? []).filter(line =>
     nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
-    line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId));
+    line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId)), book, routes);
   const own = plan.flatMap((query, index) => query.own ? atPole(query, answers[index]) : []);
   // The planner already proves the published boarding-call match. A live own feed may
   // omit this route during the partner's operating cycle, or fail independently; neither

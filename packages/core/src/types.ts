@@ -132,6 +132,8 @@ export interface RouteEntry {
   destination: LocalizedNames;
   /** KMB service_type (1 = normal, 2 = short-working/special). */
   serviceType?: number;
+  /** Published final native stop id and whether it also occurs earlier on this journey. */
+  endCall?: [string, boolean];
   /** GMB numeric ids — the only handle its ETA and route-stop APIs accept. */
   routeId?: number;
   routeSeq?: number;
