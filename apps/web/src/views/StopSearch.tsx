@@ -390,7 +390,7 @@ function RouteRow({
           t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
         ]
       : [
-          operatorNames(operators, false, lang),
+          operatorNames(operators, false, lang, entry.code),
           directionLabel(entry, lang),
           // Citybus has no service types, so the operator's own words for this journey
           // belong on the row a rider is choosing between, not only on the screen behind

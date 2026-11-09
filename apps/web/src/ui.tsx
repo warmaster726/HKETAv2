@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   variantKind,
+  routeDisplayOperator,
   minutesUntil,
   DEPARTURE_GRACE_MS,
   stopNameBase,
@@ -74,15 +75,16 @@ const OPERATOR_STYLE: Record<Operator, string> = {
   GMB: "bg-sunken text-muted",
 };
 
-export function OperatorBadge({ operator, compact = false }: { operator: Operator; compact?: boolean }) {
+export function OperatorBadge({ operator, route, compact = false }: { operator: Operator; route?: string; compact?: boolean }) {
   const { lang } = useLanguage();
+  const company = routeDisplayOperator(operator, route);
   return (
     <span
-      className={`inline-flex items-center rounded-md font-medium ${OPERATOR_STYLE[operator]} ${
+      className={`inline-flex items-center rounded-md font-medium ${OPERATOR_STYLE[company]} ${
         compact ? "px-1.5 py-0.5 text-[10px]" : "px-2 py-0.5 text-[11px]"
       }`}
     >
-      {operatorNames([operator], false, lang)}
+      {operatorNames([company], false, lang)}
     </span>
   );
 }
@@ -175,13 +177,16 @@ export function RouteBadge({
   operator: Operator;
   operators?: readonly Operator[];
 }) {
-  const joint = plateCompanies(operators);
+  const { lang } = useLanguage();
+  const company = routeDisplayOperator(operator, label);
+  const joint = plateCompanies(operators?.map(op => routeDisplayOperator(op, label)));
 
   return (
     <span
       className={`relative flex w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg px-1.5 py-1.5 font-mono text-[15px] font-semibold leading-none tracking-tight ${
-        OPERATOR_STYLE[operator]
+        OPERATOR_STYLE[company]
       } ${joint ? "pb-2" : ""}`}
+      title={`${label} · ${operatorNames(joint ?? [company], false, lang)}`}
     >
       {label}
       {joint && (
@@ -209,8 +214,9 @@ export function operatorNames(
   operators: readonly Operator[],
   short = false,
   lang: Lang = "en",
+  route?: string | null,
 ): string {
-  const unique = [...new Set(operators)].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
+  const unique = [...new Set(operators.map(op => routeDisplayOperator(op, route)))].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
   // "KMB + CTB" rather than "KMB + Citybus": a joint label shares the row with the
   // departures that follow it, and the long form pushed them out of view. In Chinese both
   // forms are two characters, so the short one is the name itself.
@@ -234,7 +240,7 @@ export function operatorName(service: ServiceRef, short = false, lang: Lang = "e
     const region = regionName(service.region, lang);
     if (region) return region;
   }
-  return operatorNames([service.operator], short, lang);
+  return operatorNames([service.operator], short, lang, service.kind === "gmb" ? null : service.route);
 }
 
 /**
@@ -256,7 +262,7 @@ export function lineOperatorName(
   lang: Lang = "en",
 ): string {
   if (service && service.kind === "gmb") return operatorName(service, short, lang);
-  return operatorNames(operators, short, lang);
+  return operatorNames(operators, short, lang, service?.route);
 }
 
 /** Marks a departure that does not run the plain all-day pattern. */

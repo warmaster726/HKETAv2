@@ -427,7 +427,7 @@ export function StopLineRow({
               <span className="min-w-0 truncate">{displayName(pickName(line.destination, lang))}</span>
               {arrivalOnly && <span className="shrink-0 text-[11px] font-medium text-muted"> · {t("stop.arrivalOnly")}</span>}
               {/* On a joint route the rider needs to know whose bus the next one is. */}
-              {joint && first?.etaIso && <OperatorBadge operator={runnerOf(first)} compact />}
+              {joint && first?.etaIso && <OperatorBadge operator={runnerOf(first)} route={routeLabel(first.service)} compact />}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
@@ -477,7 +477,7 @@ export function StopLineRow({
                   const info = etaDisplay(bus, now, lang);
                   const price = bus ? serviceBoardingFare(stopFareBook(), bus.service, bus.stop.stopId, gmbFareBook().flat) : null;
                   return <div key={operator} className="flex flex-wrap items-center gap-1 text-[11px] text-muted">
-                    <OperatorBadge operator={operator} compact />
+                    <OperatorBadge operator={operator} route={routeLabel(line.service)} compact />
                     <span className="num">{info.primary}{info.secondary ? ` · ${info.secondary}` : ""}</span>
                     {price !== null && <span className="num"> · {money(price)}</span>}
                     {bus?.arrivalOnly && <span> · {t("stop.arrivalOnly")}</span>}
@@ -711,7 +711,7 @@ function DepartureRow({
         {/* This bus's own labels — 「走線 · 中環交易廣場開出」, 「備註 · 只限星期一至五」 — on the row
             of the bus they describe, each naming the attribute that makes it different. */}
         <MarkPills marks={marks} />
-        {showRunner && <OperatorBadge operator={runner} compact />}
+        {showRunner && <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />}
         {arrival.arrivalOnly && <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
