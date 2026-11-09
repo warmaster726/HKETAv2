@@ -43,7 +43,8 @@ export interface NlbJourney {
  * number it is and where it is going.
  *
  * The destination resolves the bound against every journey at this pole, including final
- * arrival-only calls. Only then may a boarding board exclude those calls; otherwise a
+ * arrival-only calls. Opened stop boards retain these calls with a label; callers retaining
+ * legacy boarding-only behaviour may exclude them only after resolution. Otherwise a
  * terminating bus can be accidentally assigned to an opposing departure. Circular annotations
  * are not place names. An unmatched destination is retained only under an unambiguous bound,
  * without rewriting it as a catalogue terminus.
