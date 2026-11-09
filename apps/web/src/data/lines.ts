@@ -32,7 +32,8 @@ import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
  * The shape and the rules that fill it live in `@hkbus/domain`; this module only fetches the
  * feeds and hands the departures over. `LineGroup` is kept as the name the views already use.
  */
-export type LineGroup = LineRow<Arrival>;
+export type StopBoardArrival = Arrival & { arrivalOnly?: boolean };
+export type LineGroup = LineRow<StopBoardArrival>;
 
 /**
  * Numbers run by more than one company — the domain asks, the app answers.
@@ -65,7 +66,7 @@ function withJointPartners(lines: readonly LineGroup[]): LineGroup[] {
 
 /** The one builder every path uses: departures in, rows out. */
 function toLines(
-  departures: readonly Arrival[],
+  departures: readonly StopBoardArrival[],
   listed: readonly ListedLine<StopRef, LocalizedNames>[] = [],
 ): LineGroup[] {
   return withJointPartners(buildLines({ departures, listed, jointTable: JOINT_TABLE }));
@@ -85,6 +86,7 @@ async function fetchStopLines(
   stop: StopRef,
   index: StopIndex,
   signal?: AbortSignal,
+  includeArrivalOnly = false,
 ): Promise<LineGroup[]> {
   switch (stop.operator) {
     case "KMB":
@@ -105,10 +107,12 @@ async function fetchStopLines(
       // Resolve against all journeys first, including final arrival-only calls. Otherwise an
       // incoming bus can be incorrectly assigned to the only remaining (opposing) departure.
       const journeys = nlbJourneysAt(index, stop.stopId);
-      const boarding = [...journeys.entries()].filter(([, journey]) => !journey.endsHere);
+      const boarding = [...journeys.entries()].filter(([, journey]) => includeArrivalOnly || !journey.endsHere);
       if (boarding.length === 0) return [];
       const payload = await getJson(nlbUrls.stopEta(stop.stopId), signal);
-      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()]);
+      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], { includeArrivalOnly })
+        .map(arrival => ({ ...arrival, arrivalOnly: includeArrivalOnly &&
+          arrival.service.kind === "nlb" && journeys.get(arrival.service.routeId)?.endsHere === true }));
 
       // A journey calling here with nothing predicted still gets a row: the pole must not look
       // like it is missing lines just because no bus is close.
@@ -123,6 +127,7 @@ async function fetchStopLines(
           },
           stop: { operator: "NLB" as const, stopId: stop.stopId },
           destination: journey.dest,
+          arrivalOnly: includeArrivalOnly && journey.endsHere === true,
         }),
       );
 
@@ -199,7 +204,7 @@ export async function fetchPoleLines(
   index: StopIndex,
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
-  return fetchStopLines(pole, index, signal).catch(() => [] as LineGroup[]);
+  return fetchStopLines(pole, index, signal, true).catch(() => [] as LineGroup[]);
 }
 
 /** Native identity, not a printed number, destination name, fare or compass direction. */
@@ -213,15 +218,11 @@ function boardingServiceKey(service: ServiceRef): string {
 }
 
 /**
- * The rows a rider can board here. Published final calls are arrival-only regardless of
- * fare. A repeated final stop retains its earlier boarding visit. Unknown native order
- * fails open; an explicit fare-table drop-off tail still applies independently.
- *
- * Filter each native departure before rebuilding a partially surviving row, and before
- * scoped poles / joint companies are merged. Route details and pinned boards do not use
- * this filter and retain their existing behaviour.
+ * Retain every native call and annotate arrival-only services independently of fare.
+ * Unknown order/price stays unlabelled; repeated final IDs retain their boarding visit.
+ * This is used only by opened stop boards, before scoped/joint merging.
  */
-export function boardableOnly(
+export function markArrivalOnly(
   lines: readonly LineGroup[],
   book: FareBook | undefined,
   routes: readonly RouteEntry[] = [],
@@ -236,33 +237,33 @@ export function boardableOnly(
     list.push(route);
     patterns.set(key, list);
   }
-  const boardable = (service: ServiceRef, stop: StopRef): boolean => {
+  const arrivalOnly = (service: ServiceRef, stop: StopRef): boolean => {
     const candidates = (patterns.get(boardingServiceKey(service)) ?? []).filter(route =>
       !route.stops?.length || route.stops.includes(stop.stopId));
-    // Citybus ETAs do not identify a native pattern. Remove only when every applicable
-    // pattern proves this is its final-only call. A through or unknown pattern keeps it.
+    // Citybus ETAs do not identify a native pattern. Label only when every applicable
+    // pattern proves this is its final-only call. A through or unknown pattern stays unlabelled.
     const finalOnly = candidates.length > 0 && candidates.every(route => {
       const ids = route.stops;
       if (ids?.length) return ids.at(-1) === stop.stopId && !ids.slice(0, -1).includes(stop.stopId);
       return route.endCall?.[0] === stop.stopId && route.endCall[1] === false;
     });
-    if (finalOnly) return false;
-    if (service.kind === "gmb") return true;
+    if (finalOnly) return true;
+    if (service.kind === "gmb") return false;
     return boardingFareStatus(book, service.operator, service.route, service.direction,
-      stop.stopId, service.kind === "nlb" ? service.routeId : undefined) !== "no-boarding";
+      stop.stopId, service.kind === "nlb" ? service.routeId : undefined) === "no-boarding";
   };
-  return lines.flatMap(line => {
-    if (!line.arrivals.length) return boardable(line.service, line.stop) ? [line] : [];
-    const arrivals = line.arrivals.filter(arrival => boardable(arrival.service, arrival.stop));
-    if (arrivals.length === line.arrivals.length) return [line];
-    // Do not leave an ending variant as representative, or its state/ETA on a through row.
-    return arrivals.length ? toLines(arrivals) : [];
+  return lines.map(line => {
+    const arrivals = line.arrivals.map(arrival => ({ ...arrival,
+      arrivalOnly: arrival.arrivalOnly === true || arrivalOnly(arrival.service, arrival.stop) }));
+    return { ...line, arrivals, arrivalOnly: arrivals.length
+      ? arrivals.every(arrival => arrival.arrivalOnly)
+      : line.arrivalOnly === true || arrivalOnly(line.service, line.stop) };
   });
 }
 
 /** Fold per-pole line lists into one list for the kerb. */
 export function mergePoleLines(perMember: LineGroup[][]): LineGroup[] {
-  const departures: Arrival[] = [];
+  const departures: StopBoardArrival[] = [];
   const listed: ListedLine<StopRef, LocalizedNames>[] = [];
   for (const line of perMember.flat()) {
     // The same route can serve two members of one cluster; the builder keeps the feed's own
@@ -274,6 +275,7 @@ export function mergePoleLines(perMember: LineGroup[][]): LineGroup[] {
         stop: line.stop,
         destination: line.destination,
         description: line.description,
+        arrivalOnly: line.arrivalOnly,
       });
   }
   return toLines(departures, listed);
@@ -297,7 +299,7 @@ export function scopedStopLines(
 ): LineGroup[] {
   // LWB uses the KMB stop-ID namespace; keep its company label without rejecting its feed.
   const nativeOperator = (operator: string) => operator === "LWB" ? "KMB" : operator;
-  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => boardableOnly((answer ?? []).filter(line =>
+  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => markArrivalOnly((answer ?? []).filter(line =>
     nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
     line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId)), book, routes);
   const own = plan.flatMap((query, index) => query.own ? atPole(query, answers[index]) : []);

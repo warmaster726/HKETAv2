@@ -32,6 +32,8 @@ export interface DepartureLike {
   destination: Names;
   routeDescription?: Names | null;
   remark?: Names | null;
+  /** Optional stop-board annotation; never removes a call or changes its prediction. */
+  arrivalOnly?: boolean;
 }
 
 /**
@@ -56,6 +58,8 @@ export interface LineRow<D extends DepartureLike> {
   arrivals: D[];
   state: D["state"];
   operators: OperatorId[];
+  /** True only when every represented native call is arrival-only. */
+  arrivalOnly?: boolean;
 }
 
 /** Worst-to-best ordering of the feed's own states, overridable so a caller can add one. */
@@ -110,7 +114,9 @@ function sortDepartures<D extends { etaIso: string | null }>(departures: readonl
 export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D[] {
   const byLine = new Map<string, D[]>();
   for (const departure of departures) {
-    const key = lineKey(departure.service);
+    // A proven arrival-only call is not a copy of a through/unknown boarding call,
+    // even when their published times coincide. Preserve both for row-label consensus.
+    const key = `${lineKey(departure.service)}|${departure.arrivalOnly === true}`;
     byLine.set(key, [...(byLine.get(key) ?? []), departure]);
   }
   const dropped = new Set<D>();
@@ -142,6 +148,7 @@ export interface ListedLine<S = unknown, N = Names> {
   stop: S;
   destination: N | null;
   description?: N | null;
+  arrivalOnly?: boolean;
 }
 
 export interface BuildOptions<D extends DepartureLike> {
@@ -181,6 +188,7 @@ function rowsOf<D extends DepartureLike>(departures: readonly D[]): LineRow<D>[]
       arrivals,
       state: bestState(arrivals),
       operators: [first.service.operator],
+      arrivalOnly: arrivals.every(arrival => arrival.arrivalOnly === true),
     };
   });
 }
@@ -209,7 +217,8 @@ function mergeSameTerminus<D extends DepartureLike>(rows: readonly LineRow<D>[])
       (a) => !seen.has(`${a.etaIso}|${a.state}|${patternKey(a.service)}`),
     );
     const arrivals = sortDepartures([...existing.arrivals, ...extra]);
-    out.set(key, { ...existing, arrivals, state: bestState(arrivals) });
+    out.set(key, { ...existing, arrivals, state: bestState(arrivals),
+      arrivalOnly: existing.arrivalOnly === true && row.arrivalOnly === true });
   }
   return [...out.values()];
 }
@@ -236,6 +245,7 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
       arrivals: [],
       state: "no-signal" as D["state"],
       operators: [line.service.operator],
+      arrivalOnly: line.arrivalOnly === true,
     }));
 
   // A joint line is one row: both companies' arrivals, on one row, counted once each.
@@ -252,6 +262,7 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
     });
     return {
       ...head,
+      arrivalOnly: group.every(row => row.arrivalOnly === true),
       arrivals,
       state: bestState(arrivals),
       operators: [...new Set(group.map((row) => row.operator))],

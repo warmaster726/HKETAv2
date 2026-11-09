@@ -634,11 +634,13 @@ Applied in this order:
 5. a line published at the kerb with no prediction **still gets a row** — "this bus stops here
    and we have no prediction" is different from the line being absent;
 6. rows sort by the next bus, then by number — never by the order the feed happened to send;
-7. a row nobody can board at this kerb is not listed at all (`lines.boardableOnly`).
+7. arrival-only calls remain listed, with “Arrival Only” after the destination
+   (`lines.markArrivalOnly`); the Traditional Chinese label is 「只供落客」.
 
 Step 7 uses **published native stop order, independently of fare information**. A journey's
-final arrival-only call is excluded from the opened stop board whether its fare is positive,
-missing, zero, or not yet loaded. This applies to KMB/LWB, Citybus, GMB and NLB; it does not
+final arrival-only call stays visible on the opened stop board and is labelled **Arrival Only**,
+whether its fare is positive, missing, zero, or not yet loaded. This applies to KMB/LWB, Citybus,
+GMB and NLB; it does not
 infer a terminus from its name, physical proximity, a direction label alone, or the last priced
 stop. A native stop ID that also occurs earlier in the same circular/repeated-stop journey
 retains its real boarding service rather than losing the whole row.
@@ -654,22 +656,25 @@ There is no extra route-stop request on each ETA poll.
 
 The check is native-service scoped: KMB/LWB route + bound + `serviceType`, GMB `routeId` +
 `routeSeq`, and NLB `routeId`. Citybus does not identify its native variant in an ETA, so a row
-is removed only when **every applicable published pattern** proves this is a final-only call.
+is labelled only when **every applicable published pattern** proves this is a final-only call.
 Patterns known not to serve this pole do not count; a possible through or unknown pattern
-keeps the row. Unknown stop order fails open, but unknown fare cannot override known final-call
-evidence.
+leaves the row unlabelled. Unknown stop order/price does not imply arrival-only, but unknown
+fare cannot override known final-call evidence.
 
 Checks run on individual arrivals and listed/no-prediction calls at each native pole **before
-scoped/joint merging**. An ending KMB service type cannot hide a through service type, and an
-ending joint operator cannot hide the other company's valid departure. A partially surviving
-row is rebuilt from its surviving arrivals so its representative service, state and ETA do not
-come from the removed arrival-only service.
+scoped/joint merging**. Nothing is removed by this rule: the same rows, native service identities,
+ETAs, no-prediction states and ordering remain. A whole-row suffix is shown only when **all**
+represented calls are arrival-only, including a joint partner that has no prediction. In a mixed
+through/arrival-only row, the relevant next-bus countdown and expanded individual arrivals/company
+summaries carry the label instead; the through service is not described as arrival-only.
 
-The existing fare-based rule remains independent: an operator's explicit no-boarding/drop-off
-tail (`noboard` → `no-boarding`) is still excluded even before the final stop. **Missing fare
-alone is not no boarding** and does not remove a nonterminal row. The route screen keeps the
-terminating stop (§7: a rider reading where a bus goes needs it), and the saved board's existing
-behaviour is unchanged; this additional filter is for opened stop boards only.
+The existing fare-based evidence is still used, but now **annotates rather than hides**: an
+operator's explicit no-boarding/drop-off tail (`noboard` → `no-boarding`) also stays visible with
+“Arrival Only”, including calls before the final stop. Missing fare alone does not label a
+nonterminal row. Published positive fares remain visible; absent fares remain absent, and the
+expanded arrival-only row does not describe its displayed fare as a price for boarding here.
+The route screen keeps its terminating stop (§7), and the saved board's existing behaviour is
+unchanged; this display rule is for opened stop boards only.
 
 ## 6a. New Lantao Bus — a direction is not a property of a bus
 
@@ -686,7 +691,7 @@ directions of one number.
   Pier") lands on the bound a rider would say it is. Each stop carries the journey ids that call
   there, and a row is placed by matching its destination against those journeys. Match whole
   multilingual names after width, case, spacing, punctuation and circular-annotation folding.
-  Resolve against **all** journeys at the pole before excluding arrival-only calls, so a
+  Resolve against **all** journeys at the pole, retaining and labelling arrival-only calls, so a
   terminating bus cannot be relabelled as a departure in the opposite direction. A destination
   that matches no journey may use the number only when its bound is unambiguous; retain the
   feed's destination rather than replace it with an invented terminus. Ambiguous rows do not
@@ -704,7 +709,8 @@ directions of one number.
   is inverted relative to that usage).
 * **route tracking uses NLB, never the minibus API.** Each stop's NLB batch response is
   resolved to the selected journey before constructing the trace. Tracking may include a final
-  arrival-only call; boarding boards may not. Shared-stop rows do not prove a special journey
+  arrival-only call; opened stop boards also retain it with “Arrival Only”. Saved-board behaviour
+  is unchanged. Shared-stop rows do not prove a special journey
   merely because its destination equals the ordinary journey's.
 * **one request per pole.** The batch service in front of NLB answers every route at a stop in
   the Citybus envelope, so NLB costs what KMB costs and nothing needs the Worker's fan-out.
@@ -717,8 +723,8 @@ directions of one number.
   columns use the same dated table.
 * **the final call is arrival-only**, even if NLB repeats a positive fare there. A circular
   route that calls at the same stop earlier retains that boarding call. Intermediate zeroes
-  remain unpriced, not proof of no boarding. Thus inbound 7S is not offered for boarding at
-  Mui Wo, while outbound 7S to Lai Chi Yuen Cemetery remains listed.
+  remain unpriced, not proof of no boarding. Thus inbound 7S remains visible at Mui Wo with
+  “Arrival Only”, while outbound 7S to Lai Chi Yuen Cemetery remains listed without that label.
 * **every journey stays selectable.** Within one number/bound the operator's explicit
   “Special departures” designation distinguishes short-workings/extensions from the ordinary
   journey, not stop-list length. They receive counted “Special trip 1”, “Special trip 2” pills,

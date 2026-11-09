@@ -90,6 +90,7 @@ export const MESSAGES = {
   /* ------------------------------------------------------------------- fare -- */
   "fare.boardHere": { en: "Fare to board here", tc: "本程上車收費" },
   "fare.full": { en: "Full fare", tc: "全程收費" },
+  "stop.arrivalOnly": { en: "Arrival Only", tc: "只供落客" },
   "fare.noBoarding": { en: "No fare when boarding here", tc: "此站不設上車" },
   "fare.noPublished": { en: "No published fare for this stop", tc: "此站沒有公布收費" },
 
