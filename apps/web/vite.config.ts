@@ -106,18 +106,24 @@ function devRelayPlugin(): Plugin {
           const rows: unknown[] = [];
           const failures: string[] = [];
           await pool(routes, CTB_BATCH_CONCURRENCY, async (route) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
             try {
               const r = await fetch(ctbEtaUrl(stop, route), {
+                signal: controller.signal,
                 headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev)" },
               });
               if (r.ok) {
                 const payload = (await r.json()) as { data?: unknown[] };
                 if (Array.isArray(payload.data)) rows.push(...payload.data);
+                else failures.push(`${route}:invalid`);
               } else if (r.status !== 404) {
                 failures.push(`${route}:${r.status}`);
               }
             } catch {
               failures.push(`${route}:timeout`);
+            } finally {
+              clearTimeout(timer);
             }
           });
 

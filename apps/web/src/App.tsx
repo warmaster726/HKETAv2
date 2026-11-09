@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   alternateIndex,
   patternSeqIndex,
@@ -32,6 +32,7 @@ import {
   gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
+import { arrivalQueryFn } from "./data/arrivalQuery.js";
 import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
 import { departurePredictionWindow, entryForDeparture } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
@@ -71,6 +72,7 @@ export default function App() {
   const { pref, setPref } = useTheme();
   const { lang } = useLanguage();
   const t = useT();
+  const queryClient = useQueryClient();
 
   // The board opens where you are and follows you: the browser starts reporting the device's
   // position on first paint, with the last known fix (or a default) as the instant centre while
@@ -178,7 +180,7 @@ export default function App() {
   const pinQueries = useQueries({
     queries: pins.map((pin) => ({
       queryKey: ["pin-line", pin.id],
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchLineAtStop(pin.stop, index!, signal),
+      queryFn: arrivalQueryFn(queryClient, ["pin-line", pin.id], signal => fetchLineAtStop(pin.stop, index!, signal)),
       enabled: Boolean(index),
       refetchInterval: POLL_MS,
       staleTime: 15_000,
@@ -236,6 +238,7 @@ export default function App() {
         { holiday: isHolidayFareDay(now) },
       ),
       loading: pinQueries[i]?.isLoading ?? false,
+      error: Boolean(pinQueries[i]?.isError || pinQueries[i]?.failureReason),
     };
   });
 

@@ -23,6 +23,7 @@ import {
   type ServiceRef,
 } from "@hkbus/core";
 import { buildLines, samePlace, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
+import { PartialArrivalError } from "./arrivalQuery.js";
 import { getJson, relayBase } from "../api.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
@@ -146,7 +147,7 @@ async function fetchStopLines(
       // One request for every route at this stop, served by the Worker so we never
       // open a connection per route from the browser.
       const routes = [...new Set(pairs.map((p) => p.route))];
-      const payload = await getJson<{ data?: unknown[] }>(
+      const payload = await getJson<{ data?: unknown[]; failures?: string[] }>(
         `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(routes.join(","))}`,
         signal,
       );
@@ -188,7 +189,9 @@ async function fetchStopLines(
       }
 
       // Anything already covered by a departure is dropped by the builder.
-      return toLines(arrivals, listed);
+      const lines = toLines(arrivals, listed);
+      if (payload.failures?.length) throw new PartialArrivalError(lines, payload.failures);
+      return lines;
     }
   }
 }
@@ -198,13 +201,13 @@ export function clusterPoles(cluster: StopCluster): SelectedStop[] {
   return cluster.poles?.length ? cluster.poles : cluster.members;
 }
 
-/** Lines at one pole, never throwing — a dead pole must not blank the whole kerb. */
+/** One pole fails independently: its observer retries while other poles remain visible. */
 export async function fetchPoleLines(
   pole: StopRef,
   index: StopIndex,
   signal?: AbortSignal,
 ): Promise<LineGroup[]> {
-  return fetchStopLines(pole, index, signal, true).catch(() => [] as LineGroup[]);
+  return fetchStopLines(pole, index, signal, true);
 }
 
 /** Native identity, not a printed number, destination name, fare or compass direction. */
