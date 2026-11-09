@@ -1,3 +1,4 @@
+import {PartialArrivalError} from '../src/data/arrivalQuery.js';
 import {readFileSync} from 'node:fs';
 import {expandRouteRow,type StopInfo} from '@hkbus/core';
 import {createElement} from 'react';
@@ -9,7 +10,7 @@ import type {StopIndex} from '../src/data/stopIndex.js';
 import {LanguageProvider} from '../src/i18n.js';
 import {RouteView} from '../src/views/RouteView.js';
 
-vi.mock('@tanstack/react-query', () => ({useQuery:vi.fn()}));
+vi.mock('@tanstack/react-query', () => ({useQuery:vi.fn(),useQueryClient:()=>({setQueryData:vi.fn()})}));
 beforeEach(() => {
   vi.mocked(useQuery).mockReset();
   vi.mocked(useQuery).mockImplementation(((options: {queryKey: unknown[]}) =>
@@ -41,7 +42,7 @@ const minute = (n: number) => referenceNow + n * 60_000;
 function followingHtml({
   upstream = [minute(1)], anchorWindow = [minute(5)], downstream = [minute(9)],
   now = referenceNow, updatedAt = now, failed = false, anchorKey = 'KMB:b', anchorSeq = 2 as number|null,
-  duplicate = false, selectedWindow = undefined as number[]|undefined,
+  duplicate = false, partial = false, selectedWindow = undefined as number[]|undefined,
 } = {}) {
   const rows = ['a','b',duplicate ? 'b' : 'c'].map((id,i) => ({seq:i+1,distanceM:0,
     stop:{operator:'KMB',stopId:id,name:{en:id,tc:id,sc:null},lat:22.3,lng:114.17}}));
@@ -49,7 +50,7 @@ function followingHtml({
   vi.mocked(useQuery).mockImplementation(((options: {queryKey: unknown[]}) =>
     options.queryKey[0] === 'route-stops'
       ? {data:{rows,published:3},isLoading:false,isError:false,dataUpdatedAt:updatedAt}
-      : {data:{byCall},isLoading:false,isError:failed,dataUpdatedAt:updatedAt}) as typeof useQuery);
+      : {data:{byCall},isLoading:false,isError:failed || partial,error:partial ? new PartialArrivalError({byCall},["missing-pole"]) : failed ? new Error("Failed") : null,dataUpdatedAt:updatedAt}) as typeof useQuery);
   const entry:RouteEntry={operator:'KMB',code:'1',direction:'O',serviceType:1,
     origin:{en:'a',tc:'',sc:null},destination:{en:'c',tc:'',sc:null}};
   const index={gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),byKey:new Map()} as unknown as StopIndex;
@@ -176,4 +177,23 @@ it.each(['en','tc'] as const)('renders every published NLB partial-service flag 
     }
     expect(total).toBe(57);
   }finally{vi.unstubAllGlobals();}
+});
+
+
+it('keeps only freshly reachable partial timeline calls, with failure feedback',()=>{
+  const html=followingHtml({partial:true,downstream:[]});
+  expect(html).toContain('Some arrival data could not be loaded');
+  expect(html).toContain('>20:05<');
+  expect(html).not.toContain('>20:09<');
+});
+it('a partial timeline cannot bypass the selected call continuity check',()=>{
+  const html=followingHtml({partial:true,anchorWindow:[]});
+  expect(html).toContain('There is not enough current data');
+  expect(html).not.toContain('>20:09<');
+  expect(html).not.toContain('>20:05<');
+});
+it('partial-result feedback cannot renew stale prediction evidence',()=>{
+  const html=followingHtml({partial:true,updatedAt:referenceNow-60001});
+  expect(html).not.toContain('>20:05<');
+  expect(html).not.toContain('>20:09<');
 });
