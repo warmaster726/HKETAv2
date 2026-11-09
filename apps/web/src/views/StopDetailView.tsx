@@ -20,6 +20,7 @@ import {
   scopedStopLines,
   fetchPoleLines,
   type LineGroup,
+  type StopBoardArrival,
 } from "../data/lines.js";
 import { gmbFareBook, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 import { lineMarks, unclaimedMarks, type LineMark } from "../lineLabels.js";
@@ -104,11 +105,11 @@ export function StopDetailView({
 
   const answered = poleQueries.filter((q) => q.data !== undefined);
   const pending = poles.length - answered.length;
-  // Apply boarding rules to each native pole and service before joint/scoped merging.
-  // Published final calls are excluded even with a positive fare; unknown order stays visible.
+  // Annotate arrival-only calls at each native pole before scoped/joint merging.
+  // Keep all rows and predictions, regardless of fare; unknown order stays unlabelled.
   const merged = useMemo(
     () => scopedStopLines(plan, poleQueries.map(q => q.data), stopFareBook(), routes),
-    // The fare book loads with the catalogue; both must trigger a fresh boarding check.
+    // The fare book loads with the catalogue; both must trigger a fresh arrival-only check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan, routes, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
   );
@@ -334,12 +335,13 @@ export function StopLineRow({
    */
   const marks = lineMarks({ ...line, arrivals }, { alternate, patternAt, lang });
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
-  const marksOf = (arrival: Arrival | null): LineMark[] => {
+  const marksOf = (arrival: StopBoardArrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
     const index = arrivals.indexOf(arrival);
     return index >= 0 ? (marks.departures[index] ?? []) : [];
   };
   const nextMarks = marksOf(first);
+  const arrivalOnly = line.arrivalOnly === true;
   /** The marks the line owns and no departure can (see `unclaimedMarks`). */
   const unclaimed = unclaimedMarks(marks);
   /**
@@ -423,6 +425,7 @@ export function StopLineRow({
           <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
               <span className="min-w-0 truncate">{displayName(pickName(line.destination, lang))}</span>
+              {arrivalOnly && <span className="shrink-0 text-[11px] font-medium text-muted"> · {t("stop.arrivalOnly")}</span>}
               {/* On a joint route the rider needs to know whose bus the next one is. */}
               {joint && first?.etaIso && <OperatorBadge operator={runnerOf(first)} compact />}
             </p>
@@ -477,6 +480,7 @@ export function StopLineRow({
                     <OperatorBadge operator={operator} compact />
                     <span className="num">{info.primary}{info.secondary ? ` · ${info.secondary}` : ""}</span>
                     {price !== null && <span className="num"> · {money(price)}</span>}
+                    {bus?.arrivalOnly && <span> · {t("stop.arrivalOnly")}</span>}
                   </div>;
                 })}
               </div>
@@ -502,6 +506,7 @@ export function StopLineRow({
               </span>
               <span className="sr-only">{etaDescription(display, lang)}</span>
             </p>
+            {!arrivalOnly && first?.arrivalOnly && <p className="mt-1 text-[11px] text-muted">{t("stop.arrivalOnly")}</p>}
             {display.secondary && (
               <p className={`num mt-1 text-[11px] ${tone.sub}`}>{display.secondary}</p>
             )}
@@ -542,12 +547,13 @@ export function StopLineRow({
             */}
             <p className="break-words text-[13px] font-semibold leading-snug text-text">
               {displayName(pickName(line.destination, lang))}
+              {arrivalOnly && <span className="font-medium text-muted"> · {t("stop.arrivalOnly")}</span>}
             </p>
             <p>
               {lineOperatorName(line.operators, line.service, joint, lang)}
               {fare !== null && (
                 <span className="num font-medium text-muted">
-                  {t("stop.boardingHere", { fare: money(fare) })}
+                  {arrivalOnly ? ` · ${money(fare)}` : t("stop.boardingHere", { fare: money(fare) })}
                 </span>
               )}
             </p>
@@ -667,7 +673,7 @@ function DepartureRow({
   marks,
   onTrace,
 }: {
-  arrival: Arrival;
+  arrival: StopBoardArrival;
   index: number;
   now: number;
   /** Set only on a jointly operated line: who runs *this* bus, if the feed says. */
@@ -706,6 +712,7 @@ function DepartureRow({
             of the bus they describe, each naming the attribute that makes it different. */}
         <MarkPills marks={marks} />
         {showRunner && <OperatorBadge operator={runner} compact />}
+        {arrival.arrivalOnly && <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
         {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}
