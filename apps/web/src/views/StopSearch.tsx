@@ -4,6 +4,7 @@ import {
   entryKey,
   isSpecialVariant,
   patternNote,
+  stopDisplayOperators,
   stopKind,
   stopNameBase,
   type GmbRegion,
@@ -504,7 +505,7 @@ function StopRow({
           {clusterTitle(cluster, ambiguous, lang)}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          {cluster.operators.map((op) => (
+          {stopDisplayOperators(cluster).map((op) => (
             <OperatorBadge key={op} operator={op} compact />
           ))}
           <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
