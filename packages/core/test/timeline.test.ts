@@ -121,8 +121,8 @@ test("an empty or failed anchor cannot create a trace from the remembered select
 
 test("an expired anchor retires through the common clock grace", () => {
   const stops = [{seq:1,times:[T0]},{seq:2,times:[minutes(T0,5)]}];
-  assert.equal(traceDeparture(stops,1,T0,TRACE_HORIZON_MS,minutes(T0,1))[0]?.atMs,T0);
-  assert.ok(traceDeparture(stops,1,T0,TRACE_HORIZON_MS,minutes(T0,1)+1).every(s=>s.atMs===null));
+  assert.equal(traceDeparture(stops,1,T0,TRACE_HORIZON_MS,minutes(T0,3))[0]?.atMs,T0);
+  assert.ok(traceDeparture(stops,1,T0,TRACE_HORIZON_MS,minutes(T0,3)+1).every(s=>s.atMs===null));
 });
 
 test("invalid times and invalid anchors never become a traced ETA", () => {

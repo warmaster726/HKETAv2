@@ -78,8 +78,8 @@ function bestState<D extends { state: string }>(departures: readonly D[]): D["st
   return best as D["state"];
 }
 
-/** One minute of grace, shared with the public core expiry helper and every view. */
-export const DEPARTURE_GRACE_MS = 60_000;
+/** Three minutes of grace, shared with the public core expiry helper and every view. */
+export const DEPARTURE_GRACE_MS = 3 * 60_000;
 
 function timeOf(departure: { etaIso: string | null }): number {
   const time = departure.etaIso ? Date.parse(departure.etaIso) : NaN;

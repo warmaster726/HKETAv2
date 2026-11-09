@@ -142,6 +142,16 @@ test("a departure whose time has gone reads as no prediction, not as a clock tim
   // Half a minute past its minute is still due: times are published to the minute.
   const due = { ...gone("live"), etaIso: "2026-11-08T10:29:30+08:00" };
   assert.equal(etaDisplay(due, now, "en").primary, "Due");
+
+  // The shared grace ends strictly after three minutes, in both languages.
+  const boundary = { ...gone("live"), etaIso: "2026-11-08T10:27:00+08:00" };
+  assert.equal(etaDisplay(boundary, now, "en").primary, "Due");
+  assert.equal(etaDisplay(boundary, now, "tc").primary, "即將到站");
+  assert.equal(etaDisplay(boundary, now + 1, "en").primary, "No prediction");
+  assert.equal(etaDisplay(boundary, now + 1, "tc").primary, "暫無預測");
+  // A scheduled time retains its clock format; it never becomes a live Due countdown.
+  assert.equal(etaDisplay({...boundary, state: "scheduled"}, now, "en").primary, "10:27");
+  assert.equal(etaDisplay({...boundary, state: "scheduled"}, now + 1, "en").primary, "No prediction");
 });
 
 

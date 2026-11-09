@@ -224,11 +224,11 @@ test("a departure that has gone is retired, one that is due is not", () => {
   );
 });
 
-test("the grace is a minute, because times are published to the minute", () => {
+test("the grace keeps a departure through three minutes past its prediction", () => {
   const now = Date.parse("2026-11-08T10:30:00+08:00");
-  assert.equal(upcomingOnly([departure("2026-11-08T10:28:59+08:00")], now).length, 0);
-  assert.equal(upcomingOnly([departure("2026-11-08T10:29:00+08:00")], now).length, 1);
-  assert.equal(DEPARTURE_GRACE_MS, 60_000);
+  assert.equal(upcomingOnly([departure("2026-11-08T10:26:59.999+08:00")], now).length, 0);
+  assert.equal(upcomingOnly([departure("2026-11-08T10:27:00+08:00")], now).length, 1);
+  assert.equal(DEPARTURE_GRACE_MS, 180_000);
 });
 
 test("NLB patterns stay selectable by number and bound, not locked to a journey id", async () => {
