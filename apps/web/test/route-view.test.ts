@@ -78,7 +78,7 @@ it('leaves a gap for excessive isolated-prediction drift instead of rolling to a
 });
 
 it('labels the expired original selection as an earlier prediction, not a current ETA',()=>{
-  const html=followingHtml({now:minute(7)});
+  const html=followingHtml({now:minute(9)});
   expect(html).toContain('There is not enough current data');
   expect(html).toContain('>20:05<');
   expect(html).toContain('Earlier prediction — not an actual arrival record');
