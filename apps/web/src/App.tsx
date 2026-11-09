@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
   patternSeqIndex,
@@ -13,7 +13,6 @@ import {
   searchRoutes,
   searchStops,
   serviceFareAtStop,
-  serviceKey,
   warmSearchIndex,
   type Arrival,
   type RouteEntry,
@@ -32,7 +31,8 @@ import {
   gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
-import { fetchLineAtStop, type LineGroup } from "./data/lines.js";
+import type { LineGroup } from "./data/lines.js";
+import { useSavedLines } from "./data/savedLines.js";
 import { departurePredictionWindow, entryForDeparture } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
@@ -57,7 +57,6 @@ const DEFAULT_LOCATION = {
 };
 const SEARCH_RADIUS_M = 500;
 const MAX_STOPS = 8;
-const POLL_MS = 30_000;
 
 type View =
   | { kind: "stops" }
@@ -175,15 +174,7 @@ export default function App() {
 
   /* ---------------------------------------------------------------- saved lines */
 
-  const pinQueries = useQueries({
-    queries: pins.map((pin) => ({
-      queryKey: ["pin-line", pin.id],
-      queryFn: ({ signal }: { signal: AbortSignal }) => fetchLineAtStop(pin.stop, index!, signal),
-      enabled: Boolean(index),
-      refetchInterval: POLL_MS,
-      staleTime: 15_000,
-    })),
-  });
+  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index);
 
   /*
    * Which Citybus pattern calls at a kerb, from the catalogue.
@@ -197,14 +188,14 @@ export default function App() {
   const patternAt = useMemo(() => patternSeqIndex(routeCatalogue), [routeCatalogue]);
 
   const pinRows: PinRow[] = pins.map((pin, i) => {
-    const lines = pinQueries[i]?.data ?? [];
+    const saved = savedLines[i]!;
     // What the catalogue knows about this pin's number and direction at this kerb.
     const pinLine = {
       operator: pin.service.operator,
       route: pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
       direction: "direction" in pin.service ? pin.service.direction : undefined,
     };
-    const line = lines.find((l) => serviceKey(l.service) === serviceKey(pin.service)) ?? null;
+    const line = saved.line;
     return {
       pinId: pin.id,
       line,
@@ -235,7 +226,8 @@ export default function App() {
         gmbFareBook().full,
         { holiday: isHolidayFareDay(now) },
       ),
-      loading: pinQueries[i]?.isLoading ?? false,
+      loading: saved.loading,
+      error: saved.error,
     };
   });
 

@@ -108,6 +108,7 @@ export const MESSAGES = {
   "saved.showAria": { en: "Show details for {name} at {stop}", tc: "顯示 {name} 於 {stop} 的詳情" },
   "saved.hideAria": { en: "Hide details for {name} at {stop}", tc: "收起 {name} 於 {stop} 的詳情" },
   "saved.checking": { en: "Checking the feed…", tc: "正在查詢班次…" },
+  "saved.loadError": { en: "Could not update this saved line. Retrying automatically.", tc: "未能更新此已儲存路線，系統會自動重試。" },
   "saved.noPrediction": { en: "No prediction for this line right now.", tc: "此路線暫時沒有預測。" },
   "saved.more": { en: "+{n} more later", tc: "其後還有 {n} 班" },
   "saved.stopFallback": { en: "Saved stop", tc: "已儲存車站" },
