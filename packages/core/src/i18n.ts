@@ -281,7 +281,6 @@ export const MESSAGES = {
     tc: "↑ ↓ 選擇 · Enter 開啟 · Esc 關閉",
   },
   "search.minibus": { en: "Minibus", tc: "小巴" },
-  "search.normal": { en: "Normal", tc: "正常" },
   "search.from": { en: "from {origin}", tc: "由 {origin} 開出" },
 
   /* ----------------------------------------------------------------- errors -- */
