@@ -13,8 +13,8 @@ Refresh with `npm run variants:ctb -- --all`, `npm run variants:names -- --all` 
 census itself. See [data-sources.md](data-sources.md) for the complete sequence and cautions.
 
 The browser does **not** perform this PHP journey crawl when a rider opens a line. It uses
-the built catalogue and the normal runtime stop/ETA adapters. The production region gate
-still sees asset/index requests; prebuilding avoids extra mobile-site requests, not every
+the built catalogue and the normal runtime stop/ETA adapters. The Worker still answers the
+data paths listed in `wrangler.jsonc`; prebuilding avoids extra mobile-site requests, not every
 Worker invocation.
 
 ## Historical API discovery and sizing notes
@@ -133,7 +133,7 @@ A variant can be paid for in two currencies, and the exchange rate is worth writ
 
 - **materialised** — bytes in `data/routes.index.json`. Paid once per build, downloaded in the
   background, cached per device by content hash. No per-variant mobile-site request is needed;
-  the index download still passes through the currently configured Worker region gate.
+  the index download still passes through the Worker for `/data/stops.index.json`.
 - **resolved** — zero bytes up front, then one Worker invocation plus three upstream requests
   per open (route search, variant list, stop list), on a free plan that allows 100,000 requests
   a day, 50 subrequests per invocation and 10 ms of CPU. And it puts an undocumented PHP host
