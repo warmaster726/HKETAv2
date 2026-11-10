@@ -297,9 +297,10 @@ export async function fetchRouteTimeline(
     for (const { row, arrivals } of answers) {
       const calls = rows.filter(call => keyOf(call.stop) === keyOf(row.stop));
       for (const call of calls) {
-        // A sole call is identified by its native pole even when ETA/list numbering differs.
-        // A repeated pole requires the feed to identify the visit; NLB has no such sequence.
-        const times = arrivals.filter(a => calls.length === 1 || a.seq === call.seq)
+        // A published position is native call evidence even at a pole visited only once by
+        // the selected pattern: another pattern can visit it at a different position. Only
+        // unnumbered feeds may use a sole pole; never smear them across repeated calls.
+        const times = arrivals.filter(a => a.seq !== null ? a.seq === call.seq : calls.length === 1)
           .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite);
         if (times.length) byCall.set(routeRowKey(call), times);
       }
@@ -344,8 +345,8 @@ export async function fetchRouteTimeline(
       return parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], {
         includeArrivalOnly: true,
       })
-        .filter(a => a.service.kind === "nlb" && a.service.routeId === route.routeId &&
-          a.service.direction === route.direction && Boolean(a.etaIso));
+        .filter(a => (a.alternatives ?? [a]).some(candidate => candidate.service.kind === "nlb" &&
+          candidate.service.routeId === route.routeId && candidate.service.direction === route.direction) && Boolean(a.etaIso));
     }
 
     // Minibus: the stop endpoint answers every route at that stop.
