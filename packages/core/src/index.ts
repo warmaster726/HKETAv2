@@ -188,6 +188,8 @@ export {
   nlbUrls,
   parseNlbRouteStops,
   parseNlbStopEta,
+  parseNlbNativeEta,
+  nlbVariantKey,
   type NlbJourney,
 } from "./adapters/nlb.js";
 export {
@@ -271,3 +273,5 @@ export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirec
 export {entriesAtCall, resolveDeparture, type DepartureResolution} from './departureResolution.js';
 
 export {nativeJourneyEntries} from "./departureResolution.js";
+
+export {isNonBaselinePattern} from "./patternClassification.js";

@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {act,createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
-import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,resolveDeparture,entryKey,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
+import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,parseNlbNativeEta,isSpecialVariant,resolveDeparture,entryKey,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
 import {entryForDeparture,selectDeparturePattern,departurePredictionWindow} from '../src/data/departure.js';
@@ -187,4 +187,29 @@ it('every published catalogue call retains its own native pattern candidate and 
   checked++;
  }
  expect(checked).toBeGreaterThan(3000);
+});
+
+
+it.each(['en','tc'])('captured native NLB identities follow directly without batch ambiguity in %s',lang=>{
+ const samples=read('../../../packages/core/test/fixtures/nlb-native-evidence.json').samples;
+ const raw=read('../../../data/stops.index.json');
+ const index={...raw,nlbByRouteId:new Map(raw.nlbJourneys.map((j:any)=>[j.routeId,j]))} as StopIndex;
+ const journeys=nlbJourneysAt(index,'240');
+ const arrivals=samples.flatMap((sample:any)=>parseNlbNativeEta(sample.payload,'240',sample.routeId,journeys.get(sample.routeId)!));
+ expect(arrivals).toHaveLength(3);
+ expect(arrivals.every((a:Arrival)=>resolveDeparture(a,catalogue).status==='resolved')).toBe(true);
+ const line=board(arrivals)[0]!;
+ const ui=render(line,catalogue,lang);
+ try{
+  expect(document.querySelector('[aria-label="Choose a possible pattern to follow"]')).toBeNull();
+  const buttons=[...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')].filter(b=>/Follow this departure|沿路線追蹤此班次/.test(b.getAttribute('aria-label')!));
+  expect(buttons).toHaveLength(3);
+  for(let i=0;i<buttons.length;i++){
+   act(()=>buttons[i]!.click());
+   const selected=ui.follow.mock.calls[i]![1] as Arrival;
+   expect(entryForDeparture(selected,catalogue,null)?.routeId).toBe(i===2?17:14);
+   expect(departurePredictionWindow(selected,line.arrivals)).toHaveLength(1);
+  }
+  expect(lineMarks(line,{catalogue}).departures.every(list=>list.some(mark=>mark.special))).toBe(true);
+ }finally{ui.close();}
 });

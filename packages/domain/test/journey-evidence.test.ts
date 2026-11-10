@@ -62,3 +62,14 @@ test('every evidence-combining path invalidates derived pattern caches without m
     assert.equal(second.resolution.entry,'alternate');
   }
 });
+
+test('NLB copied native windows preserve route IDs without duplicating a shared schedule',()=>{
+ const nlb=(routeId:number,minute:number,seq:number,description='')=>({...bus(1,minute),
+  service:{kind:'nlb' as const,operator:'NLB' as const,route:'TEST',direction:'O' as const,routeId},
+  seq,routeDescription:description?{en:description,tc:description}:null});
+ const result=dropCopies([nlb(14,0,3),nlb(14,20,3),nlb(18,0,2),nlb(18,20,2)]);
+ assert.equal(result.length,2);
+ assert.ok(result.every(a=>a.alternatives?.length===2&&a.journeyAmbiguous));
+ assert.equal(dropCopies([nlb(14,0,3,'Via: Hospital'),nlb(18,0,2,'Via: Prison')]).length,2);
+ assert.equal(onePerTime([nlb(14,0,3,'Via: Hospital'),nlb(14,0,3,'Via: Prison')]).length,2);
+});

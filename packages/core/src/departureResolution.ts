@@ -1,4 +1,5 @@
-import {samePlace} from '@hkbus/domain';
+import {samePlace, isSpecialDeparture} from '@hkbus/domain';
+import {isNonBaselinePattern} from './patternClassification.js';
 import type {Arrival, RouteEntry, ServiceRef} from './types.js';
 
 /** Resolve a native call against published order, including every occurrence of a stop ID. */
@@ -17,6 +18,12 @@ export function entriesAtCall(entries: readonly RouteEntry[], stopId: string, se
 
 export interface DepartureResolution {
   status: 'resolved' | 'ambiguous' | 'unknown';
+  /** Violet classification, independent of unique journey resolution or physical bus identity. */
+  patternClass: 'baseline' | 'non-baseline' | 'mixed' | 'unknown';
+  /** Evidence that identified the candidates, never ETA rank or timestamp similarity. */
+  evidence: 'native-id' | 'native-call' | 'candidate-union' | 'compatibility' | 'unknown';
+  /** Candidate evidence per retained native observation, used by Following selection. */
+  observations: {index: number; candidates: RouteEntry[]}[];
   candidates: RouteEntry[];
   /** Same-number native journeys, for stable neutral picker labels. */
   siblings: RouteEntry[];
@@ -91,26 +98,47 @@ function finalCall(entry: RouteEntry, arrival: Arrival): boolean {
  */
 export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntry[]): DepartureResolution {
   const index = indexFor(catalogue);
-  const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
+  const native = arrival.alternatives?.length ? arrival.alternatives : [arrival];
   const all: RouteEntry[] = [];
+  const observations: DepartureResolution['observations'] = [];
+  const classes = new Set<boolean>();
+  let classificationKnown = true;
   let complete = true;
   let arrivalOnly = true;
-  for (const observation of observations) {
-    const seq = observation.seq !== null && Number.isInteger(observation.seq) && observation.seq > 0 ? observation.seq : null;
-    let candidates = entriesAtCall(nativeJourneyEntries(observation.service,catalogue), observation.stop.stopId, seq);
-    // Circular patterns may describe the same physical endpoint using a turnaround name
-    // on one catalogue row and the origin on another. Such text cannot break a shared-prefix
-    // tie. Destination narrows only journeys with genuinely different published endpoints.
+  for (const [observationIndex,observation] of native.entries()) {
+    const seqValid = observation.seq === null || (Number.isInteger(observation.seq) && observation.seq > 0);
+    const operator = (value: string) => value === 'LWB' ? 'KMB' : value;
+    const poleValid = operator(observation.stop.operator) === operator(observation.service.operator);
+    let candidates = seqValid && poleValid
+      ? entriesAtCall(nativeJourneyEntries(observation.service,catalogue), observation.stop.stopId, observation.seq) : [];
+    // Use physical endpoint distinctions, not circular turnaround wording, to narrow Citybus.
     const endpoints = new Set(candidates.map(entry => entry.stops?.at(-1) ?? entry.endCall?.[0]));
     if (observation.service.kind === 'ctb' && endpoints.size > 1 && !endpoints.has(undefined)) {
       const named = candidates.filter(entry => samePlace(entry.destination, observation.destination));
       if (named.length) candidates = named;
     }
+    observations.push({index:observationIndex,candidates});
     if (!candidates.length) complete = false;
-    arrivalOnly = arrivalOnly && candidates.length > 0 && candidates.every(entry => finalCall(entry, {...observation,seq}));
+    arrivalOnly = arrivalOnly && candidates.length > 0 && candidates.every(entry => finalCall(entry, observation));
     for (const candidate of candidates) if (!all.includes(candidate)) all.push(candidate);
+
+    // Pattern identity, violet classification and physical-bus matching are separate decisions.
+    const namedWorking = (observation.service.kind === 'nlb' || observation.service.kind === 'gmb') &&
+      Boolean(observation.routeDescription?.en?.trim() || observation.routeDescription?.tc?.trim());
+    const explicitDeparture = isSpecialDeparture({...observation,alternatives:undefined});
+    if (!seqValid || !poleValid) classificationKnown = false;
+    else if (namedWorking || explicitDeparture) classes.add(true);
+    else if (candidates.length) for (const candidate of candidates) classes.add(isNonBaselinePattern(candidate));
+    else if (observation.service.kind === 'kmb') classes.add((observation.service.serviceType ?? 1) !== 1);
+    else classificationKnown = false;
   }
+  const patternClass: DepartureResolution['patternClass'] = !classificationKnown || !classes.size ? 'unknown'
+    : classes.size > 1 ? 'mixed' : classes.has(true) ? 'non-baseline' : 'baseline';
+  const evidence: DepartureResolution['evidence'] = !complete ? 'unknown'
+    : native.some(observation=>observation.patternSource==='batch-compatibility') ? 'compatibility'
+    : native.length > 1 ? 'candidate-union' : arrival.service.kind === 'ctb' ? 'native-call' : 'native-id';
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];
-  return {siblings, status: !complete || !all.length ? 'unknown' : all.length === 1 ? 'resolved' : 'ambiguous',
-    candidates: all, entry: complete && all.length === 1 ? all[0]! : null, arrivalOnly};
+  return {siblings,patternClass,evidence,observations,
+    status: !complete || !all.length ? 'unknown' : all.length === 1 ? 'resolved' : 'ambiguous',
+    candidates:all,entry:complete && all.length===1?all[0]!:null,arrivalOnly};
 }

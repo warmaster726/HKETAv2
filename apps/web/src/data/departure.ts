@@ -1,4 +1,4 @@
-import {nativeJourneyEntries, entryKey, resolveDeparture, serviceKey, type Arrival, type LocalizedNames, type RouteEntry} from '@hkbus/core';
+import {nlbVariantKey, nativeJourneyEntries, entryKey, resolveDeparture, serviceKey, type Arrival, type LocalizedNames, type RouteEntry} from '@hkbus/core';
 
 /** Resolve the tapped departure's native journey, never the merged line's representative. */
 export function entryForDeparture(
@@ -29,7 +29,7 @@ export function departurePredictionWindow(selected: Arrival, arrivals: readonly 
   if(pattern) arrivals=arrivals.map(arrival=>selectDeparturePattern(arrival,pattern,catalogue)?.arrival).filter((arrival):arrival is Arrival=>Boolean(arrival));
   return [...new Set(arrivals.filter(a => serviceKey(a.service) === serviceKey(selected.service) &&
     a.stop.operator === selected.stop.operator && a.stop.stopId === selected.stop.stopId &&
-    a.seq === selected.seq && a.etaIso)
+    a.seq === selected.seq && (selected.service.kind!=="nlb" || nlbVariantKey(a.routeDescription?.en)===nlbVariantKey(selected.routeDescription?.en)) && a.etaIso)
     .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite))].sort((a,b)=>a-b);
 }
 
@@ -39,8 +39,8 @@ export function selectDeparturePattern(arrival: Arrival, selected: RouteEntry, c
   const key=entryKey(selected);
   const entry=resolved.candidates.find(candidate=>entryKey(candidate)===key);
   if(!entry)return null;
-  const observation=(arrival.alternatives?.length?arrival.alternatives:[arrival]).find(candidate=>
-    resolveDeparture({...candidate,alternatives:undefined},catalogue).candidates.some(pattern=>entryKey(pattern)===key));
+  const supporting = resolved.observations.find(observation=>observation.candidates.some(pattern=>entryKey(pattern)===key));
+  const observation = supporting ? (arrival.alternatives?.length?arrival.alternatives:[arrival])[supporting.index] : undefined;
   if(!observation)return null;
   return {entry,arrival:observation,uncertain:resolved.status!=='resolved'||Boolean(arrival.journeyAmbiguous)};
 }
