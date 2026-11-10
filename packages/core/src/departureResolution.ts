@@ -20,8 +20,8 @@ export interface DepartureResolution {
   status: 'resolved' | 'ambiguous' | 'unknown';
   /** Violet classification, independent of unique journey resolution or physical bus identity. */
   patternClass: 'baseline' | 'non-baseline' | 'mixed' | 'unknown';
-  /** Evidence that identified the candidates, never ETA rank or timestamp similarity. */
-  evidence: 'native-id' | 'native-call' | 'candidate-union' | 'compatibility' | 'unknown';
+  /** Native candidate support; possible-overlap links ads, never confirms a bus identity. */
+  evidence: 'native-id' | 'native-call' | 'candidate-union' | 'possible-overlap' | 'compatibility' | 'unknown';
   /** Candidate evidence per retained native observation, used by Following selection. */
   observations: {index: number; candidates: RouteEntry[]}[];
   candidates: RouteEntry[];
@@ -136,6 +136,7 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
     : classes.size > 1 ? 'mixed' : classes.has(true) ? 'non-baseline' : 'baseline';
   const evidence: DepartureResolution['evidence'] = !complete ? 'unknown'
     : native.some(observation=>observation.patternSource==='batch-compatibility') ? 'compatibility'
+    : arrival.advertisementOverlap ? 'possible-overlap'
     : native.length > 1 ? 'candidate-union' : arrival.service.kind === 'ctb' ? 'native-call' : 'native-id';
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];
   return {siblings,patternClass,evidence,observations,
