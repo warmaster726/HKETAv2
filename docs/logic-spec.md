@@ -545,11 +545,13 @@ trace primitive remains available, but is not the line view's selected best-effo
   1 for its operator can still be the number's alternate (R8's direct run), and a plate that
   asked the row and a switch that asked the ledger answered differently — one page violet over a
   violet pill, its sibling bare, the same journey described in two sets of words. The plate
-  therefore takes the pill's verdict and spends words on it separately: the operator's own
-  description where one was published, the pill's own label where none was. A standard journey
-  wears no violet, in either place;
-* the **search results** — under the destination, so two patterns of one number are tellable
-  apart before the rider opens either;
+  therefore takes the pill's verdict, and both spend the same `journeyName` (§5.6a): the
+  operator's own description where one was published, the variant's own label where none was.
+  A standard journey wears no violet, in either place;
+* the **search results** — one violet pill under the destination, carrying that same
+  `journeyName`, so two patterns of one number are tellable apart before the rider opens
+  either. A pattern remark that only describes the route ("Circular", "Express") is a grey
+  caption, not a journey name;
 * the **variant pills** — the pill for a special pattern is violet; the ordinary journey has no
   pill at all (§5.6a).
 
@@ -560,10 +562,18 @@ calling it standard spent a badge on the unremarkable case while the alternative
 ones — and a substitute for it (“Ordinary journey”, “Normal service”) is the same badge in other
 words, so there is none of those either. What follows from that:
 
-* the **line page's variant switch** lists special journeys only. Every pill is a journey that
-  differs from the ordinary one, and each is violet, so the switch is a list of exceptions with
-  no head — and a number that has no special journey has no switch either, rather than an empty
-  one;
+* the **line page's variant switch** lists every journey the app can *name*, which is every
+  journey that differs from the ordinary one. Asking the feed's `isSpecialVariant` is not enough:
+  a Citybus special departure is published as a description on a row with no service type and no
+  pattern number, so that journey had words in search but no pill in the switch. Every pill is
+  violet, so the switch is a list of exceptions with no head — and a number that has no special
+  journey has no switch either, rather than an empty one;
+* **one name per journey, everywhere.** `journeyName` (`apps/web/src/ui.tsx`) returns the
+  operator's own description where it published one ("Busy Hour", 「經鶴咀班次」), the variant's
+  own label where it did not ("Special trip", "Alternate route"), and the empty string for the
+  ordinary journey. Search, the line view's plate and switch, the pattern picker and the
+  service-type chips all come through it, so one journey cannot be described in different words
+  on different screens;
 * the **joint switch** does the same: the ledger's ordinary journey gets no pill, only the others
   (`jointLine.choiceFor` returns `label: ""` for the standard, and the view skips an empty label);
 * the **pattern picker** under an unconfirmed departure offers a button only for a journey app
@@ -571,16 +581,11 @@ words, so there is none of those either. What follows from that:
   own *Follow this departure* still follows it;
 * the **service-type chips** above a kerb's departure list are the named journeys only; “All”
   already includes the ordinary ones;
-* a **search result** for a minibus prints the operator's own words for a run it named ("Busy
-  Hour", "Overnight service") and prints nothing for the run it did not name. The old
-  `search.normal` fallback called that row "Normal"/「正常」; that was the same stand-in tag, so
-  the key is gone too (§5.7);
-* **those words are violet in a search result.** A row whose journey differs from the ordinary
-  one prints the operator's description ("Busy Hour", 「經鶴咀班次」, "Short working") or the
-  Citybus pattern note ("Express, Mon–Fri only, peak only") in the same violet as the board's
-  marks, with the ✦, and no second pill saying the same thing. A bare "Circular"/「循環」 shape
-  note is a caption about the ordinary route, not a differing journey, so it stays grey. An
-  unnamed special journey keeps its violet "Special trip" pill (§5.7);
+* a **search result** draws one violet pill with the journey's `journeyName` under the
+  destination, and prints no journey name in the grey caption beside it. A minibus run the
+  operator named therefore reads "✦ Busy Hour"; the ordinary run has no pill and no words. The
+  old `search.normal` fallback called that row "Normal"/「正常」; that was the same stand-in tag,
+  so the key is gone too (§5.7);
 * `variantName` (`apps/web/src/ui.tsx`) and `variantLabel` (`packages/core/src/variants.ts`) return
   the empty string for `kind: "standard"`, and the `/stop.standard/`, `/route.variant.ordinary/`
   and `/search.normal/` message keys are gone, so nothing can print a stand-in from a stale key.

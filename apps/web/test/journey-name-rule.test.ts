@@ -1,0 +1,215 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { useQuery } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RouteEntry, RouteSearchHit } from "@hkbus/core";
+import type { StopIndex } from "../src/data/stopIndex.js";
+import { LanguageProvider } from "../src/i18n.js";
+import { entryMarks } from "../src/lineLabels.js";
+import { journeyName } from "../src/ui.js";
+import { RouteView } from "../src/views/RouteView.js";
+import { SearchBox } from "../src/views/StopSearch.js";
+
+/*
+ * One journey, one name, in every place the app says which journey it is (§5.6).
+ *
+ * The operator's own description where it published one, the variant's own label where it did
+ * not, nothing at all for the ordinary journey. A Citybus special departure is published as a
+ * description on a row with no service type and no pattern number: asking `isSpecialVariant`
+ * used to leave it out of the line view's switch and unmarked in search, while the same row's
+ * words appeared on the stop board. This is the regression the shared rule closes.
+ */
+
+vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
+beforeEach(() => {
+  vi.mocked(useQuery).mockReset();
+  vi.mocked(useQuery).mockImplementation(
+    ((options: { queryKey: unknown[] }) =>
+      options.queryKey[0] === "route-running"
+        ? { data: { standard: true, specials: [] }, isLoading: false, isError: false }
+        : { data: undefined, isLoading: false, isError: false }) as typeof useQuery,
+  );
+});
+
+const names = (en: string, tc = en) => ({ en, tc, sc: null });
+const noop = () => {};
+const index = {
+  gmbByKey: new Map(),
+  ctbByRoute: new Map(),
+  nlbByRouteId: new Map(),
+  stops: [],
+  byKey: new Map(),
+} as unknown as StopIndex;
+
+const ordinary = (patch: Partial<RouteEntry> = {}): RouteEntry => ({
+  operator: "CTB",
+  code: "15C",
+  direction: "I",
+  origin: names("Central (Hong Kong Observation Wheel)"),
+  destination: names("Central (Hong Kong Observation Wheel)"),
+  ...patch,
+});
+
+const described: RouteEntry = ordinary({
+  description: names(
+    "Sundays & public holidays, not via Ice House St",
+    "星期日及公眾假期，不經雪廠街",
+  ),
+});
+
+const searchHtml = (entry: RouteEntry, lang: "en" | "tc" = "en") => {
+  vi.stubGlobal("localStorage", { getItem: () => lang });
+  const hits: RouteSearchHit[] = [
+    { entry, score: 1, match: "code", operators: [entry.operator] },
+  ];
+  return renderToStaticMarkup(
+    createElement(
+      LanguageProvider,
+      null,
+      createElement(SearchBox, {
+        query: entry.code,
+        onQueryChange: noop,
+        open: true,
+        onOpenChange: noop,
+        routeHits: hits,
+        stopHits: [],
+        ready: true,
+        error: null,
+        onSelectRoute: noop,
+        onSelectStop: noop,
+        onRetry: noop,
+        onClearCache: noop,
+        regionOf: () => null,
+      }),
+    ),
+  );
+};
+
+const routeHtml = (variants: RouteEntry[], lang: "en" | "tc" = "en") => {
+  vi.stubGlobal("localStorage", { getItem: () => lang });
+  const entry = variants[0]!;
+  return renderToStaticMarkup(
+    createElement(
+      LanguageProvider,
+      null,
+      createElement(RouteView, {
+        entry,
+        index,
+        now: Date.parse("2026-11-01T20:00:00+08:00"),
+        origin: { lat: 22.3, lng: 114.17 },
+        variants,
+        operators: [entry.operator],
+        directions: { O: entry, I: null },
+        anchor: null,
+        backLabel: "Stops",
+        onBack: noop,
+        onSwitchDirection: noop,
+        onSwitchVariant: noop,
+        onOpenStop: noop,
+        onClearAnchor: noop,
+      }),
+    ),
+  );
+};
+
+const boxOf = (html: string): HTMLElement => {
+  const box = document.createElement("div");
+  box.innerHTML = html;
+  return box;
+};
+const textOf = (html: string, selector: string): string[] =>
+  [...boxOf(html).querySelectorAll(selector)].map(
+    (node) => node.textContent?.trim() ?? "",
+  );
+const captionOf = (html: string): string => {
+  const caption = boxOf(html).querySelector('[role="option"] p.line-clamp-2');
+  caption?.querySelector("span.bg-special-soft.text-special")?.remove();
+  return caption?.textContent?.trim() ?? "";
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("one name for one journey", () => {
+  it("uses the operator's words where published and the variant's label where not", () => {
+    expect(journeyName(ordinary(), [ordinary()], "en")).toBe("");
+    expect(journeyName(described, [ordinary(), described], "en")).toBe(
+      "Sundays & public holidays, not via Ice House St",
+    );
+    expect(journeyName(described, [ordinary(), described], "tc")).toBe(
+      "星期日及公眾假期，不經雪廠街",
+    );
+    const special: RouteEntry = ordinary({ operator: "KMB", code: "5C", serviceType: 2 });
+    expect(journeyName(special, [ordinary({ operator: "KMB", code: "5C", serviceType: 1 }), special], "en"))
+      .toBe("Special trip");
+  });
+
+  it("marks a Citybus special departure that only a description distinguishes", () => {
+    expect(entryMarks(ordinary(), [ordinary()], "en")).toEqual([]);
+    expect(entryMarks(described, [ordinary(), described], "en")).toEqual([
+      { reason: "service", text: "Sundays & public holidays, not via Ice House St", special: true },
+    ]);
+  });
+});
+
+describe("search results", () => {
+  it("draw one violet pill with the journey's words, not coloured prose", () => {
+    const html = searchHtml(described);
+    expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([
+      "Sundays & public holidays, not via Ice House St",
+    ]);
+    expect(html).not.toContain("font-semibold text-special");
+    // The words are not printed a second time in the grey caption.
+    expect(captionOf(html)).not.toContain("Sundays");
+  });
+
+  it("keeps the ordinary journey unnamed and leaves route notes grey", () => {
+    expect(searchHtml(ordinary())).not.toContain("text-special");
+    const express = ordinary({ patterns: [{ note: "Express", noteTc: "特快" }] });
+    const html = searchHtml(express);
+    expect(html).toContain("Express");
+    expect(html).not.toContain("text-special");
+    expect(searchHtml(ordinary({ patterns: [{ note: "Circular", noteTc: "循環" }] })))
+      .not.toContain("text-special");
+  });
+
+  it("uses the minibus run's own name and the Chinese words on a Chinese screen", () => {
+    const gmb = ordinary({
+      operator: "GMB",
+      code: "54",
+      description: names("Busy Hour", "繁忙時間"),
+    });
+    expect(searchHtml(gmb).includes("Busy Hour")).toBe(true);
+    expect(textOf(searchHtml(gmb, "tc"), "span.bg-special-soft.text-special")).toEqual([
+      "繁忙時間",
+    ]);
+  });
+});
+
+describe("the line view", () => {
+  it("offers a violet pill for a special departure described but not numbered", () => {
+    // Open the described row: the plate describes the journey the rider is looking at.
+    const html = routeHtml([described, ordinary()]);
+    expect(html).toContain('aria-label="Service variant"');
+    // The plate beside the operator name and the pill in the switch say the same words.
+    expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([
+      "Sundays & public holidays, not via Ice House St",
+    ]);
+    expect(textOf(html, "button.bg-special-soft.text-special").join(" ")).toContain(
+      "Sundays & public holidays, not via Ice House St",
+    );
+  });
+
+  it("still draws no switch for a number with only the ordinary journey", () => {
+    expect(routeHtml([ordinary()])).not.toContain('aria-label="Service variant"');
+  });
+
+  it("still names an unnamed special journey by its variant label", () => {
+    const base: RouteEntry = ordinary({ operator: "KMB", code: "5C", serviceType: 1 });
+    const special: RouteEntry = { ...base, serviceType: 2 };
+    const html = routeHtml([base, special]);
+    expect(html).toContain('aria-label="Service variant"');
+    expect(html).toContain("Special trip");
+    expect(html).not.toContain("Standard");
+  });
+});
