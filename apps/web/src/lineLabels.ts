@@ -9,7 +9,7 @@ import {
   type ServiceRef,
   type StopAlternate,
 } from "@hkbus/core";
-import { displayName, pickName, sentenceCase, variantName } from "./ui.js";
+import { displayName, journeyName, pickName, sentenceCase } from "./ui.js";
 import { translate, type Lang } from "./i18n.js";
 
 /**
@@ -225,31 +225,22 @@ export function entryMarks(
   siblings: readonly RouteEntry[] = [],
   lang: Lang = "en",
 ): LineMark[] {
-  const marks: LineMark[] = [];
-  if ((entry.operator !== "GMB" && isSpecialVariant(entry)) || ((entry.operator === "KMB" || entry.operator === "LWB") && ((entry.serviceType ?? 1) !== 1 || siblings.filter(row => row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction).length > 1))) {
-    const text = pickName(entry.description, lang)
-      ? displayName(pickName(entry.description, lang))
-      : variantName(entry, siblings, lang);
-    /*
-     * "A KMB row that has siblings" is not by itself a reason to mark it: the ordinary journey
-     * has no name, and `variantName` says so with an empty string. A pill with nothing in it
-     * would be a badge for being unremarkable, which is the "Standard" tag this app removed.
-     */
-    if (text) marks.push({
-      // Citybus numbers its second stop list; KMB numbers its service types. The label says
-      // which of the two the rider is looking at.
+  /*
+   * A row the operator never distinguished has no name (§5.6a), so it earns no mark. A row it
+   * did name — or one the feeds number as a different service/pattern — is exactly one journey
+   * that differs, so it wears exactly one violet mark. `journeyName` is the one place that
+   * decides what those words are; asking `isSpecialVariant` here as well used to leave a
+   * Citybus special departure unnamed on the board while the same row had words in search.
+   */
+  const name = journeyName(entry, siblings, lang);
+  if (!name) return [];
+  return [
+    {
       reason: entry.variant !== undefined ? "pattern" : "service",
-      // The operator's name for the journey where it wrote one ("經鶴咀班次"), the plain
-      // wording where it did not ("Alternate 1"). The text is the one computed above.
-      text,
-      special: isSpecialVariant(entry),
-    });
-  }
-  if (entry.operator === "GMB") {
-    const named = gmbMark(entry.description ?? null, lang);
-    if (named) marks.push(named);
-  }
-  return unique(marks);
+      text: name,
+      special: true,
+    },
+  ];
 }
 
 /**
@@ -309,8 +300,7 @@ function patternMarkOf(entry: StopAlternate, lang: Lang): LineMark {
  * to a pill reading "—".
  */
 function patternName(entry: StopAlternate, lang: Lang): string {
-  const written = pickName(entry.entry.description, lang);
-  return written ? displayName(written) : variantName(entry.entry, entry.siblings, lang);
+  return journeyName(entry.entry, entry.siblings, lang);
 }
 
 /**
