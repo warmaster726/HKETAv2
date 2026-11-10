@@ -120,7 +120,8 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
   if (kind.kind === "alternate") {
     return kind.n !== undefined ? `Alternate ${kind.n}` : "Alternate route";
   }
-  if (kind.kind === "standard") return "Ordinary journey";
+  // The ordinary service is unnamed: no "Standard" and no stand-in for it.
+  if (kind.kind === "standard") return "";
   if (kind.kind === "journey") return kind.n !== undefined ? `Journey ${kind.n}` : "Journey";
   return kind.n !== undefined ? `Special trip ${kind.n}` : "Special trip";
 }
@@ -334,7 +335,7 @@ export function uniqueStopsOf(
  * Minibus numbers are shared: `69` is a Cyberport–Quarry Bay route *and* a Laguna City–Kowloon
  * City one, run by different operators under one number. Those are not variants of each
  * other, so a line is scoped to its own `routeId` and the picker stays empty rather than
- * offering three pills all reading "Standard".
+ * offering three pills that all describe the ordinary service.
  */
 export function routeVariants(routes: readonly RouteEntry[], entry: RouteEntry): RouteEntry[] {
   const variants = routes.filter(
@@ -446,7 +447,7 @@ export function arrivalServiceTypes(arrivals: readonly { service: { kind: string
 /**
  * One representative entry per service type published for this line.
  *
- * The route screen offers a Standard/Special switch for the *line*, not for one direction
+ * The route screen offers a switch between the special journeys for the *line*, not for one direction
  * of it, so the switch stays put when the direction changes. Where a variant exists in only
  * one direction, its representative is the row from that direction — choosing it is what
  * takes you there.

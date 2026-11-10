@@ -93,7 +93,13 @@ it('NLB shared predictions can follow an explicitly chosen native routeId withou
  try{
   const group=document.querySelector('[role="group"][aria-label="Choose a possible pattern to follow"]')!;
   const buttons=group.querySelectorAll<HTMLButtonElement>('button');
-  expect(buttons.length).toBe(3);act(()=>buttons[buttons.length-1]!.click());
+  /*
+   * Only the named journeys are offered. The ordinary service has no name — no "Standard"
+   * and no stand-in — so it is not a button, and the row's own "Follow" still follows it.
+   */
+  expect(buttons.length).toBe(2);
+  expect([...buttons].every(button=>button.textContent?.trim())).toBe(true);
+  act(()=>buttons[buttons.length-1]!.click());
   const [,arrival,,chosen]=ui.follow.mock.calls[0]!;
   const selection=selectDeparturePattern(arrival,chosen,catalogue)!;
   expect(selection.entry.routeId).toBe(chosen.routeId);

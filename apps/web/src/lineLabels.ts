@@ -227,15 +227,21 @@ export function entryMarks(
 ): LineMark[] {
   const marks: LineMark[] = [];
   if ((entry.operator !== "GMB" && isSpecialVariant(entry)) || ((entry.operator === "KMB" || entry.operator === "LWB") && ((entry.serviceType ?? 1) !== 1 || siblings.filter(row => row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction).length > 1))) {
-    marks.push({
+    const text = pickName(entry.description, lang)
+      ? displayName(pickName(entry.description, lang))
+      : variantName(entry, siblings, lang);
+    /*
+     * "A KMB row that has siblings" is not by itself a reason to mark it: the ordinary journey
+     * has no name, and `variantName` says so with an empty string. A pill with nothing in it
+     * would be a badge for being unremarkable, which is the "Standard" tag this app removed.
+     */
+    if (text) marks.push({
       // Citybus numbers its second stop list; KMB numbers its service types. The label says
       // which of the two the rider is looking at.
       reason: entry.variant !== undefined ? "pattern" : "service",
       // The operator's name for the journey where it wrote one ("經鶴咀班次"), the plain
-      // wording where it did not ("Alternate 1").
-      text: pickName(entry.description, lang)
-        ? displayName(pickName(entry.description, lang))
-        : variantName(entry, siblings, lang),
+      // wording where it did not ("Alternate 1"). The text is the one computed above.
+      text,
       special: isSpecialVariant(entry),
     });
   }

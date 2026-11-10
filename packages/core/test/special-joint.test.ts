@@ -404,8 +404,8 @@ describe("route variants", () => {
     assert.equal(isSpecialVariant(entry("5C", "O", 1)), false);
     assert.equal(isSpecialVariant(entry("5C", "O")), false);
     assert.equal(isSpecialVariant(entry("5C", "O", 2)), true);
-    // The ordinary service is not called "Standard" any more; it is named as the ordinary one.
-    assert.equal(variantLabel(entry("5C", "O", 1)), "Ordinary journey");
+    // The ordinary service carries no name — not "Standard", not a stand-in for it.
+    assert.equal(variantLabel(entry("5C", "O", 1)), "");
     // KMB publishes no name for a service type, so the fallback is a number — and it counts the
     // number's special journeys rather than echoing KMB's code. 110 is filed under service
     // types 1, 2, 5 and 6, which is not a series anybody can follow; the pills read 1, 2, 3.

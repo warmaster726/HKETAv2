@@ -117,9 +117,8 @@ test("a variant's kind survives the trip through both languages", () => {
   assert.deepEqual(variantKind(special, [standard, special, clash]), { kind: "special", n: 1 });
   assert.deepEqual(variantKind(clash, [standard, special, clash]), { kind: "special", n: 2 });
 
-  // The ordinary journey is no longer called "Standard"; where it needs words at all (a picker
-  // button) it is named as what it is.
-  assert.equal(variantLabel(standard, [standard, special]), "Ordinary journey");
+  // The ordinary journey carries no name at all, so no tag can call it "Standard" by another word.
+  assert.equal(variantLabel(standard, [standard, special]), "");
   assert.equal(variantLabel(special, [standard, special, clash]), "Special trip 1");
   // A lone special needs no number: the words already say everything about it.
   assert.equal(variantLabel(special, [standard, special]), "Special trip");
