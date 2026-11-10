@@ -41,7 +41,7 @@ const minute = (n: number) => referenceNow + n * 60_000;
 function followingHtml({
   upstream = [minute(1)], anchorWindow = [minute(5)], downstream = [minute(9)],
   now = referenceNow, updatedAt = now, failed = false, anchorKey = 'KMB:b', anchorSeq = 2 as number|null,
-  duplicate = false, selectedWindow = undefined as number[]|undefined,
+  loading = false, fetching = false, duplicate = false, selectedWindow = undefined as number[]|undefined,
 } = {}) {
   const rows = ['a','b',duplicate ? 'b' : 'c'].map((id,i) => ({seq:i+1,distanceM:0,
     stop:{operator:'KMB',stopId:id,name:{en:id,tc:id,sc:null},lat:22.3,lng:114.17}}));
@@ -49,7 +49,7 @@ function followingHtml({
   vi.mocked(useQuery).mockImplementation(((options: {queryKey: unknown[]}) =>
     options.queryKey[0] === 'route-stops'
       ? {data:{rows,published:3},isLoading:false,isError:false,dataUpdatedAt:updatedAt}
-      : {data:{byCall},isLoading:false,isError:failed,dataUpdatedAt:updatedAt}) as typeof useQuery);
+      : {data:loading ? undefined : {byCall},isLoading:loading,isFetching:fetching,isError:failed,dataUpdatedAt:updatedAt}) as typeof useQuery);
   const entry:RouteEntry={operator:'KMB',code:'1',direction:'O',serviceType:1,
     origin:{en:'a',tc:'',sc:null},destination:{en:'c',tc:'',sc:null}};
   const index={gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),byKey:new Map()} as unknown as StopIndex;
@@ -176,4 +176,31 @@ it.each(['en','tc'] as const)('renders every published NLB partial-service flag 
     }
     expect(total).toBe(57);
   }finally{vi.unstubAllGlobals();}
+});
+
+
+it('shows animated following loading feedback and ETA placeholders while the first timeline loads',()=>{
+  const html=followingHtml({loading:true,fetching:true});
+  expect(html).toContain('role="status"');
+  expect(html).toContain('Tracing…');
+  expect(html).toContain('animate-spin');
+  expect(html).toContain('animate-pulse');
+  expect(html).toContain('aria-busy="true"');
+  expect(html).toContain('motion-reduce:animate-none');
+  expect(html).not.toContain('There is not enough current data');
+});
+
+it('shows refresh activity without removing usable native-call times',()=>{
+  const html=followingHtml({fetching:true});
+  expect(html).toContain('animate-spin');
+  expect(html).toContain('aria-busy="true"');
+  expect(html).toContain('>20:01<');
+  expect(html).toContain('>20:05<');
+  expect(html).toContain('>20:09<');
+});
+
+it('does not attach a numbered anchor to a different unique native call',()=>{
+  const html=followingHtml({anchorSeq:99});
+  expect(html).toContain('There is not enough current data');
+  expect(html).not.toContain('>20:05<');
 });
