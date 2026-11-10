@@ -444,16 +444,18 @@ function RouteRow({
         {/* The label sits under the name, not beside it: at 390 px a pill on the title
             line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
             destination is the one thing a rider is reading the row for. */}
-        <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
+        <p className={`mt-0.5 text-[11px] text-faint ${tags.length > 0 ? "" : "line-clamp-2"}`}>
           {subtitle}
           {/*
             The violet pill says which journey this is, in the operator's own words where it
             published them and the variant's own label where it did not. The ordinary journey
-            has no pill: naming the unremarkable case is the tag this app removed.
+            has no pill: naming the unremarkable case is the tag this app removed. The pill is
+            allowed to wrap — a long description truncated to "not vi…" says nothing a rider
+            can act on, and this is the one place those words are printed.
           */}
           {tags.length > 0 && (
-            <span className="ml-1.5 inline-block align-middle">
-              <MarkPills marks={tags} compact />
+            <span className="ml-1.5 inline-block max-w-full align-middle">
+              <MarkPills marks={tags} />
             </span>
           )}
         </p>

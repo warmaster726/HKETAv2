@@ -158,6 +158,10 @@ describe("search results", () => {
     expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([
       "Sundays & public holidays, not via Ice House St",
     ]);
+    // The pill wraps rather than truncating: the whole description is readable.
+    expect(
+      boxOf(html).querySelector("span.bg-special-soft.text-special span")?.className,
+    ).toContain("break-words");
     expect(html).not.toContain("font-semibold text-special");
     // The words are not printed a second time in the grey caption.
     expect(captionOf(html)).not.toContain("Sundays");
