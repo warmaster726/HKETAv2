@@ -28,9 +28,9 @@ function render(line:LineGroup,routes=catalogue,lang='en'){
  return {follow,close:()=>act(()=>root.unmount())};
 }
 
-it.each(['en','tc'])('all actual 84M non-baseline types are violet and follow their own call in %s',lang=>{
- const lines=board(parseKmbStopEta(sample('KMB84M repeated'),'36D7B643B6B5680A'));
+it.each(['en','tc'])('each independently advertised 84M non-baseline type is violet and follows its own call in %s',lang=>{
  for(const type of [1,2,3]){
+  const lines=board(parseKmbStopEta(sample('KMB84M repeated'),'36D7B643B6B5680A').filter(a=>a.service.kind==='kmb'&&a.service.serviceType===type));
   const line=lines.find(l=>l.service.kind==='kmb'&&l.service.serviceType===type)!;
   const ui=render(line,catalogue,lang);
   try{
@@ -211,5 +211,26 @@ it.each(['en','tc'])('captured native NLB identities follow directly without bat
    expect(departurePredictionWindow(selected,line.arrivals)).toHaveLength(1);
   }
   expect(lineMarks(line,{catalogue}).departures.every(list=>list.some(mark=>mark.special))).toBe(true);
+ }finally{ui.close();}
+});
+
+it.each(['en','tc'])('84M overlapping final-call ads stay separate, violet and explicitly selectable in %s',lang=>{
+ const lines=board(parseKmbStopEta(sample('KMB84M repeated'),'36D7B643B6B5680A'));
+ const line=lines.find(l=>l.destination?.en==='CHEVALIER GARDEN')!;
+ const ui=render(line,catalogue,lang);
+ try{
+  expect(document.querySelector('button[aria-label^="Follow this departure"]')).toBeNull();
+  const group=document.querySelector('[role="group"][aria-label*="possible pattern"], [role="group"][aria-label*="可能走線"]')!;
+  const buttons=[...group.querySelectorAll<HTMLButtonElement>('button')];expect(buttons).toHaveLength(2);
+  expect(buttons.every(button=>button.classList.contains('text-special'))).toBe(true);
+  const expected=resolveDeparture(line.arrivals[0]!,catalogue).candidates;
+  for(let i=0;i<buttons.length;i++){
+   act(()=>buttons[i]!.click());
+   const [,arrival,,chosen]=ui.follow.mock.calls[i]!;
+   const selected=selectDeparturePattern(arrival,chosen,catalogue)!;
+   expect(selected.uncertain).toBe(true);expect(selected.entry).toBe(expected[i]);
+   expect(selected.arrival.seq).toBe(selected.entry.serviceType===2?42:18);
+   expect(departurePredictionWindow(selected.arrival,line.arrivals,selected.entry,catalogue)).toHaveLength(2);
+  }
  }finally{ui.close();}
 });

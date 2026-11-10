@@ -256,6 +256,7 @@ export const MESSAGES = {
   "route.possiblePattern": {en:"Following your selected possible pattern; the feed does not confirm this departure’s pattern.",tc:"正按你選擇的可能走線追蹤；資料未能確認此班次的走線。"},
   "stop.choosePattern": {en:"Choose a possible pattern to follow",tc:"選擇可能走線以追蹤"},
   "stop.nonStandardPattern": {en:"Non-standard pattern",tc:"非標準走線"},
+  "stop.possibleOverlap": {en:"Possible shared ETA",tc:"可能共用預報"},
   "stop.patternUnconfirmed": {en:"Journey pattern unconfirmed", tc:"未能確認走線"},
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },

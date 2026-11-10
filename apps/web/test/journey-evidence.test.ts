@@ -123,3 +123,38 @@ describe('official-response journey and call evidence',()=>{
     expect(finalHtml).toContain('Arrival Only');
   });
 });
+
+describe('cross-destination advertisement uncertainty',()=>{
+  it('84M retains all three destinations, linking starts and finals independently without choosing an actual pattern',()=>{
+    const parsed=kmb('KMB84M repeated','36D7B643B6B5680A');
+    const lines=board(parsed);const arrivals=lines.flatMap(line=>line.arrivals);
+    expect(lines).toHaveLength(3);expect(arrivals).toHaveLength(parsed.length);
+    expect(arrivals.every(a=>a.advertisementOverlap)).toBe(true);
+    for(const a of arrivals){
+      expect(a.resolution?.status).toBe('ambiguous');expect(entryForDeparture(a,routes,null)).toBeNull();
+      expect(a.resolution?.evidence).toBe('possible-overlap');
+      expect(a.alternatives?.map(o=>o.seq).sort((a,b)=>a!-b!)).toEqual(a.seq===1?[1,1]:[18,42]);
+      expect(a.arrivalOnly).toBe(a.seq!==1);
+      expect(a.resolution?.candidates.map(e=>e.serviceType).sort()).toEqual(a.seq===1?[1,2]:[2,3]);
+    }
+    const returns=lines.find(l=>l.destination?.en==='CHEVALIER GARDEN')!;
+    expect(lineMarks(returns,{catalogue:routes}).departures.every(marks=>marks.some(m=>m.special))).toBe(true);
+    expect(lineMarks(returns,{catalogue:routes}).departures.flat().some(m=>m.text==='Possible shared ETA')).toBe(true);
+    expect(markArrivalOnly(lines,undefined,routes)).toEqual(lines);
+  });
+  it('the saved destination is resolved from the full native feed, not a pre-sliced row',()=>{
+    const parsed=kmb('KMB84M repeated','36D7B643B6B5680A');const native=parsed.find(a=>a.service.kind==='kmb'&&a.service.serviceType===3)!;
+    const pin={id:'return',service:native.service,stop:native.stop,destination:native.destination,stopName:native.destination,createdAt:'2026-11-01'};
+    const state=savedLineState(pin,{data:{lines:buildLines({departures:parsed}),failedRoutes:[]},isPending:false,isError:false,failureReason:null,error:null},true,false,routes);
+    expect(state.line?.destination?.en).toBe('CHEVALIER GARDEN');
+    expect(state.line?.arrivals.every(a=>a.resolution?.status==='ambiguous'&&a.advertisementOverlap)).toBe(true);
+    expect(state.line?.arrivals.every(a=>a.arrivalOnly)).toBe(true);
+    const legacy=savedLineState({...pin,destination:null},{data:{lines:board(parsed),failedRoutes:[]},isPending:false,isError:false,failureReason:null,error:null},true,false,routes);
+    expect(legacy.line?.destination?.en).toBe('CHEVALIER GARDEN');
+  });
+  it('Lok Fu through/start roles remain separate even when the predictions coincide',()=>{
+    const lines=board(kmb('KMB84M Lok Fu','8569ED53DDB3A570'));
+    expect(lines).toHaveLength(2);expect(lines.flatMap(l=>l.arrivals).every(a=>!a.advertisementOverlap)).toBe(true);
+    expect(new Set(lines.flatMap(l=>l.arrivals).map(a=>a.seq))).toEqual(new Set([1,19]));
+  });
+});

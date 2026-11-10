@@ -37,6 +37,7 @@ export interface DepartureLike {
   /** Derived catalogue annotation: invalidate whenever native evidence is combined. */
   resolution?: unknown;
   journeyAmbiguous?: boolean;
+  advertisementOverlap?: boolean;
 }
 
 /**
@@ -127,6 +128,7 @@ function combineEvidence<D extends DepartureLike>(kept: D, copy: D): D {
     `${patternKey(observation.service)}|${poleKey(observation.stop)}|${observation.seq ?? ""}|${observation.etaIso}|${destinationKey(observation)}`, observation,
   ]));
   const combined = { ...kept, alternatives: [...unique.values()],
+    advertisementOverlap: kept.advertisementOverlap || copy.advertisementOverlap,
     journeyAmbiguous: kept.journeyAmbiguous || copy.journeyAmbiguous ||
       new Set(observations.map(observation => patternKey(observation.service))).size > 1 };
   delete combined.resolution;
@@ -309,7 +311,7 @@ export { isSpecialDeparture };
  * Fold exact presentation copies only within the same native line, pole, call, destination,
  * rank and boarding role. Preserve possible journeys; equal timestamps are not vehicle IDs.
  */
-export function onePerTime<D extends { etaIso: string | null; service: ServiceLike; stop?: unknown; seq?: number | null; etaSeq?: number; destination?: Names | null; arrivalOnly?: boolean; alternatives?: readonly unknown[]; journeyAmbiguous?: boolean; resolution?: unknown }>(
+export function onePerTime<D extends { etaIso: string | null; service: ServiceLike; stop?: unknown; seq?: number | null; etaSeq?: number; destination?: Names | null; arrivalOnly?: boolean; alternatives?: readonly unknown[]; journeyAmbiguous?: boolean; advertisementOverlap?: boolean; resolution?: unknown }>(
   departures: readonly D[],
 ): D[] {
   const byTime = new Map<string, D>();
@@ -324,6 +326,7 @@ export function onePerTime<D extends { etaIso: string | null; service: ServiceLi
     // Preserve the evidence even when an exact duplicate is folded for presentation.
     const observations = [...(preferred.alternatives ?? [preferred]), ...(other.alternatives ?? [other])];
     const combined = { ...preferred, alternatives: observations,
+      advertisementOverlap: preferred.advertisementOverlap || other.advertisementOverlap,
       journeyAmbiguous: preferred.journeyAmbiguous || other.journeyAmbiguous || patternKey(preferred.service) !== patternKey(other.service) };
     delete combined.resolution;
     byTime.set(key, combined);

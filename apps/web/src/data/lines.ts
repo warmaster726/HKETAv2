@@ -1,6 +1,7 @@
 import {
   boardingFareStatus,
   resolveDeparture,
+  linkOverlappingAdvertisements,
   jointBoardingKey,
   type StopPoleQuery,
   gmbUrls,
@@ -223,8 +224,11 @@ export function markArrivalOnly(
     return { ...arrival, resolution, journeyAmbiguous: resolution.status === "ambiguous" || arrival.journeyAmbiguous,
       arrivalOnly: resolution.arrivalOnly || fareOnly || (routes.length === 0 && arrival.arrivalOnly === true) };
   };
+  const source = lines.flatMap(line => line.arrivals);
+  const linked = linkOverlappingAdvertisements(source, routes);
+  const annotated = new Map(source.map((arrival, index) => [arrival, linked[index]!]));
   return lines.map(line => {
-    const arrivals = line.arrivals.map(finalFor);
+    const arrivals = line.arrivals.map(arrival => finalFor(annotated.get(arrival)!));
     const emptyCall: StopBoardArrival = {service:line.service,stop:line.stop,destination:line.destination ?? names(null,null,null),
       remark:null,state:"no-signal",etaIso:null,etaSeq:1,seq:null,dataTimestamp:null};
     return { ...line, arrivals, arrivalOnly: arrivals.length
