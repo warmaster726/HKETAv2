@@ -174,7 +174,7 @@ export default function App() {
 
   /* ---------------------------------------------------------------- saved lines */
 
-  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index);
+  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index, routeCatalogue);
 
   /*
    * Which Citybus pattern calls at a kerb, from the catalogue.

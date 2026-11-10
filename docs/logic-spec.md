@@ -965,3 +965,51 @@ array; boilerplate messages are never departure labels. Repeated poles without a
 remain gaps. Native working names retain the operator's wording; escaped Unicode is decoded
 before exact normalized comparison. Published optional calls remain labelled, not guessed from
 clock time. Captured native route IDs 14/17/18 are regression examples, never runtime rules.
+
+### Cross-destination advertisement overlap: preserve rows, do not guess the bus
+
+Destination rows remain separate for every operator. A native advertisement can resolve to
+its published catalogue journey without proving that it is an independent physical bus or
+the actual journey operating. Citybus's successful unique pole + published call-order and
+exclusive-stop attribution remains unchanged; a sequence match for each of two different
+advertisements is not the same unique-fit evidence.
+
+The board now links **possible** cross-destination advertisements only when all of these hold:
+- Same native line/bound and exact physical pole, but different native patterns and destinations.
+  GMB's route ID/sequence namespace is retained; unrelated same-number services cannot link.
+- Each native pattern's numbered call is valid in published order. All catalogue candidates
+  agree on both immediately neighbouring native stops, including distinct start/final sentinels.
+  Starting, through and final roles and repeated visits are not interchangeable.
+- Each call-specific window has at least two distinct, finite predictions and distinct native
+  ranks. The complete ordered time/state window and non-empty source update timestamp match.
+  Native ranks need not have the same numbers across advertisements: they do not identify a
+  journey, and a repeated call may continue the numbering of an earlier visit.
+
+This is evidence of possible advertisement overlap, **not** evidence of one vehicle. No
+cross-destination prediction is deleted, shifted, or assigned to the first/lowest pattern.
+Every original native observation stays attached to its own destination/call row and supports
+an explicit possible-pattern choice. Derived resolution is invalidated and rebuilt from the
+candidate union; the display says “Possible shared ETA” and
+“Journey pattern unconfirmed”. Mixed baseline/non-baseline possibilities remain neutral;
+all-non-baseline possibilities retain violet. Each non-baseline choice is violet regardless
+of whether the operator calls it an official special service.
+
+Opened and Saved boards apply this comparison to the full own-pole feed before selecting a
+saved destination; Following uses the chosen observation's original native pattern and call,
+with an explicit unconfirmed-pattern status. Nothing borrows a partner/adjacent/opposite feed.
+Existing same-destination copied-window folding and three-minute Due grace are unchanged.
+
+KMB/LWB catalogue generation now retains full published native call order alongside endpoint
+metadata, using the already-shipped ordered IDs independently of fare values, with the existing
+native fetch fallback on refresh. This delivery enriches 1,603 catalogue rows whose ordered
+IDs agree with the published endpoint metadata. Unavailable order stays unknown, not invented.
+
+Regression examples (not runtime route exceptions):
+- 84M at Chevalier Garden: type 1/call 1 versus type 2/call 1, and type 2/final call 42
+  versus type 3/final call 18. Each pair shares its local directed call and complete predictions;
+  neither pair identifies the actual operating pattern. All three destination rows remain.
+- 84M at Lok Fu: circular through-call 19 versus ordinary starting call 1 has different local
+  call roles/order. Matching times do not pass the overlap rule; keep their native evidence
+  separate rather than asserting a copied schedule or independent vehicles.
+- Citybus 969 unique call fits and 12A final call 12 still identify their published patterns;
+  12A shared starting call 1 stays ambiguous. Citybus 103 consecutive poles remain isolated.

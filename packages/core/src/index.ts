@@ -275,3 +275,5 @@ export {entriesAtCall, resolveDeparture, type DepartureResolution} from './depar
 export {nativeJourneyEntries} from "./departureResolution.js";
 
 export {isNonBaselinePattern} from "./patternClassification.js";
+
+export {linkOverlappingAdvertisements} from "./advertisementOverlap.js";
