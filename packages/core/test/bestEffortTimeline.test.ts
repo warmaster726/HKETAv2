@@ -81,8 +81,7 @@ test('missing current anchor data does not erase supported upcoming call matches
   const second=followDepartureBestEffort(windows([[],[9.2],[13.2]]),1,at(5),{
     ...options(1),previous:first.session,
   });
-  assert.equal(second.stops[0]?.atMs,at(5));
-  assert.equal(second.stops[0]?.state,'earlier');
+  assert.equal(second.stops[0]?.atMs,null);
   assert.deepEqual(second.stops.slice(1).map(s=>s.atMs),[9.2,13.2].map(at));
 });
 
@@ -164,30 +163,6 @@ test('downstream continuity and gap backfill cannot bypass a failed original-cal
   const next=followDepartureBestEffort(windows([[1.2],[7],[9.2]]),2,at(5),{
     ...options(0.5),previous:first.session,
   });
-  assert.deepEqual(next.stops.map(s=>s.atMs),[at(1.2),at(5),at(9.2)]);
-  assert.equal(next.stops[1]?.state,'earlier');
+  assert.deepEqual(next.stops.map(s=>s.atMs),[at(1.2),null,at(9.2)]);
   assert.equal(next.session.anchorAtMs,at(5));
-});
-
-test('refresh cannot replace a known call with a later bus via cross-call inference',()=>{
-  const first=followDepartureBestEffort(windows([[5],[9],[13]]),1,at(5),options());
-  const next=followDepartureBestEffort(windows([[5.2],[19],[13.2]]),1,at(5),{
-    ...options(1),previous:first.session,
-  });
-  assert.deepEqual(next.stops.map(s=>s.atMs),[5.2,9,13.2].map(at));
-  assert.equal(next.stops[1]?.state,'earlier');
-  assert.equal(next.session.memory.find(m=>m.seq===2)?.seenAt,T);
-});
-
-test('a partial refresh retains a recent call at its own stop without shifting it downstream',()=>{
-  const first=followDepartureBestEffort(windows([[5],[9],[13]]),1,at(5),options());
-  const next=followDepartureBestEffort(windows([[5.2],[],[13.2]]),1,at(5),{
-    ...options(1),previous:first.session,
-  });
-  assert.deepEqual(next.stops.map(s=>s.atMs),[5.2,9,13.2].map(at));
-  assert.equal(next.stops[1]?.state,'earlier');
-  const expired=followDepartureBestEffort(windows([[5.2],[],[13.2]]),1,at(5),{
-    ...options(4),previous:next.session,
-  });
-  assert.equal(expired.stops[1]?.atMs,null);
 });

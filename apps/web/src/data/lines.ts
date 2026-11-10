@@ -1,11 +1,9 @@
 import {
   boardingFareStatus,
-  resolveDeparture,
-  linkOverlappingAdvertisements,
-  foldOverlappingAdvertisements,
   jointBoardingKey,
   type StopPoleQuery,
   gmbUrls,
+  nlbUrls,
   jointOperatorsForRoute,
   jointOperatorsOf,
   jointPartnerBound,
@@ -13,6 +11,7 @@ import {
   names,
   parseCtbStopEta,
   parseGmbStopEta,
+  parseNlbStopEta,
   parseKmbStopEta,
   type Arrival,
   type FareBook,
@@ -21,11 +20,10 @@ import {
   type SelectedStop,
   type StopRef,
   type RouteEntry,
+  type ServiceRef,
 } from "@hkbus/core";
-import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
-import {fetchNlbStopArrivals} from "./nlb.js";
+import { buildLines, samePlace, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import { getJson, relayBase } from "../api.js";
-import { experimentalFolds } from "../experimental.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
 /**
@@ -99,11 +97,23 @@ async function fetchStopLines(
     }
 
     case "NLB": {
-      // Each NLB routeId is a native journey query, not a destination-inferred candidate.
+      /*
+       * One call for the whole pole, like KMB.
+       *
+       * The batch service in front of NLB answers every route at a stop, so nothing here fans
+       * out. The response carries no direction — NLB's directions are separate routeIds — so
+       * the pole's journeys come from the stop index and each row is matched to one by its
+       * destination (see `parseNlbStopEta`).
+       */
+      // Resolve against all journeys first, including final arrival-only calls. Otherwise an
+      // incoming bus can be incorrectly assigned to the only remaining (opposing) departure.
       const journeys = nlbJourneysAt(index, stop.stopId);
       const boarding = [...journeys.entries()].filter(([, journey]) => includeArrivalOnly || !journey.endsHere);
       if (boarding.length === 0) return [];
-      const arrivals = await fetchNlbStopArrivals(stop.stopId,index,signal,read,includeArrivalOnly);
+      const payload = await read(nlbUrls.stopEta(stop.stopId), signal);
+      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], { includeArrivalOnly })
+        .map(arrival => ({ ...arrival, arrivalOnly: includeArrivalOnly &&
+          arrival.service.kind === "nlb" && journeys.get(arrival.service.routeId)?.endsHere === true }));
 
       // A journey calling here with nothing predicted still gets a row: the pole must not look
       // like it is missing lines just because no bus is close.
@@ -198,6 +208,16 @@ export async function fetchPoleLines(
   return fetchStopLines(pole, index, signal, true).catch(() => [] as LineGroup[]);
 }
 
+/** Native identity, not a printed number, destination name, fare or compass direction. */
+function boardingServiceKey(service: ServiceRef): string {
+  switch (service.kind) {
+    case "kmb": return `KMB:${service.route}:${service.direction}:${service.serviceType}`;
+    case "ctb": return `CTB:${service.route}:${service.direction}`;
+    case "gmb": return `GMB:${service.routeId}:${service.routeSeq}`;
+    case "nlb": return `NLB:${service.routeId}`;
+  }
+}
+
 /**
  * Retain every native call and annotate arrival-only services independently of fare.
  * Unknown order/price stays unlabelled; repeated final IDs retain their boarding visit.
@@ -208,35 +228,47 @@ export function markArrivalOnly(
   book: FareBook | undefined,
   routes: readonly RouteEntry[] = [],
 ): LineGroup[] {
-  const finalFor = (arrival: StopBoardArrival): StopBoardArrival => {
-    const resolution = resolveDeparture(arrival, routes);
-    // Explicit drop-off fare evidence remains a fallback, but must not override an earlier
-    // visit to a repeated terminal or an unresolved final/through pattern ambiguity.
-    const repeatedVisit = resolution.candidates.some(entry => {
-      const id = arrival.stop.stopId;
-      const end = entry.endCall;
-      const ids = entry.stops;
-      return (end?.[0] === id && end[1] && (arrival.seq === null || end[2] === undefined || arrival.seq < end[2])) ||
-        (ids?.at(-1) === id && ids.slice(0,-1).includes(id) && (arrival.seq === null || arrival.seq < ids.length));
+  const patterns = new Map<string, RouteEntry[]>();
+  for (const route of routes) {
+    const key = route.operator === "GMB" ? `GMB:${route.routeId}:${route.routeSeq}`
+      : route.operator === "NLB" ? `NLB:${route.routeId}`
+      : route.operator === "CTB" ? `CTB:${route.code}:${route.direction}`
+      : `KMB:${route.code}:${route.direction}:${route.serviceType ?? 1}`;
+    const list = patterns.get(key) ?? [];
+    list.push(route);
+    patterns.set(key, list);
+  }
+  const arrivalOnly = (service: ServiceRef, stop: StopRef, destination: LocalizedNames | null, seq: number | null = null): boolean => {
+    let candidates = (patterns.get(boardingServiceKey(service)) ?? []).filter(route =>
+      !route.stops?.length || route.stops.includes(stop.stopId));
+    // A Citybus number/bound can terminate here on one pattern and continue on another.
+    // Use the feed's published call position and destination to narrow the native patterns,
+    // not the stop's name or the existence of a fare. Contradictory/unknown order fails open.
+    const callSeq = service.kind === "ctb" && seq !== null && Number.isInteger(seq) && seq > 0 ? seq : null;
+    if (service.kind === "ctb") {
+      if (callSeq !== null) candidates = candidates.filter(route => !route.stops?.length || route.stops[callSeq - 1] === stop.stopId);
+      const named = candidates.filter(route => samePlace(route.destination, destination));
+      if (named.length > 0) candidates = named;
+    }
+    const finalOnly = candidates.length > 0 && candidates.every(route => {
+      const ids = route.stops;
+      if (ids?.length) {
+        if (callSeq !== null) return ids.length === callSeq && ids.at(-1) === stop.stopId;
+        return ids.at(-1) === stop.stopId && !ids.slice(0, -1).includes(stop.stopId);
+      }
+      return route.endCall?.[0] === stop.stopId && route.endCall[1] === false;
     });
-    const service = arrival.service;
-    const fareOnly = !repeatedVisit && resolution.status !== "ambiguous" && service.kind !== "gmb" &&
-      boardingFareStatus(book, service.operator, service.route, service.direction, arrival.stop.stopId,
-        service.kind === "nlb" ? service.routeId : undefined) === "no-boarding";
-    return { ...arrival, resolution, journeyAmbiguous: resolution.status === "ambiguous" || arrival.journeyAmbiguous,
-      arrivalOnly: resolution.arrivalOnly || fareOnly || (routes.length === 0 && arrival.arrivalOnly === true) };
+    if (finalOnly) return true;
+    if (service.kind === "gmb") return false;
+    return boardingFareStatus(book, service.operator, service.route, service.direction,
+      stop.stopId, service.kind === "nlb" ? service.routeId : undefined) === "no-boarding";
   };
-  const source = lines.flatMap(line => line.arrivals);
-  const experimental = experimentalFolds ? foldOverlappingAdvertisements(linkOverlappingAdvertisements(source, routes)) : linkOverlappingAdvertisements(source, routes);
-  const linked = experimental;
-  const annotated = new Map(source.map((arrival, index) => [arrival, linked[index]!]));
   return lines.map(line => {
-    const arrivals = line.arrivals.map(arrival => finalFor(annotated.get(arrival)!));
-    const emptyCall: StopBoardArrival = {service:line.service,stop:line.stop,destination:line.destination ?? names(null,null,null),
-      remark:null,state:"no-signal",etaIso:null,etaSeq:1,seq:null,dataTimestamp:null};
+    const arrivals = line.arrivals.map(arrival => ({ ...arrival,
+      arrivalOnly: arrival.arrivalOnly === true || arrivalOnly(arrival.service, arrival.stop, arrival.destination, arrival.seq) }));
     return { ...line, arrivals, arrivalOnly: arrivals.length
       ? arrivals.every(arrival => arrival.arrivalOnly)
-      : line.arrivalOnly === true || finalFor(emptyCall).arrivalOnly };
+      : line.arrivalOnly === true || arrivalOnly(line.service, line.stop, line.destination) };
   });
 }
 

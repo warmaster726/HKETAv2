@@ -1,6 +1,6 @@
 # The logic, written down
 
-This is the current rule book, including the shared journey/call-evidence revision.
+This is the current rule book, reviewed against implementation/data baseline `2105c28`.
 It documents behaviour, not a proposal to restore earlier grouping or strict-only following.
 See [../README.md](../README.md) for the current feature/inventory summary and
 [data-sources.md](data-sources.md) for refresh procedures.
@@ -304,115 +304,161 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    journeys are the same bus. Regenerate both together — they are the same measurement, and the
    line page and the search list must not disagree about it.
 
-## 4a. Reconciled predictions are not vehicle identities
+## 4a. One bus is one row
 
-A native **journey**, a native **call** (pole + occurrence), and an **ETA observation** are
-separate identities. `Departure.alternatives` retains every observation represented by a
-combined presentation item. The representative exists for compatibility and ordering; it
-is not evidence that the bus is ordinary or follows the lowest-numbered pattern.
+KMB can publish copies of a departure under several service types. On an already-scoped line,
+`lines.onePerTime` collapses identical **operator + published ETA timestamp** keys and prefers
+the ordinary service. This is a display-copy rule, not proof of physical vehicle identity.
 
-1. `dropCopies` compares complete timed KMB/LWB and NLB lists within one operator, route, bound,
-   exact native pole, destination and arrival-only role. Lengths must agree, all paired
-   offsets must be within 60 seconds, and their spread within 15 seconds. Untimed rows remain.
-   Different NLB `routeVariantName` workings are never folded together.
-2. Patterns with multiple positions at the same pole are not reconciled by that whole-list
-   test. First and final calls, and repeated intermediate visits, remain distinct.
-3. A reconciled item retains its possible native advertisements in `alternatives` and is
-   marked ambiguous when they name different journeys. Equal times never prove a vehicle.
-4. `onePerTime` keys exact times within line/bound, pole, destination, call sequence, ETA rank
-   and arrival-only role. It retains evidence when it folds exact presentation copies.
-   Different operators, poles, calls, destinations, bounds or ranks remain separate.
-5. The stop and saved lists use the same rule. No-time rows never collide. The three-minute
-   Due grace, scoped feed planning, grouping and polling/recovery rules are unchanged.
+1. Stop and saved departure lists use the same rule.
+2. No-time departures get distinct keys; absence of an ETA never establishes a duplicate.
+3. Different timestamps remain different departures, even within the same displayed minute.
+4. Different companies predicting the same timestamp remain separate departures. This is not
+   permission to merge unrelated lines, opposite bounds or neighbouring published pole rows.
 
-## 5. Journey resolution and departure labels
+## 5. Special departures and alternates — one idea, three attributes
 
-`core.resolveDeparture` is the shared owner of candidate journey and call resolution. Labels,
-arrival-only annotation and selecting a departure for following consume that result. It returns
-`resolved`, `ambiguous`, or `unknown`, the applicable catalogue entries and a final-call consensus.
-It separately returns `patternClass` (`baseline`, `non-baseline`, `mixed`, `unknown`),
-`evidence` (`native-id`, `native-call`, `candidate-union`, `compatibility`, `unknown`), and
-candidate support per original observation. Static non-baseline classification is owned by
-`isNonBaselinePattern`; `isSpecialVariant` is its compatibility export, not another classifier.
+"Special" arrives in the feeds in three unrelated shapes, and treating them as one is what put
+violet badges on ordinary buses. (`specials.remarkKindOf`, `isSpecialDeparture`, `specialWords`)
 
-### 5.1 Native evidence and non-standard presentation
+The remark is classified before it is used:
 
-- KMB/LWB use native route + bound + service type. The service-type value identifies an
-  advertisement; **every non-baseline type is violet**, including an ordinary return journey
-  under a non-baseline native ID. This does not assert physical vehicle identity or an official
-  special-service designation. O/I need not describe passenger direction.
-- Citybus uses route + bound + published stop position. All occurrences of a repeated stop ID
-  are addressable; an `indexOf` first-occurrence lookup is not sufficient. A position shared
-  by multiple patterns remains ambiguous. Missing order cannot disprove a pattern.
-- A Citybus destination can narrow candidates with genuinely different known native endpoints.
-  It cannot break a tie between circular patterns ending at the same pole merely because one
-  catalogue description names the turnaround and another names the origin.
-- NLB queries the native `stop.php?action=estimatedArrivals&routeId=...&stopId=...&language=en`
-  endpoint for each published journey at the pole, with at most six requests in flight. The
-  request's routeId supplies journey/direction identity; no destination or timetable guess is
-  needed. A native empty array means no predictions for that journey. `routeVariantName`
-  additionally distinguishes per-departure workings inside a routeId. The legacy batch parser
-  remains compatibility-only and explicitly labels its evidence as such; production boards,
-  saved feeds and Following no longer obtain route identities from it.
-- GMB uses `routeId` + `routeSeq`, with `stop_seq` identifying the call. Printed number,
-  destination or route-sequence value alone does not mean alternate/special. Enabled-empty,
-  disabled, live and scheduled states remain distinct.
+| class | example | special? |
+| --- | --- | --- |
+| `operator` | "Operated by KMB" | no — an operator mark, never text |
+| `schedule` | "Runs on Mondays to Fridays only" | only on a bus that is special for another reason |
+| `service` | "Special Departure", "Departs from Exchange Square", racecourse, short-working | **yes** |
+| `status` | "The final bus has departed from this stop", "Scheduled bus" | **no** |
+| `null` | anything else | no |
 
-Every observation behind a reconciled prediction contributes its candidates. Contradictory
-position evidence is unknown, not permission to fall back to an ordinary pattern. A property
-is asserted only when the applicable evidence supports it across the candidate set. Exact
-journey and final-call status are independent: several indistinguishable journeys may all end here.
+That is the whole of the classification, and it is the only place it happens. There used to be a
+second answer beside it — `specialVerdict`, with four reasons of its own (`service-type`,
+`pattern`, `kerb`, `departure`) — which the app no longer asked. Two vocabularies for one
+question is where the answers drift apart, so it is gone.
 
-### 5.2 What the rider sees
+### 5.1 A label says what is different, in the operator's own words
 
-| evidence | presentation |
-| --- | --- |
-| explicit journey remark (`Special Departure`, `Departs from …`, etc.) | operator's words on that departure |
-| status/operator/schedule-only remark | never itself a special-departure notice; a separate native non-standard pattern may still be violet |
-| uniquely resolved Citybus alternate | that published pattern's words |
-| KMB/LWB non-baseline native type | violet special/variant label, counted among non-baseline catalogue siblings; applies to the return type too |
-| several possible native patterns | neutral **Journey pattern unconfirmed**; ETA remains visible |
-| named non-normal GMB run | operator's name in violet, including busy-hour, overnight and supplementary patterns |
-| NLB `routeVariantName` | per-departure wording, never lent to neighbouring buses |
+A violet pill that says only *that* something is different leaves the rider guessing whether the
+bus, the route or the timetable is the exception, so a label always prints what the operator
+published about it — 「特別班次」/“Special trip 2”, 「經鶴咀班次」/“via Cape D'Aguilar”, “Last bus”.
+It does not print which of the three feeds the words came from. It used to: 「班次」/“Service” for a
+KMB service type, 「走線」/“Pattern” for a Citybus variant, 「備註」/“Note” for a remark. That word
+told the rider where the app had read the difference, which is the app's business, and it was the
+one thing on the pill that changed when the same bus was described by the other company — 110's
+special read “Service · Special trip” from KMB's page of the line and “Pattern · Alternate route”
+from Citybus's. A difference is a difference: the sparkle says one exists, the operator's words say
+what it is. (`lineLabels.lineMarks`, `ui.MarkContents`)
 
-KMB journey numbering is an ordinal among the applicable displayed catalogue peers, not a
-printed native service-type code or a special-service assertion. All native journeys stay
-selectable. Joint-page catalogue alternatives can still be marked from the ledger's known
-journey differences; that does not identify any particular ETA as that journey.
+| reason | what the operator published | example label |
+| --- | --- | --- |
+| `service` | KMB/LWB `service_type` other than 1; a minibus run the operator named | 特別班次 2 / Special trip 2 |
+| `pattern` | Citybus's second, third… published stop list | 經鶴咀班次 / via Cape D'Aguilar |
+| `departure` | the remark on *this* trip | 由交易廣場開出 / Departs from Exchange Square |
 
-Labels belong to individual departures. Collapsed rows use the next visible departure's
-labels; expanded rows label each time separately. The time highlight uses the same labels,
-not a second service-type verdict. The language layer supplies English and Traditional Chinese.
-Two identical labels print once. Row-only attributes remain available when no time is predicted.
+Where the operator named nothing (every KMB service type), the plain wording is used —
+「特別班次」/“Special trip”. No name is ever invented, and KMB's open data has none to borrow:
+`/route/{route}/{bound}/{service_type}` publishes the number, the origin and the destination of
+each journey and no word for the service type, so the count is the fallback.
 
-### 5.3 Copy reconciliation preserves uncertainty
+**The count is a series, not a code.** A number with more than one special journey numbers them
+1, 2, 3 in the operator's own order (`variants.ordinalAmong`), and a number with one gets no
+number at all. It is not `service_type`: KMB files 110 under 1, 2, 5 and 6, so numbering by code
+left a picker reading “Special trip 2”, “Special trip 5”, “Special trip 6” — three journeys a
+rider cannot count, in a code with gaps. The count covers the pills a rider can actually see
+together: on the line page's switch that is every special the switch lists, so R8 — whose LWB
+service type 2 *is* the line's standard — reads “Standard”, “✦ Special trip”, not a stranded
+“Special trip 2”. At a kerb the mark is the attribute alone (“✦ Special trip”): a number exists to
+separate pills with nothing else between them, and a departure's own row already says where that
+bus goes and when. The reason is still carried, because it is what tells the app which of these
+three questions a mark answers, but it is not printed: two marks that read alike are therefore one
+pill, and `lineLabels.markKey` — the sparkle and the text, not the reason — is what dedupes them.
 
-The display-copy test in §4a is not a pattern classifier. It must not erase the non-preferred
-journey, mark the survivor “ordinary”, merge different destinations, or discard a repeated call.
-An ambiguous item keeps only labels supported by each possible observation, plus its neutral
-uncertainty label. An explicit remark is not suppressed merely because an unrelated prediction
-is within one minute. No keyword expansion, clock-only pattern assignment, or per-route/stop
-exceptions are used by this revision.
+The line page's switch draws the same mark, not a second version of it: its special journeys are
+pills whose contents are `ui.MarkContents`, the element `MarkPill` itself uses, so 101's KMB
+short-workings read ✦ Special trip and 722's Citybus patterns read ✦ Alternate 1 — one
+appearance for three attributes that mean the same thing to a rider. Violet there is not a
+selection state: it says what the bus is, so it shows whether or not the pill is the one on
+screen, and being on screen is the tint behind it.
 
-Saved entries can find a combined row through any of its retained native candidates, with the
-saved destination respected. This does not slice an uncertain copied feed into falsely exact
-pattern-specific buses. Saved-board deadlines/retries/recovery and persisted pin identities do
-not change. The saved presentation uses the same call resolver, marks a proven final next call
-“Arrival Only”, and does not describe its price as a boarding fare; expanded saved lists label
-each final arrival separately. The route stop list also labels its published last occurrence
-as arrival-only, independently of a pole-level fare (which may describe an earlier visit).
-Native NLB requests now fan out per published journey; saved pin identities, recovery deadlines
-and retry lifecycle are preserved. Partial failures retain healthy predictions and trigger
-saved-feed partial recovery rather than being presented as successful empty feeds.
+### 5.2 A label rides on the departure it describes
 
-### 5.4 Common provisions across operators
+A stop is a list of times, and a heading above them says the wrong thing about the ordinary bus
+three rows down. So the marks belong to departures: the next bus's label sits inside its own row,
+under the destination, and each later row in the opened panel carries its own.
 
-Missing metadata means unknown, never standard, special, suspended, or arrival-only by default.
-Route identity, final-call status, live/scheduled status, fare and company provenance are separate
-questions. Same-number GMB services and same-time joint-company predictions remain separate.
-“Busy Hour”, “Overnight service” and similar published non-normal pattern names are violet.
-The remark classifier does not erase the independent pattern distinction. Timetable availability or an ETA at a unique upstream stop does not identify a
-particular bus at a shared stop without additional evidence.
+Two cases the feeds force:
+
+1. **The whole line is the exception** — a minibus run the operator named for the route, a Citybus
+   kerb only one pattern calls at. Every departure carries the mark, because every departure at
+   that kerb is that run.
+2. **There is nothing predicted at all** — a saved line, a kerb before the next bus. The row shows
+   what it is, so the label does not wait for an arrival.
+
+A closed row prints the marks of the bus it is counting down to. When nothing is predicted there is
+no bus to speak for, and then it prints the line's own.
+
+**A kerb is not the only evidence.** For a long time this section ended by accepting a hole: at a
+kerb the ordinary service also calls at, two Citybus patterns stand side by side, `alternateIndex`
+can name neither, and their times were printed as one unmarked row — an ordinary 969 and its night
+service at Tin Shui Wai Park, five buses, none of them saying which was which. The kerb was not the
+only thing the feed says. Every Citybus prediction carries `seq`, the position of this kerb in the
+call order of *the pattern that bus is running*, and the catalogue carries each pattern's call
+order. At that kerb the ordinary 969 reports 8 and the night service reports 16, because the night
+service calls at seven more kerbs before it gets there. So a departure is placed on the pattern
+whose list has this kerb at that position (`variants.patternSeqIndex`), and it is that pattern's
+mark it carries — 19:11 and 19:32 sparkle, 18:54 does not.
+
+**What is still deliberately not marked.** A position that fits more than one pattern. Two
+alternates that share a prefix have the same position at every kerb they share, and there the
+answer stays "unknown" rather than becoming a guess: a violet pill that might be the all-day
+service is worse than none, which is the rule both companies' sides settled for remarks. The plain
+row is never returned either — the ordinary service is not an alternative to itself — and where no
+pattern fits the position at all (a sequence from somewhere else entirely) nothing is claimed.
+
+### 5.3 The rules, in the order they apply
+
+1. **A `service_type` other than 1 is special, taken as given.** It is the operator's own
+   structural statement, not our reading of a sentence. A Citybus numbered pattern is the same
+   statement made the only way Citybus can make it, and gets the same treatment.
+2. **A status remark is never special.** Marking the ordinary service violet is worse than
+   printing nothing.
+2a. **A note about the days is a property of the route, not of a departure.** A weekday-only
+   route is not a special one on a weekday, so "runs on Mondays to Fridays" on its own earns no
+   violet and is not printed. On a departure that *is* special — a `service_type`, a Citybus
+   pattern — the same sentence is the operator explaining why that journey exists, and there it
+   is the label.
+3. **A copy is not a special.** When a variant publishes the same buses as the ordinary service
+   — equal list length, every time within 60 s, spread within 15 s — it is the ordinary service
+   listed twice and is folded in. KMB does this for 60 of its 288 special variants. The survivor
+   is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
+   `lines.dropCopies`)
+4. **A service type that ends at the same place is one row.** Route 5C at TST Star Ferry lists
+   service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts
+   on them); only the row is merged. (`lines.mergeSameTerminus` — internal)
+5. **The words are the operator's.** Where the operator named the pattern, that name is the
+   label; where it named nothing, the plain wording. A shouted remark is de-shouted and nothing
+   else about it is rewritten.
+5a. **Only a kerb can name a pattern, and only when it belongs to that pattern alone.** The
+   build works out, per number and direction, the stops only one pattern calls at
+   (`onlyStops`); a bus of that number standing at one of them can only be that pattern, so
+   every departure there carries its name (`variants.alternateIndex`). Everywhere else the row
+   says nothing about patterns — see §5.2. KMB does not need this: its feed states a departure's
+   `service_type` outright, and the departure carries its own mark.
+6. **One attribute, one pill.** Two sources saying the same thing (a kerb naming a pattern the
+   feed also remarks on) print one label, deduped by attribute and words.
+
+### 5.4 One provision across operators
+
+The minibuses are the operator whose specials used to go unmarked, because their runs are named
+rather than numbered and the remark classifier only knew the franchised buses' vocabulary. The
+classifier now carries the minibus words too (`Short working`, `Express service`, `Morning
+departure (…)`, `Special departure (not via …)`), so a minibus special gets the same violet, in
+the same shape, as a KMB one.
+
+What stays grey, in the operator's words, is a name that says *when* the ordinary route runs
+rather than what is different about the journey: “Supplementary service”, “Overnight service”,
+“Night service”, “Holiday Schedule”, “Busy Hour”. A named attribute is printed; only an exception
+is violet.
 
 ### 5.5 A minibus is named by its region
 
@@ -440,32 +486,24 @@ per-departure information remain unchanged.
 
 ### 5.5b Following a selected departure
 
-Following resolves the tapped arrival using the same candidate/call evidence as its labels.
-A known ambiguous journey is not silently opened as the baseline; its ETA stays visible with
-“Journey pattern unconfirmed”. The expanded departure offers compatible native patterns for
-explicit selection, with every non-baseline choice violet. This works for KMB/LWB copied
-advertisements, shared Citybus patterns and NLB native journey candidates. Choosing one opens
-that exact catalogue journey with its supporting observation's native pole, call and time;
-following explicitly states that the selected pattern is possible, not confirmed. Unsupported
-choices and contradictory numbered calls cannot fall back to the first catalogue row. Once a native journey is known,
-following remains best-effort rather than strict-only. A missing catalogue row keeps
+Following uses the tapped arrival's native journey: KMB/LWB direction and service type,
+NLB direction and `routeId`, or minibus `routeId` and `routeSeq`. A missing catalogue row keeps
 those identifiers in the fallback; it must not select another journey with the same number.
-Citybus uses the same unique call-position resolution as its departure labels. Stop-list cache keys
+Citybus's existing published stop-specific pattern selection is unchanged. Stop-list cache keys
 include `routeId`, sequence, service type, variant and any baked stop list. Timeline cache keys
 also identify the complete rendered call list, never just the printed route number.
 
 Predictions are keyed by operator, native stop ID **and call sequence**. Repeated visits are
 separate calls, queried once per pole where appropriate. KMB's route-level sequence is retained;
 other feeds must identify the visit before a pole's prediction is assigned to repeated calls.
-If they cannot (including NLB native responses at a pole repeated in the selected journey), leave those calls unpredicted instead
+If they cannot (including NLB's sequence-less batch feed), leave those calls unpredicted instead
 of copying one pole's times to both laps. A repeated tapped stop requires an exact published
-sequence. A contradictory published sequence is not overridden by a sole-pole match; an
-unnumbered feed may still supply best-effort evidence at a sole native call.
+sequence; a sole native-stop match still wins over differing ETA/list sequence numbers.
 
 The line view uses **best-effort matching**, selected by the user, to show useful previous and
 upcoming call information. The heading retains the original selection, while the selected
 call's current prediction may update. Capture only the tapped native journey/call's prediction
-window **and the same call sequence**, never another visit to that pole, the other company's joint arrivals or another service type. A refresh at the
+window, never the other company's joint arrivals or another service type. A refresh at the
 same call requires reciprocal unique nearest timestamps and a runner-up margin of at least
 15 seconds or the drift itself. Drift is limited to 45% of the neighbouring headway and at
 most three minutes; an isolated prediction allows at most one minute. Large, competing or
@@ -658,9 +696,10 @@ The old app had four, so a rule fixed in one left the other three wrong. (`lines
 
 Applied in this order:
 
-1. presentation copies are reconciled without losing their native evidence (§4a);
-2. one flat row per line **and destination** for KMB/LWB, Citybus and NLB; native GMB IDs stay distinct;
-3. same-destination service types may share a row without becoming the same known journey (§5.3);
+1. copies go (§5.3);
+2. one row per line — plus, for Citybus, per terminus, because the terminus a departure is
+   actually going to is the only variant Citybus publishes;
+3. two service types ending at the same place are one row (§5.4);
 4. a joint line is one row with both companies on it (§4);
 5. a line published at the kerb with no prediction **still gets a row** — "this bus stops here
    and we have no prediction" is different from the line being absent;
@@ -676,7 +715,7 @@ stop. A native stop ID that also occurs earlier in the same circular/repeated-st
 retains its real boarding service rather than losing the whole row.
 
 The catalogue carries compact final-call evidence (`end` → `RouteEntry.endCall`: final native
-stop ID, whether that ID occurs earlier, and an optional published final sequence) for KMB/LWB and GMB. KMB uses the published ordered
+stop ID plus whether that ID occurs earlier) for KMB/LWB and GMB. KMB uses the published ordered
 native IDs already retained alongside the fare tables, **not their price values**; missing
 sequences are fetched from the native route-stop API at build time. GMB uses TD's published
 `routeId` + `routeSeq` stop order, retained through full, minibus-only and routes-only builds.
@@ -692,14 +731,12 @@ labelled even where another pattern continues through the same pole. A valid pos
 matches no published pattern is contradictory evidence, not permission to assume a terminus.
 With no per-call position, destination evidence can still narrow the listed patterns.
 
-A call is labelled only when **every remaining applicable pattern** proves it is final.
+A Citybus call is labelled only when **every remaining applicable pattern** proves it is final.
 Patterns known not to serve that pole/position or published destination do not count. An
 indistinguishable through or unknown pattern leaves the call unlabelled rather than inventing
 its identity. Position evidence also distinguishes the last occurrence from an earlier
-boarding occurrence for KMB/LWB, Citybus and GMB. KMB/GMB compact metadata carries the final
-sequence where its source can be verified. Legacy or unmatched source rows keep that count
-unknown rather than receiving a guessed count. Without position evidence an earlier boarding
-visit remains protected. Unknown stop order/price does not imply arrival-only, but unknown fare
+boarding occurrence of the same Citybus stop ID; without that evidence the earlier boarding
+visit is protected. Unknown stop order/price does not imply arrival-only, but unknown fare
 cannot override known final-call evidence.
 
 Catalogue-wide regression checks cover KMB, the LWB-to-KMB native namespace, Citybus, NLB and
@@ -718,8 +755,7 @@ summaries carry the label instead; the through service is not described as arriv
 
 The existing fare-based evidence is still used, but now **annotates rather than hides**: an
 operator's explicit no-boarding/drop-off tail (`noboard` → `no-boarding`) also stays visible with
-“Arrival Only”, including calls before the final stop. Whole-pole fare evidence cannot override
-an earlier repeated-terminal visit or an unresolved final/through ambiguity. Missing fare alone does not label a
+“Arrival Only”, including calls before the final stop. Missing fare alone does not label a
 nonterminal row. Published positive fares remain visible; absent fares remain absent, and the
 expanded arrival-only row does not describe its displayed fare as a price for boarding here.
 The route screen keeps its terminating stop (§7), and the saved board's existing behaviour is
@@ -734,10 +770,17 @@ Sha Tsui → Tung Chung — and "3M" is three. Its real-time feed therefore publ
 `seq: null` on every row, and stops are shared: 98 of its 332 stop ids are called at by both
 directions of one number.
 
-* **route/direction identity comes from the native routeId request.** Every response is
-  associated only with the exact published journey and pole requested. Blank predictions never
-  transfer to the opposing bound. The compatibility batch adapter still preserves all plausible
-  candidates rather than choosing an actual pattern from a destination string.
+* **the build derives the bound, the runtime never guesses.** The number's lowest routeId sets
+  the orientation and every other journey is outbound if it ends where that one ends, inbound if
+  it ends where that one starts — so a short-working ("Tong Fuk (from Shui Hau) → Mui Wo Ferry
+  Pier") lands on the bound a rider would say it is. Each stop carries the journey ids that call
+  there, and a row is placed by matching its destination against those journeys. Match whole
+  multilingual names after width, case, spacing, punctuation and circular-annotation folding.
+  Resolve against **all** journeys at the pole, retaining and labelling arrival-only calls, so a
+  terminating bus cannot be relabelled as a departure in the opposite direction. A destination
+  that matches no journey may use the number only when its bound is unambiguous; retain the
+  feed's destination rather than replace it with an invented terminus. Ambiguous rows do not
+  supply an ETA to either bound; the published boarding lines remain listed.
 * **the feed's traps are dropped at the adapter.** `eta` is an empty string when nothing is
   predicted, `rmk` is the same paragraph of boilerplate on every row ("Actual arrival time can be
   affected by traffic conditions…"). **`departed: 1` means left the route's first stop**, not
@@ -749,14 +792,13 @@ directions of one number.
   for `departed`; the [reference adapter](https://github.com/hkbus/hk-bus-eta/blob/master/src/nlb.ts)
   corroborates the timetable/live flag combination (the official dictionary's `noGPS` wording
   is inverted relative to that usage).
-* **route tracking uses native NLB route IDs, never the minibus API or batch representative.**
-  Each stop is queried for the selected routeId, including its final arrival-only call.
-  The selected native working name (or explicitly blank/basic working) is part of the timeline
-  cache key, session identity, initial window and per-stop filter. “Via Hospital” must not
-  borrow “Via Prison” predictions just because their routeId is the same.
-* **bounded native fan-out.** Boards query published (routeId, stopId) pairs with concurrency
-  six. A failed route does not erase healthy routes. Saved partial failures use the existing
-  recovery lifecycle. The native endpoint sends CORS permission in the checked responses.
+* **route tracking uses NLB, never the minibus API.** Each stop's NLB batch response is
+  resolved to the selected journey before constructing the trace. Tracking may include a final
+  arrival-only call; opened stop boards also retain it with “Arrival Only”. Saved-board behaviour
+  is unchanged. Shared-stop rows do not prove a special journey
+  merely because its destination equals the ordinary journey's.
+* **one request per pole.** The batch service in front of NLB answers every route at a stop in
+  the Citybus envelope, so NLB costs what KMB costs and nothing needs the Worker's fan-out.
 * **fares are per journey, not merged by bound.** The fare key includes `routeId`. Both the
   weekday and holiday prices are retained at every priced stop, including holiday-only routes.
   One price is selected by the date in **Asia/Hong_Kong**: Sunday or an official general holiday
@@ -859,187 +901,3 @@ never labels every bus at a shared stop.
 Refresh with `npm run patterns:nlb`, then `npm run data:nlb`. Full and route-only builds use the
 same pattern decorator, so these notes and the corrected ordinary/special classification survive
 all refresh paths. NLB fare keys continue to contain the original journey ID.
-
-## 10. Repeatable application review
-
-The `review:app` package script is the offline release gate: full tests (including captured
-official-response excerpts and catalogue-wide checks), typecheck, data validation, route-listing
-audit and production build. CI runs that same gate on main pushes and pull requests, and can
-be started manually from GitHub Actions. Passing it verifies the supplied evidence and rules,
-not live vehicle identity or a successful production deployment.
-
-Human review should use stop → expanded departures → saved row → selected-departure route,
-checking the same native call and source timestamp across those surfaces. Cover KMB 80/84M/5R,
-LWB A31/S1, CTB 969/12A/103/107, NLB 11 and GMB 54/69/621. Repeat with no ETA, scheduled times,
-ambiguous patterns, repeated calls and joint feeds; inspect English/Traditional Chinese and a
-narrow phone width. Check the inclusive three-minute Due boundary and that a failed saved
-feed recovers without changing its native stop/route. Record expected vs actual, route,
-destination, exact pole/call, observation time, screenshot and original payload where possible.
-Do not treat absent live specials as a passed special-service test.
-
-
-### Violet and following acceptance rule
-
-Violet denotes **every non-standard published departure/pattern**, not only a service officially
-named “special”. In particular, the KMB/LWB baseline is native type 1 and all other published
-types are violet, even if one is an ordinary return direction. Citybus alternate stop lists,
-NLB alternate/special journeys, named non-normal GMB runs and explicit special-departure remarks
-retain their violet labels and controls. An unselected non-standard choice also remains violet.
-
-Copied predictions retain all native candidates. A mixed baseline/non-baseline observation is
-not presented as a confirmed non-standard bus; its selectable non-standard possibility is violet.
-Where all resolved candidates are non-standard, their common attribute or a generic violet
-“Non-standard pattern” mark may coexist with the neutral uncertainty label. A possible pattern
-choice is validated against the original observations, never inferred from a printed number,
-current time, nearby pole or the arbitrary display representative. Selecting a candidate uses
-its own ETA observation and prediction window; repeated calls remain separate.
-
-There are no per-route or per-stop runtime exceptions or classification override files. The
-regression matrix includes arbitrary synthetic native IDs, whole-catalogue classification checks
-and captured examples from KMB, LWB, Citybus, NLB and GMB. Examples are not the rule.
-
-### Following refresh stability and copied schedules
-
-Following shows an animated status while its stop list or prediction query loads and while
-predictions refresh. Empty ETA cells pulse only while loading; usable matched times remain
-visible on refresh. Reduced-motion users get static indicators, and assistive technology gets
-status and busy semantics. Loading alone does not display the unavailable-data warning.
-
-Native stop IDs and published call sequences, not display indexes, own timeline timestamps.
-A numbered following anchor must match both pole and call even when that pole appears once.
-Ordinary non-following stop lookup keeps its existing compatibility fallback. Following
-memory resets if the native call list changes, so equal row numbers at different poles cannot
-inherit each other's previously matched times.
-
-Once a following session has matched a call, failure of that call's bounded temporal
-continuity check cannot be bypassed by matching another bus from a neighbouring window or by
-gap backfill. A recent previously matched prediction stays at its original call with the
-"earlier prediction" label, not as a fresh ETA or an actual arrival. Future remembered values
-expire after three minutes without new evidence; clock ticks and retries do not renew them.
-Existing past-prediction horizon and three-minute Due grace are unchanged.
-
-Copied KMB/LWB schedule lists are compared against every distinct surviving schedule, not
-only type 1/the lowest type. Thus two alternate patterns sharing a copied list are displayed
-once even if the baseline has a different list. All native observations remain attached.
-Reconciliation remains scoped to the same pole, bound, destination and boarding role, with
-repeated-call guards. Equal timestamps alone cannot identify a physical bus or actual pattern.
-Native call/destination evidence determines a pattern where it uniquely supports one;
-otherwise one reconciled departure retains explicit possible-pattern choices and uncertainty.
-No clock-only pattern inference or route-specific timetable assumptions are introduced.
-
-### Detection review: invalidate derived classifications when evidence changes
-
-Both whole-window copied-schedule reconciliation and exact display-copy folding invalidate
-any previously cached departure resolution on the combined item. The original native
-observations and their pole/call evidence remain intact and immutable. Consumers resolve
-the combined evidence again: a formerly unique baseline or alternate must not survive as
-"confirmed" after another compatible native pattern is attached. This applies equally to
-labels, possible-pattern buttons and the Following selection validator, including incomplete
-prediction windows that do not pass the whole-window copy test.
-
-Explicit special/alternate GMB catalogue metadata remains violet even when no description
-is available; a translated generic pattern label is the fallback. Native route/sequence IDs
-alone are still not special-service classifications. Named non-normal runs retain the
-operator's wording. The detection regression sweep checks every shipped catalogue entry
-with published call metadata for native-candidate retention and conservative violet consensus.
-
-
-### Native-identifier-first detection rewrite
-
-Operator pattern identity is not physical vehicle identity. The lack of a persistent bus ID
-must not prevent confirming a pattern that the native response/request actually identifies.
-KMB/LWB retain route + bound + service_type; GMB retains route_id + route_seq + stop_seq;
-NLB retains the queried routeId + stopId and native working name; Citybus resolves route +
-bound + native stop/call evidence because its documented ETA has no dedicated variant ID.
-ETA rank (`eta_seq`), arbitrary display ordering and equal timestamps do not identify patterns.
-
-Invalid numbered calls and cross-operator poles cannot confirm a catalogue journey. Reconciled
-advertisements retain per-observation candidate support and can be mixed even while each
-native advertisement has its own ID. Selection validates against that support, not a fresh
-representative-only lookup. All non-baseline patterns remain violet, including ordinary return
-journeys under non-baseline KMB IDs. Official “special service” wording is not implied by color.
-
-NLB native wall-clock timestamps are interpreted explicitly as Asia/Hong_Kong (`+08:00`),
-not the viewer's local timezone. A missing/malformed native response is a failure, not an empty
-array; boilerplate messages are never departure labels. Repeated poles without a unique call
-remain gaps. Native working names retain the operator's wording; escaped Unicode is decoded
-before exact normalized comparison. Published optional calls remain labelled, not guessed from
-clock time. Captured native route IDs 14/17/18 are regression examples, never runtime rules.
-
-### Cross-destination advertisement overlap: preserve rows, do not guess the bus
-
-Destination rows remain separate for every operator. A native advertisement can resolve to
-its published catalogue journey without proving that it is an independent physical bus or
-the actual journey operating. Citybus's successful unique pole + published call-order and
-exclusive-stop attribution remains unchanged; a sequence match for each of two different
-advertisements is not the same unique-fit evidence.
-
-The board now links **possible** cross-destination advertisements only when all of these hold:
-- Same native line/bound and exact physical pole, but different native patterns and destinations.
-  GMB's route ID/sequence namespace is retained; unrelated same-number services cannot link.
-- Each native pattern's numbered call is valid in published order. All catalogue candidates
-  agree on both immediately neighbouring native stops, including distinct start/final sentinels.
-  Starting, through and final roles and repeated visits are not interchangeable.
-- Each call-specific window has at least two distinct, finite predictions and distinct native
-  ranks. The complete ordered time/state window and non-empty source update timestamp match.
-  Native ranks need not have the same numbers across advertisements: they do not identify a
-  journey, and a repeated call may continue the numbering of an earlier visit.
-
-This is evidence of possible advertisement overlap, **not** evidence of one vehicle. No
-cross-destination prediction is deleted, shifted, or assigned to the first/lowest pattern.
-Every original native observation stays attached to its own destination/call row and supports
-an explicit possible-pattern choice. Derived resolution is invalidated and rebuilt from the
-candidate union; the display says “Possible shared ETA” and
-“Journey pattern unconfirmed”. Mixed baseline/non-baseline possibilities remain neutral;
-all-non-baseline possibilities retain violet. Each non-baseline choice is violet regardless
-of whether the operator calls it an official special service.
-
-Opened and Saved boards apply this comparison to the full own-pole feed before selecting a
-saved destination; Following uses the chosen observation's original native pattern and call,
-with an explicit unconfirmed-pattern status. Nothing borrows a partner/adjacent/opposite feed.
-Existing same-destination copied-window folding and three-minute Due grace are unchanged.
-
-KMB/LWB catalogue generation now retains full published native call order alongside endpoint
-metadata, using the already-shipped ordered IDs independently of fare values, with the existing
-native fetch fallback on refresh. This delivery enriches 1,603 catalogue rows whose ordered
-IDs agree with the published endpoint metadata. Unavailable order stays unknown, not invented.
-
-Regression examples (not runtime route exceptions):
-- 84M at Chevalier Garden: type 1/call 1 versus type 2/call 1, and type 2/final call 42
-  versus type 3/final call 18. Each pair shares its local directed call and complete predictions;
-  neither pair identifies the actual operating pattern. All three destination rows remain.
-- 84M at Lok Fu: circular through-call 19 versus ordinary starting call 1 has different local
-  call roles/order. Matching times do not pass the overlap rule; keep their native evidence
-  separate rather than asserting a copied schedule or independent vehicles.
-- Citybus 969 unique call fits and 12A final call 12 still identify their published patterns;
-  12A shared starting call 1 stays ambiguous. Citybus 103 consecutive poles remain isolated.
-
-## 11. Experimental KMB/LWB presentation fold (branch only)
-
-`experiment/fold-shared-eta` restores the earlier, simpler display idea for KMB and LWB only,
-without rolling back the detection rules on `main`. It is a presentation experiment; the
-reasoning below is what keeps it from becoming a guess.
-
-The fold is on for builds of this branch and off when the build sets
-`VITE_HKETA_EXPERIMENT=0`. `main` does not contain the module at all, so the released
-application is unaffected and continues to show every destination row with its unconfirmed
-possible-pattern choices. An experimental build shows an "Experimental build" badge in the app
-header, so a screenshot of the folded rows cannot be mistaken for the released behaviour.
-
-An advertisement is folded only when all of these already hold:
-- the resolver linked it as a possible overlap (`advertisementOverlap`), which requires the
-  complete, ordered, same-context evidence described in §10;
-- both rows are KMB-family (KMB or LWB) and carry a predicted time;
-- the destination names are identical, so a circular/return pair with a different terminus is
-  never collapsed;
-- the published time is identical — one departure, one clock, never a merged window;
-- the row being folded is not the ordinary (lowest native service type) pattern.
-
-The surviving row keeps the neutral `Shared ETA · one departure` / `共用預報 · 同一班次` mark, so
-the collapsed display still discloses that two advertisements produced the time. It does not
-claim a vehicle or an actual pattern. Times with no same-destination partner are never removed.
-
-Other operators are outside the experiment: Citybus, NLB and GMB rows are returned unchanged,
-including their own copied advertisements, so the successful Citybus pattern evidence and the
-NLB/GMB rules are not reinterpreted. The earlier `6b13cf1` recovery redesign, the three-minute
-Due grace and the refresh behaviour are untouched.

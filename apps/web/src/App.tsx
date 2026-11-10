@@ -31,9 +31,9 @@ import {
   gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
-import {markArrivalOnly, type LineGroup} from "./data/lines.js";
+import type { LineGroup } from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
-import { departurePredictionWindow, entryForDeparture, selectDeparturePattern } from "./data/departure.js";
+import { departurePredictionWindow, entryForDeparture } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -42,7 +42,6 @@ import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
 import { positionLabel, stopLabel } from "./ui.js";
 import { pickName, useLanguage, useT } from "./i18n.js";
-import { experimentalFolds } from "./experimental.js";
 import { useNavigationStack } from "./navigation.js";
 import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
@@ -175,7 +174,7 @@ export default function App() {
 
   /* ---------------------------------------------------------------- saved lines */
 
-  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index, routeCatalogue);
+  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index);
 
   /*
    * Which Citybus pattern calls at a kerb, from the catalogue.
@@ -196,7 +195,7 @@ export default function App() {
       route: pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
       direction: "direction" in pin.service ? pin.service.direction : undefined,
     };
-    const line = saved.line ? markArrivalOnly([saved.line],stopFareBook(),routeCatalogue)[0]! : null;
+    const line = saved.line;
     return {
       pinId: pin.id,
       line,
@@ -210,7 +209,6 @@ export default function App() {
           arrivals: line?.arrivals ?? [],
         },
         {
-          catalogue: routeCatalogue,
           alternate: alternateAt(pinLine, pin.stop.stopId),
           patternAt,
           lang,
@@ -243,30 +241,22 @@ export default function App() {
    * side of the harbour.
    */
   const traceDeparture = useCallback(
-    (line: LineGroup, arrival: Arrival, ordinal: string, selectedPattern?: RouteEntry) => {
+    (line: LineGroup, arrival: Arrival, ordinal: string) => {
       if (!arrival.etaIso) return;
       const atMs = Date.parse(arrival.etaIso);
       if (!Number.isFinite(atMs)) return;
 
-      const selection=selectedPattern?selectDeparturePattern(arrival,selectedPattern,routeCatalogue):null;
-      if(selectedPattern&&!selection)return;
-      const entry = selection?.entry ?? entryForDeparture(arrival, routeCatalogue, line.destination);
-      if (!entry) return;
-      const selected=selection?.arrival ?? arrival;
-      const selectedAtMs=Date.parse(selected.etaIso ?? "");
-      if(!Number.isFinite(selectedAtMs))return;
+      const entry = entryForDeparture(arrival, routeCatalogue, line.destination);
 
       push({
         kind: "route",
         entry,
         anchor: {
-          stopKey: `${selected.stop.operator}:${selected.stop.stopId}`,
-          seq: selected.seq,
-          patternUnconfirmed:selection?.uncertain ?? false,
-          ...(selected.service.kind === "nlb" ? {nativeVariant:selected.routeDescription?.en ?? null} : {}),
-          atMs:selectedAtMs,
+          stopKey: `${arrival.stop.operator}:${arrival.stop.stopId}`,
+          seq: arrival.seq,
+          atMs,
           ordinal,
-          times: departurePredictionWindow(selected, line.arrivals, selection?.entry, routeCatalogue),
+          times: departurePredictionWindow(arrival, line.arrivals),
         },
       });
     },
@@ -479,11 +469,6 @@ export default function App() {
           <div>
             <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{t("app.title")}</h1>
             <p className="mt-0.5 text-[13px] text-muted">{t("app.subtitle")}</p>
-            {experimentalFolds && (
-              <span className="mt-1 inline-block rounded-md bg-special-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-special">
-                {t("app.experimental")}
-              </span>
-            )}
           </div>
         </button>
         {/* Language and appearance in one place: a reader who cannot read the page should not

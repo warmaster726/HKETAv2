@@ -19,8 +19,8 @@ export interface RawRouteRow {
   dest: [string, string, string];
   /** KMB service_type. */
   st?: number;
-  /** Final native stop ID, repeated-ID flag and optional published final sequence. */
-  end?: [string, boolean, number?];
+  /** Published final native stop id and whether it also occurs earlier. */
+  end?: [string, boolean];
   /** GMB numeric ids. */
   rid?: number;
   rseq?: number;
@@ -30,7 +30,7 @@ export interface RawRouteRow {
   /** Citybus only: which published stop list this row is, when a number runs more than one. */
   v?: number;
   special?: boolean;
-  /** Published native stop sequence for this journey, in call order. */
+  /** Citybus only: the baked stop sequence for a variant, in call order. */
   stops?: string[];
   /** Citybus only: the kerbs that only this pattern calls at. */
   onlyStops?: string[];

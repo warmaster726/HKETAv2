@@ -34,22 +34,16 @@ const payload = (stopId: string, code: string, destination: string, extra: Recor
   data: [{co: "NLB", route: code, stop: stopId, dest: destination, eta, departed: 1, noGPS: 0, ...extra}],
 });
 
-
-const native = (extra: Record<string,unknown> = {}) => ({estimatedArrivals:[{
-  estimatedArrivalTime:'2026-11-08 19:05:00',departed:1,noGPS:0,routeVariantName:'',generateTime:'2026-11-08 19:00:00',...extra,
-}]});
-const noNative = {estimatedArrivals:[]};
-
 afterEach(() => vi.restoreAllMocks());
 
 describe("NLB boarding information", () => {
   it("retains downstream in-service arrivals and lists the opposing line even with no prediction", async () => {
     const out = journey(1, "1", "O", "First", "Last", ["A", "X", "B"]);
     const back = journey(2, "1", "I", "Last", "First", ["B", "X", "A"]);
-    const get = vi.spyOn(api, "getJson").mockImplementation(async url=>new URL(url).searchParams.get("routeId")==="1"?native():noNative);
+    const get = vi.spyOn(api, "getJson").mockResolvedValue(payload("X", "1", "Last"));
     const lines = await fetchPoleLines(stop("X"), indexFor([out, back]));
-    expect(get).toHaveBeenCalledTimes(2);
-    expect(get.mock.calls[0]?.[0]).toContain("action=estimatedArrivals&routeId=1&stopId=X&language=en");
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get.mock.calls[0]?.[0]).toContain("/batch/stop-eta/NLB/X?lang=en");
     expect(lines).toHaveLength(2);
     const line = lines.find(row => row.service.direction === "O");
     expect(line?.arrivals[0]?.etaIso).toBe(eta);
@@ -73,9 +67,9 @@ describe("NLB boarding information", () => {
   it("does not reassign a final arrival to the departure going the other way", async () => {
     const out = journey(44, "N38", "O", "Yat Tung Estate", "Tung Chung Station Bus Terminus", ["A", "X"]);
     const back = journey(45, "N38", "I", "Tung Chung Station Bus Terminus", "Yat Tung Estate", ["X", "A"]);
-    const get = vi.spyOn(api, "getJson").mockImplementation(async url=>new URL(url).searchParams.get("routeId")==="44"?native():noNative);
+    const get = vi.spyOn(api, "getJson").mockResolvedValue(payload("X", "N38", out.dest[0]));
     const lines = await fetchPoleLines(stop("X"), indexFor([out, back]));
-    expect(get).toHaveBeenCalledTimes(2);
+    expect(get).toHaveBeenCalledTimes(1);
     expect(lines).toHaveLength(2);
     const incoming = lines.find(line => line.service.direction === "O");
     expect(incoming?.arrivalOnly).toBe(true);
@@ -88,7 +82,7 @@ describe("NLB boarding information", () => {
   it("does not use a no-prediction reply to invent an ETA for either ambiguous bound", async () => {
     const out = journey(1, "1", "O", "First", "Last", ["A", "X", "B"]);
     const back = journey(2, "1", "I", "Last", "First", ["B", "X", "A"]);
-    vi.spyOn(api, "getJson").mockResolvedValue(noNative);
+    vi.spyOn(api, "getJson").mockResolvedValue(payload("X", "1", "Unrecognised destination"));
     const lines = await fetchPoleLines(stop("X"), indexFor([out, back]));
     expect(lines).toHaveLength(2);
     expect(lines.every(line => line.arrivals.length === 0)).toBe(true);
@@ -97,7 +91,7 @@ describe("NLB boarding information", () => {
   it("retains terminal-only NLB rows with no prediction, without changing saved-board fetching", async () => {
     const ending = journey(1, "1", "O", "First", "Last", ["A", "END"]);
     const index = indexFor([ending]);
-    const get = vi.spyOn(api, "getJson").mockResolvedValue(noNative);
+    const get = vi.spyOn(api, "getJson").mockResolvedValue({ ...payload("END", "1", "Last"), data: [] });
     const lines = await fetchPoleLines(stop("END"), index);
     expect(get).toHaveBeenCalledTimes(1);
     expect(lines).toHaveLength(1);
@@ -127,8 +121,11 @@ describe("NLB route arrival tracking", () => {
     const out = journey(1, "1", "O", "First", "Last", ["A", "X", "B"]);
     const back = journey(2, "1", "I", "Last", "First", ["B", "X", "A"]);
     const get = vi.spyOn(api, "getJson").mockImplementation(async url => {
-      expect(url).toContain('action=estimatedArrivals&routeId=1&stopId=');
-      return native();
+      const id = /\/NLB\/([^?]+)/.exec(url)?.[1];
+      if (!id) throw new Error("NLB must not call another operator");
+      const body = payload(id, "1", "Last");
+      body.data.push(...payload(id, "1", "First").data);
+      return body;
     });
     const rows = ["A", "X", "B"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(out), rows, indexFor([out, back]));
@@ -139,7 +136,10 @@ describe("NLB route arrival tracking", () => {
 
   it("queries a repeated loop pole once without dropping its separate route calls", async () => {
     const loop = journey(71, "34S", "O", "First", "Far End (Circular)", ["A", "X", "A"]);
-    const get = vi.spyOn(api, "getJson").mockResolvedValue(native());
+    const get = vi.spyOn(api, "getJson").mockImplementation(async url => {
+      const id = /\/NLB\/([^?]+)/.exec(url)?.[1] ?? "";
+      return payload(id, "34S", "Far End (Circular)");
+    });
     const rows = ["A", "X", "A"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(loop), rows, indexFor([loop]));
     expect(get).toHaveBeenCalledTimes(2);
@@ -149,97 +149,16 @@ describe("NLB route arrival tracking", () => {
     expect(rows).toHaveLength(3);
   });
 
-  it("uses the selected native journey's own call order at a shared stop", async () => {
+  it("does not claim a shared-stop baseline arrival belongs to a special journey", async () => {
     const ordinary = journey(1, "1", "O", "First", "Last", ["A", "X", "B"]);
     const special = {...journey(2, "1", "O", "First", "Last", ["A", "Y", "X", "B"]), variant: 1};
-    const get=vi.spyOn(api, "getJson").mockImplementation(async url => {
-      expect(new URL(url).searchParams.get('routeId')).toBe('2');
-      return native({routeVariantName:'Via: Somewhere'});
+    vi.spyOn(api, "getJson").mockImplementation(async url => {
+      const id = /\/NLB\/([^?]+)/.exec(url)?.[1] ?? "";
+      return payload(id, "1", "Last", {routeVariantName: "Via: Somewhere"});
     });
-    const rows = [{stop:stop('Y'),seq:2,distanceM:0},{stop:stop('X'),seq:3,distanceM:0}];
+    const rows = ["X", "Y"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(special), rows, indexFor([ordinary, special]));
-    expect(result.byCall.get("NLB:X:3")).toEqual([Date.parse(eta)]);
+    expect(result.byCall.has("NLB:X:1")).toBe(false);
     expect(result.byCall.get("NLB:Y:2")).toEqual([Date.parse(eta)]);
-    expect(result.byCall.has("NLB:X:2")).toBe(false);
-    expect(get).toHaveBeenCalledTimes(2);
   });
-});
-
-it('queries the selected NLB routeId instead of using a shared batch representative',async()=>{
-  const ordinary=journey(1,'11','I','Tai O','Tung Chung',['A','X','Z']);
-  const short=journey(2,'11','I','Shui Hau','Tung Chung',['B','X','Z']);
-  vi.spyOn(api,'getJson').mockImplementation(async url=>{expect(new URL(url).searchParams.get('routeId')).toBe('2');return native();});
-  const result=await fetchRouteTimeline(entryFor(short),[{seq:2,distanceM:0,stop:stop('X')}],indexFor([ordinary,short]));
-  expect(result.byCall.get('NLB:X:2')).toEqual([Date.parse(eta)]);
-});
-
-it('native requests determine shared-pole NLB patterns instead of assigning one batch ETA to every routeId',async()=>{
- const baseline=journey(14,'11','I','Tai O','Tung Chung',['A','X','Z']);
- const short={...journey(18,'11','I','Shui Hau','Tung Chung',['B','X','Z']),variant:1};
- const get=vi.spyOn(api,'getJson').mockImplementation(async url=>{
-  expect(url).not.toContain('/batch/');
-  return new URL(url).searchParams.get('routeId')==='14'?native():noNative;
- });
- const lines=await fetchPoleLines(stop('X'),indexFor([baseline,short]));
- const arrivals=lines.flatMap(line=>line.arrivals);
- expect(arrivals).toHaveLength(1);
- expect(arrivals[0]!.service).toMatchObject({kind:'nlb',routeId:14});
- expect(arrivals[0]!.journeyAmbiguous).not.toBe(true);
- expect(get).toHaveBeenCalledTimes(2);
-});
-
-it('Following never mixes named NLB workings, including blank basic workings, at one native routeId',async()=>{
- const j=journey(14,'11','I','Tai O','Tung Chung',['A','X','Z']);
- vi.spyOn(api,'getJson').mockResolvedValue({estimatedArrivals:[
-  ...native({routeVariantName:'Via: Hospital'}).estimatedArrivals,
-  ...native({estimatedArrivalTime:'2026-11-08 19:15:00',routeVariantName:'Via: Prison'}).estimatedArrivals,
-  ...native({estimatedArrivalTime:'2026-11-08 19:25:00'}).estimatedArrivals,
- ]});
- const rows=[{stop:stop('X'),seq:2,distanceM:0}];
- expect((await fetchRouteTimeline(entryFor(j),rows,indexFor([j]),undefined,'Via: Hospital')).byCall.get('NLB:X:2')).toEqual([Date.parse(eta)]);
- expect((await fetchRouteTimeline(entryFor(j),rows,indexFor([j]),undefined,null)).byCall.get('NLB:X:2')).toEqual([Date.parse('2026-11-08T19:25:00+08:00')]);
-});
-
-it('one failed native journey does not erase healthy NLB predictions or assign them to the failed route',async()=>{
- const a=journey(14,'11','I','A','Z',['A','X','Z']);
- const b=journey(18,'11','I','B','Z',['B','X','Z']);
- vi.spyOn(api,'getJson').mockImplementation(async url=>{
-  if(new URL(url).searchParams.get('routeId')==='18')throw new Error('Unavailable');
-  return native();
- });
- const arrivals=(await fetchPoleLines(stop('X'),indexFor([a,b]))).flatMap(l=>l.arrivals);
- expect(arrivals).toHaveLength(1);
- expect(arrivals[0]!.service).toMatchObject({routeId:14});
-});
-
-it('saved NLB feeds retry partial native failures instead of presenting a failed route as an empty success',async()=>{
- const {fetchSavedFeed,SavedPartialError}=await import('../src/data/savedLines.js');
- const a=journey(14,'11','I','A','Z',['A','X','Z']);
- const b=journey(18,'11','I','B','Z',['B','X','Z']);
- vi.spyOn(api,'getJson').mockImplementation(async url=>{
-  if(new URL(url).searchParams.get('routeId')==='18')return {};
-  return native();
- });
- try{
-  await fetchSavedFeed(stop('X'),indexFor([a,b]),new AbortController().signal);
-  throw new Error('Expected partial feed error');
- }catch(error){
-  expect(error).toBeInstanceOf(SavedPartialError);
-  const partial=error as InstanceType<typeof SavedPartialError>;
-  expect(partial.data.failedRoutes).toEqual(['18']);
-  expect(partial.data.lines.flatMap(l=>l.arrivals)).toHaveLength(1);
- }
-});
-
-it('bounds native NLB fan-out at six while querying every published journey at the exact pole',async()=>{
- const journeys=Array.from({length:17},(_,i)=>journey(100+i,String(i+1),'O','A','Z',['A','X','Z']));
- let active=0,maximum=0;
- const get=vi.spyOn(api,'getJson').mockImplementation(async url=>{
-  expect(new URL(url).searchParams.get('stopId')).toBe('X');
-  active++;maximum=Math.max(maximum,active);
-  await new Promise(resolve=>setTimeout(resolve,1));active--;
-  return noNative;
- });
- await fetchPoleLines(stop('X'),indexFor(journeys));
- expect(get).toHaveBeenCalledTimes(17);expect(maximum).toBe(6);
 });

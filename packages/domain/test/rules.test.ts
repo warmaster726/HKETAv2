@@ -242,9 +242,9 @@ test("a bus published under two service types is one bus", () => {
   );
   const ordinary = departure(kmb(), "2026-11-06T10:00:00+08:00");
   const copy = departure(kmb({ serviceType: 2 }), "2026-11-06T10:00:07+08:00");
-  assert.deepEqual(specialDepartures([ordinary, copy]), [copy], "only scoped reconciliation may fold native observations");
+  assert.deepEqual(specialDepartures([ordinary, copy]), [], "the copy is the ordinary bus");
   const late = departure(kmb(), "2026-11-06T10:40:00+08:00");
-  const special = departure(kmb({ serviceType: 2 }), "2026-11-06T10:00:00+08:00", {remark:names("Special Departure")});
+  const special = departure(kmb({ serviceType: 2 }), "2026-11-06T10:00:00+08:00");
   assert.deepEqual(specialDepartures([late, special]), [special], "a real exception survives");
 });
 
@@ -309,7 +309,7 @@ test("a Citybus short-working to another terminus is its own row", () => {
  * where the answers drift apart, so the second one is gone.
  */
 
-test("numeric native identifiers do not classify a departure", () => {
+test("a departure is special by the operator's own structure, not by our reading", () => {
   const service = (serviceType: number) => ({ kind: "kmb" as const, operator: "KMB" as const, route: "104", direction: "O" as const, serviceType });
   assert.equal(isSpecialDeparture({ service: service(2) }), true);
   assert.equal(isSpecialDeparture({ service: service(1) }), false);

@@ -114,11 +114,11 @@ describe("specialDepartures", () => {
     remark: remark ? names(remark) : null,
   });
 
-  it("does not erase an unfurled non-baseline native observation by timestamp alone", () => {
+  it("does not flag the same bus re-published under a variant code", () => {
     // 5C is published twice with identical times at this stop: once as the normal service
     // and once as service_type 2. There is only one bus, so nothing is special.
     const rows = [at("2026-11-02T09:29:54+08:00", 1), at("2026-11-02T09:29:54+08:00", 2)];
-    assert.deepEqual(specialDepartures(rows), [rows[1]]);
+    assert.deepEqual(specialDepartures(rows), []);
   });
 
   it("flags a special departure that has no normal counterpart", () => {

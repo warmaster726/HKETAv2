@@ -16,7 +16,7 @@
  * So the remark is classified first, and only two of the four classes are special.
  */
 
-import { type ServiceLike } from "./identity.js";
+import { lineKey, type ServiceLike } from "./identity.js";
 
 export type RemarkKind =
   /** Names the company running the bus. Shown as an operator mark, never as text. */
@@ -67,26 +67,26 @@ export function remarkKindOf(text: string | null | undefined): RemarkKind {
 export interface SpecialLike {
   service: ServiceLike;
   remark?: { en?: string | null; tc?: string | null } | null;
-  alternatives?: readonly SpecialLike[];
 }
 
 /**
  * Is this departure a special one?
  *
- * Non-baseline native patterns and explicit journey remarks earn violet. Every retained
- * observation must support the attribute; a display representative is not vehicle identity.
+ * A `service_type` other than 1 is the operator's own structural statement, taken as given. A
+ * remark counts when it describes the journey — a schedule note included, because a rider at the
+ * pole on a Sunday needs to know the bus does not run then.
  */
 export function isSpecialDeparture(departure: SpecialLike): boolean {
+  // LWB answers on KMB's feed and is `kind: "kmb"` with `operator: "LWB"`, so the kind covers
+  // both companies' service types.
+  if (departure.service.kind === "kmb" && (departure.service.serviceType ?? 1) !== 1) return true;
   // Only a remark about the *journey* marks a bus. A schedule note ("runs on Mondays to
   // Fridays") on its own describes the route, not a departure that differs from its own
   // timetable — a weekday-only route is not a special one on a weekday, and printing the note
   // in violet on every bus of it says nothing a rider can act on. Where the operator does
   // publish a schedule note *about a special journey* the remark is classed `service` first
   // (that test runs before this one), so that sentence still comes through with its words.
-  const observations = departure.alternatives?.length ? departure.alternatives : [departure];
-  return observations.every(observation =>
-    (observation.service.kind === "kmb" && (observation.service.serviceType ?? 1) !== 1) ||
-    remarkKindOf(observation.remark?.en) === "service");
+  return remarkKindOf(departure.remark?.en) === "service";
 }
 
 /**
@@ -146,7 +146,31 @@ export function sameDepartures(
 export function specialDepartures<T extends SpecialLike & { etaIso: string | null }>(
   departures: readonly T[],
 ): T[] {
-  // Reconciliation belongs to the scoped builder. Timestamp proximity alone must not
-  // erase an explicit operator remark or identify a different native call as the same bus.
-  return departures.filter(isSpecialDeparture);
+  /*
+   * A copy is only a copy within one line.
+   *
+   * A stop list carries several numbers, and an ordinary 104 arriving at 21:35 says nothing
+   * about whether the special 5C at 21:35 is a re-publication of it. Grouping by `lineKey`
+   * first is what keeps a busy kerb from silencing a special bus because some other route
+   * happened to have a bus at the same minute.
+   */
+  const ordinaryByLine = new Map<string, number[]>();
+  for (const departure of departures) {
+    if (isSpecialDeparture(departure) || !departure.etaIso) continue;
+    const at = Date.parse(departure.etaIso);
+    if (!Number.isFinite(at)) continue;
+    const key = lineKey(departure.service);
+    ordinaryByLine.set(key, [...(ordinaryByLine.get(key) ?? []), at]);
+  }
+
+  return departures.filter((departure) => {
+    if (!isSpecialDeparture(departure)) return false;
+    // A special with no time yet ("Final Bus", no prediction) cannot be matched to anything,
+    // and is exactly the case where the bus a rider is waiting for is the special one.
+    if (!departure.etaIso) return true;
+    const at = Date.parse(departure.etaIso);
+    if (!Number.isFinite(at)) return true;
+    const ordinary = ordinaryByLine.get(lineKey(departure.service)) ?? [];
+    return !ordinary.some((other) => Math.abs(other - at) <= SAME_BUS_WINDOW_MS);
+  });
 }
