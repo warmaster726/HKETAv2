@@ -151,18 +151,6 @@ export const nlbStopEta = kmbEnvelope.extend({
   ),
 });
 
-/** NLB's native route-ID-scoped ETA response. Missing array is a failure, not an empty feed. */
-export const nlbNativeEta = z.object({
-  estimatedArrivals: z.array(z.object({
-    estimatedArrivalTime: z.string().nullish(),
-    routeVariantName: z.string().nullish(),
-    departed: nlbFlag,
-    noGPS: nlbFlag,
-    generateTime: z.string().nullish(),
-  }).passthrough()),
-  message: z.string().nullish(),
-});
-
 /** The stop list of one NLB journey, carrying the boarding fare at each stop. */
 export const nlbRouteStops = z.object({
   stops: z.array(

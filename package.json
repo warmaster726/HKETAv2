@@ -14,7 +14,6 @@
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
     "build": "npm run build -w @hkbus/web",
-    "review:app": "npm test && npm run typecheck && npm run data:check && npm run audit:routes && npm run build",
     "test": "node --test scripts/test/*.test.mjs && npm test -w @hkbus/core && npm test -w @hkbus/domain && npm test -w @hkbus/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "index:stops": "node scripts/build-stop-index.mjs",

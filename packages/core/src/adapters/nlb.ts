@@ -1,5 +1,5 @@
 import { placeKey } from "@hkbus/domain";
-import { nlbRouteStops, nlbStopEta, nlbNativeEta } from "../schemas.js";
+import { nlbRouteStops, nlbStopEta } from "../schemas.js";
 import { names } from "../normalize.js";
 import type { Arrival, LocalizedNames, ServiceRef } from "../types.js";
 
@@ -26,7 +26,6 @@ const NLB_BATCH = "https://rt.data.gov.hk/v1/transport/batch";
 export interface NlbJourney {
   code: string;
   variant?: number;
-  stops?: readonly string[];
   /** Final call only, with no earlier boarding visit at this same native stop. */
   endsHere?: boolean;
   direction: "O" | "I";
@@ -97,8 +96,7 @@ export function parseNlbStopEta(
 
     const rawTime = row.eta?.trim();
     const time = rawTime && Number.isFinite(Date.parse(rawTime)) ? rawTime : null;
-    const arrival: Arrival = {
-      patternSource:"batch-compatibility",
+    arrivals.push({
       service,
       stop: { operator: "NLB", stopId },
       etaSeq: row.eta_seq ?? 1,
@@ -114,51 +112,10 @@ export function parseNlbStopEta(
       state: time ? (row.departed === 1 && row.noGPS === 0 ? "live" : "scheduled") : "no-signal",
       seq: row.seq ?? null,
       dataTimestamp: row.data_timestamp ?? parsed.generated_timestamp ?? null,
-    };
-    if (resolved.length > 1) {
-      arrival.alternatives = resolved.map(candidate => ({ ...arrival,
-        service: { ...service, routeId: candidate.routeId }, destination: matched.length ? candidate.journey.dest : arrival.destination }));
-      arrival.journeyAmbiguous = true;
-    }
-    arrivals.push(arrival);
+    });
   }
 
   return arrivals;
-}
-
-/** Parse Hong Kong wall-clock timestamps without depending on the browser's timezone. */
-function nativeTime(value: string | null | undefined): string | null {
-  if (!value?.trim()) return null;
-  const text = value.trim();
-  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(text)
-    ? text.replace(' ','T') + '+08:00' : text;
-  return Number.isFinite(Date.parse(iso)) ? iso : null;
-}
-export function nlbVariantKey(value: string | null | undefined): string {
-  return (value ?? '').replace(/\\u([0-9a-f]{4})/gi,(_whole,code:string)=>String.fromCharCode(parseInt(code,16))).trim().replace(/\s+/g,' ').toLowerCase();
-}
-
-/**
- * Native request context identifies the journey; never infer routeId from destination or time.
- * A stop appearing twice still has no unique call unless the feed identifies the occurrence.
- */
-export function parseNlbNativeEta(payload: unknown, stopId: string, routeId: number, journey: NlbJourney): Arrival[] {
-  const parsed = nlbNativeEta.parse(payload);
-  const calls = journey.stops?.flatMap((id,i)=>id===stopId?[i+1]:[]) ?? [];
-  if (journey.stops?.length && !calls.length) return [];
-  return parsed.estimatedArrivals.map((row,i) => {
-    const etaIso = nativeTime(row.estimatedArrivalTime);
-    const description = row.routeVariantName?.replace(/\\u([0-9a-f]{4})/gi,(_whole,code:string)=>String.fromCharCode(parseInt(code,16))).trim();
-    return {
-      patternSource:'operator-native',
-      service:{kind:'nlb',operator:'NLB',route:journey.code,direction:journey.direction,routeId},
-      stop:{operator:'NLB',stopId},etaSeq:i+1,etaIso,
-      destination:journey.dest,routeDescription:description ? names(description,null,null) : null,
-      remark:null,state:etaIso ? row.departed===1 && row.noGPS===0 ? 'live' : 'scheduled' : 'no-signal',
-      seq:calls.length===1?calls[0]!:null,dataTimestamp:nativeTime(row.generateTime),
-      arrivalOnly:journey.endsHere===true,
-    } satisfies Arrival;
-  });
 }
 
 /**
@@ -180,10 +137,7 @@ export const nlbUrls = {
   routes: `${NLB_BASE}/route.php?action=list`,
   /** One journey's ordered stops, with the boarding fare at each. */
   stops: (routeId: number) => `${NLB_BASE}/stop.php?action=list&routeId=${routeId}`,
-  /** Route-ID-scoped native ETA; request identity is retained with each parsed prediction. */
-  nativeEta: (routeId: number, stopId: string) => `${NLB_BASE}/stop.php?action=estimatedArrivals&routeId=${routeId}&stopId=${encodeURIComponent(stopId)}&language=en`,
   /**
-   * Compatibility batch feed only; production native detection does not infer identities here.
    * Every route at one stop, in one call.
    *
    * The batch service in front of NLB answers in the same envelope as Citybus's, which is why

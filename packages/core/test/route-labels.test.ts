@@ -143,13 +143,12 @@ test("CTB 9: no two rows are the same journey", () => {
 
 /* ------------------------------------------------------------------- the whole catalogue */
 
-test("no native journey lists the same stop sequence twice in one direction", () => {
+test("no number lists the same stop sequence twice in one direction", () => {
   const groups = new Map<string, Set<string>>();
   const repeats: string[] = [];
   for (const entry of entries) {
     if (!entry.stops || entry.stops.length === 0) continue;
-    // Native KMB service types can publish the same path under different schedules.
-    const key = `${entry.operator}|${entry.code}|${entry.direction}|${entry.serviceType ?? ""}`;
+    const key = `${entry.operator}|${entry.code}|${entry.direction}`;
     const seen = groups.get(key) ?? new Set<string>();
     const signature = entry.stops.join(",");
     if (seen.has(signature)) repeats.push(`${key} v${entry.variant ?? "-"}`);
