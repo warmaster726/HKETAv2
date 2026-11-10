@@ -2,6 +2,7 @@ import {
   boardingFareStatus,
   resolveDeparture,
   linkOverlappingAdvertisements,
+  foldOverlappingAdvertisements,
   jointBoardingKey,
   type StopPoleQuery,
   gmbUrls,
@@ -24,6 +25,7 @@ import {
 import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import {fetchNlbStopArrivals} from "./nlb.js";
 import { getJson, relayBase } from "../api.js";
+import { experimentalFolds } from "../experimental.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
 /**
@@ -225,7 +227,8 @@ export function markArrivalOnly(
       arrivalOnly: resolution.arrivalOnly || fareOnly || (routes.length === 0 && arrival.arrivalOnly === true) };
   };
   const source = lines.flatMap(line => line.arrivals);
-  const linked = linkOverlappingAdvertisements(source, routes);
+  const experimental = experimentalFolds ? foldOverlappingAdvertisements(linkOverlappingAdvertisements(source, routes)) : linkOverlappingAdvertisements(source, routes);
+  const linked = experimental;
   const annotated = new Map(source.map((arrival, index) => [arrival, linked[index]!]));
   return lines.map(line => {
     const arrivals = line.arrivals.map(arrival => finalFor(annotated.get(arrival)!));

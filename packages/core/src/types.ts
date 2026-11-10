@@ -208,6 +208,8 @@ export interface Arrival {
   alternatives?: readonly Arrival[];
   /** Possible cross-destination advertisement overlap, not a confirmed duplicate vehicle. */
   advertisementOverlap?: boolean;
+  /** Experimental KMB/LWB view: a same-destination copied advertisement is folded into this row. */
+  overlapFolded?: boolean;
   /** More than one published journey fits; never treat the representative as proof. */
   journeyAmbiguous?: boolean;
   /** Shared call resolution, attached by the board projection; never persisted to pins. */
