@@ -182,9 +182,9 @@ One Worker serves both `apps/web/dist` and the Citybus API relay. Configuration 
 | Assets | `apps/web/dist`, SPA fallback |
 | Region gate | `run_worker_first: true`; Hong Kong only, fail-closed |
 
-GitHub [CI](.github/workflows/ci.yml) runs `npm test` and `npm run typecheck` on main pushes
-and pull requests. The complete local gate is `npm run review:app`, which adds `data:check`,
-`audit:routes` and the production build. Cloudflare Workers Builds is the main deployment path. The GitHub
+GitHub [CI](.github/workflows/ci.yml) runs `npm run review:app` on main pushes and pull requests —
+the same command a person runs before committing, defined once in `package.json`:
+`npm test`, `npm run typecheck`, `data:check`, `audit:routes` and the production build. Cloudflare Workers Builds is the main deployment path. The GitHub
 [manual deploy workflow](.github/workflows/deploy.yml) is an alternative: it tests, type-checks,
 builds and deploys using `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 Do not enable a second automatic deployment path that races the Cloudflare build.
