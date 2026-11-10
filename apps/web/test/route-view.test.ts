@@ -32,7 +32,8 @@ it.each(['KMB','CTB'] as const)('omits the running-now sentence and its polling 
   })));
   expect(html).not.toContain('Running now:');
   expect(html).toContain('aria-label="Service variant"');
-  expect(html).toContain('Standard');
+  // Only the variants are pills; the ordinary journey carries no "Standard" tag.
+  expect(html).not.toContain('Standard');
   expect(vi.mocked(useQuery).mock.calls.some(([options]) => options.queryKey[0] === 'route-running')).toBe(false);
 });
 
