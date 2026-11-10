@@ -51,7 +51,7 @@ import {
   routeLabel,
   clusterTitle,
   toneClasses,
-  variantName,
+  journeyName as catalogueJourneyName,
 } from "../ui.js";
 
 const POLL_MS = 30_000;
@@ -379,7 +379,7 @@ export function StopLineRow({
   const journeyName = (type: number) => {
     const resolution = withTime.find(arrival => arrival.resolution?.siblings.some(entry => entry.serviceType === type))?.resolution;
     const entry = resolution?.siblings.find(entry => entry.serviceType === type);
-    return entry ? variantName(entry, resolution!.siblings, lang)
+    return entry ? catalogueJourneyName(entry, resolution!.siblings, lang)
       : t("route.variant.journeyN", {n:types.indexOf(type)+1});
   };
   // Filter first, then cap: capping first hid a special bus that sat beyond the fourth
@@ -624,7 +624,7 @@ export function StopLineRow({
                      */
                     const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
                       (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant)
-                      .filter(entry=>Boolean(entry.description ? pickName(entry.description,lang) : variantName(entry,resolution.siblings,lang)));
+                      .filter(entry=>Boolean(catalogueJourneyName(entry,resolution.siblings,lang)));
                     if(!candidates.length)return null;
                     return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
                       <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>
@@ -632,7 +632,7 @@ export function StopLineRow({
                         className={`rounded-md border px-2 py-1 text-left text-[11px] font-semibold ${isSpecialVariant(entry)?"border-special bg-special-soft text-special":"border-border bg-raised text-muted"}`}
                         onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
                         {isSpecialVariant(entry)&&<span aria-hidden="true">✦ </span>}
-                        {entry.description ? displayName(pickName(entry.description,lang)) : variantName(entry,resolution.siblings,lang)}
+                        {catalogueJourneyName(entry,resolution.siblings,lang)}
                       </button>)}
                     </div>;
                   })()}

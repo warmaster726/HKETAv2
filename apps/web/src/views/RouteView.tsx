@@ -8,7 +8,6 @@ import {
   entryKey,
   fareTableKey,
   isCurrentEntry,
-  isSpecialVariant,
   gmbFlatFare,
   gmbFullFare,
   lowestFare,
@@ -40,7 +39,7 @@ import {
   plateOperator,
   stopLabel,
   useIsClipped,
-  variantName,
+  journeyName,
 } from "../ui.js";
 import {
   fetchRouteStops,
@@ -562,36 +561,49 @@ export function RouteView({
                   </ToggleGroup>
                 )}
 
-                {/* A switch with nothing but the ordinary journey in it is no switch at all. */}
-                {variants.some(isSpecialVariant) && (
+                {/*
+                  A switch with nothing but the ordinary journey in it is no switch at all. The
+                  test is the journey's *name*, not `isSpecialVariant`: a Citybus special
+                  departure is published as a description on a plain row, and asking the feed's
+                  service type for it left that journey with words in search but no pill here.
+                */}
+                {variants.some((variant) => journeyName(variant, variants, lang)) && (
                   <ToggleGroup label={t("stop.variant")}>
-                    {variants.map((variant) => {
-                      /*
-                       * The ordinary journey is the plain way through the line, so it carries
-                       * no name and no button: an unlabelled pill reading nothing is not a
-                       * choice a rider can read. Every other variant keeps its own pill.
-                       */
-                      if (!isSpecialVariant(variant)) return null;
-                      return (
-                        <TogglePill
-                          key={entryKey(variant)}
-                          active={isCurrentEntry(variant, entry)}
-                          // The same violet mark the joint list draws, from the same two
-                          // attributes: a KMB service type is a "Service", a Citybus alternate
-                          // is a "Pattern".
-                          mark={{
-                            reason: variant.variant !== undefined ? "pattern" : "service",
-                            text: variantName(variant, variants, lang),
-                            special: true,
-                          }}
-                          onClick={() =>
-                            !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
-                          }
-                        >
-                          {variantName(variant, variants, lang)}
-                        </TogglePill>
-                      );
-                    })}
+                    {(() => {
+                      const named = variants
+                        .map((row) => ({ row, name: journeyName(row, variants, lang) }))
+                        .filter((choice) => choice.name);
+                      const counts = new Map<string, number>();
+                      for (const choice of named) {
+                        counts.set(choice.name, (counts.get(choice.name) ?? 0) + 1);
+                      }
+                      return named.map(({ row, name }) => {
+                        // Two pills reading the same is a pill nobody can act on; where the
+                        // operator reused one name, the destination is what differs.
+                        const label = (counts.get(name) ?? 0) > 1
+                          ? `${name} · ${displayName(pickName(row.destination, lang))}`
+                          : name;
+                        return (
+                          <TogglePill
+                            key={entryKey(row)}
+                            active={isCurrentEntry(row, entry)}
+                            // The same violet mark the joint list draws, from the same two
+                            // attributes: a KMB service type is a "Service", a Citybus alternate
+                            // is a "Pattern".
+                            mark={{
+                              reason: row.variant !== undefined ? "pattern" : "service",
+                              text: label,
+                              special: true,
+                            }}
+                            onClick={() =>
+                              !isCurrentEntry(row, entry) && onSwitchVariant(row)
+                            }
+                          >
+                            {label}
+                          </TogglePill>
+                        );
+                      });
+                    })()}
                   </ToggleGroup>
                 )}
               </>

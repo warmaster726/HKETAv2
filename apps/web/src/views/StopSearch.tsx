@@ -1,8 +1,7 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   codeMatchList,
   entryKey,
-  isSpecialVariant,
   patternNote,
   stopDisplayOperators,
   stopKind,
@@ -13,7 +12,6 @@ import {
   type StopCluster,
   type StopSearchHit,
 } from "@hkbus/core";
-import { isCircularRoute } from "@hkbus/domain";
 import { LoadErrorCard, SkeletonRows } from "../components.js";
 import { pickName, useLanguage, useT } from "../i18n.js";
 import {
@@ -379,51 +377,37 @@ function RouteRow({
    * combobox reads them out in one breath — and the pill below is part of what the row says, so
    * an aria-label built from anything else would be a second description of the row that drifts.
    *
-   * The words that name this particular journey, in the operator's own language. The ordinary
-   * journey has no name at all (§5.6a), so a description is by construction the name of a
-   * departure or pattern that differs from it — "Busy Hour", "Short working", 「經鶴咀班次」.
-   * Citybus instead publishes the same information as the note on the direction's first
-   * pattern ("Express, Mon–Fri only, peak only"). Either way it is one journey, so it gets
-   * one name, here in the subtitle rather than in a second pill.
+   * One name per journey, from the same rule the line view and the pattern picker use
+   * (§5.6): the operator's own description where it published one, the variant's own label
+   * where it did not. The ordinary journey has neither, so it has no name and no pill. The
+   * words go in the violet pill below the destination rather than in this grey caption —
+   * printing them twice on a 390 px row was one label too many.
    */
-  const written = entry.description && pickName(entry.description, lang)
-    ? displayName(pickName(entry.description, lang))
+  const tags = entryMarks(entry, siblings, lang);
+  // A Citybus pattern note such as "Express" or "Circular" is a remark about the route, not
+  // the name of a journey that differs from the ordinary one, so it stays a grey caption.
+  const note = entry.operator === "CTB" && !entry.description
+    ? patternNote(entry.patterns?.[0], lang)
     : "";
-  const note = entry.operator === "CTB" ? patternNote(entry.patterns?.[0], lang) : "";
-  const journeyWords = written || note || "";
-  /*
-   * Those words wear the same violet as the marks on the board and the line page. The one
-   * exception is a Citybus note that only says the route is circular: that describes the shape
-   * of the ordinary service, not a journey that differs from it, so it stays a grey caption.
-   */
-  const specialWording = Boolean(written) ||
-    isSpecialVariant(entry) ||
-    (Boolean(note) && !isCircularRoute({ remark: note }));
-  const parts: { text: string; violet?: boolean }[] = (
+  const subtitle = (
     entry.operator === "GMB"
       ? [
-          { text: regionName(regionOf(entry), lang) ?? t("search.minibus") },
-          ...(journeyWords ? [{ text: journeyWords, violet: specialWording }] : []),
-          { text: t("search.from", { origin: displayName(pickName(entry.origin, lang)) }) },
+          regionName(regionOf(entry), lang) ?? t("search.minibus"),
+          t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
         ]
       : [
-          { text: operatorNames(operators, false, lang, entry.code) },
-          { text: directionLabel(entry, lang) },
-          ...(journeyWords ? [{ text: journeyWords, violet: specialWording }] : []),
+          operatorNames(operators, false, lang, entry.code),
+          directionLabel(entry, lang),
+          note,
         ]
-  ).filter((part) => Boolean(part.text));
-  const subtitle = parts.map((part) => part.text).join(" · ");
-  // Where the operator left the journey unnamed, a special service still needs its violet
-  // mark ("Special trip"). Where it wrote words, those words above are the mark; a second
-  // pill would say the same thing twice on a 390 px row.
-  const tags = journeyWords
-    ? []
-    : isSpecialVariant(entry)
-      ? entryMarks(entry, siblings, lang)
-      : [];
-  // The option's accessible name is these same fragments, plus any pill, joined once. The ✦
-  // below is decoration and is deliberately not part of it.
-  const label = [displayName(pickName(entry.destination, lang)), subtitle, ...tags.map((mark) => mark.text)]
+  )
+    .filter(Boolean)
+    .join(" · ");
+  const label = [
+    displayName(pickName(entry.destination, lang)),
+    subtitle,
+    ...tags.map((mark) => mark.text),
+  ]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -461,22 +445,11 @@ function RouteRow({
             line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
             destination is the one thing a rider is reading the row for. */}
         <p className="mt-0.5 line-clamp-2 text-[11px] text-faint">
-          {parts.map((part, i) => (
-            <Fragment key={`${i}:${part.text}`}>
-              {i > 0 && " · "}
-              {part.violet ? (
-                <span className="font-semibold text-special">
-                  <span aria-hidden="true">✦ </span>
-                  {part.text}
-                </span>
-              ) : (
-                part.text
-              )}
-            </Fragment>
-          ))}
+          {subtitle}
           {/*
-            A journey the operator never named still needs its violet pill to be tellable from
-            the ordinary one; a named journey is already wearing its words in violet above.
+            The violet pill says which journey this is, in the operator's own words where it
+            published them and the variant's own label where it did not. The ordinary journey
+            has no pill: naming the unremarkable case is the tag this app removed.
           */}
           {tags.length > 0 && (
             <span className="ml-1.5 inline-block align-middle">
