@@ -895,3 +895,32 @@ its own ETA observation and prediction window; repeated calls remain separate.
 There are no per-route or per-stop runtime exceptions or classification override files. The
 regression matrix includes arbitrary synthetic native IDs, whole-catalogue classification checks
 and captured examples from KMB, LWB, Citybus, NLB and GMB. Examples are not the rule.
+
+### Following refresh stability and copied schedules
+
+Following shows an animated status while its stop list or prediction query loads and while
+predictions refresh. Empty ETA cells pulse only while loading; usable matched times remain
+visible on refresh. Reduced-motion users get static indicators, and assistive technology gets
+status and busy semantics. Loading alone does not display the unavailable-data warning.
+
+Native stop IDs and published call sequences, not display indexes, own timeline timestamps.
+A numbered following anchor must match both pole and call even when that pole appears once.
+Ordinary non-following stop lookup keeps its existing compatibility fallback. Following
+memory resets if the native call list changes, so equal row numbers at different poles cannot
+inherit each other's previously matched times.
+
+Once a following session has matched a call, failure of that call's bounded temporal
+continuity check cannot be bypassed by matching another bus from a neighbouring window or by
+gap backfill. A recent previously matched prediction stays at its original call with the
+"earlier prediction" label, not as a fresh ETA or an actual arrival. Future remembered values
+expire after three minutes without new evidence; clock ticks and retries do not renew them.
+Existing past-prediction horizon and three-minute Due grace are unchanged.
+
+Copied KMB/LWB schedule lists are compared against every distinct surviving schedule, not
+only type 1/the lowest type. Thus two alternate patterns sharing a copied list are displayed
+once even if the baseline has a different list. All native observations remain attached.
+Reconciliation remains scoped to the same pole, bound, destination and boarding role, with
+repeated-call guards. Equal timestamps alone cannot identify a physical bus or actual pattern.
+Native call/destination evidence determines a pattern where it uniquely supports one;
+otherwise one reconciled departure retains explicit possible-pattern choices and uncertainty.
+No clock-only pattern inference or route-specific timetable assumptions are introduced.

@@ -78,3 +78,17 @@ it('retains a sole unnumbered native call as best-effort evidence without invent
   expect((await fetchRouteTimeline(entry('CTB'),[row('CTB','only',2)],index)).byCall.get('CTB:only:2'))
     .toEqual([Date.parse(iso('05'))]);
 });
+
+it('keeps sparse KMB native sequence positions instead of shifting timestamps by display index',async()=>{
+  vi.spyOn(api,'getJson').mockResolvedValue(envelope([
+    {co:'KMB',route:'1',dir:'O',service_type:2,seq:1,eta:iso('01')},
+    {co:'KMB',route:'1',dir:'O',service_type:2,seq:4,eta:iso('11')},
+    {co:'KMB',route:'1',dir:'O',service_type:1,seq:4,eta:iso('40')},
+  ]));
+  const result=await fetchRouteTimeline({...entry('KMB'),serviceType:2},[
+    row('KMB','first',1),row('KMB','middle',3),row('KMB','last',4),
+  ],index);
+  expect([...result.byCall]).toEqual([
+    ['KMB:first:1',[Date.parse(iso('01'))]],['KMB:last:4',[Date.parse(iso('11'))]],
+  ]);
+});
