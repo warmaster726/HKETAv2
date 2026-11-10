@@ -1,3 +1,4 @@
+import {samePlace} from "@hkbus/domain";
 import {useMemo} from "react";
 import {useQueries, useQueryClient, type QueryClient, type UseQueryResult} from "@tanstack/react-query";
 import {CTB_BATCH_CONCURRENCY, CTB_MAX_ROUTES, UPSTREAM_TIMEOUT_MS, serviceKey, type Pin, type ServiceRef, type StopRef} from "@hkbus/core";
@@ -104,7 +105,9 @@ export function savedLineState(pin: Pin, query: Pick<UseQueryResult<SavedFeed>, 
   const route = pin.service.kind === "gmb" ? pin.service.routeCode : pin.service.route;
   const failedRoute = Boolean(route && query?.data?.failedRoutes.includes(route));
   return {
-    line: query?.data?.lines.find(line => savedServiceKey(line.service) === savedServiceKey(pin.service)) ?? null,
+    line: query?.data?.lines.find(line => (!pin.destination || samePlace(line.destination, pin.destination)) &&
+      (savedServiceKey(line.service) === savedServiceKey(pin.service) || (line.arrivals ?? []).some(arrival =>
+        (arrival.alternatives ?? [arrival]).some(candidate => savedServiceKey(candidate.service) === savedServiceKey(pin.service))))) ?? null,
     loading: !directoryFailed && (!directoryReady || !query || query.isPending),
     error: directoryFailed || failedRoute || Boolean(!partial && (query?.isError || query?.failureReason)),
   };
