@@ -58,7 +58,7 @@ test("two alternates of one number never share a pill", () => {
   const siblings = [primary, viaTaiHang, second];
   assert.equal(variantLabel(viaTaiHang, siblings), "Alternate 1");
   assert.equal(variantLabel(second, siblings), "Alternate 2");
-  assert.equal(variantLabel(primary, siblings), "Ordinary journey");
+  assert.equal(variantLabel(primary, siblings), "");
 });
 
 test("one alternate is still just an alternate", () => {
