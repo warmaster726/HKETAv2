@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Test & typecheck
+    name: App review gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,5 +28,5 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm test
-      - run: npm run typecheck
+      # One definition of the gate: the same command a person runs before committing.
+      - run: npm run review:app
