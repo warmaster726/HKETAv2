@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   stopDisplayOperators,
-  isSpecialVariant,
+  entriesOfBound,
   resolveDeparture,
   entryKey,
   alternateIndex,
@@ -379,8 +379,13 @@ export function StopLineRow({
   const journeyName = (type: number) => {
     const resolution = withTime.find(arrival => arrival.resolution?.siblings.some(entry => entry.serviceType === type))?.resolution;
     const entry = resolution?.siblings.find(entry => entry.serviceType === type);
-    return entry ? catalogueJourneyName(entry, resolution!.siblings, lang)
-      : t("route.variant.journeyN", {n:types.indexOf(type)+1});
+    if (!entry) {
+      // Service type 1 is the ordinary service; without a catalogue row it must not acquire a
+      // stand-in "Journey 1" chip. A later type with no row has no better words to offer.
+      return type === 1 ? "" : t("route.variant.journeyN", {n:types.indexOf(type)+1});
+    }
+    const siblings = catalogue ? entriesOfBound(catalogue, entry) : resolution!.siblings;
+    return catalogueJourneyName(entry, siblings, lang);
   };
   // Filter first, then cap: capping first hid a special bus that sat beyond the fourth
   // departure, so asking for the special variant could show fewer buses than exist.
@@ -622,17 +627,22 @@ export function StopLineRow({
                      * app does not name; offering it as a button would need a tag of some kind,
                      * so it gets none. The row itself still opens the ordinary pattern.
                      */
+                    const nameOf = (entry: RouteEntry) => catalogueJourneyName(
+                      entry,
+                      catalogue ? entriesOfBound(catalogue, entry) : resolution.siblings,
+                      lang,
+                    );
                     const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
                       (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant)
-                      .filter(entry=>Boolean(catalogueJourneyName(entry,resolution.siblings,lang)));
+                      .filter(entry=>Boolean(nameOf(entry)));
                     if(!candidates.length)return null;
                     return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
                       <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>
                       {candidates.map(entry=><button key={entryKey(entry)} type="button"
-                        className={`rounded-md border px-2 py-1 text-left text-[11px] font-semibold ${isSpecialVariant(entry)?"border-special bg-special-soft text-special":"border-border bg-raised text-muted"}`}
+                        className="rounded-md border border-special bg-special-soft px-2 py-1 text-left text-[11px] font-semibold text-special"
                         onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
-                        {isSpecialVariant(entry)&&<span aria-hidden="true">✦ </span>}
-                        {catalogueJourneyName(entry,resolution.siblings,lang)}
+                        <span aria-hidden="true">✦ </span>
+                        {nameOf(entry)}
                       </button>)}
                     </div>;
                   })()}

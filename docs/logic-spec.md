@@ -458,7 +458,8 @@ the same shape, as a KMB one.
 What stays grey, in the operator's words, is a name that says *when* the ordinary route runs
 rather than what is different about the journey: “Supplementary service”, “Overnight service”,
 “Night service”, “Holiday Schedule”, “Busy Hour”. A named attribute is printed; only an exception
-is violet.
+is violet. Catalogue rows use this same classifier, so a whole bound of timetable descriptions is
+no longer turned into a list of violet specials (§5.6b).
 
 ### 5.5 A minibus is named by its region
 
@@ -568,12 +569,12 @@ words, so there is none of those either. What follows from that:
   pattern number, so that journey had words in search but no pill in the switch. Every pill is
   violet, so the switch is a list of exceptions with no head — and a number that has no special
   journey has no switch either, rather than an empty one;
-* **one name per journey, everywhere.** `journeyName` (`apps/web/src/ui.tsx`) returns the
-  operator's own description where it published one ("Busy Hour", 「經鶴咀班次」), the variant's
-  own label where it did not ("Special trip", "Alternate route"), and the empty string for the
-  ordinary journey. Search, the line view's plate and switch, the pattern picker and the
-  service-type chips all come through it, so one journey cannot be described in different words
-  on different screens;
+* **one name per journey, everywhere.** `journeyName` (`apps/web/src/ui.tsx`) asks the bound's
+  standard verdict first (§5.6b), then returns the operator's own description where it published
+  one ("Short working", 「經鶴咀班次」), the variant's own label where it did not ("Special trip",
+  "Alternate route"), and the empty string for the standard journey. Search, the line view's
+  plate and switch, the pattern picker and the service-type chips all come through it, so one
+  journey cannot be described in different words on different screens;
 * the **joint switch** does the same: the ledger's ordinary journey gets no pill, only the others
   (`jointLine.choiceFor` returns `label: ""` for the standard, and the view skips an empty label);
 * the **pattern picker** under an unconfirmed departure offers a button only for a journey app
@@ -583,8 +584,9 @@ words, so there is none of those either. What follows from that:
   already includes the ordinary ones;
 * a **search result** draws one violet pill with the journey's `journeyName` under the
   destination, and prints no journey name in the grey caption beside it. The pill wraps rather
-  than truncating a long description. A minibus run the operator named therefore reads "✦ Busy
-  Hour"; the ordinary run has no pill and no words. The old `search.normal` fallback called that
+  than truncating a long description. A minibus journey that differs therefore reads "✦ Short
+  working"; a timetable description such as "Busy Hour" belongs to the standard and stays a grey
+  route note, not a violet name (§5.6b). The old `search.normal` fallback called the ordinary
   row "Normal"/「正常」; that was the same stand-in tag, so the key is gone too (§5.7);
 * `variantName` (`apps/web/src/ui.tsx`) and `variantLabel` (`packages/core/src/variants.ts`) return
   the empty string for `kind: "standard"`, and the `/stop.standard/`, `/route.variant.ordinary/`
@@ -592,7 +594,47 @@ words, so there is none of those either. What follows from that:
 
 A standard journey still wears no violet anywhere it is shown, and nothing about it is hidden:
 its departures, times, fares and stops are unchanged. Only the name that said “this one is
-normal” is gone.
+normal” is gone — and no stand-in takes its place.
+
+### 5.6b Every line bound has a standard
+
+A bound is one published line in one direction: `operator:number:bound` for the franchised
+buses, and a minibus's own `routeId:routeSeq` because its number is not an identity (§1). Each
+bound has at least one standard departure or pattern. The web app does not invent one; it
+classifies the journeys the feed already published (`variants.isStandardVariant`, measured from
+the complete bound through `entriesOfBound`).
+
+1. **A description is not by itself a special.** The words say whether the journey differs.
+   “Short working”, “Special departure”, “not via …” and “Express” describe a departure that
+   differs; “Overnight service”, “Supplementary service”, “Busy Hour”, “Circular route”,
+   “Operates on specified days only” and Citybus's “Express”/“Circular” route remarks say when
+   or how the ordinary route runs. The latter are standard, so they are not violet journey
+   names. Where the operator published such words, search keeps them as a grey route note —
+   the same treatment Citybus pattern remarks already had — rather than deleting the words or
+   turning them into a pill (`domain.remarkKindOf`, `core.remarkKind`, `StopSearch`).
+2. **The feed's plain row is the standard.** No `special` flag, no numbered Citybus/NLB stop
+   list, `service_type` 1, and no description of a different journey. A bound may publish more
+   than one such row; all of them are standard and all are unnamed.
+3. **A bound with no plain row elects one published row.** Some bounds publish only named
+   specials — NLB 7S, GMB 22S, CTB 101X inbound. Calling all of them special leaves the bound
+   with no standard at all. The first journey in the operator's own numbering is that bound's
+   baseline: lowest `service_type`, then pattern number, route id, route sequence, then published
+   order. It is unnamed and wears no violet; the later published rows keep their special names.
+   This is the same tie-break §3b-2 uses for a joint direction where nothing is published
+   plainly, applied generally instead of by route or screen.
+4. **The verdict needs the whole bound.** A search result limited to six rows or a picker's
+   candidate list is not evidence that no standard exists. Search passes the complete catalogue,
+   the line page passes every variant of the opened direction, and the stop board passes the
+   catalogue's bound for a resolved departure. `journeyName` asks this verdict before spending
+   the operator's description, so a schedule note on a standard row cannot become a violet name.
+5. **No stand-in is added.** The elected standard gets no “Standard”, “Normal”, ordinary-service
+   chip, button or empty violet mark. Its own Follow button and its departures still work; the
+   line view's switch lists only the journeys that have a name, so a bound whose only row was
+   elected standard has no switch at all.
+
+This fixes the misclassification at the source: those patterns and departures were standard in
+the published data, but the app had called every described row special. No new bus, stop list,
+fare or timetable is created to satisfy the rule.
 
 ## 5.7 A search lists what it found, not what won
 

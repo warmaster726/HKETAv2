@@ -502,6 +502,7 @@ export default function App() {
         onRetry={retryIndex}
         onClearCache={clearAndRetry}
         regionOf={(entry) => gmbRegionOf(index, entry)}
+        catalogue={routeCatalogue}
       />
 
       {indexQuery.isLoading && (

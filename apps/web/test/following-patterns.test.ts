@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {act,createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
-import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
+import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,isStandardVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
 import {entryForDeparture,selectDeparturePattern,departurePredictionWindow} from '../src/data/departure.js';
@@ -114,20 +114,26 @@ it.each(['KMB','LWB','CTB','NLB','GMB'] as const)('arbitrary non-baseline native
   :operator==='GMB'?{kind:'gmb',operator,region:'NT',routeCode:'UNLISTED',routeId:987,routeSeq:2}
   :{kind:'kmb',operator,route:'UNLISTED',direction:'I',serviceType:7};
  const entry:RouteEntry={operator:operator==='LWB'?'KMB':operator,code:'UNLISTED',direction:'I',origin:names('START'),destination:names('END'),stops:['A','P','Z'],
-  ...(operator==='CTB'?{variant:3}:operator==='NLB'?{routeId:987,special:true}:operator==='GMB'?{routeId:987,routeSeq:2,description:names('Busy Hour')}:{serviceType:7})};
+  ...(operator==='CTB'?{variant:3}:operator==='NLB'?{routeId:987,special:true}:operator==='GMB'?{routeId:987,routeSeq:2,description:names('Short working')}:{serviceType:7})};
+ // A non-baseline pattern is special only against the whole bound: a lone row is its own
+ // standard. The plain row is the published service the special one differs from.
+ const plain:RouteEntry={operator:entry.operator,code:'UNLISTED',direction:'I',origin:names('START'),destination:names('END'),stops:['A','P','Z'],
+  ...(operator==='NLB'?{routeId:986}:operator==='GMB'?{routeId:987,routeSeq:2}:{})};
  const arrival:Arrival={service,stop:{operator,stopId:'P'},seq:2,etaSeq:1,etaIso:'2026-11-10T09:50:00+08:00',destination:names('END'),remark:null,state:'live',dataTimestamp:null,
   routeDescription:entry.description??null};
  const line=board([arrival],[entry])[0]!;
- expect(lineMarks(line,{catalogue:[entry]}).departures[0]!.some(mark=>mark.special)).toBe(true);
+ expect(lineMarks(line,{catalogue:[plain,entry]}).departures[0]!.some(mark=>mark.special)).toBe(true);
  expect(isSpecialVariant(entry)).toBe(true);
  expect(entryForDeparture(line.arrivals[0]!,[entry],null)).toBe(entry);
 });
 
-it('the whole shipped catalogue preserves violet for every declared non-baseline type or pattern',()=>{
+it('the whole shipped catalogue preserves violet for every non-standard journey',()=>{
  for(const entry of catalogue){
-  const nonstandard=(entry.operator==='KMB'&& (entry.serviceType??1)!==1)||entry.variant!==undefined||entry.special||
-    ((entry.operator==='GMB'||entry.operator==='NLB')&&Boolean(entry.description?.en||entry.description?.tc));
-  if(nonstandard)expect(entryMarks(entry,catalogue).some(mark=>mark.special),`${entry.operator} ${entry.code}`).toBe(true);
+  // A description alone no longer makes a journey special: "Overnight service" and "Busy Hour"
+  // name when the standard route runs. The bound's verdict is the single source of truth.
+  if(!isStandardVariant(entry,catalogue)){
+   expect(entryMarks(entry,catalogue).some(mark=>mark.special),`${entry.operator} ${entry.code}`).toBe(true);
+  }
  }
 });
 
