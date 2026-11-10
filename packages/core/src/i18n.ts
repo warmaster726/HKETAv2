@@ -257,6 +257,8 @@ export const MESSAGES = {
   "stop.choosePattern": {en:"Choose a possible pattern to follow",tc:"選擇可能走線以追蹤"},
   "stop.nonStandardPattern": {en:"Non-standard pattern",tc:"非標準走線"},
   "stop.possibleOverlap": {en:"Possible shared ETA",tc:"可能共用預報"},
+  "stop.foldedOverlap": {en:"Shared ETA · one departure",tc:"共用預報 · 同一班次"},
+  "app.experimental": {en:"Experimental build",tc:"實驗版本"},
   "stop.patternUnconfirmed": {en:"Journey pattern unconfirmed", tc:"未能確認走線"},
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
