@@ -96,7 +96,7 @@ export function parseNlbStopEta(
 
     const rawTime = row.eta?.trim();
     const time = rawTime && Number.isFinite(Date.parse(rawTime)) ? rawTime : null;
-    arrivals.push({
+    const arrival: Arrival = {
       service,
       stop: { operator: "NLB", stopId },
       etaSeq: row.eta_seq ?? 1,
@@ -112,7 +112,13 @@ export function parseNlbStopEta(
       state: time ? (row.departed === 1 && row.noGPS === 0 ? "live" : "scheduled") : "no-signal",
       seq: row.seq ?? null,
       dataTimestamp: row.data_timestamp ?? parsed.generated_timestamp ?? null,
-    });
+    };
+    if (resolved.length > 1) {
+      arrival.alternatives = resolved.map(candidate => ({ ...arrival,
+        service: { ...service, routeId: candidate.routeId }, destination: matched.length ? candidate.journey.dest : arrival.destination }));
+      arrival.journeyAmbiguous = true;
+    }
+    arrivals.push(arrival);
   }
 
   return arrivals;

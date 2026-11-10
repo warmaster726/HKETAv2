@@ -31,9 +31,9 @@ import {
   gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
-import type { LineGroup } from "./data/lines.js";
+import {markArrivalOnly, type LineGroup} from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
-import { departurePredictionWindow, entryForDeparture } from "./data/departure.js";
+import { departurePredictionWindow, entryForDeparture, selectDeparturePattern } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -195,7 +195,7 @@ export default function App() {
       route: pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
       direction: "direction" in pin.service ? pin.service.direction : undefined,
     };
-    const line = saved.line;
+    const line = saved.line ? markArrivalOnly([saved.line],stopFareBook(),routeCatalogue)[0]! : null;
     return {
       pinId: pin.id,
       line,
@@ -209,6 +209,7 @@ export default function App() {
           arrivals: line?.arrivals ?? [],
         },
         {
+          catalogue: routeCatalogue,
           alternate: alternateAt(pinLine, pin.stop.stopId),
           patternAt,
           lang,
@@ -241,22 +242,29 @@ export default function App() {
    * side of the harbour.
    */
   const traceDeparture = useCallback(
-    (line: LineGroup, arrival: Arrival, ordinal: string) => {
+    (line: LineGroup, arrival: Arrival, ordinal: string, selectedPattern?: RouteEntry) => {
       if (!arrival.etaIso) return;
       const atMs = Date.parse(arrival.etaIso);
       if (!Number.isFinite(atMs)) return;
 
-      const entry = entryForDeparture(arrival, routeCatalogue, line.destination);
+      const selection=selectedPattern?selectDeparturePattern(arrival,selectedPattern,routeCatalogue):null;
+      if(selectedPattern&&!selection)return;
+      const entry = selection?.entry ?? entryForDeparture(arrival, routeCatalogue, line.destination);
+      if (!entry) return;
+      const selected=selection?.arrival ?? arrival;
+      const selectedAtMs=Date.parse(selected.etaIso ?? "");
+      if(!Number.isFinite(selectedAtMs))return;
 
       push({
         kind: "route",
         entry,
         anchor: {
-          stopKey: `${arrival.stop.operator}:${arrival.stop.stopId}`,
-          seq: arrival.seq,
-          atMs,
+          stopKey: `${selected.stop.operator}:${selected.stop.stopId}`,
+          seq: selected.seq,
+          patternUnconfirmed:selection?.uncertain ?? false,
+          atMs:selectedAtMs,
           ordinal,
-          times: departurePredictionWindow(arrival, line.arrivals),
+          times: departurePredictionWindow(selected, line.arrivals, selection?.entry, routeCatalogue),
         },
       });
     },

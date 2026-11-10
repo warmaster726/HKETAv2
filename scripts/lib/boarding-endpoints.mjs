@@ -2,7 +2,7 @@
 export function endCall(ids) {
   if (!Array.isArray(ids) || ids.length < 2 || ids.some(id => typeof id !== 'string' || !id)) return undefined;
   const last = ids.at(-1);
-  return [last, ids.slice(0, -1).includes(last)];
+  return [last, ids.slice(0, -1).includes(last), ids.length];
 }
 
 /**

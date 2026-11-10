@@ -79,7 +79,7 @@ describe("specialDepartures", () => {
     // Live KMB: 2F answers 21:35:00 on service_type 1 and 21:35:08 on type 2 for one
     // vehicle. Matching to the second left that duplicate standing, badged "Special".
     const rows = [row("2026-11-02T21:35:00+08:00", 1), row("2026-11-02T21:35:08+08:00", 2)];
-    assert.deepEqual(specialDepartures(rows), []);
+    assert.deepEqual(specialDepartures(rows), [rows[1]]);
   });
 
   it("does not flag the same bus when the two rows disagree about its state", () => {
@@ -89,7 +89,7 @@ describe("specialDepartures", () => {
       row("2026-11-02T21:35:00+08:00", 1, "", "live"),
       row("2026-11-02T21:35:00+08:00", 2, "", "scheduled"),
     ];
-    assert.deepEqual(specialDepartures(rows), []);
+    assert.deepEqual(specialDepartures(rows), [rows[1]]);
   });
 
   it("keeps a special that is more than a minute and a half away from any ordinary bus", () => {

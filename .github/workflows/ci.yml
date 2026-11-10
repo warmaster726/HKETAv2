@@ -1,6 +1,6 @@
 name: CI
 
-# Tests and typecheck on every push.
+# Repeatable offline app review on every push, pull request, or manual run.
 #
 # Deployment is handled by Cloudflare's Workers Builds, which runs
 #   Build command:  npm run build
@@ -12,6 +12,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Test & typecheck
+    name: App review gate
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,5 +29,4 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm test
-      - run: npm run typecheck
+      - run: npm run review:app

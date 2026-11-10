@@ -51,14 +51,14 @@ test("a special type publishing the same buses as the ordinary one is folded in"
   assert.equal(specialDepartures(kept).length, 0, "nothing left to badge as special");
 });
 
-test("one extra departure makes it a real variant, badge and all", () => {
+test("one extra departure preserves the non-baseline native pattern and its violet distinction", () => {
   const kept = dropShadowVariants([
     arrival(1, "2026-11-02T20:00:00+08:00"),
     arrival(2, "2026-11-02T20:00:00+08:00"),
     arrival(2, "2026-11-02T21:30:00+08:00"),
   ]);
   assert.equal(kept.length, 3);
-  assert.ok(isSpecialDeparture(kept[2]!), "the short-working keeps its special marking");
+  assert.equal(isSpecialDeparture(kept[2]!), true, "non-baseline patterns keep their violet distinction");
 });
 
 test("a variant with no prediction is not evidence of duplication", () => {

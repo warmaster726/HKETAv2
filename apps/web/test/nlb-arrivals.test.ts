@@ -149,7 +149,7 @@ describe("NLB route arrival tracking", () => {
     expect(rows).toHaveLength(3);
   });
 
-  it("does not claim a shared-stop baseline arrival belongs to a special journey", async () => {
+  it("keeps shared-stop candidate evidence available to a user-selected journey without asserting its identity", async () => {
     const ordinary = journey(1, "1", "O", "First", "Last", ["A", "X", "B"]);
     const special = {...journey(2, "1", "O", "First", "Last", ["A", "Y", "X", "B"]), variant: 1};
     vi.spyOn(api, "getJson").mockImplementation(async url => {
@@ -158,7 +158,15 @@ describe("NLB route arrival tracking", () => {
     });
     const rows = ["X", "Y"].map((id, i) => ({stop: stop(id), seq: i + 1, distanceM: 0}));
     const result = await fetchRouteTimeline(entryFor(special), rows, indexFor([ordinary, special]));
-    expect(result.byCall.has("NLB:X:1")).toBe(false);
+    expect(result.byCall.get("NLB:X:1")).toEqual([Date.parse(eta)]);
     expect(result.byCall.get("NLB:Y:2")).toEqual([Date.parse(eta)]);
   });
+});
+
+it('allows a selected NLB journey to use shared candidate evidence, rather than only the baseline representative',async()=>{
+  const ordinary=journey(1,'11','I','Tai O','Tung Chung',['A','X','Z']);
+  const short=journey(2,'11','I','Shui Hau','Tung Chung',['B','X','Z']);
+  vi.spyOn(api,'getJson').mockResolvedValue(payload('X','11','Tung Chung'));
+  const result=await fetchRouteTimeline(entryFor(short),[{seq:2,distanceM:0,stop:stop('X')}],indexFor([ordinary,short]));
+  expect(result.byCall.get('NLB:X:2')).toEqual([Date.parse(eta)]);
 });

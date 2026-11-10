@@ -45,10 +45,10 @@ it('does not copy an unnumbered Citybus prediction to both laps', async () => {
   expect((await fetchRouteTimeline(entry('CTB'),[row('CTB','loop',1),row('CTB','loop',3)],index)).byCall.size).toBe(0);
 });
 
-it('still resolves a sole Citybus call by native stop when ETA and stop-list numbering differ', async () => {
+it("does not borrow another pattern’s Citybus call merely because the selected pattern visits its pole once", async () => {
   vi.spyOn(api,'getJson').mockResolvedValue(envelope([{co:'CTB',route:'1',dir:'O',seq:1,eta:iso('05')}]));
-  expect((await fetchRouteTimeline(entry('CTB'),[row('CTB','only',2)],index)).byCall.get('CTB:only:2'))
-    .toEqual([Date.parse(iso('05'))]);
+  expect((await fetchRouteTimeline(entry('CTB'),[row('CTB','only',2)],index)).byCall.has('CTB:only:2'))
+    .toBe(false);
 });
 
 it('keeps minibus routeId, routeSeq and repeated-call stop_seq distinct', async () => {
@@ -66,9 +66,15 @@ it('keeps minibus routeId, routeSeq and repeated-call stop_seq distinct', async 
 it('keeps reachable predictions when an independent pole request fails', async () => {
   vi.spyOn(api,'getJson').mockImplementation(async url => {
     if(url.includes('stop=bad')) throw new Error('Unreachable');
-    return envelope([{co:'CTB',route:'1',dir:'O',seq:1,eta:iso('05')}]);
+    return envelope([{co:'CTB',route:'1',dir:'O',seq:2,eta:iso('05')}]);
   });
   const result=await fetchRouteTimeline(entry('CTB'),[row('CTB','bad',1),row('CTB','good',2)],index);
   expect(result.byCall.has('CTB:bad:1')).toBe(false);
   expect(result.byCall.get('CTB:good:2')).toEqual([Date.parse(iso('05'))]);
+});
+
+it('retains a sole unnumbered native call as best-effort evidence without inventing a sequence', async () => {
+  vi.spyOn(api,'getJson').mockResolvedValue(envelope([{co:'CTB',route:'1',dir:'O',eta:iso('05')}]));
+  expect((await fetchRouteTimeline(entry('CTB'),[row('CTB','only',2)],index)).byCall.get('CTB:only:2'))
+    .toEqual([Date.parse(iso('05'))]);
 });
