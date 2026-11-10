@@ -37,3 +37,15 @@ test('a copied representative cannot lend an explicit special remark to another 
   const combined=dropCopies([first,second])[0]!;assert.equal(isSpecialDeparture(combined),false);
   assert.equal(isSpecialDeparture({...combined,alternatives:[{...first,remark:{en:'Special Departure'}},second]}),true);
 });
+
+test('copied alternate schedules reconcile even when the baseline has a different timetable',()=>{
+  const raw=[bus(1,0),bus(1,20),bus(2,5),bus(2,25),bus(3,5),bus(3,25)];
+  const result=dropCopies(raw);
+  assert.equal(result.length,4);
+  const alternate=result.filter(a=>a.service.serviceType===2);
+  assert.equal(alternate.length,2);
+  assert.ok(alternate.every(a=>a.alternatives?.length===2 && a.journeyAmbiguous));
+  assert.ok(alternate.every(isSpecialDeparture));
+  assert.deepEqual(dropCopies(result),result);
+  assert.equal(raw.length,6);
+});
