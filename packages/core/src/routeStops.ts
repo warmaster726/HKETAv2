@@ -116,6 +116,7 @@ export function callAtStop<R extends { seq: number; stop: { operator: Operator; 
 ): R | null {
   const atStop = rows.filter((row) => `${row.stop.operator}:${row.stop.stopId}` === stopKey);
   const first = atStop[0];
+  if (strictRepeatedCall && publishedSeq !== null) return atStop.find(row => row.seq === publishedSeq) ?? null;
   if (first === undefined || atStop.length === 1) return first ?? null;
   // Tracking must not guess which lap was tapped when the native pole repeats.
   if (strictRepeatedCall) return atStop.find(row => row.seq === publishedSeq) ?? null;

@@ -149,10 +149,12 @@ export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D
     // A repeated native stop can have separate ETA windows for each visit. Without resolved
     // call roles, comparing whole mixed lists would destroy that distinction.
     if (patterns.length < 2 || patterns.some(rows => new Set(rows.map(row => row.seq ?? null)).size > 1)) continue;
-    const primary = sortDepartures(patterns[0]!.filter(row => Number.isFinite(timeOf(row))));
-    for (const rows of patterns.slice(1)) {
+    const representatives: D[][] = [];
+    for (const rows of patterns) {
       const timed = sortDepartures(rows.filter(row => Number.isFinite(timeOf(row))));
-      if (!sameDepartures(timed.map(timeOf), primary.map(timeOf))) continue;
+      const primary = representatives.find(candidate =>
+        sameDepartures(timed.map(timeOf), candidate.map(timeOf)));
+      if (!primary) { representatives.push(timed); continue; }
       timed.forEach((copy,index) => {
         const kept = primary[index]!;
         replacements.set(kept, combineEvidence(replacements.get(kept) ?? kept, copy));
