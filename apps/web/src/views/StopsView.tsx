@@ -29,7 +29,7 @@ import {
 import type { LineGroup } from "../data/lines.js";
 import { cycleOperator } from "@hkbus/core";
 import { onePerTime } from "@hkbus/domain";
-import { lineMarks, unclaimedMarks, type LineMark, type LineMarks } from "../lineLabels.js";
+import { unclaimedMarks, type LineMark, type LineMarks } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
 
 export interface PinRow {
@@ -70,16 +70,15 @@ const fareDescription = (fare: LineFare, t: Translate) =>
  * The fare, as the row shows it: the number a rider reads, and — for a screen reader — which
  * question it answers, so "$14.5" is not mistaken for an end-to-end price it is not.
  */
-function FareLabel({ fare, arrivalOnly = false }: { fare: LineFare | null; arrivalOnly?: boolean }) {
+function FareLabel({ fare }: { fare: LineFare | null }) {
   const t = useT();
-  if (fare === null) return arrivalOnly ? <span>{t("stop.arrivalOnly")}</span> : null;
+  if (fare === null) return null;
   return (
     <>
-      {arrivalOnly && <span>{t("stop.arrivalOnly")}</span>}
-      {!arrivalOnly && <span className="sr-only">{fareDescription(fare, t)} </span>}
+      <span className="sr-only">{fareDescription(fare, t)} </span>
       <span
         className="num shrink-0 font-medium text-muted"
-        title={`${arrivalOnly ? t("stop.arrivalOnly") : fareDescription(fare, t)}: ${money(fare.amount)}`}
+        title={`${fareDescription(fare, t)}: ${money(fare.amount)}`}
       >
         {money(fare.amount)}
       </span>
@@ -363,11 +362,10 @@ export function StopsView({
                * the rule now lives once, in `onePerTime`.
                */
               const departures = onePerTime(arrivals);
-              const nextArrivalOnly = departures[0]?.arrivalOnly ?? line?.arrivalOnly ?? false;
               /* Each surviving bus keeps its own labels: the marks were read per arrival. */
               const marksOf = (arrival: (typeof arrivals)[number]): LineMark[] => {
                 const index = arrivals.indexOf(arrival);
-                return index >= 0 ? (marks.departures[index] ?? []) : line ? lineMarks({...line,arrivals:[arrival]}, {lang}).departures[0] ?? [] : [];
+                return index >= 0 ? (marks.departures[index] ?? []) : [];
               };
               /**
                * The marks of the line no bus can carry: its own service, a pattern the kerb does
@@ -429,7 +427,7 @@ export function StopsView({
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-[14px] font-semibold">{destination}</p>
                           <p className="flex items-baseline gap-1.5 text-xs text-faint">
-                            <FareLabel fare={fare} arrivalOnly={nextArrivalOnly} />
+                            <FareLabel fare={fare} />
                             <span className="min-w-0 truncate">{displayName(stopName)}</span>
                           </p>
                         </div>
@@ -497,7 +495,7 @@ export function StopsView({
                               )}
                             </p>
                             <p className="flex items-baseline gap-1.5 text-xs text-faint">
-                              <FareLabel fare={fare} arrivalOnly={nextArrivalOnly} />
+                              <FareLabel fare={fare} />
                               <span className="min-w-0 truncate">{displayName(stopName)}</span>
                             </p>
                             {/* The label of the bus this row counts down to, on the row itself:
@@ -563,7 +561,7 @@ export function StopsView({
                           : null}
                         {fare !== null ? (
                           <span className="num font-medium text-muted">
-                            {nextArrivalOnly ? t("stop.arrivalOnly") : fareDescription(fare, t)}: {money(fare.amount)}
+                            {fareDescription(fare, t)}: {money(fare.amount)}
                           </span>
                         ) : (
                           <span>{t("fare.noPublished")}</span>
@@ -612,7 +610,6 @@ export function StopsView({
                                     readable, and it does not need a line of its own to do it.
                                   */}
                                   <MarkPills marks={busMarks} />
-                                  {arrival.arrivalOnly && <span className="text-[11px] text-muted">{t("stop.arrivalOnly")}</span>}
                                 </span>
                                 {when.secondary && (
                                   <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>

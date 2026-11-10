@@ -32,7 +32,7 @@ export interface ServiceLike {
   route?: string;
   routeCode?: string | null;
   direction?: Bound;
-  /** KMB/LWB native pattern identifier; numeric order does not classify a journey. */
+  /** KMB/LWB only: 1 is the all-day journey, 2+ are the exceptions. */
   serviceType?: number;
   /** GMB only: the operator's own ids, which are the only way to tell two minibus routes apart. */
   routeId?: number;

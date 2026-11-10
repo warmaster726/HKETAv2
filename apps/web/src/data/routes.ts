@@ -16,8 +16,7 @@ import {
   parseKmbRouteEta,
   parseKmbRouteStop,
   parseNlbRouteStops,
-  parseNlbNativeEta,
-  nlbVariantKey,
+  parseNlbStopEta,
   type Arrival,
   type AssembledRouteRow,
   type PublishedRouteStop,
@@ -244,8 +243,8 @@ export async function fetchRunningPatterns(
  *  - Citybus has no route-level endpoint, only per (stop, route). Those go through the
  *    Worker's batch relay, so the browser still opens one connection per stop but never
  *    more than six at a time.
- *  - NLB queries the selected native routeId at each stop. Named/basic workings are
- *    isolated by the selected routeVariantName, including final arrival-only calls.
+ *  - NLB uses its batch stop endpoint, resolves destinations against this pole's journeys,
+ *    then keeps the selected journey (including its final arrival-only call).
  *  - Minibuses are per stop as well, but their stop endpoint returns every route at that
  *    stop, so the rows are filtered to this route id afterwards.
  *
@@ -257,7 +256,6 @@ export async function fetchRouteTimeline(
   rows: readonly RouteStopRow[],
   index: StopIndex,
   signal?: AbortSignal,
-  nativeVariant?: string | null,
 ): Promise<RouteTimeline> {
   const byCall = new Map<string, number[]>();
   const keyOf = (stop: StopInfo) => `${stop.operator}:${stop.stopId}`;
@@ -299,10 +297,9 @@ export async function fetchRouteTimeline(
     for (const { row, arrivals } of answers) {
       const calls = rows.filter(call => keyOf(call.stop) === keyOf(row.stop));
       for (const call of calls) {
-        // A published position is native call evidence even at a pole visited only once by
-        // the selected pattern: another pattern can visit it at a different position. Only
-        // unnumbered feeds may use a sole pole; never smear them across repeated calls.
-        const times = arrivals.filter(a => a.seq !== null ? a.seq === call.seq : calls.length === 1)
+        // A sole call is identified by its native pole even when ETA/list numbering differs.
+        // A repeated pole requires the feed to identify the visit; NLB has no such sequence.
+        const times = arrivals.filter(a => calls.length === 1 || a.seq === call.seq)
           .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite);
         if (times.length) byCall.set(routeRowKey(call), times);
       }
@@ -342,12 +339,13 @@ export async function fetchRouteTimeline(
     }
 
     if (route.operator === "NLB") {
-      if(route.routeId==null)return [];
-      const journey = nlbJourneysAt(index2,stop.stopId).get(route.routeId);
-      if(!journey || journey.direction!==route.direction || journey.code!==route.code)return [];
-      const payload = await getJson(nlbUrls.nativeEta(route.routeId,stop.stopId),abort);
-      return parseNlbNativeEta(payload,stop.stopId,route.routeId,journey)
-        .filter(a=>nativeVariant===undefined || nlbVariantKey(a.routeDescription?.en)===nlbVariantKey(nativeVariant));
+      const payload = await getJson(nlbUrls.stopEta(stop.stopId), abort);
+      const journeys = nlbJourneysAt(index2, stop.stopId);
+      return parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], {
+        includeArrivalOnly: true,
+      })
+        .filter(a => a.service.kind === "nlb" && a.service.routeId === route.routeId &&
+          a.service.direction === route.direction && Boolean(a.etaIso));
     }
 
     // Minibus: the stop endpoint answers every route at that stop.

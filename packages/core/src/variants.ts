@@ -1,17 +1,43 @@
-import { entriesAtCall } from "./departureResolution.js";
-import { samePlace, dropCopies } from "@hkbus/domain";
+import { samePlace } from "@hkbus/domain";
 
 import type { Lang } from "./i18n.js";
-import type { LocalizedNames, RouteEntry, RoutePattern, ServiceRef } from "./types.js";
+import { SAME_BUS_WINDOW_MS, sameDepartures } from "./specials.js";
+import type { RouteEntry, RoutePattern, ServiceRef } from "./types.js";
 
 /**
- * Published journeys remain selectable in their native order. Numeric KMB service types
- * identify advertised patterns, not physical buses. All non-baseline patterns are violet,
- * including a return journey stored under a non-baseline native ID.
- * Explicit special flags and published Citybus/NLB alternate patterns remain distinguished.
+ * Variants of one bus line.
+ *
+ * A route number is not always one service. KMB splits a code with `service_type`: 1 is the
+ * ordinary all-day service, 2 is a short-working or otherwise special departure, and both
+ * are published as separate catalogue rows with their own stop sequences. Until now the app
+ * treated them as interchangeable, so the only way to see a special variant's stops was to
+ * not be able to at all.
+ *
+ * These helpers keep the variants addressable: every catalogue row stays selectable, the
+ * ordinary service is listed first, and switching direction carries the variant with it
+ * when the operator publishes that pairing.
  */
-export {isNonBaselinePattern as isSpecialVariant} from "./patternClassification.js";
-import {isNonBaselinePattern as isSpecialVariant} from "./patternClassification.js";
+
+/**
+ * Is this row the ordinary all-day journey, or an exception to it?
+ *
+ * Two operators say "not the ordinary one" in different languages. KMB splits a number with
+ * `service_type`, where 1 is the all-day service and 2 onwards are the short-workings and
+ * racecourse runs. Citybus publishes no service type at all: what it publishes is more than
+ * one stop list under the same number, which the build turns into numbered rows. Both are the
+ * operator telling a rider that this bus does not run the plain pattern, so both are special
+ * here, and the app marks them the same way — the violet sparkle on the search row and on the
+ * variant pill, and the violet message on the line screen.
+ *
+ * The distinction still matters to the *feed* side: only KMB and LWB label departures with a
+ * service type, so only they can be told which bus is on which variant. Marking the catalogue
+ * row is a statement about the pattern; marking a departure would be a statement about a bus,
+ * and Citybus does not publish enough to make it.
+ */
+export function isSpecialVariant(entry: RouteEntry): boolean {
+  if (entry.special || entry.variant !== undefined) return true;
+  return (entry.serviceType ?? 1) !== 1;
+}
 
 /**
  * The operator's remark for one service pattern, in the language on screen.
@@ -32,7 +58,6 @@ export function patternNote(pattern: RoutePattern | undefined, lang: Lang = "en"
 /** A variant's identity, before it is put into words. */
 export type VariantKind =
   | { kind: "standard" }
-  | { kind: "journey"; n?: number }
   | { kind: "alternate"; n?: number }
   | { kind: "special"; n?: number };
 
@@ -64,11 +89,6 @@ export function variantKind(
   }
 
   if (entry.special) return { kind: "special" };
-  if ((entry.operator === "GMB" || entry.operator === "NLB") && isSpecialVariant(entry)) {
-    const named=siblings.filter(row=>ofNumber(row)&&isSpecialVariant(row));
-    const n=ordinalAmong(entry,named,row=>row.routeId??0);
-    return n===undefined?{kind:"alternate"}:{kind:"alternate",n};
-  }
   if ((entry.serviceType ?? 1) === 1) return { kind: "standard" };
 
   const specials = siblings.filter((row) => ofNumber(row) && (row.serviceType ?? 1) !== 1);
@@ -76,7 +96,19 @@ export function variantKind(
   return n === undefined ? { kind: "special" } : { kind: "special", n };
 }
 
-/** A stable visible ordinal among peers, never the operator's opaque native ID. */
+/**
+ * This journey's place among its number's exceptions, or `undefined` when there is nothing to
+ * number.
+ *
+ * The number is *not* the operator's code, which is what it used to be: KMB files 110 under
+ * service types 1, 2, 5 and 6, so the pills read "Special trip 2", "Special trip 5" and
+ * "Special trip 6" — three journeys a rider could not count, numbered by a table only the
+ * operator has. Nor is it a name: KMB's open data publishes no word for a service type, only
+ * the number and that journey's own origin and destination, so there is nothing to quote. What
+ * is left is the count itself: the k-th special journey of this number, in the operator's own
+ * order, so the series reads 1, 2, 3 with no gaps. One special journey needs no number at all —
+ * "Special trip" already says everything there is to say about it.
+ */
 function ordinalAmong(
   entry: RouteEntry,
   peers: readonly RouteEntry[],
@@ -118,7 +150,6 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
     return kind.n !== undefined ? `Alternate ${kind.n}` : "Alternate route";
   }
   if (kind.kind === "standard") return "Standard";
-  if (kind.kind === "journey") return kind.n !== undefined ? `Journey ${kind.n}` : "Journey";
   return kind.n !== undefined ? `Special trip ${kind.n}` : "Special trip";
 }
 
@@ -267,7 +298,7 @@ export function patternSeqIndex(routes: readonly RouteEntry[]): (
     const key = `CTB:${line.route}:${line.direction}`;
     const patterns = byLine.get(key);
     if (!patterns) return null;
-    const fits = entriesAtCall(patterns, stopId, seq);
+    const fits = patterns.filter((entry) => (entry.stops?.indexOf(stopId) ?? -1) + 1 === seq);
     // No pattern has this kerb at that position (the sequence came from somewhere else), or two
     // patterns do and the position cannot tell them apart.
     if (fits.length !== 1) return null;
@@ -436,8 +467,8 @@ export function arrivalServiceType(arrival: { service: { kind: string; serviceTy
  * departure that runs only once. A variant control is only worth showing where the list
  * really holds more than one service type.
  */
-export function arrivalServiceTypes(arrivals: readonly { service: { kind: string; serviceType?: number }; alternatives?: readonly {service:{kind:string;serviceType?:number}}[] }[]): number[] {
-  return [...new Set(arrivals.flatMap(arrival => (arrival.alternatives ?? [arrival]).map(arrivalServiceType)))].sort((a, b) => a - b);
+export function arrivalServiceTypes(arrivals: readonly { service: { kind: string; serviceType?: number } }[]): number[] {
+  return [...new Set(arrivals.map(arrivalServiceType))].sort((a, b) => a - b);
 }
 
 /**
@@ -487,9 +518,64 @@ export function directionChoices(
 
 /* ------------------------------------------------------ shadow service types -- */
 
-/** Compatibility adapter: all copy reconciliation belongs to the shared domain builder. */
+/** When each departure of one service type is due, as a sorted list of instants. */
+function instantsOf<T extends { etaIso: string | null }>(rows: readonly T[]): number[] {
+  return rows
+    .map((row) => (row.etaIso ? Date.parse(row.etaIso) : Number.NaN))
+    .filter((at) => Number.isFinite(at))
+    .sort((a, b) => a - b);
+}
+
+/**
+ * Drop service variants that are not variants at all: the same buses, listed twice.
+ *
+ * KMB publishes a route number under several `service_type`s. Sometimes the type really is
+ * a different journey — a short-working that turns back early, a racecourse special — and
+ * sometimes the operator simply lists the ordinary service again under another type, with
+ * identical times at the same stops. 5C at Tsim Sha Tsui Star Ferry is the plain case:
+ * `service_type` 1 and 2 both carry the 20:00 / 20:15 / 20:30 departures, so the stop
+ * screen showed one bus twice, once badged "Special".
+ *
+ * A live snapshot of all 288 special KMB variants found **60** that publish the same
+ * departures at every shared stop (docs/kmb-duplicates.md). Those are the ones this drops.
+ * "The same departure" is not the same string: the operator's own two publishes of one bus
+ * differ by seconds and sometimes disagree about whether the prediction is live or from the
+ * timetable, so a pair of times matches when they land within 90 s of each other and the
+ * lists pair up one-to-one — a single extra or missing time still means a real separate
+ * journey, and it stays, badge and all.
+ *
+ * Stops with no prediction at all are left alone — two empty lists are not evidence of
+ * anything.
+ */
 export function dropShadowVariants<
-  T extends { service: ServiceRef; etaIso: string | null; state: string; stop: { stopId: string }; destination: LocalizedNames; seq?: number | null },
+  T extends { service: ServiceRef; etaIso: string | null; state: string; stop: { stopId: string } },
 >(arrivals: readonly T[]): T[] {
-  return dropCopies(arrivals);
+  const groups = new Map<string, T[]>();
+  for (const arrival of arrivals) {
+    const service = arrival.service;
+    const route = service.kind === "gmb" ? `${service.routeId}/${service.routeSeq}` : `${service.route}/${service.direction}`;
+    // The stop is part of the identity: the same route at a neighbouring pole is a
+    // different question, and it is answered by that pole's own list.
+    const key = `${service.operator}|${route}|${arrival.stop.stopId}`;
+    const list = groups.get(key);
+    if (list) list.push(arrival);
+    else groups.set(key, [arrival]);
+  }
+
+  const dropped = new Set<T>();
+  for (const list of groups.values()) {
+    const timesOf = (type: number) =>
+      instantsOf(list.filter((a) => arrivalServiceType(a) === type));
+
+    const standard = timesOf(1);
+    if (standard.length === 0) continue;
+
+    const types = [...new Set(list.map(arrivalServiceType))].filter((t) => t !== 1);
+    for (const type of types) {
+      if (!sameDepartures(timesOf(type), standard, SAME_BUS_WINDOW_MS)) continue;
+      for (const a of list) if (arrivalServiceType(a) === type) dropped.add(a);
+    }
+  }
+
+  return dropped.size === 0 ? [...arrivals] : arrivals.filter((a) => !dropped.has(a));
 }

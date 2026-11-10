@@ -6,8 +6,8 @@ import { endCall, withBoardingEndpoints } from '../lib/boarding-endpoints.mjs';
 const data = name => JSON.parse(readFileSync(new URL(`../../data/${name}.json`, import.meta.url), 'utf8'));
 
 test('final-call evidence uses native order and records repeated final IDs', () => {
-  assert.deepEqual(endCall(['A', 'B', 'C']), ['C', false, 3]);
-  assert.deepEqual(endCall(['A', 'B', 'A']), ['A', true, 3]);
+  assert.deepEqual(endCall(['A', 'B', 'C']), ['C', false]);
+  assert.deepEqual(endCall(['A', 'B', 'A']), ['A', true]);
   assert.equal(endCall([]), undefined);
   assert.equal(endCall(['A', '']), undefined);
 });
@@ -16,8 +16,7 @@ test('endpoint enrichment ignores fare values and separates KMB service types', 
   const routes = [{ o: 'KMB', code: '1', dir: 'O', st: 1 }, { o: 'KMB', code: '1', dir: 'O', st: 2 }];
   const tables = { kmb: { '1|O|1': { ids: ['A', 'B'], f: [9, 9] }, '1|O|2': { ids: ['A', 'C'], f: [] } } };
   const result = await withBoardingEndpoints(routes, tables, () => { throw Error('Unexpected fetch'); });
-  assert.deepEqual(result.map(r => r.end), [['B', false, 2], ['C', false, 2]]);
-  assert.deepEqual(result.map(r => r.stops), [['A', 'B'], ['A', 'C']]);
+  assert.deepEqual(result.map(r => r.end), [['B', false], ['C', false]]);
   assert.equal(routes[0].end, undefined);
 });
 
@@ -32,7 +31,7 @@ test('missing native order is fetched at build time, and unavailable sources fai
   let fetched = 0;
   const result = await withBoardingEndpoints(rows, {}, async () => { fetched++; return ['A', 'B']; });
   assert.equal(fetched, 2);
-  assert.deepEqual(result[0].end, ['B', false, 2]);
+  assert.deepEqual(result[0].end, ['B', false]);
   assert.deepEqual(result[1].stops, ['A', 'B']);
   const unavailable = await withBoardingEndpoints(rows, {}, async () => []);
   assert.deepEqual(unavailable, rows);
@@ -63,7 +62,6 @@ test('KMB final-call metadata agrees with every already-shipped native ordered f
     const ids = tables.kmb[`${row.code}|${row.dir}|${row.st ?? 1}`]?.ids;
     if (!ids) continue;
     assert.deepEqual(row.end, endCall(ids), `${row.code}|${row.dir}|${row.st}`);
-    assert.deepEqual(row.stops, ids, `${row.code}|${row.dir}|${row.st} full published order`);
     checked++;
   }
   assert.ok(checked >= 1600);

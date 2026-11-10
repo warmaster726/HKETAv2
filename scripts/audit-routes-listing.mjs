@@ -69,9 +69,7 @@ for (const [key, list] of byGroup) {
   const seen = new Map();
   for (const row of list) {
     if (Array.isArray(row.stops) && row.stops.length > 0) {
-      // KMB publishes distinct native schedules even when their physical paths match.
-      // CTB baked variant numbers must NOT exempt duplicate published paths.
-      const signature = `${row.o === "KMB" ? row.st ?? 1 : ""}|${row.stops.join()}`;
+      const signature = row.stops.join();
       const twin = seen.get(signature);
       if (twin) report.repeatedJourney.push({ key, first: twin.v ?? null, second: row.v ?? null });
       else seen.set(signature, row);

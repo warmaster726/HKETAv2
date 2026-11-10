@@ -8,8 +8,10 @@
  *
  * The rules, in the order they are applied:
  *
- *   1. copied presentation lists are reconciled, retaining every native observation.
- *   2. one row per line and destination; a native bound need not imply one passenger direction.
+ *   1. copies go. A variant that publishes the same buses as the ordinary service is that
+ *      service listed twice, not a second row (`specials.dropCopies`).
+ *   2. one row per line — plus, for Citybus, per terminus, because Citybus has no variant field
+ *      and a short-working to another terminus is the only variant it publishes.
  *   3. two service types that end at the same place are one row to a rider (`mergeSameTerminus`).
  *   4. a joint line is one row with both companies on it (`joint.jointGroups`), whether the
  *      partner has a prediction or is only published at the kerb.
@@ -32,12 +34,6 @@ export interface DepartureLike {
   remark?: Names | null;
   /** Optional stop-board annotation; never removes a call or changes its prediction. */
   arrivalOnly?: boolean;
-  seq?: number | null;
-  alternatives?: readonly DepartureLike[];
-  /** Derived catalogue annotation: invalidate whenever native evidence is combined. */
-  resolution?: unknown;
-  journeyAmbiguous?: boolean;
-  advertisementOverlap?: boolean;
 }
 
 /**
@@ -110,66 +106,41 @@ function sortDepartures<D extends { etaIso: string | null }>(departures: readonl
 }
 
 /**
- * Reconcile copied KMB/LWB and NLB presentation lists without erasing possible native journeys.
- * The lowest native number is only the display representative, never proof of routing.
+ * Drop patterns that publish the same buses as their own ordinary service.
+ *
+ * The survivor is the ordinary one: a rider looking for "the next 2F" wants the row they can
+ * board, and the operator's exception list is only interesting when it differs.
  */
-/** Physical feed provenance. Never equate adjacent poles or opposite native calls. */
-function poleKey(stop: unknown): string {
-  if (!stop || typeof stop !== "object") return "";
-  const pole = stop as { operator?: string; stopId?: string };
-  return `${pole.operator ?? ""}:${pole.stopId ?? ""}`;
-}
-function destinationKey(departure: { destination?: Names | null }): string {
-  return (departure.destination?.en || departure.destination?.tc || "").trim().toUpperCase();
-}
-function combineEvidence<D extends DepartureLike>(kept: D, copy: D): D {
-  const observations = [...(kept.alternatives ?? [kept]), ...(copy.alternatives ?? [copy])];
-  const unique = new Map(observations.map(observation => [
-    `${patternKey(observation.service)}|${poleKey(observation.stop)}|${observation.seq ?? ""}|${observation.etaIso}|${destinationKey(observation)}`, observation,
-  ]));
-  const combined = { ...kept, alternatives: [...unique.values()],
-    advertisementOverlap: kept.advertisementOverlap || copy.advertisementOverlap,
-    journeyAmbiguous: kept.journeyAmbiguous || copy.journeyAmbiguous ||
-      new Set(observations.map(observation => patternKey(observation.service))).size > 1 };
-  delete combined.resolution;
-  return combined;
-}
-
 export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D[] {
   const byLine = new Map<string, D[]>();
   for (const departure of departures) {
-    if (departure.service.kind !== "kmb" && departure.service.kind !== "nlb") continue;
-    const key = `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.arrivalOnly === true}|${departure.service.kind === "nlb" ? (departure.routeDescription?.en ?? "").trim().toLowerCase() : ""}`;
+    // A proven arrival-only call is not a copy of a through/unknown boarding call,
+    // even when their published times coincide. Preserve both for row-label consensus.
+    const key = `${lineKey(departure.service)}|${departure.arrivalOnly === true}`;
     byLine.set(key, [...(byLine.get(key) ?? []), departure]);
   }
   const dropped = new Set<D>();
-  const replacements = new Map<D, D>();
   for (const list of byLine.values()) {
     const byPattern = new Map<string, D[]>();
     for (const departure of list) {
       const key = patternKey(departure.service);
       byPattern.set(key, [...(byPattern.get(key) ?? []), departure]);
     }
-    const patterns = [...byPattern.values()].sort((a,b) =>
-      (a[0]!.service.kind === "nlb" ? a[0]!.service.routeId ?? 0 : a[0]!.service.serviceType ?? 1) -
-      (b[0]!.service.kind === "nlb" ? b[0]!.service.routeId ?? 0 : b[0]!.service.serviceType ?? 1));
-    // A repeated native stop can have separate ETA windows for each visit. Without resolved
-    // call roles, comparing whole mixed lists would destroy that distinction.
-    if (patterns.length < 2 || patterns.some(rows => new Set(rows.map(row => row.seq ?? null)).size > 1)) continue;
-    const representatives: D[][] = [];
-    for (const rows of patterns) {
-      const timed = sortDepartures(rows.filter(row => Number.isFinite(timeOf(row))));
-      const primary = representatives.find(candidate =>
-        sameDepartures(timed.map(timeOf), candidate.map(timeOf)));
-      if (!primary) { representatives.push(timed); continue; }
-      timed.forEach((copy,index) => {
-        const kept = primary[index]!;
-        replacements.set(kept, combineEvidence(replacements.get(kept) ?? kept, copy));
-        dropped.add(copy);
-      });
+    if (byPattern.size < 2) continue;
+    const patterns = [...byPattern.entries()].sort(
+      ([, a], [, b]) => (a[0]!.service.serviceType ?? 1) - (b[0]!.service.serviceType ?? 1),
+    );
+    const [ordinaryKey, ordinaryList] = patterns[0]!;
+    const ordinaryTimes = ordinaryList
+      .map((departure) => timeOf(departure))
+      .filter((at) => Number.isFinite(at));
+    for (const [key, list] of patterns.slice(1)) {
+      if (key === ordinaryKey) continue;
+      const times = list.map((departure) => timeOf(departure)).filter((at) => Number.isFinite(at));
+      if (sameDepartures(times, ordinaryTimes)) for (const departure of list) dropped.add(departure);
     }
   }
-  return departures.filter(row => !dropped.has(row)).map(row => replacements.get(row) ?? row);
+  return departures.filter((departure) => !dropped.has(departure));
 }
 
 export interface ListedLine<S = unknown, N = Names> {
@@ -194,10 +165,12 @@ const EMPTY_JOINT: JointTable = { has: () => false };
 function rowsOf<D extends DepartureLike>(departures: readonly D[]): LineRow<D>[] {
   const map = new Map<string, D[]>();
   for (const departure of departures) {
-    // Native bounds are not passenger directions. Different advertised destinations stay
-    // separate for every operator, even when a bound letter is shared.
+    // Citybus publishes no variant field; its only variant is the terminus a departure is
+    // actually going to, so a short-working stays a row of its own.
     const terminus =
-      departure.destination?.en || departure.destination?.tc || "";
+      departure.service.kind === "ctb"
+        ? departure.destination?.en || departure.destination?.tc || ""
+        : "";
     const key = [`${lineKey(departure.service)}`, terminus].join("|");
     map.set(key, [...(map.get(key) ?? []), departure]);
   }
@@ -238,10 +211,10 @@ function mergeSameTerminus<D extends DepartureLike>(rows: readonly LineRow<D>[])
       continue;
     }
     const seen = new Set(
-      existing.arrivals.map((a) => `${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`),
+      existing.arrivals.map((a) => `${a.etaIso}|${a.state}|${patternKey(a.service)}`),
     );
     const extra = row.arrivals.filter(
-      (a) => !seen.has(`${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`),
+      (a) => !seen.has(`${a.etaIso}|${a.state}|${patternKey(a.service)}`),
     );
     const arrivals = sortDepartures([...existing.arrivals, ...extra]);
     out.set(key, { ...existing, arrivals, state: bestState(arrivals),
@@ -308,33 +281,33 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
 export { isSpecialDeparture };
 
 /**
- * Fold exact presentation copies only within the same native line, pole, call, destination,
- * rank and boarding role. Preserve possible journeys; equal timestamps are not vehicle IDs.
+ * One row per arrival time: the same bus published twice is one bus.
+ *
+ * KMB lists a vehicle under each service type it could be counted as — 5C at Star Ferry answers
+ * service_type 1 and 2 with identical times — and a screen that prints both reads "20:38,
+ * 20:38". Where two departures land on the same minute the ordinary one wins the slot: it is
+ * the bus a rider can board without asking which journey it is. Two genuinely different buses
+ * on the same minute are a rarity at a kerb, and showing one of them is a smaller error than
+ * showing the same one twice.
+ *
+ * Operators never collide: KMB and Citybus at the same time are two buses.
+ * Departures with no prediction keep their own place (there is no time to collide on), so a
+ * "final bus, no prediction" line is not swallowed by another one.
  */
-export function onePerTime<D extends { etaIso: string | null; service: ServiceLike; stop?: unknown; seq?: number | null; etaSeq?: number; destination?: Names | null; arrivalOnly?: boolean; alternatives?: readonly unknown[]; journeyAmbiguous?: boolean; advertisementOverlap?: boolean; resolution?: unknown }>(
+export function onePerTime<D extends { etaIso: string | null; service: ServiceLike }>(
   departures: readonly D[],
 ): D[] {
   const byTime = new Map<string, D>();
   for (const departure of departures) {
-    const key = departure.etaIso
-      ? `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.seq ?? ""}|${departure.etaSeq ?? ""}|${departure.arrivalOnly === true}|${departure.service.kind === "nlb" ? (departure as D & {routeDescription?:Names|null}).routeDescription?.en ?? "" : ""}|${departure.etaIso}`
-      : `none:${byTime.size}`;
+    const key = departure.etaIso ? `${departure.service.operator}:${departure.etaIso}` : `none:${byTime.size}`;
     const existing = byTime.get(key);
-    if (!existing) { byTime.set(key, departure); continue; }
-    const preferred = serviceTypeOf(existing.service) <= serviceTypeOf(departure.service) ? existing : departure;
-    const other = preferred === existing ? departure : existing;
-    // Preserve the evidence even when an exact duplicate is folded for presentation.
-    const observations = [...(preferred.alternatives ?? [preferred]), ...(other.alternatives ?? [other])];
-    const combined = { ...preferred, alternatives: observations,
-      advertisementOverlap: preferred.advertisementOverlap || other.advertisementOverlap,
-      journeyAmbiguous: preferred.journeyAmbiguous || other.journeyAmbiguous || patternKey(preferred.service) !== patternKey(other.service) };
-    delete combined.resolution;
-    byTime.set(key, combined);
+    const isOrdinary = (row: D) => serviceTypeOf(row.service) === 1;
+    if (!existing || (!isOrdinary(existing) && isOrdinary(departure))) byTime.set(key, departure);
   }
   return [...byTime.values()];
 }
 
-/** Presentation order only, never a classification of ordinary/special buses. */
+/** KMB/LWB's split of a number; 1 is the all-day service, and every other operator has one. */
 function serviceTypeOf(service: ServiceLike): number {
   return service.kind === "kmb" ? (service.serviceType ?? 1) : 1;
 }

@@ -12,7 +12,6 @@ import {
   gmbFlatFare,
   gmbFullFare,
   lowestFare,
-  nlbVariantKey,
   patternNote,
   routeRowKey,
   followDepartureBestEffort,
@@ -131,10 +130,6 @@ export interface DepartureAnchor {
   ordinal: string;
   /** Same native journey/call's prediction window at selection, excluding joint partners. */
   times?: readonly number[];
-  /** The rider deliberately chose a possible pattern; the feed did not confirm it. */
-  patternUnconfirmed?: boolean;
-  /** Exact native NLB per-departure working, including a confirmed blank/basic working. */
-  nativeVariant?: string | null;
 }
 
 export function RouteView({
@@ -309,18 +304,16 @@ export function RouteView({
   const anchorRow = anchor ? callAtStop(rows, anchor.stopKey, anchor.seq, true) : null;
   const anchorSeq = anchorRow?.seq ?? null;
 
-  const nativeWorkingKey = anchor?.nativeVariant === undefined ? "unscoped" : `working:${nlbVariantKey(anchor.nativeVariant)}`;
   const timeline = useQuery({
-    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(","), nativeWorkingKey],
-    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal, anchor?.nativeVariant),
+    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(",")],
+    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal),
     enabled: Boolean(anchorRow) && rows.length > 0,
     staleTime: 15_000,
     // The bus is moving; a rider watching this screen should see the chain move with it.
     refetchInterval: 25_000,
   });
 
-  // Remembered timestamps belong to this exact native call list, not just its row numbers.
-  const followKey = `${key}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${nativeWorkingKey}`;
+  const followKey = `${key}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}`;
   const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
   const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
   const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
@@ -339,7 +332,6 @@ export function RouteView({
     if (followed) followMemory.current = {key:followKey, session:followed.session};
     else followMemory.current = null;
   }, [followKey, followed]);
-  const followingLoading = Boolean(anchor) && (isLoading || timeline.isFetching || timeline.isLoading);
   const traced = new Map<number, FollowedStop>(followed?.stops.map(stop => [stop.seq,stop]) ?? []);
   const hasCurrentMatch = followed?.stops.some(stop => stop.atMs !== null && stop.state !== 'earlier');
   const predictionStatus = (state: FollowedStop["state"]) => t(
@@ -632,15 +624,7 @@ export function RouteView({
                     : "",
                 })}
               </p>
-              {anchor.nativeVariant && <p className="mt-1 text-[11px] font-semibold text-special">{anchor.nativeVariant}</p>}
-              {anchor.patternUnconfirmed && <p className="mt-1 text-[11px] text-muted">{t("route.possiblePattern")}</p>}
-              {followingLoading && (
-                <p role="status" className="mt-2 flex items-center gap-2 text-[11px] text-muted">
-                  <span aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none rounded-full border-2 border-accent border-t-transparent" />
-                  {t("route.tracing")}
-                </p>
-              )}
-              {!followingLoading && !hasCurrentMatch && (
+              {!isLoading && !timeline.isLoading && !hasCurrentMatch && (
                 <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
               )}
             </div>
@@ -687,7 +671,7 @@ export function RouteView({
           </p>
         )}
 
-        <ul aria-busy={followingLoading} className="divide-y divide-border">
+        <ul className="divide-y divide-border">
           {earlierUnknown && (
             <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
               {t("route.noEarlier", { operator: operatorNames([entry.operator], false, lang, entry.code) })}
@@ -730,11 +714,7 @@ export function RouteView({
                         : t("route.distanceUnknown")}
                   </p>
                 </div>
-                {published > 0 && row.seq === published ? (
-                  <span className="shrink-0 text-right text-[11px] text-muted">
-                    {t("stop.arrivalOnly")}
-                  </span>
-                ) : typeof fareAt(row.stop.stopId) === "number" ? (
+                {typeof fareAt(row.stop.stopId) === "number" ? (
                   <span
                     className="num shrink-0 text-right text-[12px] font-semibold text-muted"
                     title={t("route.fareHere")}
@@ -764,8 +744,8 @@ export function RouteView({
                             {traced.get(row.seq)!.state === 'earlier' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.earlierPredictionShort")}</span>}
                             <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
                           </span>
-                        : followingLoading
-                          ? <span aria-hidden="true" className="inline-block h-3 w-10 animate-pulse motion-reduce:animate-none rounded bg-sunken" />
+                        : timeline.isLoading
+                          ? ""
                           : "—"}
                   </span>
                 )}
