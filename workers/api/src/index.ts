@@ -7,6 +7,9 @@
  *                    CORS header on successful responses)
  *   everything else  the built SPA from ./apps/web/dist, via the ASSETS binding
  *
+ * No visitor is refused by network country. The relay's allowlist, not a location gate,
+ * is what keeps this from being a general-purpose proxy.
+ *
  * Because the relay is same-origin, the browser never makes a cross-origin request
  * for Citybus data. That is why no VITE_RELAY_URL configuration is needed.
  *
@@ -19,7 +22,6 @@
  * which the dev middleware reads too. Only the transport is written here: the edge cache and
  * `ctx.waitUntil` are things a Vite dev server does not have.
  */
-import { countryName, regionDecision } from "../../../packages/core/src/region.js";
 import {
   CTB_BATCH_CONCURRENCY,
   EDGE_TTL_SECONDS,
@@ -209,210 +211,9 @@ async function handleStopIndex(request: Request, env: Env): Promise<Response> {
 }
 
 
-/**
- * The region gate.
- *
- * The app is for Hong Kong riders, so the Worker only serves traffic whose network location is
- * Hong Kong. The decision uses `request.cf.country` — computed by the platform from the
- * connecting IP, not read from a header a client could set — and falls back to the
- * `CF-IPCountry` header only when the runtime value is missing (that is the local-dev case; on
- * the real edge the `cf` object is always populated).
- *
- * Fail closed: no country, `XX` (unknown) and `T1` (Tor) are refused. A visitor whose traffic
- * leaves Hong Kong through a VPN, a roaming SIM or a company proxy is refused too. That is the
- * accepted cost of the rule, not a defect of it.
- *
- * Everything this Worker serves is gated, so the level is a deployment decision rather than a
- * code one: `run_worker_first` in wrangler.jsonc decides which requests reach this function at
- * all. Page-blocking needs the whole site through the Worker; leaving it at the three data
- * paths keeps the page open and gates only the work that spends upstream calls.
- */
-const GATE_JSON_PREFIXES = ["/api/", "/data/", "/__relay"];
-
-/**
- * Where the visitor's traffic came from, according to the platform.
- *
- * `request.cf` is computed from the connecting IP and cannot be set by the client; the
- * `CF-IPCountry` header is only consulted when the page is being served from a loopback
- * hostname, which is `wrangler dev`. In production the hostname is fixed by Cloudflare, so the
- * header route cannot be reached by a visitor — and it must not be, because a header is
- * something a client can send.
- */
-function visitorCountry(request: Request, url: URL): string | undefined {
-  // The Workers runtime adds `cf` to every inbound request; the shared DOM typings this project
-  // compiles against do not know it, so the shape is stated here rather than cast at each use.
-  const cf = (request as Request & { cf?: { country?: string | null } }).cf;
-  const host = url.hostname.toLowerCase();
-  const loopback =
-    host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1" ||
-    host.endsWith(".local");
-  if (loopback) return request.headers.get("cf-ipcountry") ?? cf?.country ?? undefined;
-  return cf?.country ?? undefined;
-}
-
-/**
- * Data paths answer in JSON, everything else in HTML.
- *
- * Path, not `accept`: curl and `fetch` both send `accept: *`/`application/json` for things a
- * browser would treat as a page, and a refusal that arrives as a JSON blob in a browser tab is
- * a dead end for the person reading it.
- */
-function wantsJson(url: URL): boolean {
-  return GATE_JSON_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
-}
-
-/**
- * The deployed build's file name, for the footer of the refusal page.
- *
- * This is the only way to tell which build answered when the person asking is outside Hong
- * Kong — every other page is refused to them — so it earns its one asset read, cached per
- * isolate for the life of the isolate.
- */
-let buildStamp: string | null = null;
-
-async function buildId(request: Request, env: Env): Promise<string> {
-  if (buildStamp !== null) return buildStamp;
-  try {
-    const asset = await env.ASSETS?.fetch(new Request(new URL("/version.json", request.url)));
-    const body = asset?.ok ? ((await asset.json()) as { version?: string }) : null;
-    buildStamp = body?.version?.split("/").pop() ?? "";
-  } catch {
-    buildStamp = "";
-  }
-  return buildStamp;
-}
-
-/**
- * The page a blocked visitor gets: self-contained, no fonts, no scripts, both themes.
- *
- * It is bilingual, because the app is: a rider who uses the Chinese interface and lands here
- * from a roaming SIM or a work VPN would otherwise be told, only in English, that the app is
- * not for them. The two halves are the same three sentences — the English is not a summary of
- * the Chinese, and neither is a translation of the other's layout.
- *
- * Country codes are rendered with the platform's localized Intl.DisplayNames vocabulary.
- * The Chinese block receives the Traditional Chinese name, not a copy of the English name.
- */
-function blockedPage(country: string, build: string): string {
-  const where = country === "XX" ? "an unknown location" : countryName(country);
-  const whereTc = countryName(country, "tc");
-  const stamp = build ? ` Build ${escapeHtml(build)}.` : "";
-  const stampTc = build ? ` 版本 ${escapeHtml(build)}。` : "";
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>Hong Kong only — HKETA · 只限香港 — HKETA</title>
-<style>
-  :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --ink:#111827; --muted:#6b7280;
-          --line:#e5e7eb; --accent:#2563eb; --soft:#eff6ff; }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg:#0d1117; --card:#161b22; --ink:#e6edf3; --muted:#8b949e; --line:#21262d;
-            --accent:#60a5fa; --soft:#12233b; }
-  }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px;
-         background:var(--bg); color:var(--ink);
-         font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  main { width:100%; max-width:30rem; background:var(--card); border:1px solid var(--line);
-         border-radius:16px; padding:24px; }
-  h1 { margin:0 0 4px; font-size:19px; letter-spacing:-0.01em; }
-  h2 { margin:20px 0 4px; padding-top:16px; border-top:1px solid var(--line); font-size:19px;
-       letter-spacing:-0.01em; }
-  .eyebrow { margin:0 0 12px; font-size:11px; font-weight:700; letter-spacing:.09em;
-             text-transform:uppercase; color:var(--muted); }
-  p { margin:0 0 12px; }
-  .where { display:inline-flex; align-items:center; gap:6px; border-radius:8px;
-           background:var(--soft); color:var(--accent); padding:3px 8px;
-           font-size:12px; font-weight:600; }
-  ul { margin:0 0 12px; padding-left:18px; color:var(--muted); font-size:13.5px; }
-  li { margin-bottom:4px; }
-  footer { margin:16px 0 0; padding-top:12px; border-top:1px solid var(--line);
-           color:var(--muted); font-size:12px; }
-</style></head>
-<body><main>
-  <p class="eyebrow">Hong Kong only · 只限香港</p>
-  <h1>This app is for Hong Kong bus riders</h1>
-  <p>HKETA shows live arrivals at stops in Hong Kong, and it is limited to visitors on a
-     Hong Kong network. You appear to be connecting from
-     <span class="where">${escapeHtml(where)}</span></p>
-  <p><strong>If you are in Hong Kong</strong>, your connection is leaving through something
-     outside it. Turning any of these off should let you back in:</p>
-  <ul>
-    <li>a VPN or “private relay” app</li>
-    <li>a roaming SIM or travel eSIM</li>
-    <li>a work or school proxy</li>
-  </ul>
-  <p>Buses and minibuses are still running; the app is the only thing being held back.</p>
-
-  <h2 lang="zh-Hant-HK">本應用程式只為香港巴士乘客而設</h2>
-  <div lang="zh-Hant-HK">
-    <p>「HKETA」顯示香港各站的實時到站時間，只限使用香港網絡的訪客。
-       你似乎正從 <span class="where">${escapeHtml(whereTc)}</span> 連線。</p>
-    <p><strong>如果你身處香港</strong>，即代表你的連線經過香港以外的地方。關掉以下任何一項，
-       應該就可以重新進入：</p>
-    <ul>
-      <li>VPN 或「私密轉送」類應用程式</li>
-      <li>漫遊 SIM 卡或旅遊 eSIM</li>
-      <li>公司或學校的代理伺服器</li>
-    </ul>
-    <p>巴士和小巴仍如常行駛，被攔下的只有這個應用程式。</p>
-  </div>
-
-  <footer>The location comes from your connection's IP address, not from your phone's GPS.
-    Nothing about you was stored.${stamp}
-    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。${stampTc}</span></footer>
-</main></body></html>`;
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) =>
-    char === "&" ? "&amp;" : char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '"' ? "&quot;" : "&#39;",
-  );
-}
-
-/**
- * `null` when the request may proceed, otherwise the refusal.
- *
- * Status 451 rather than 403: this is a deliberate restriction by the operator, and the code
- * exists for exactly that. `no-store` because the answer is about this visitor's IP, and a
- * cached copy must never be handed to the next one.
- */
-async function regionGate(request: Request, env: Env): Promise<Response | null> {
-  const url = new URL(request.url);
-  const decision = regionDecision(visitorCountry(request, url));
-  if (decision.allowed) return null;
-
-  const headers: HeadersInit = {
-    "cache-control": "no-store",
-    vary: "cf-ipcountry",
-    "x-region-decision": decision.reason,
-  };
-  if (wantsJson(url)) {
-    return json(
-      { error: "region_not_allowed", reason: decision.reason, country: decision.country },
-      451,
-      headers,
-    );
-  }
-  return new Response(blockedPage(decision.country, await buildId(request, env)), {
-    status: 451,
-    headers: {
-      "content-type": "text/html; charset=utf-8",
-      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
-      "referrer-policy": "no-referrer",
-      ...headers,
-    },
-  });
-}
-
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-
-    // Hong Kong only. Everything below this line is inside the region.
-    const refusal = await regionGate(request, env);
-    if (refusal) return refusal;
 
     // Stop directory, with a cache policy the UI's ?v= parameter makes safe.
     if (url.pathname === STOP_INDEX_PATH) {
@@ -429,8 +230,8 @@ export default {
       return handleCtbStopEta(request, ctx);
     }
 
-    // Static SPA. `run_worker_first` sends only /__relay here, so in practice this
-    // branch is a safety net (e.g. when deployed without the assets binding).
+    // Static SPA. In practice the asset worker answers this before the request reaches
+    // here; the branch stays a safety net for a deployment without the assets binding.
     if (env.ASSETS) return env.ASSETS.fetch(request);
 
     return json({ error: "not_found", hint: "assets binding missing" }, 404);

@@ -14,9 +14,8 @@ Picture-in-Picture window and native desktop widgets are **not implemented**.
 [Logic specification](docs/logic-spec.md) · [Data maintenance](docs/data-sources.md) ·
 [Minibus audit](docs/minibus-audit.md)
 
-> The deployed Worker permits **Hong Kong network locations only**. Overseas networks, VPN
-> exits, roaming SIMs and unknown locations may receive HTTP 451 even when the device is
-> physically in Hong Kong. Local development does not impose the deployed region gate.
+> The app is served to **every network location**. The deployed Worker no longer refuses
+> visitors by country; there is no HTTP 451 page and no local-only header override to test one.
 
 ## Quick start
 
@@ -139,7 +138,7 @@ the latest Cloudflare deployment has been independently verified from a Hong Kon
 apps/web/                   React 19 + Vite + Tailwind v4 browser app
 packages/domain/            Pure identity, fare, time, circular and row-building rules
 packages/core/              Feed adapters, matching, search, translations and generated evidence
-workers/api/                Cloudflare Worker: static assets, Citybus relay and region gate
+workers/api/                Cloudflare Worker: Citybus relay, batch lookup, stop directory
 scripts/                    Data builders, audits and regression checks
 scripts/lib/                Shared build-time source/identity and journey-label helpers
 data/                       Committed operator directories, catalogues, fares and patterns
@@ -184,15 +183,15 @@ One Worker serves both `apps/web/dist` and the Citybus API relay. Configuration 
 | Region gate | `run_worker_first: true`; Hong Kong only, fail-closed |
 
 GitHub [CI](.github/workflows/ci.yml) runs `npm test` and `npm run typecheck` on main pushes
-and pull requests. It does **not** currently run the production build or `data:check` as separate
-steps. Cloudflare Workers Builds is the main deployment path. The GitHub
+and pull requests. The complete local gate is `npm run review:app`, which adds `data:check`,
+`audit:routes` and the production build. Cloudflare Workers Builds is the main deployment path. The GitHub
 [manual deploy workflow](.github/workflows/deploy.yml) is an alternative: it tests, type-checks,
 builds and deploys using `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 Do not enable a second automatic deployment path that races the Cloudflare build.
 
-The Worker returns an HTML refusal for pages and JSON for data/API paths when network location
-is not permitted. Client-supplied country headers cannot bypass the production gate. See
-[the access-policy guide](docs/geo-restriction.md) for local testing and verification limits.
+The Worker answers the relay, the Citybus batch lookup and the stop directory, and lets the
+asset worker serve the page. It makes no location decision; see
+[the automatic testing guide](docs/testing.md) for what the gate below actually runs.
 
 ## Known limits and unfinished work
 
@@ -213,7 +212,7 @@ is not permitted. Client-supplied country headers cannot bypass the production g
 - [Data sources](docs/data-sources.md): every generated file, its source and refresh path.
 - [Minibus audit](docs/minibus-audit.md): the source-isolation fix and remaining source discrepancies.
 - [Languages](docs/i18n.md): translation ownership, coverage and tests.
-- [Hong Kong access policy](docs/geo-restriction.md): implemented gate and its trade-offs.
+- [Automatic testing](docs/testing.md): every local and CI gate, and what it cannot prove.
 - [Citybus mobile API](docs/citybus-mobile-api.md): operator journey census and build inputs.
 - [Citybus legacy pattern audit](docs/citybus-patterns.md), [variant audit](docs/variant-audit.md)
   and [KMB duplicate audit](docs/kmb-duplicates.md): historical measurements, not current inventories.

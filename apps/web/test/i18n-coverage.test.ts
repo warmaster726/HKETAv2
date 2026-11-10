@@ -62,13 +62,14 @@ it('unexpected technical errors get a localized heading without rewriting diagno
   expect(shown.detail).toContain(err.message);
 });
 
-it.each(['US','XX'])('the region-refusal page includes Traditional Chinese location and build wording for %s without weakening the gate',async country=>{
+it.each(['HK','US','XX'])('serves the same app to a %s network without a location decision',async country=>{
+  // The Worker has no country gate: the asset worker answers the page whatever country the
+  // platform reports, and no refusal page or cf-ipcountry override survives in the source.
+  let shown:Request|null=null;
   const request=new Request('https://hketa.example/');
   Object.defineProperty(request,'cf',{value:{country}});
-  const response=await worker.fetch(request,{ASSETS:{fetch:async()=>Response.json({version:'test-build'})}},{} as never);
-  expect(response.status).toBe(451);
-  const html=await response.text();
-  expect(html).toContain(country==='US'?'美國':'未知地區');
-  expect(html).toContain('版本 test-build。');
-  expect(html).toContain('Build test-build.');
+  const response=await worker.fetch(request,{ASSETS:{fetch:async(next:Request)=>{shown=next;return new Response('<html>app</html>',{status:200});}}},{} as never);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain('app');
+  expect(shown).toBeInstanceOf(Request);
 });
