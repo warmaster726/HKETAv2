@@ -562,7 +562,8 @@ words, so there is none of those either. What follows from that:
 
 * the **line page's variant switch** lists special journeys only. Every pill is a journey that
   differs from the ordinary one, and each is violet, so the switch is a list of exceptions with
-  no head;
+  no head — and a number that has no special journey has no switch either, rather than an empty
+  one;
 * the **joint switch** does the same: the ledger's ordinary journey gets no pill, only the others
   (`jointLine.choiceFor` returns `label: ""` for the standard, and the view skips an empty label);
 * the **pattern picker** under an unconfirmed departure offers a button only for a journey app

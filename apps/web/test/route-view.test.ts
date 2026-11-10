@@ -205,3 +205,29 @@ it('does not attach a numbered anchor to a different unique native call',()=>{
   expect(html).toContain('There is not enough current data');
   expect(html).not.toContain('>20:05<');
 });
+
+const renderVariantSwitch = (variants: RouteEntry[]) => {
+  const entry = variants[0]!;
+  const index = {gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),stops:[],byKey:new Map()} as unknown as StopIndex;
+  return renderToStaticMarkup(createElement(LanguageProvider,null,createElement(RouteView, {
+    entry,index,now:Date.parse('2026-11-01T20:00:00+08:00'),origin:{lat:22.3,lng:114.17},variants,operators:['KMB'],
+    directions:{O:entry,I:null},anchor:null,backLabel:'Stops',onBack:() => {},onSwitchDirection:() => {},
+    onSwitchVariant:() => {},onOpenStop:() => {},onClearAnchor:() => {},
+  })));
+};
+
+it('draws no variant switch at all for a number with only the ordinary journey', () => {
+  // The switch used to hold nothing but "Standard"; with no name to give the ordinary service it
+  // would hold nothing at all, so it is not drawn.
+  const entry: RouteEntry = {
+    operator:'KMB',code:'5C',direction:'O',serviceType:1,
+    origin:{en:'Origin',tc:'Origin',sc:null},destination:{en:'Destination',tc:'Destination',sc:null},
+  };
+  expect(renderVariantSwitch([entry])).not.toContain('aria-label="Service variant"');
+  // Where a special exists, the switch is there holding only that special.
+  const special: RouteEntry = {...entry,serviceType:2};
+  const html = renderVariantSwitch([entry,special]);
+  expect(html).toContain('aria-label="Service variant"');
+  expect(html).toContain('Special trip');
+  expect(html).not.toContain('Standard');
+});
