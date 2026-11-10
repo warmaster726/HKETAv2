@@ -49,3 +49,16 @@ test('copied alternate schedules reconcile even when the baseline has a differen
   assert.deepEqual(dropCopies(result),result);
   assert.equal(raw.length,6);
 });
+
+test('every evidence-combining path invalidates derived pattern caches without mutating its inputs',()=>{
+  const first={...bus(1,0),resolution:{status:'resolved',entry:'baseline'}};
+  const second={...bus(2,0),resolution:{status:'resolved',entry:'alternate'}};
+  for(const output of [dropCopies([first,second]),onePerTime([first,second])]){
+    assert.equal(output.length,1);
+    assert.equal(output[0]!.resolution,undefined);
+    assert.equal(output[0]!.alternatives?.length,2);
+    assert.equal(output[0]!.journeyAmbiguous,true);
+    assert.equal(first.resolution.entry,'baseline');
+    assert.equal(second.resolution.entry,'alternate');
+  }
+});

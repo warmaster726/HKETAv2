@@ -60,9 +60,9 @@ export interface LineMark {
    */
   text: string;
   /**
-   * True when the attribute makes the journey an exception, and so earns the violet. False for
-   * an attribute that is merely *named*: a minibus run called "Overnight service" is how that
-   * route always runs, and painting it as a warning is what the violet used to get wrong.
+   * True for every non-baseline native pattern or explicit special-departure attribute.
+   * Violet is not proof of an officially designated special service. Uncertainty labels
+   * are neutral; named non-normal minibus runs are violet even when they run every day.
    */
   special: boolean;
 }
@@ -228,6 +228,7 @@ export function entryMarks(
   if (entry.operator === "GMB") {
     const named = gmbMark(entry.description ?? null, lang);
     if (named) marks.push(named);
+    else if (isSpecialVariant(entry)) marks.push({reason:"service",text:variantName(entry,siblings,lang),special:true});
   }
   return unique(marks);
 }
@@ -298,9 +299,8 @@ function patternName(entry: StopAlternate, lang: Lang): string {
  *
  * KMB and LWB name it in `service_type` and publish no words for it, so the plain wording is
  * the honest label (「特別班次」/"Special trip"), numbered only where there is more than one.
- * A green minibus names the run in its own words instead, and those words are used as they are
- * written — including when they describe an ordinary service, which is named in grey rather
- * than marked violet.
+ * A green minibus names a non-normal run in its own words instead; that native distinction
+ * remains violet without inferring anything from route-sequence numbers alone.
  */
 function serviceMark(
   service: ServiceRef,
@@ -334,12 +334,9 @@ function serviceMark(
 }
 
 /**
- * A green minibus's own name for the run, violet only when the name says the run is an
- * exception.
- *
- * "Special departure" and "Short working" describe a journey that differs; "Overnight
- * service" and "Supplementary service" name a run the route makes every day, and painting
- * those as a warning is what the tag used to get wrong.
+ * The catalogue/feed supplies names for non-normal minibus runs. Keep all such names violet,
+ * including overnight, busy-hour and supplementary patterns, without claiming vehicle identity
+ * or an official special-service designation.
  */
 function gmbMark(description: LocalizedNames | null, lang: Lang): LineMark | null {
   const text = pickName(description, lang);
