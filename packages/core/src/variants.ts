@@ -10,11 +10,8 @@ import type { LocalizedNames, RouteEntry, RoutePattern, ServiceRef } from "./typ
  * including a return journey stored under a non-baseline native ID.
  * Explicit special flags and published Citybus/NLB alternate patterns remain distinguished.
  */
-export function isSpecialVariant(entry: RouteEntry): boolean {
-  if (entry.special || entry.variant !== undefined) return true;
-  if (entry.operator === "GMB" || entry.operator === "NLB") return Boolean(entry.description?.en?.trim() || entry.description?.tc?.trim());
-  return (entry.serviceType ?? 1) !== 1;
-}
+export {isNonBaselinePattern as isSpecialVariant} from "./patternClassification.js";
+import {isNonBaselinePattern as isSpecialVariant} from "./patternClassification.js";
 
 /**
  * The operator's remark for one service pattern, in the language on screen.

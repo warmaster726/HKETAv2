@@ -109,7 +109,7 @@ function sortDepartures<D extends { etaIso: string | null }>(departures: readonl
 }
 
 /**
- * Reconcile copied KMB/LWB presentation lists without erasing possible native journeys.
+ * Reconcile copied KMB/LWB and NLB presentation lists without erasing possible native journeys.
  * The lowest native number is only the display representative, never proof of routing.
  */
 /** Physical feed provenance. Never equate adjacent poles or opposite native calls. */
@@ -136,8 +136,8 @@ function combineEvidence<D extends DepartureLike>(kept: D, copy: D): D {
 export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D[] {
   const byLine = new Map<string, D[]>();
   for (const departure of departures) {
-    if (departure.service.kind !== "kmb") continue;
-    const key = `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.arrivalOnly === true}`;
+    if (departure.service.kind !== "kmb" && departure.service.kind !== "nlb") continue;
+    const key = `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.arrivalOnly === true}|${departure.service.kind === "nlb" ? (departure.routeDescription?.en ?? "").trim().toLowerCase() : ""}`;
     byLine.set(key, [...(byLine.get(key) ?? []), departure]);
   }
   const dropped = new Set<D>();
@@ -149,7 +149,8 @@ export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D
       byPattern.set(key, [...(byPattern.get(key) ?? []), departure]);
     }
     const patterns = [...byPattern.values()].sort((a,b) =>
-      (a[0]!.service.serviceType ?? 1) - (b[0]!.service.serviceType ?? 1));
+      (a[0]!.service.kind === "nlb" ? a[0]!.service.routeId ?? 0 : a[0]!.service.serviceType ?? 1) -
+      (b[0]!.service.kind === "nlb" ? b[0]!.service.routeId ?? 0 : b[0]!.service.serviceType ?? 1));
     // A repeated native stop can have separate ETA windows for each visit. Without resolved
     // call roles, comparing whole mixed lists would destroy that distinction.
     if (patterns.length < 2 || patterns.some(rows => new Set(rows.map(row => row.seq ?? null)).size > 1)) continue;
@@ -314,7 +315,7 @@ export function onePerTime<D extends { etaIso: string | null; service: ServiceLi
   const byTime = new Map<string, D>();
   for (const departure of departures) {
     const key = departure.etaIso
-      ? `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.seq ?? ""}|${departure.etaSeq ?? ""}|${departure.arrivalOnly === true}|${departure.etaIso}`
+      ? `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.seq ?? ""}|${departure.etaSeq ?? ""}|${departure.arrivalOnly === true}|${departure.service.kind === "nlb" ? (departure as D & {routeDescription?:Names|null}).routeDescription?.en ?? "" : ""}|${departure.etaIso}`
       : `none:${byTime.size}`;
     const existing = byTime.get(key);
     if (!existing) { byTime.set(key, departure); continue; }

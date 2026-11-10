@@ -12,6 +12,7 @@ import {
   gmbFlatFare,
   gmbFullFare,
   lowestFare,
+  nlbVariantKey,
   patternNote,
   routeRowKey,
   followDepartureBestEffort,
@@ -132,6 +133,8 @@ export interface DepartureAnchor {
   times?: readonly number[];
   /** The rider deliberately chose a possible pattern; the feed did not confirm it. */
   patternUnconfirmed?: boolean;
+  /** Exact native NLB per-departure working, including a confirmed blank/basic working. */
+  nativeVariant?: string | null;
 }
 
 export function RouteView({
@@ -306,9 +309,10 @@ export function RouteView({
   const anchorRow = anchor ? callAtStop(rows, anchor.stopKey, anchor.seq, true) : null;
   const anchorSeq = anchorRow?.seq ?? null;
 
+  const nativeWorkingKey = anchor?.nativeVariant === undefined ? "unscoped" : `working:${nlbVariantKey(anchor.nativeVariant)}`;
   const timeline = useQuery({
-    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(",")],
-    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal),
+    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(","), nativeWorkingKey],
+    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal, anchor?.nativeVariant),
     enabled: Boolean(anchorRow) && rows.length > 0,
     staleTime: 15_000,
     // The bus is moving; a rider watching this screen should see the chain move with it.
@@ -316,7 +320,7 @@ export function RouteView({
   });
 
   // Remembered timestamps belong to this exact native call list, not just its row numbers.
-  const followKey = `${key}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}`;
+  const followKey = `${key}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${nativeWorkingKey}`;
   const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
   const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
   const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
@@ -628,6 +632,7 @@ export function RouteView({
                     : "",
                 })}
               </p>
+              {anchor.nativeVariant && <p className="mt-1 text-[11px] font-semibold text-special">{anchor.nativeVariant}</p>}
               {anchor.patternUnconfirmed && <p className="mt-1 text-[11px] text-muted">{t("route.possiblePattern")}</p>}
               {followingLoading && (
                 <p role="status" className="mt-2 flex items-center gap-2 text-[11px] text-muted">

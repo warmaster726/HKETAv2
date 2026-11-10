@@ -311,9 +311,10 @@ separate identities. `Departure.alternatives` retains every observation represen
 combined presentation item. The representative exists for compatibility and ordering; it
 is not evidence that the bus is ordinary or follows the lowest-numbered pattern.
 
-1. `dropCopies` compares complete timed KMB/LWB lists within one operator, route, bound,
+1. `dropCopies` compares complete timed KMB/LWB and NLB lists within one operator, route, bound,
    exact native pole, destination and arrival-only role. Lengths must agree, all paired
    offsets must be within 60 seconds, and their spread within 15 seconds. Untimed rows remain.
+   Different NLB `routeVariantName` workings are never folded together.
 2. Patterns with multiple positions at the same pole are not reconciled by that whole-list
    test. First and final calls, and repeated intermediate visits, remain distinct.
 3. A reconciled item retains its possible native advertisements in `alternatives` and is
@@ -329,6 +330,10 @@ is not evidence that the bus is ordinary or follows the lowest-numbered pattern.
 `core.resolveDeparture` is the shared owner of candidate journey and call resolution. Labels,
 arrival-only annotation and selecting a departure for following consume that result. It returns
 `resolved`, `ambiguous`, or `unknown`, the applicable catalogue entries and a final-call consensus.
+It separately returns `patternClass` (`baseline`, `non-baseline`, `mixed`, `unknown`),
+`evidence` (`native-id`, `native-call`, `candidate-union`, `compatibility`, `unknown`), and
+candidate support per original observation. Static non-baseline classification is owned by
+`isNonBaselinePattern`; `isSpecialVariant` is its compatibility export, not another classifier.
 
 ### 5.1 Native evidence and non-standard presentation
 
@@ -342,10 +347,13 @@ arrival-only annotation and selecting a departure for following consume that res
 - A Citybus destination can narrow candidates with genuinely different known native endpoints.
   It cannot break a tie between circular patterns ending at the same pole merely because one
   catalogue description names the turnaround and another names the origin.
-- NLB resolves a bound from the batch destination and the native journeys at that pole. When
-  several journeys fit, its compatibility representative is accompanied by **all candidates**;
-  choosing the baseline does not make that journey known. Opposing ambiguous bounds are not
-  assigned predictions. A blank ETA is still no prediction.
+- NLB queries the native `stop.php?action=estimatedArrivals&routeId=...&stopId=...&language=en`
+  endpoint for each published journey at the pole, with at most six requests in flight. The
+  request's routeId supplies journey/direction identity; no destination or timetable guess is
+  needed. A native empty array means no predictions for that journey. `routeVariantName`
+  additionally distinguishes per-departure workings inside a routeId. The legacy batch parser
+  remains compatibility-only and explicitly labels its evidence as such; production boards,
+  saved feeds and Following no longer obtain route identities from it.
 - GMB uses `routeId` + `routeSeq`, with `stop_seq` identifying the call. Printed number,
   destination or route-sequence value alone does not mean alternate/special. Enabled-empty,
   disabled, live and scheduled states remain distinct.
@@ -393,7 +401,9 @@ not change. The saved presentation uses the same call resolver, marks a proven f
 “Arrival Only”, and does not describe its price as a boarding fare; expanded saved lists label
 each final arrival separately. The route stop list also labels its published last occurrence
 as arrival-only, independently of a pole-level fare (which may describe an earlier visit).
-It does not add requests or drop legitimate saved predictions.
+Native NLB requests now fan out per published journey; saved pin identities, recovery deadlines
+and retry lifecycle are preserved. Partial failures retain healthy predictions and trigger
+saved-feed partial recovery rather than being presented as successful empty feeds.
 
 ### 5.4 Common provisions across operators
 
@@ -447,7 +457,7 @@ also identify the complete rendered call list, never just the printed route numb
 Predictions are keyed by operator, native stop ID **and call sequence**. Repeated visits are
 separate calls, queried once per pole where appropriate. KMB's route-level sequence is retained;
 other feeds must identify the visit before a pole's prediction is assigned to repeated calls.
-If they cannot (including NLB's sequence-less batch feed), leave those calls unpredicted instead
+If they cannot (including NLB native responses at a pole repeated in the selected journey), leave those calls unpredicted instead
 of copying one pole's times to both laps. A repeated tapped stop requires an exact published
 sequence. A contradictory published sequence is not overridden by a sole-pole match; an
 unnumbered feed may still supply best-effort evidence at a sole native call.
@@ -724,17 +734,10 @@ Sha Tsui → Tung Chung — and "3M" is three. Its real-time feed therefore publ
 `seq: null` on every row, and stops are shared: 98 of its 332 stop ids are called at by both
 directions of one number.
 
-* **the build derives the bound, the runtime never guesses.** The number's lowest routeId sets
-  the orientation and every other journey is outbound if it ends where that one ends, inbound if
-  it ends where that one starts — so a short-working ("Tong Fuk (from Shui Hau) → Mui Wo Ferry
-  Pier") lands on the bound a rider would say it is. Each stop carries the journey ids that call
-  there, and a row is placed by matching its destination against those journeys. Match whole
-  multilingual names after width, case, spacing, punctuation and circular-annotation folding.
-  Resolve against **all** journeys at the pole, retaining and labelling arrival-only calls, so a
-  terminating bus cannot be relabelled as a departure in the opposite direction. A destination
-  that matches no journey may use the number only when its bound is unambiguous; retain the
-  feed's destination rather than replace it with an invented terminus. Ambiguous rows do not
-  supply an ETA to either bound; the published boarding lines remain listed.
+* **route/direction identity comes from the native routeId request.** Every response is
+  associated only with the exact published journey and pole requested. Blank predictions never
+  transfer to the opposing bound. The compatibility batch adapter still preserves all plausible
+  candidates rather than choosing an actual pattern from a destination string.
 * **the feed's traps are dropped at the adapter.** `eta` is an empty string when nothing is
   predicted, `rmk` is the same paragraph of boilerplate on every row ("Actual arrival time can be
   affected by traffic conditions…"). **`departed: 1` means left the route's first stop**, not
@@ -746,15 +749,14 @@ directions of one number.
   for `departed`; the [reference adapter](https://github.com/hkbus/hk-bus-eta/blob/master/src/nlb.ts)
   corroborates the timetable/live flag combination (the official dictionary's `noGPS` wording
   is inverted relative to that usage).
-* **route tracking uses NLB, never the minibus API.** Each stop's NLB batch response is
-  retained when the selected journey is among the possible native candidates before constructing
-  the best-effort trace; the representative routeId is not used as a false exact identity.
-  Tracking may include a final
-  arrival-only call; opened stop boards also retain it with “Arrival Only”. Saved-board behaviour
-  is unchanged. Shared-stop rows do not prove a special journey
-  merely because its destination equals the ordinary journey's.
-* **one request per pole.** The batch service in front of NLB answers every route at a stop in
-  the Citybus envelope, so NLB costs what KMB costs and nothing needs the Worker's fan-out.
+* **route tracking uses native NLB route IDs, never the minibus API or batch representative.**
+  Each stop is queried for the selected routeId, including its final arrival-only call.
+  The selected native working name (or explicitly blank/basic working) is part of the timeline
+  cache key, session identity, initial window and per-stop filter. “Via Hospital” must not
+  borrow “Via Prison” predictions just because their routeId is the same.
+* **bounded native fan-out.** Boards query published (routeId, stopId) pairs with concurrency
+  six. A failed route does not erase healthy routes. Saved partial failures use the existing
+  recovery lifecycle. The native endpoint sends CORS permission in the checked responses.
 * **fares are per journey, not merged by bound.** The fare key includes `routeId`. Both the
   weekday and holiday prices are retained at every priced stop, including holiday-only routes.
   One price is selected by the date in **Asia/Hong_Kong**: Sunday or an official general holiday
@@ -940,3 +942,26 @@ is available; a translated generic pattern label is the fallback. Native route/s
 alone are still not special-service classifications. Named non-normal runs retain the
 operator's wording. The detection regression sweep checks every shipped catalogue entry
 with published call metadata for native-candidate retention and conservative violet consensus.
+
+
+### Native-identifier-first detection rewrite
+
+Operator pattern identity is not physical vehicle identity. The lack of a persistent bus ID
+must not prevent confirming a pattern that the native response/request actually identifies.
+KMB/LWB retain route + bound + service_type; GMB retains route_id + route_seq + stop_seq;
+NLB retains the queried routeId + stopId and native working name; Citybus resolves route +
+bound + native stop/call evidence because its documented ETA has no dedicated variant ID.
+ETA rank (`eta_seq`), arbitrary display ordering and equal timestamps do not identify patterns.
+
+Invalid numbered calls and cross-operator poles cannot confirm a catalogue journey. Reconciled
+advertisements retain per-observation candidate support and can be mixed even while each
+native advertisement has its own ID. Selection validates against that support, not a fresh
+representative-only lookup. All non-baseline patterns remain violet, including ordinary return
+journeys under non-baseline KMB IDs. Official “special service” wording is not implied by color.
+
+NLB native wall-clock timestamps are interpreted explicitly as Asia/Hong_Kong (`+08:00`),
+not the viewer's local timezone. A missing/malformed native response is a failure, not an empty
+array; boilerplate messages are never departure labels. Repeated poles without a unique call
+remain gaps. Native working names retain the operator's wording; escaped Unicode is decoded
+before exact normalized comparison. Published optional calls remain labelled, not guessed from
+clock time. Captured native route IDs 14/17/18 are regression examples, never runtime rules.

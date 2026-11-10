@@ -202,6 +202,8 @@ export type ArrivalState =
   | "suspended";
 
 export interface Arrival {
+  /** Native response/request identity versus legacy destination-inferred batch context. */
+  patternSource?: "operator-native" | "batch-compatibility";
   /** Other native observations reconciled into this presentation item, not vehicle identity. */
   alternatives?: readonly Arrival[];
   /** More than one published journey fits; never treat the representative as proof. */
