@@ -178,7 +178,9 @@ export function followDepartureBestEffort(
         }
         const bound = window[bus]!;
         if (chosen !== null && (step === 1 ? chosen < bound : chosen > bound)) chosen = null;
-        if (chosen === null) {
+        // A remembered bus cannot be replaced by a new cross-call alignment after its
+        // same-call continuity failed. That would silently turn a lost match into another bus.
+        if (chosen === null && !old) {
           const match = windowMatch(window,next,bus,step === 1);
           if (match !== null) chosen = next[match]!;
         }
@@ -192,7 +194,8 @@ export function followDepartureBestEffort(
     for (let i=0; i<ordered.length; i++) {
       if (i === anchorIndex || result[i]!.atMs !== null || !windows[i]!.length) continue;
       const old = memory.get(ordered[i]!.seq);
-      if (old && old.atMs < now-DEPARTURE_GRACE_MS) continue;
+      // A known call that failed temporal continuity cannot be re-assigned by neighbours.
+      if (old) continue;
       const left = result.slice(0,i).reverse().find(s => s.atMs !== null)?.atMs;
       const right = result.slice(i+1).find(s => s.atMs !== null)?.atMs;
       if (left == null || right == null) continue;
@@ -204,7 +207,12 @@ export function followDepartureBestEffort(
   for (let i=0; i<ordered.length; i++) {
     if (result[i]!.atMs !== null) continue;
     const old = memory.get(ordered[i]!.seq);
-    if (old && old.atMs < now-DEPARTURE_GRACE_MS && now-old.atMs <= TRACE_HORIZON_MS) {
+    // Keep recent evidence in its original cell, explicitly historical; never renew seenAt.
+    const wasMatched = previous?.memory.some(m => m.seq === old?.seq && Number.isFinite(m.seenAt));
+    if (old && now-old.atMs <= TRACE_HORIZON_MS && (
+      old.atMs < now-DEPARTURE_GRACE_MS ||
+      (wasMatched && now-old.seenAt <= 3*MINUTE)
+    )) {
       put(i,old.atMs,'earlier');
     }
   }

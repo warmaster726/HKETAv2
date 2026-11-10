@@ -14,6 +14,7 @@ it('selects NLB ordinary and special journeys by native routeId, not catalogue p
   for(const id of [7,8,14,17,18]) {
     const published = catalogue.find(r=>r.operator==='NLB'&&r.routeId===id)!;
     const bus = departure({kind:'nlb',operator:'NLB',route:published.code,direction:published.direction,routeId:id});
+    bus.stop.stopId=published.stops![0]!;
     expect(entryForDeparture(bus,catalogue,null)).toBe(published);
   }
 });

@@ -230,6 +230,7 @@ export {
   type RelayTargetError,
 } from "./relay.js";
 
+export { countryName, regionDecision, REGION_ALLOWLIST, type RegionDecision } from "./region.js";
 
 export {
   axesOf,
@@ -266,3 +267,7 @@ export {buildPoleEvidence,jointBoardingKey,type PoleJourney} from './poleEvidenc
 export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
 
 export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
+
+export {entriesAtCall, resolveDeparture, type DepartureResolution} from './departureResolution.js';
+
+export {nativeJourneyEntries} from "./departureResolution.js";
