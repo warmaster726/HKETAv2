@@ -1,19 +1,99 @@
 import { entriesAtCall } from "./departureResolution.js";
 import { samePlace, dropCopies } from "@hkbus/domain";
+import { remarkKind } from "./specials.js";
 
 import type { Lang } from "./i18n.js";
 import type { LocalizedNames, RouteEntry, RoutePattern, ServiceRef } from "./types.js";
 
 /**
- * Published journeys remain selectable in their native order. Numeric KMB service types
- * identify advertised patterns, not physical buses. All non-baseline patterns are violet,
- * including a return journey stored under a non-baseline native ID.
- * Explicit special flags and published Citybus/NLB alternate patterns remain distinguished.
+ * Does the feed *publish* this row as a journey that differs from its line?
+ *
+ * A number, a service type or a numbered stop list is a structural difference. An operator's
+ * description is one only when its words say so: "Short working" and "not via" describe a
+ * journey that differs, while "Overnight service", "Busy Hour" and "Operates on specified days
+ * only" name when the ordinary route runs. Treating every description as special painted whole
+ * minibus bounds violet and left them without a standard journey.
  */
 export function isSpecialVariant(entry: RouteEntry): boolean {
   if (entry.special || entry.variant !== undefined) return true;
-  if (entry.operator === "GMB" || entry.operator === "NLB") return Boolean(entry.description?.en?.trim() || entry.description?.tc?.trim());
-  return (entry.serviceType ?? 1) !== 1;
+  if ((entry.serviceType ?? 1) !== 1) return true;
+  return remarkKind(entry.description) === "service";
+}
+
+/** One published line bound, in the identity the feed itself uses (§1 of the logic spec). */
+function boundKey(entry: RouteEntry): string {
+  const operator = entry.operator === "LWB" ? "KMB" : entry.operator;
+  // A minibus number is not an identity: two unrelated 69s can share it. Its own route/sequence
+  // ids are the bound, and each direction's sequence has its own standard.
+  if (entry.operator === "GMB") {
+    return `GMB:${entry.routeId ?? ""}:${entry.routeSeq ?? ""}`;
+  }
+  return `${operator}:${entry.code}:${entry.direction}`;
+}
+
+/**
+ * Enough of a row to tell two published journeys apart inside one bound.
+ *
+ * `entryKey` is the feed's service identity, but Citybus can publish the same service identity
+ * twice with two different descriptions (a plain row and its Sunday running). The description is
+ * part of the row that was published, so it belongs in the comparison that elects a standard.
+ */
+function rowIdentity(entry: RouteEntry): string {
+  return [
+    entryKey(entry),
+    entry.description?.en ?? "",
+    entry.description?.tc ?? "",
+    entry.description?.sc ?? "",
+    entry.stops?.join(",") ?? "",
+  ].join("|");
+}
+
+/** Every published journey of the same line bound, not merely the rows a search happened to return. */
+export function entriesOfBound(
+  routes: readonly RouteEntry[],
+  entry: RouteEntry,
+): RouteEntry[] {
+  const key = boundKey(entry);
+  return routes.filter((row) => boundKey(row) === key);
+}
+
+/**
+ * Is this the bound's standard journey?
+ *
+ * The feed's own plain row is the standard where it publishes one. Some bounds publish only
+ * exceptional rows — a lone minibus "Special departure", a holiday racecourse service, NLB 7S —
+ * and a page that called every one of them special would have no standard at all. There the
+ * operator's own order decides: the first published service type, pattern number or route id is
+ * that bound's baseline, and the later journeys are the exceptions from it. No new bus, stop
+ * list or timetable is invented; the standard is always one of the published rows.
+ *
+ * `siblings` must be the complete bound (`entriesOfBound`), not a search result limited to six
+ * rows. An isolated row is its own bound and is therefore its own standard.
+ */
+export function isStandardVariant(
+  entry: RouteEntry,
+  siblings: readonly RouteEntry[] = [],
+): boolean {
+  const found = entriesOfBound(siblings, entry);
+  const bound = [...found];
+  const key = rowIdentity(entry);
+  if (!bound.some((row) => rowIdentity(row) === key)) bound.push(entry);
+
+  const plain = bound.filter((row) => !isSpecialVariant(row));
+  if (plain.length > 0) return plain.some((row) => rowIdentity(row) === key);
+
+  const ordered = bound
+    .map((row, index) => ({ row, index }))
+    .sort(
+      (a, b) =>
+        (a.row.serviceType ?? 1) - (b.row.serviceType ?? 1) ||
+        (a.row.variant ?? 0) - (b.row.variant ?? 0) ||
+        (a.row.routeId ?? 0) - (b.row.routeId ?? 0) ||
+        (a.row.routeSeq ?? 0) - (b.row.routeSeq ?? 0) ||
+        a.index - b.index ||
+        rowIdentity(a.row).localeCompare(rowIdentity(b.row)),
+    );
+  return ordered.length > 0 && rowIdentity(ordered[0]!.row) === key;
 }
 
 /**

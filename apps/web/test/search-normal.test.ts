@@ -11,7 +11,8 @@ import { SearchBox } from "../src/views/StopSearch.js";
  *
  * 54's busy-hour and night runs end at the same place as its ordinary one, so the list used to
  * print "Normal" on the row with no operator description. Absence is now the ordinary journey:
- * the named runs keep their own words, and nothing names the run that needs no name.
+ * a timetable description stays as a grey route note, a journey that differs keeps its violet
+ * words, and nothing names the run that needs no name.
  */
 
 const names = (en: string) => ({ en, tc: en, sc: null });
@@ -65,9 +66,10 @@ describe("the ordinary journey in search results", () => {
     expect(html).toContain("from Sheung Shui");
   });
 
-  it("keeps the operator's own words on a run it named", () => {
+  it("keeps a timetable description as a grey note, not a violet journey name", () => {
     const html = render([gmb(null), { ...gmb(names("Busy Hour")), routeSeq: 2 }]);
     expect(html).toContain("Busy Hour");
+    expect(html).not.toContain("bg-special-soft");
     expect(html).not.toContain("Normal");
   });
 

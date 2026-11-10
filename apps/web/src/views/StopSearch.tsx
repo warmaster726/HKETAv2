@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   codeMatchList,
+  entriesOfBound,
   entryKey,
   patternNote,
   stopDisplayOperators,
@@ -27,6 +28,7 @@ import {
   regionName,
   RouteBadge,
   plateOperator,
+  journeyName,
 } from "../ui.js";
 import { entryMarks } from "../lineLabels.js";
 
@@ -52,6 +54,7 @@ export function SearchBox({
   onRetry,
   onClearCache,
   regionOf,
+  catalogue = [],
 }: {
   query: string;
   onQueryChange: (next: string) => void;
@@ -72,6 +75,11 @@ export function SearchBox({
    * unable to tell which of the three "69"s the row was.
    */
   regionOf: (entry: RouteEntry) => GmbRegion | null;
+  /**
+   * The full published catalogue, so a result can decide its standard from the whole line bound
+   * rather than from the handful of rows the search panel happened to fit (§5.6b).
+   */
+  catalogue?: readonly RouteEntry[];
 }) {
   const t = useT();
   const hasQuery = query.trim().length > 0;
@@ -271,6 +279,7 @@ export function SearchBox({
                   key={entryKey(hit.entry)}
                   entry={hit.entry}
                   siblings={codeMatches.map((m) => m.entry)}
+                  catalogue={catalogue}
                   operators={hit.operators}
                   regionOf={regionOf}
                   active={current === i}
@@ -320,6 +329,7 @@ export function SearchBox({
                     key={`name:${entryKey(hit.entry)}`}
                     entry={hit.entry}
                     siblings={nameMatches.map((m) => m.entry)}
+                    catalogue={catalogue}
                     operators={hit.operators}
                     regionOf={regionOf}
                     active={current === index}
@@ -352,6 +362,7 @@ function GroupLabel({ children }: { children: React.ReactNode }) {
 function RouteRow({
   entry,
   siblings,
+  catalogue = [],
   operators,
   regionOf,
   active,
@@ -362,6 +373,8 @@ function RouteRow({
   entry: RouteEntry;
   /** Every entry of this number in the list, so a variant can name what it changes. */
   siblings: RouteEntry[];
+  /** The complete catalogue; preferred over the truncated result list for the bound's verdict. */
+  catalogue?: readonly RouteEntry[];
   /** Every company that runs this journey: a cross-harbour number is one row, two names. */
   operators: readonly RouteEntry["operator"][];
   regionOf: (entry: RouteEntry) => GmbRegion | null;
@@ -383,17 +396,28 @@ function RouteRow({
    * words go in the violet pill below the destination rather than in this grey caption —
    * printing them twice on a 390 px row was one label too many.
    */
-  const tags = entryMarks(entry, siblings, lang);
-  // A Citybus pattern note such as "Express" or "Circular" is a remark about the route, not
-  // the name of a journey that differs from the ordinary one, so it stays a grey caption.
-  const note = entry.operator === "CTB" && !entry.description
-    ? patternNote(entry.patterns?.[0], lang)
-    : "";
+  // The verdict is about the whole published bound, not about the six rows a search can show.
+  // A truncated result list would otherwise elect a standard from an incomplete set of journeys.
+  const bound = catalogue.length > 0 ? entriesOfBound(catalogue, entry) : siblings;
+  const tags = entryMarks(entry, bound, lang);
+  /*
+   * A description that only says when or how the standard route runs is not a journey name:
+   * "Overnight service", "Busy Hour" and "Operates on specified days only" stay grey, as do
+   * Citybus route-shape notes such as "Express" and "Circular". A named exception already has
+   * its violet pill, so its words are not repeated here.
+   */
+  const written = pickName(entry.description, lang);
+  let note = "";
+  if (!journeyName(entry, bound, lang)) {
+    if (written) note = displayName(written);
+    else if (entry.operator === "CTB") note = patternNote(entry.patterns?.[0], lang);
+  }
   const subtitle = (
     entry.operator === "GMB"
       ? [
           regionName(regionOf(entry), lang) ?? t("search.minibus"),
           t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
+          note,
         ]
       : [
           operatorNames(operators, false, lang, entry.code),
