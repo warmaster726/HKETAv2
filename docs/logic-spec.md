@@ -582,10 +582,10 @@ words, so there is none of those either. What follows from that:
 * the **service-type chips** above a kerb's departure list are the named journeys only; “All”
   already includes the ordinary ones;
 * a **search result** draws one violet pill with the journey's `journeyName` under the
-  destination, and prints no journey name in the grey caption beside it. A minibus run the
-  operator named therefore reads "✦ Busy Hour"; the ordinary run has no pill and no words. The
-  old `search.normal` fallback called that row "Normal"/「正常」; that was the same stand-in tag,
-  so the key is gone too (§5.7);
+  destination, and prints no journey name in the grey caption beside it. The pill wraps rather
+  than truncating a long description. A minibus run the operator named therefore reads "✦ Busy
+  Hour"; the ordinary run has no pill and no words. The old `search.normal` fallback called that
+  row "Normal"/「正常」; that was the same stand-in tag, so the key is gone too (§5.7);
 * `variantName` (`apps/web/src/ui.tsx`) and `variantLabel` (`packages/core/src/variants.ts`) return
   the empty string for `kind: "standard"`, and the `/stop.standard/`, `/route.variant.ordinary/`
   and `/search.normal/` message keys are gone, so nothing can print a stand-in from a stale key.
