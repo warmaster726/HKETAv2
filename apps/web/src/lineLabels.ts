@@ -169,7 +169,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
         return [ownService, ownNote].some(candidate => candidate && markKey(candidate) === markKey(mark));
       }));
       return unique([...agreed,...consensus,
-        ...(arrival.advertisementOverlap ? [{reason:"pattern" as const,text:translate(lang,"stop.possibleOverlap"),special:false}] : []),
+        ...(arrival.advertisementOverlap ? [{reason:"pattern" as const,text:translate(lang,arrival.overlapFolded ? "stop.foldedOverlap" : "stop.possibleOverlap"),special:false}] : []),
         {reason:"pattern",text:translate(lang,"stop.patternUnconfirmed"),special:false}]);
     }
     if (resolution?.patternClass === "non-baseline" && !marks.some(mark=>mark.special)) {
