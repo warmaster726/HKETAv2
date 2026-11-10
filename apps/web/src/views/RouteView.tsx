@@ -510,7 +510,7 @@ export function RouteView({
                   </ToggleGroup>
                 )}
 
-                {joint.journeys.length > 1 && (
+                {joint.journeys.some((journey) => journey.label) && (
                   <ToggleGroup label={t("stop.variant")}>
                     {joint.journeys.map((journey) => {
                       // The ordinary journey of a joint number is unmarked, so it gets no pill:
@@ -562,7 +562,8 @@ export function RouteView({
                   </ToggleGroup>
                 )}
 
-                {variants.length > 1 && (
+                {/* A switch with nothing but the ordinary journey in it is no switch at all. */}
+                {variants.some(isSpecialVariant) && (
                   <ToggleGroup label={t("stop.variant")}>
                     {variants.map((variant) => {
                       /*
