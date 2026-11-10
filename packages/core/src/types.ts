@@ -1,3 +1,4 @@
+import type {DepartureResolution} from './departureResolution.js';
 /**
  * The normalized model. Every operator feed is squashed into these types so the
  * UI never branches on "which API did this come from".
@@ -63,7 +64,7 @@ export type ServiceRef =
       route: string;
       /** "O" = outbound, "I" = inbound, as published by KMB. */
       direction: "O" | "I";
-      /** KMB service_type, e.g. 1 = normal, 2 = special/short-working. */
+      /** KMB native pattern identifier; non-baseline values are violet pattern distinctions, not vehicle IDs. */
       serviceType: number;
     }
   | {
@@ -130,10 +131,10 @@ export interface RouteEntry {
   direction: "O" | "I";
   origin: LocalizedNames;
   destination: LocalizedNames;
-  /** KMB service_type (1 = normal, 2 = short-working/special). */
+  /** Operator-native KMB pattern identifier; its number does not classify the journey. */
   serviceType?: number;
-  /** Published final native stop id and whether it also occurs earlier on this journey. */
-  endCall?: [string, boolean];
+  /** Final native stop ID, repeated-ID flag, and optional published final sequence. */
+  endCall?: [string, boolean, number?];
   /** GMB numeric ids — the only handle its ETA and route-stop APIs accept. */
   routeId?: number;
   routeSeq?: number;
@@ -201,6 +202,14 @@ export type ArrivalState =
   | "suspended";
 
 export interface Arrival {
+  /** Other native observations reconciled into this presentation item, not vehicle identity. */
+  alternatives?: readonly Arrival[];
+  /** More than one published journey fits; never treat the representative as proof. */
+  journeyAmbiguous?: boolean;
+  /** Shared call resolution, attached by the board projection; never persisted to pins. */
+  resolution?: DepartureResolution;
+  /** Proven final arrival at this call, not a whole-pole boarding assertion. */
+  arrivalOnly?: boolean;
   service: ServiceRef;
   stop: StopRef;
   /** 1st, 2nd, 3rd upcoming bus. */

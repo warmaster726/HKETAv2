@@ -50,6 +50,7 @@ export type Remarked = {
     routeSeq?: number;
   };
   remark?: LocalizedNames | null;
+  alternatives?: readonly Remarked[];
 };
 
 export function remarkKind(remark: LocalizedNames | null | undefined): RemarkKind {

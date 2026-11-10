@@ -130,6 +130,8 @@ export interface DepartureAnchor {
   ordinal: string;
   /** Same native journey/call's prediction window at selection, excluding joint partners. */
   times?: readonly number[];
+  /** The rider deliberately chose a possible pattern; the feed did not confirm it. */
+  patternUnconfirmed?: boolean;
 }
 
 export function RouteView({
@@ -624,6 +626,7 @@ export function RouteView({
                     : "",
                 })}
               </p>
+              {anchor.patternUnconfirmed && <p className="mt-1 text-[11px] text-muted">{t("route.possiblePattern")}</p>}
               {!isLoading && !timeline.isLoading && !hasCurrentMatch && (
                 <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
               )}
@@ -714,7 +717,11 @@ export function RouteView({
                         : t("route.distanceUnknown")}
                   </p>
                 </div>
-                {typeof fareAt(row.stop.stopId) === "number" ? (
+                {published > 0 && row.seq === published ? (
+                  <span className="shrink-0 text-right text-[11px] text-muted">
+                    {t("stop.arrivalOnly")}
+                  </span>
+                ) : typeof fareAt(row.stop.stopId) === "number" ? (
                   <span
                     className="num shrink-0 text-right text-[12px] font-semibold text-muted"
                     title={t("route.fareHere")}
