@@ -1,9 +1,10 @@
 import {samePlace} from "@hkbus/domain";
 import {useMemo} from "react";
 import {useQueries, useQueryClient, type QueryClient, type UseQueryResult} from "@tanstack/react-query";
-import {CTB_BATCH_CONCURRENCY, CTB_MAX_ROUTES, UPSTREAM_TIMEOUT_MS, serviceKey, type Pin, type ServiceRef, type StopRef} from "@hkbus/core";
+import {CTB_BATCH_CONCURRENCY, CTB_MAX_ROUTES, UPSTREAM_TIMEOUT_MS, parseNlbNativeEta, serviceKey, type Pin, type ServiceRef, type StopRef} from "@hkbus/core";
 import {getJson} from "../api.js";
 import {fetchLineAtStop, type LineGroup} from "./lines.js";
+import {nlbJourneysAt} from "./stopIndex.js";
 import type {StopIndex} from "./stopIndex.js";
 
 export interface SavedFeed { lines: LineGroup[]; failedRoutes: string[] }
@@ -43,7 +44,19 @@ export async function fetchSavedFeed(stop: StopRef, index: StopIndex, signal: Ab
     // A failed Citybus batch may be cached for 20 seconds. Recovery gets another batch
     // without changing the stop/routes or the Worker's behaviour for any other view.
     const target = recovering && stop.operator === "CTB" ? `${url}${url.includes("?") ? "&" : "?"}saved_retry=${Date.now()}` : url;
-    const payload = await getJson<T>(target, abort);
+    let payload: T;
+    try {
+      payload = await getJson<T>(target, abort);
+      if (stop.operator === "NLB") {
+        const routeId=Number(new URL(url).searchParams.get('routeId'));
+        const journey=nlbJourneysAt(index,stop.stopId).get(routeId);
+        if(!journey)throw new Error('Unknown native NLB journey');
+        parseNlbNativeEta(payload,stop.stopId,routeId,journey);
+      }
+    } catch(error) {
+      if(stop.operator === "NLB") failedRoutes.add(new URL(url).searchParams.get("routeId") ?? url);
+      throw error;
+    }
     if (stop.operator === "CTB") {
       const batch = payload as {data?: unknown; failures?: unknown} | null;
       if (Array.isArray(batch?.failures)) for (const failure of batch.failures) {

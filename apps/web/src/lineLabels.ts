@@ -160,7 +160,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
       const observations = arrival.alternatives ?? [arrival];
       const candidateLists=resolution?.status === "ambiguous" ? resolution.candidates.map(entry=>entryMarks(entry,resolution.siblings,lang)) : [];
       const consensus=candidateLists.length ? candidateLists[0]!.filter(mark=>mark.special && candidateLists.every(list=>list.some(other=>markKey(other)===markKey(mark)))) : [];
-      if(!consensus.length && resolution?.status === "ambiguous" && resolution.candidates.every(isSpecialVariant)) {
+      if(!consensus.length && resolution?.status === "ambiguous" && resolution.patternClass === "non-baseline") {
         consensus.push({reason:"pattern",text:translate(lang,"stop.nonStandardPattern"),special:true});
       }
       const agreed = marks.filter(mark => observations.every(observation => {
@@ -169,6 +169,9 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
         return [ownService, ownNote].some(candidate => candidate && markKey(candidate) === markKey(mark));
       }));
       return unique([...agreed,...consensus,{reason:"pattern",text:translate(lang,"stop.patternUnconfirmed"),special:false}]);
+    }
+    if (resolution?.patternClass === "non-baseline" && !marks.some(mark=>mark.special)) {
+      marks.push({reason:"pattern",text:translate(lang,"stop.nonStandardPattern"),special:true});
     }
     return unique(marks);
   });

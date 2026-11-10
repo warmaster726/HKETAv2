@@ -4,7 +4,6 @@ import {
   jointBoardingKey,
   type StopPoleQuery,
   gmbUrls,
-  nlbUrls,
   jointOperatorsForRoute,
   jointOperatorsOf,
   jointPartnerBound,
@@ -12,7 +11,6 @@ import {
   names,
   parseCtbStopEta,
   parseGmbStopEta,
-  parseNlbStopEta,
   parseKmbStopEta,
   type Arrival,
   type FareBook,
@@ -23,6 +21,7 @@ import {
   type RouteEntry,
 } from "@hkbus/core";
 import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
+import {fetchNlbStopArrivals} from "./nlb.js";
 import { getJson, relayBase } from "../api.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
@@ -97,23 +96,11 @@ async function fetchStopLines(
     }
 
     case "NLB": {
-      /*
-       * One call for the whole pole, like KMB.
-       *
-       * The batch service in front of NLB answers every route at a stop, so nothing here fans
-       * out. The response carries no direction — NLB's directions are separate routeIds — so
-       * the pole's journeys come from the stop index and each row is matched to one by its
-       * destination (see `parseNlbStopEta`).
-       */
-      // Resolve against all journeys first, including final arrival-only calls. Otherwise an
-      // incoming bus can be incorrectly assigned to the only remaining (opposing) departure.
+      // Each NLB routeId is a native journey query, not a destination-inferred candidate.
       const journeys = nlbJourneysAt(index, stop.stopId);
       const boarding = [...journeys.entries()].filter(([, journey]) => includeArrivalOnly || !journey.endsHere);
       if (boarding.length === 0) return [];
-      const payload = await read(nlbUrls.stopEta(stop.stopId), signal);
-      const arrivals = parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], { includeArrivalOnly })
-        .map(arrival => ({ ...arrival, arrivalOnly: includeArrivalOnly &&
-          (arrival.alternatives ?? [arrival]).every(candidate => candidate.service.kind === "nlb" && journeys.get(candidate.service.routeId)?.endsHere === true) }));
+      const arrivals = await fetchNlbStopArrivals(stop.stopId,index,signal,read,includeArrivalOnly);
 
       // A journey calling here with nothing predicted still gets a row: the pole must not look
       // like it is missing lines just because no bus is close.

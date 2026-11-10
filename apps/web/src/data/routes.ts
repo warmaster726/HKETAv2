@@ -16,7 +16,8 @@ import {
   parseKmbRouteEta,
   parseKmbRouteStop,
   parseNlbRouteStops,
-  parseNlbStopEta,
+  parseNlbNativeEta,
+  nlbVariantKey,
   type Arrival,
   type AssembledRouteRow,
   type PublishedRouteStop,
@@ -243,8 +244,8 @@ export async function fetchRunningPatterns(
  *  - Citybus has no route-level endpoint, only per (stop, route). Those go through the
  *    Worker's batch relay, so the browser still opens one connection per stop but never
  *    more than six at a time.
- *  - NLB uses its batch stop endpoint, resolves destinations against this pole's journeys,
- *    then keeps the selected journey (including its final arrival-only call).
+ *  - NLB queries the selected native routeId at each stop. Named/basic workings are
+ *    isolated by the selected routeVariantName, including final arrival-only calls.
  *  - Minibuses are per stop as well, but their stop endpoint returns every route at that
  *    stop, so the rows are filtered to this route id afterwards.
  *
@@ -256,6 +257,7 @@ export async function fetchRouteTimeline(
   rows: readonly RouteStopRow[],
   index: StopIndex,
   signal?: AbortSignal,
+  nativeVariant?: string | null,
 ): Promise<RouteTimeline> {
   const byCall = new Map<string, number[]>();
   const keyOf = (stop: StopInfo) => `${stop.operator}:${stop.stopId}`;
@@ -340,13 +342,12 @@ export async function fetchRouteTimeline(
     }
 
     if (route.operator === "NLB") {
-      const payload = await getJson(nlbUrls.stopEta(stop.stopId), abort);
-      const journeys = nlbJourneysAt(index2, stop.stopId);
-      return parseNlbStopEta(payload, stop.stopId, journeys, [...journeys.keys()], {
-        includeArrivalOnly: true,
-      })
-        .filter(a => (a.alternatives ?? [a]).some(candidate => candidate.service.kind === "nlb" &&
-          candidate.service.routeId === route.routeId && candidate.service.direction === route.direction) && Boolean(a.etaIso));
+      if(route.routeId==null)return [];
+      const journey = nlbJourneysAt(index2,stop.stopId).get(route.routeId);
+      if(!journey || journey.direction!==route.direction || journey.code!==route.code)return [];
+      const payload = await getJson(nlbUrls.nativeEta(route.routeId,stop.stopId),abort);
+      return parseNlbNativeEta(payload,stop.stopId,route.routeId,journey)
+        .filter(a=>nativeVariant===undefined || nlbVariantKey(a.routeDescription?.en)===nlbVariantKey(nativeVariant));
     }
 
     // Minibus: the stop endpoint answers every route at that stop.

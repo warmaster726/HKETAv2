@@ -262,6 +262,7 @@ export default function App() {
           stopKey: `${selected.stop.operator}:${selected.stop.stopId}`,
           seq: selected.seq,
           patternUnconfirmed:selection?.uncertain ?? false,
+          ...(selected.service.kind === "nlb" ? {nativeVariant:selected.routeDescription?.en ?? null} : {}),
           atMs:selectedAtMs,
           ordinal,
           times: departurePredictionWindow(selected, line.arrivals, selection?.entry, routeCatalogue),
