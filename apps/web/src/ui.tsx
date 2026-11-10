@@ -59,6 +59,24 @@ export function variantName(
     : translate(lang, "route.variant.special");
 }
 
+/**
+ * The one name a journey is called by, wherever the app has to say which journey it is.
+ *
+ * §5.6: the operator's own description where it published one (「經鶴咀班次」, "Busy Hour"),
+ * the variant's own label where it did not ("Special trip", "Alternate route"). The ordinary
+ * journey publishes neither, so this is the empty string for it — no "Standard" and no
+ * stand-in. Search, the line view's plate and switch, and the pattern picker all come through
+ * here, so the same journey cannot be described in different words on different screens.
+ */
+export function journeyName(
+  entry: RouteEntry,
+  siblings: readonly RouteEntry[] = [],
+  lang: Lang = "en",
+): string {
+  const written = pickName(entry.description, lang);
+  return written ? displayName(written) : variantName(entry, siblings, lang);
+}
+
 /* ------------------------------------------------------------------- labels --- */
 
 export const OPERATOR_NAME: Record<Operator, string> = {
