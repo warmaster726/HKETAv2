@@ -138,7 +138,7 @@ describe("the switches of a joint number", () => {
     // Citybus's inbound page: the ordinary is Citybus's, and so is the short-working that
     // turns back at Stop D — which Citybus publishes as a second stop list.
     const choices = build(rows[4]!);
-    expect(choices.journeys.map((journey) => journey.label)).toEqual(["Standard", "Alternate route"]);
+    expect(choices.journeys.map((journey) => journey.label)).toEqual(["", "Alternate route"]);
     expect(choices.journeys.map((journey) => journey.special)).toEqual([false, true]);
     expect(choices.journeys.every((journey) => journey.row.operator === "CTB")).toBe(true);
   });
@@ -153,7 +153,7 @@ describe("the switches of a joint number", () => {
     const special = choices.journeys.find((journey) => journey.label.startsWith("Special"))!;
     expect(special.special).toBe(true);
     expect(special.row.operator).toBe("KMB");
-    expect(choices.journeys.find((journey) => journey.label === "Standard")!.special).toBe(false);
+    expect(choices.journeys.find((journey) => journey.label === "")!.special).toBe(false);
   });
 
   it("marks a special journey the way the rest of the app marks one", () => {
@@ -174,7 +174,7 @@ describe("the switches of a joint number", () => {
     expect(ctbAlternate.reason).toBe("pattern");
 
     // The ordinary pill carries no mark at all.
-    expect(fromKmb.journeys.find((journey) => journey.label === "Standard")!.reason).toBeNull();
+    expect(fromKmb.journeys.find((journey) => journey.label === "")!.reason).toBeNull();
   });
 
   it("names one standard for the line, even where the two companies disagree", () => {
@@ -209,7 +209,7 @@ describe("the switches of a joint number", () => {
 
     for (const entry of r8rows) {
       const choices = buildR8(entry);
-      const standards = choices.journeys.filter((journey) => journey.label === "Standard");
+      const standards = choices.journeys.filter((journey) => journey.label === "");
       expect(standards).toHaveLength(1);
       expect(standards[0]!.special).toBe(false);
       // LWB's direct run is listed as an alternative, and marked like one.
@@ -221,7 +221,7 @@ describe("the switches of a joint number", () => {
     // The standard pill opens the company's own row of that journey: KMB's service type 2 on
     // KMB's page, Citybus's plain row on Citybus's — one journey, two company rows.
     const standard = (entry: RouteEntry) =>
-      buildR8(entry).journeys.find((journey) => journey.label === "Standard")!;
+      buildR8(entry).journeys.find((journey) => journey.label === "")!;
     expect(standard(r8rows[0]!).row).toMatchObject({ operator: "KMB", serviceType: 2 });
     expect(standard(r8rows[2]!).row).toMatchObject({ operator: "CTB", variant: undefined });
 
@@ -256,8 +256,8 @@ describe("the switches of a joint number", () => {
         stopAt,
         lang: "en",
       })!;
-      expect(choices.journeys[0]!.label).toBe("Standard");
-      expect(choices.journeys.filter((journey) => journey.label === "Standard")).toHaveLength(1);
+      expect(choices.journeys[0]!.label).toBe("");
+      expect(choices.journeys.filter((journey) => journey.label === "")).toHaveLength(1);
     }
   });
 
@@ -312,7 +312,7 @@ describe("the switches of a joint number", () => {
       stopAt,
       lang: "en",
     })!;
-    expect(choices.journeys.map((journey) => journey.label)).toEqual(["Standard"]);
+    expect(choices.journeys.map((journey) => journey.label)).toEqual([""]);
     expect(choices.journeys[0]!.special).toBe(false);
   });
 
@@ -366,8 +366,8 @@ describe("the switches of a joint number", () => {
     // The KMB-only short-working is offered from Citybus's page, and opens KMB's row.
     expect(fromCtb.find((journey) => journey.label.startsWith("Special"))!.row.operator).toBe("KMB");
     // And the ordinary, which both run, opens the row of the company whose page this is.
-    expect(fromCtb.find((journey) => journey.label === "Standard")!.row.operator).toBe("CTB");
-    expect(fromKmb.find((journey) => journey.label === "Standard")!.row.operator).toBe("KMB");
+    expect(fromCtb.find((journey) => journey.label === "")!.row.operator).toBe("CTB");
+    expect(fromKmb.find((journey) => journey.label === "")!.row.operator).toBe("KMB");
   });
 
   it("calls a journey the same thing whichever company's page is open", () => {
@@ -400,7 +400,7 @@ describe("the switches of a joint number", () => {
     const fromSpecial = choicesFrom(manyRows[3]!).journeys;
     expect(fromSpecial.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
     // Distinguishable pills, the ordinary first, and no company in any of them.
-    expect(fromKmb[0]!.label).toBe("Standard");
+    expect(fromKmb[0]!.label).toBe("");
     const labels = fromKmb.map((journey) => journey.label);
     expect(new Set(labels).size).toBe(labels.length);
     expect(labels.slice(1).every((label) => label.startsWith("Special trip"))).toBe(true);

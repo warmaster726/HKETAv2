@@ -120,7 +120,7 @@ export function variantLabel(entry: RouteEntry, siblings: readonly RouteEntry[] 
   if (kind.kind === "alternate") {
     return kind.n !== undefined ? `Alternate ${kind.n}` : "Alternate route";
   }
-  if (kind.kind === "standard") return "Standard";
+  if (kind.kind === "standard") return "Ordinary journey";
   if (kind.kind === "journey") return kind.n !== undefined ? `Journey ${kind.n}` : "Journey";
   return kind.n !== undefined ? `Special trip ${kind.n}` : "Special trip";
 }

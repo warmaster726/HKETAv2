@@ -372,7 +372,9 @@ function choiceFor(
   if (standard && journ.id === standard.id) {
     return {
       id: journ.id,
-      label: translate(lang, "stop.standard"),
+      // The ordinary journey carries no name: it is the way through the line, and a pill
+      // reading "Standard" tagged the unremarkable case while the alternatives were marked.
+      label: "",
       special: false,
       reason: null,
       active: isCurrentEntry(row, entry),
