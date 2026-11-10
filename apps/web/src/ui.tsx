@@ -38,7 +38,17 @@ export function variantName(
   lang: Lang = "en",
 ): string {
   const kind = variantKind(entry, siblings);
-  if (kind.kind === "standard") return translate(lang, "stop.standard");
+  if (kind.kind === "standard") {
+    /*
+     * The ordinary journey carries no name tag: calling it "Standard" tagged the unremarkable
+     * case while the alternatives were already marked.
+     *
+     * Where a picker has to offer it as a button, the words name the journey rather than
+     * describe its status — "Ordinary journey" says which bus this is without pretending that
+     * being ordinary is an attribute worth a badge.
+     */
+    return translate(lang, "route.variant.ordinary");
+  }
   if (kind.kind === "journey") return kind.n !== undefined
     ? translate(lang, "route.variant.journeyN", {n:kind.n}) : translate(lang, "route.variant.journey");
   if (kind.kind === "alternate") {
