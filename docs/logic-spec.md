@@ -924,3 +924,19 @@ repeated-call guards. Equal timestamps alone cannot identify a physical bus or a
 Native call/destination evidence determines a pattern where it uniquely supports one;
 otherwise one reconciled departure retains explicit possible-pattern choices and uncertainty.
 No clock-only pattern inference or route-specific timetable assumptions are introduced.
+
+### Detection review: invalidate derived classifications when evidence changes
+
+Both whole-window copied-schedule reconciliation and exact display-copy folding invalidate
+any previously cached departure resolution on the combined item. The original native
+observations and their pole/call evidence remain intact and immutable. Consumers resolve
+the combined evidence again: a formerly unique baseline or alternate must not survive as
+"confirmed" after another compatible native pattern is attached. This applies equally to
+labels, possible-pattern buttons and the Following selection validator, including incomplete
+prediction windows that do not pass the whole-window copy test.
+
+Explicit special/alternate GMB catalogue metadata remains violet even when no description
+is available; a translated generic pattern label is the fallback. Native route/sequence IDs
+alone are still not special-service classifications. Named non-normal runs retain the
+operator's wording. The detection regression sweep checks every shipped catalogue entry
+with published call metadata for native-candidate retention and conservative violet consensus.
