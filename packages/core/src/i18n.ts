@@ -173,8 +173,6 @@ export const MESSAGES = {
   "stop.unsave": { en: "Remove saved line", tc: "移除已儲存路線" },
   "stop.variant": { en: "Service variant", tc: "服務類型" },
   "stop.standard": { en: "Standard", tc: "正常班次" },
-  "stop.special": { en: "Special", tc: "特別班次" },
-  "stop.specialN": { en: "Special {n}", tc: "特別班次 {n}" },
   "stop.follow": {
     en: "Follow this departure down the route — {when}",
     tc: "沿路線追蹤此班次 — {when}",
@@ -189,14 +187,6 @@ export const MESSAGES = {
   "stop.unnamed": { en: "Unnamed stop", tc: "未命名車站" },
   "stop.poles": { en: "{done}/{total} poles", tc: "{done}/{total} 個站牌" },
   "stop.all": { en: "All", tc: "全部" },
-  "stop.noneStandard": {
-    en: "No standard departure for this line right now.",
-    tc: "此路線暫時沒有正常班次。",
-  },
-  "stop.noneSpecial": {
-    en: "No special departure for this line right now.",
-    tc: "此路線暫時沒有特別班次。",
-  },
   "stop.more": { en: "+{n} more later", tc: "其後還有 {n} 班" },
   "stop.boardingHere": { en: " · {fare} boarding here", tc: " · 此站上車 {fare}" },
   "stop.then": { en: " · then ", tc: " · 之後 " },
@@ -261,6 +251,13 @@ export const MESSAGES = {
    */
   "route.variant.alternate": { en: "Alternate route", tc: "替代走線" },
   "route.variant.alternateN": { en: "Alternate {n}", tc: "替代走線 {n}" },
+  "route.variant.journey": {en:"Journey", tc:"走線"},
+  "route.variant.journeyN": {en:"Journey {n}", tc:"走線 {n}"},
+  "route.possiblePattern": {en:"Following your selected possible pattern; the feed does not confirm this departure’s pattern.",tc:"正按你選擇的可能走線追蹤；資料未能確認此班次的走線。"},
+  "stop.choosePattern": {en:"Choose a possible pattern to follow",tc:"選擇可能走線以追蹤"},
+  "stop.nonStandardPattern": {en:"Non-standard pattern",tc:"非標準走線"},
+  "stop.patternUnconfirmed": {en:"Journey pattern unconfirmed", tc:"未能確認走線"},
+  "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
   "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },
 

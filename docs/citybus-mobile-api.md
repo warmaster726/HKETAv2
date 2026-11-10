@@ -13,8 +13,8 @@ Refresh with `npm run variants:ctb -- --all`, `npm run variants:names -- --all` 
 census itself. See [data-sources.md](data-sources.md) for the complete sequence and cautions.
 
 The browser does **not** perform this PHP journey crawl when a rider opens a line. It uses
-the built catalogue and the normal runtime stop/ETA adapters. The Worker still answers the
-data paths listed in `wrangler.jsonc`; prebuilding avoids extra mobile-site requests, not every
+the built catalogue and the normal runtime stop/ETA adapters. The Worker
+still sees asset/index requests; prebuilding avoids extra mobile-site requests, not every
 Worker invocation.
 
 ## Historical API discovery and sizing notes

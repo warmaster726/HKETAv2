@@ -39,6 +39,8 @@ export function variantName(
 ): string {
   const kind = variantKind(entry, siblings);
   if (kind.kind === "standard") return translate(lang, "stop.standard");
+  if (kind.kind === "journey") return kind.n !== undefined
+    ? translate(lang, "route.variant.journeyN", {n:kind.n}) : translate(lang, "route.variant.journey");
   if (kind.kind === "alternate") {
     return kind.n !== undefined
       ? translate(lang, "route.variant.alternateN", { n: kind.n })
