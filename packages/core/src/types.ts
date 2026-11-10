@@ -173,11 +173,11 @@ export interface RouteEntry {
   optionalStops?: string[];
 
   /**
-   * Citybus/NLB: the stop sequence for a variant, in call order.
+   * Published native stop sequence for a journey, in call order.
    *
-   * Baked at build time from the operator's own stop table. The feed has one sequence per
-   * (number, direction) and no way to ask for another, so this is the only source for the
-   * stops a second journey calls at.
+   * Baked at build time from the operator's own stop tables. KMB retains each native
+   * service_type separately. Citybus's ETA API has no variant identifier, so its published
+   * pattern sequences supply the exclusive-stop and call-order evidence.
    */
   stops?: string[];
   /**
@@ -206,6 +206,8 @@ export interface Arrival {
   patternSource?: "operator-native" | "batch-compatibility";
   /** Other native observations reconciled into this presentation item, not vehicle identity. */
   alternatives?: readonly Arrival[];
+  /** Possible cross-destination advertisement overlap, not a confirmed duplicate vehicle. */
+  advertisementOverlap?: boolean;
   /** More than one published journey fits; never treat the representative as proof. */
   journeyAmbiguous?: boolean;
   /** Shared call resolution, attached by the board projection; never persisted to pins. */

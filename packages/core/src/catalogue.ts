@@ -30,7 +30,7 @@ export interface RawRouteRow {
   /** Citybus only: which published stop list this row is, when a number runs more than one. */
   v?: number;
   special?: boolean;
-  /** Citybus only: the baked stop sequence for a variant, in call order. */
+  /** Published native stop sequence for this journey, in call order. */
   stops?: string[];
   /** Citybus only: the kerbs that only this pattern calls at. */
   onlyStops?: string[];

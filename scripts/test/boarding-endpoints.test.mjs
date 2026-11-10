@@ -17,6 +17,7 @@ test('endpoint enrichment ignores fare values and separates KMB service types', 
   const tables = { kmb: { '1|O|1': { ids: ['A', 'B'], f: [9, 9] }, '1|O|2': { ids: ['A', 'C'], f: [] } } };
   const result = await withBoardingEndpoints(routes, tables, () => { throw Error('Unexpected fetch'); });
   assert.deepEqual(result.map(r => r.end), [['B', false, 2], ['C', false, 2]]);
+  assert.deepEqual(result.map(r => r.stops), [['A', 'B'], ['A', 'C']]);
   assert.equal(routes[0].end, undefined);
 });
 
@@ -62,6 +63,7 @@ test('KMB final-call metadata agrees with every already-shipped native ordered f
     const ids = tables.kmb[`${row.code}|${row.dir}|${row.st ?? 1}`]?.ids;
     if (!ids) continue;
     assert.deepEqual(row.end, endCall(ids), `${row.code}|${row.dir}|${row.st}`);
+    assert.deepEqual(row.stops, ids, `${row.code}|${row.dir}|${row.st} full published order`);
     checked++;
   }
   assert.ok(checked >= 1600);

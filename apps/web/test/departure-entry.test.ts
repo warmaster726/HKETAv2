@@ -39,6 +39,7 @@ it('keeps native journey identifiers when no matching catalogue entry exists',()
 it('still uses the tapped KMB departure type and bound rather than a joint row representative',()=>{
   const published=catalogue.find(r=>r.operator==='KMB'&&r.serviceType===2)!;
   const bus=departure({kind:'kmb',operator:'KMB',route:published.code,direction:published.direction,serviceType:2});
+  bus.stop.stopId=published.stops![0]!;
   expect(entryForDeparture(bus,catalogue,null)).toBe(published);
 });
 

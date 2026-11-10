@@ -8,7 +8,7 @@ export function endCall(ids) {
 /**
  * Reuse the published native sequences already shipped with the fare tables, irrespective
  * of whether any prices exist. Fetch only missing native sequences at build time, not
- * during ETA polling. Citybus needs full pattern membership; KMB needs only its final call.
+ * during ETA polling. Full native order supports both pattern membership and directed call comparisons.
  * Unknown/unavailable order is deliberately left unknown.
  */
 export async function withBoardingEndpoints(routes, tables, fetchSequence) {
@@ -23,6 +23,6 @@ export async function withBoardingEndpoints(routes, tables, fetchSequence) {
     }
     const end = endCall(ids);
     if (!end) return row;
-    return row.o === 'CTB' ? { ...row, stops: ids } : { ...row, end };
+    return row.o === 'CTB' ? { ...row, stops: ids } : { ...row, end, stops: ids };
   }));
 }
