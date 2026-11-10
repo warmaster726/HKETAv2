@@ -1,7 +1,9 @@
 import {
   isSpecialDeparture,
   resolveDeparture,
-  isSpecialVariant,
+  entriesOfBound,
+  isStandardVariant,
+  remarkKind,
   specialWords,
   type Arrival,
   type LocalizedNames,
@@ -115,6 +117,10 @@ export interface LineMarks {
  */
 export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMarks {
   const lang = sources.lang ?? "en";
+  // A resolved row's `siblings` can be a partial answer; the whole catalogue is the bound the
+  // standard is elected from (§5.6b).
+  const boundOf = (entry: RouteEntry, siblings: readonly RouteEntry[]): readonly RouteEntry[] =>
+    sources.catalogue ? entriesOfBound(sources.catalogue, entry) : siblings;
   /*
    * The kerb is the only evidence there is. A Citybus kerb that belongs to one pattern names
    * that pattern for every bus standing there — the whole line is that pattern here, which is
@@ -123,7 +129,11 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
    * variant bus out of a shared kerb, and a violet label that might be the all-day service is
    * worse than no label.
    */
-  const naming = sources.alternate ? [patternMarkOf(sources.alternate, lang)] : [];
+  const naming: LineMark[] = [];
+  if (sources.alternate) {
+    const mark = patternMarkOf(sources.alternate, lang, sources.catalogue);
+    if (mark) naming.push(mark);
+  }
   const own = line.service.kind === "kmb" && line.arrivals.length ? null : serviceMark(line.service, line.description, lang);
 
   const departures = line.arrivals.map((arrival) => {
@@ -131,17 +141,27 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     const marks: LineMark[] = resolution ? [] : [...naming];
     const resolved = resolution?.entry;
     if (resolved?.operator === "CTB" && resolved.variant !== undefined) {
-      marks.push(patternMarkOf({entry:resolved,siblings:resolution!.siblings},lang));
+      const pattern = patternMarkOf(
+        {entry:resolved,siblings:[...boundOf(resolved, resolution!.siblings)]},
+        lang,
+        sources.catalogue,
+      );
+      if (pattern) marks.push(pattern);
     }
     if (resolved) {
-      marks.push(...entryMarks(resolved, resolution!.siblings, lang));
+      marks.push(...entryMarks(resolved, boundOf(resolved, resolution!.siblings), lang));
     }
     // NLB's variant name belongs to one bus. A row assembled from that bus must not lend
     // its name to the ordinary departures beside it.
     const description = arrival.service.kind === "nlb"
       ? arrival.routeDescription ?? null
       : arrival.routeDescription ?? line.description;
-    const service = resolved && arrival.service.kind === "kmb" ? null : serviceMark(arrival.service, description, lang);
+    // A resolved minibus/NLB row has already been named (or left unnamed) from its whole
+    // published bound by `entryMarks`; reading the description again here would elect a second
+    // verdict from the bus alone and paint the bound's standard violet.
+    const service = resolved && arrival.service.kind !== "ctb"
+      ? null
+      : serviceMark(arrival.service, description, lang);
     if (service) marks.push(service);
     /*
      * This bus's own pattern, where its sequence places it on exactly one. It joins `naming`
@@ -150,7 +170,10 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
      */
     if (!resolution && sources.patternAt && arrival.seq != null) {
       const pattern = sources.patternAt({operator:arrival.service.operator,route:arrival.service.kind === "gmb" ? arrival.service.routeCode ?? undefined : arrival.service.route,direction:"direction" in arrival.service ? arrival.service.direction : undefined}, arrival.stop.stopId, arrival.seq);
-      if (pattern) marks.push(patternMarkOf(pattern, lang));
+      if (pattern) {
+        const mark = patternMarkOf(pattern, lang, sources.catalogue);
+        if (mark) marks.push(mark);
+      }
     }
     const note = departureMark(arrival, lang);
     if (note) marks.push(note);
@@ -170,9 +193,9 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
       // Keep only labels supported by every possible native advertisement. The representative
       // is retained for compatibility, never promoted into evidence about this bus.
       const observations = arrival.alternatives ?? [arrival];
-      const candidateLists=resolution?.status === "ambiguous" ? resolution.candidates.map(entry=>entryMarks(entry,resolution.siblings,lang)) : [];
+      const candidateLists=resolution?.status === "ambiguous" ? resolution.candidates.map(entry=>entryMarks(entry,boundOf(entry,resolution.siblings),lang)) : [];
       const consensus=candidateLists.length ? candidateLists[0]!.filter(mark=>mark.special && candidateLists.every(list=>list.some(other=>markKey(other)===markKey(mark)))) : [];
-      if(!consensus.length && resolution?.status === "ambiguous" && resolution.candidates.every(isSpecialVariant)) {
+      if(!consensus.length && resolution?.status === "ambiguous" && resolution.candidates.every(row=>!isStandardVariant(row, boundOf(row, resolution.siblings)))) {
         consensus.push({reason:"pattern",text:translate(lang,"stop.nonStandardPattern"),special:true});
       }
       const agreed = marks.filter(mark => observations.every(observation => {
@@ -226,11 +249,11 @@ export function entryMarks(
   lang: Lang = "en",
 ): LineMark[] {
   /*
-   * A row the operator never distinguished has no name (§5.6a), so it earns no mark. A row it
-   * did name — or one the feeds number as a different service/pattern — is exactly one journey
-   * that differs, so it wears exactly one violet mark. `journeyName` is the one place that
-   * decides what those words are; asking `isSpecialVariant` here as well used to leave a
-   * Citybus special departure unnamed on the board while the same row had words in search.
+   * A standard row has no name (§5.6a/§5.6b), so it earns no mark. Any other row — one the feed
+   * numbers as a different service/pattern, or one its words say is a different journey — wears
+   * exactly one violet mark. `journeyName` is the one place that decides both the standard verdict
+   * and those words; asking `isSpecialVariant` here as well used to leave a Citybus special
+   * departure unnamed on the board while the same row had words in search.
    */
   const name = journeyName(entry, siblings, lang);
   if (!name) return [];
@@ -287,9 +310,14 @@ export function journeyMark(
 
 /* ------------------------------------------------------------------ attributes -- */
 
-/** One pattern's mark: its own words, under the pattern attribute. */
-function patternMarkOf(entry: StopAlternate, lang: Lang): LineMark {
-  return { reason: "pattern", text: patternName(entry, lang), special: true };
+/** One pattern's mark: its own words, under the pattern attribute. A standard has no pill. */
+function patternMarkOf(
+  entry: StopAlternate,
+  lang: Lang,
+  catalogue?: readonly RouteEntry[],
+): LineMark | null {
+  const text = patternName(entry, lang, catalogue);
+  return text ? { reason: "pattern", text, special: true } : null;
 }
 
 /**
@@ -299,8 +327,13 @@ function patternMarkOf(entry: StopAlternate, lang: Lang): LineMark {
  * raw string: a pattern the operator never described must fall through to "Alternate 1", not
  * to a pill reading "—".
  */
-function patternName(entry: StopAlternate, lang: Lang): string {
-  return journeyName(entry.entry, entry.siblings, lang);
+function patternName(
+  entry: StopAlternate,
+  lang: Lang,
+  catalogue?: readonly RouteEntry[],
+): string {
+  const siblings = catalogue ? entriesOfBound(catalogue, entry.entry) : entry.siblings;
+  return journeyName(entry.entry, siblings, lang);
 }
 
 /**
@@ -337,7 +370,7 @@ function serviceMark(
   if (service.kind === "gmb") return gmbMark(description, lang);
   if (service.kind === "nlb" && description) {
     const text = pickName(description, lang);
-    if (text) return {reason: "pattern", text: displayName(text), special: true};
+    if (text) return {reason: "pattern", text: displayName(text), special: remarkKind(description) === "service"};
   }
 
   return null;
@@ -349,12 +382,17 @@ function serviceMark(
  *
  * "Special departure" and "Short working" describe a journey that differs; "Overnight
  * service" and "Supplementary service" name a run the route makes every day, and painting
- * those as a warning is what the tag used to get wrong.
+ * those as a warning is what the tag used to get wrong. They are still worth printing, in
+ * grey, as the operator's note on the ordinary run.
  */
 function gmbMark(description: LocalizedNames | null, lang: Lang): LineMark | null {
   const text = pickName(description, lang);
   if (!text) return null;
-  return { reason: "service", text: displayName(text), special: true };
+  return {
+    reason: "service",
+    text: displayName(text),
+    special: remarkKind(description) === "service",
+  };
 }
 
 /** The operator's remark about one departure, when it is a remark about the journey. */
