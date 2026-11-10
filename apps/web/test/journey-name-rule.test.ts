@@ -12,13 +12,14 @@ import { RouteView } from "../src/views/RouteView.js";
 import { SearchBox } from "../src/views/StopSearch.js";
 
 /*
- * One journey, one name, in every place the app says which journey it is (§5.6).
+ * One journey, one name, in every place the app says which journey it is (§5.6/§5.6b).
  *
  * The operator's own description where it published one, the variant's own label where it did
- * not, nothing at all for the ordinary journey. A Citybus special departure is published as a
- * description on a row with no service type and no pattern number: asking `isSpecialVariant`
+ * not, nothing at all for the bound's standard journey. A Citybus special departure is published
+ * as a description on a row with no service type and no pattern number: asking `isSpecialVariant`
  * used to leave it out of the line view's switch and unmarked in search, while the same row's
- * words appeared on the stop board. This is the regression the shared rule closes.
+ * words appeared on the stop board. A timetable description that only says when the route runs is
+ * the opposite case: it was wrongly painted violet and left its bound with no standard.
  */
 
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
@@ -58,7 +59,11 @@ const described: RouteEntry = ordinary({
   ),
 });
 
-const searchHtml = (entry: RouteEntry, lang: "en" | "tc" = "en") => {
+const searchHtml = (
+  entry: RouteEntry,
+  lang: "en" | "tc" = "en",
+  catalogue: RouteEntry[] = [entry],
+) => {
   vi.stubGlobal("localStorage", { getItem: () => lang });
   const hits: RouteSearchHit[] = [
     { entry, score: 1, match: "code", operators: [entry.operator] },
@@ -81,6 +86,7 @@ const searchHtml = (entry: RouteEntry, lang: "en" | "tc" = "en") => {
         onRetry: noop,
         onClearCache: noop,
         regionOf: () => null,
+        catalogue,
       }),
     ),
   );
@@ -154,7 +160,7 @@ describe("one name for one journey", () => {
 
 describe("search results", () => {
   it("draw one violet pill with the journey's words, not coloured prose", () => {
-    const html = searchHtml(described);
+    const html = searchHtml(described, "en", [ordinary(), described]);
     expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([
       "Sundays & public holidays, not via Ice House St",
     ]);
@@ -178,15 +184,50 @@ describe("search results", () => {
   });
 
   it("uses the minibus run's own name and the Chinese words on a Chinese screen", () => {
+    const plain = ordinary({ operator: "GMB", code: "54", routeId: 1, routeSeq: 1 });
     const gmb = ordinary({
       operator: "GMB",
       code: "54",
+      routeId: 1,
+      routeSeq: 1,
+      description: names("Short working", "短程班次"),
+    });
+    expect(searchHtml(gmb, "en", [plain, gmb]).includes("Short working")).toBe(true);
+    expect(textOf(searchHtml(gmb, "tc", [plain, gmb]), "span.bg-special-soft.text-special")).toEqual([
+      "短程班次",
+    ]);
+  });
+
+  it("keeps a schedule description grey and does not call the ordinary journey special", () => {
+    const plain = ordinary({ operator: "GMB", code: "54", routeId: 1, routeSeq: 1 });
+    const busy = ordinary({
+      operator: "GMB",
+      code: "54",
+      routeId: 1,
+      routeSeq: 1,
       description: names("Busy Hour", "繁忙時間"),
     });
-    expect(searchHtml(gmb).includes("Busy Hour")).toBe(true);
-    expect(textOf(searchHtml(gmb, "tc"), "span.bg-special-soft.text-special")).toEqual([
-      "繁忙時間",
-    ]);
+    const html = searchHtml(busy, "en", [plain, busy]);
+    expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([]);
+    expect(captionOf(html)).toContain("Busy Hour");
+    expect(html).not.toContain("Standard");
+  });
+
+  it("elects a lone published special row as its bound's standard, without a stand-in name", () => {
+    const lone = ordinary({
+      operator: "GMB",
+      code: "22S",
+      routeId: 1,
+      routeSeq: 1,
+      description: names("Special departure", "特別班次"),
+    });
+    const html = searchHtml(lone, "en", [lone]);
+    expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([]);
+    // The operator's words remain as a grey route note, not a violet journey name.
+    expect(captionOf(html)).toContain("Special departure");
+    expect(html).not.toContain("Standard");
+    // The line view has no named journeys to switch between, so there is no switch at all.
+    expect(routeHtml([lone])).not.toContain('aria-label="Service variant"');
   });
 });
 

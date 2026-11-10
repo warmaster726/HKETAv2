@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   variantKind,
+  isStandardVariant,
   routeDisplayOperator,
   minutesUntil,
   DEPARTURE_GRACE_MS,
@@ -63,16 +64,21 @@ export function variantName(
  * The one name a journey is called by, wherever the app has to say which journey it is.
  *
  * §5.6: the operator's own description where it published one (「經鶴咀班次」, "Busy Hour"),
- * the variant's own label where it did not ("Special trip", "Alternate route"). The ordinary
+ * the variant's own label where it did not ("Special trip", "Alternate route"). The standard
  * journey publishes neither, so this is the empty string for it — no "Standard" and no
  * stand-in. Search, the line view's plate and switch, and the pattern picker all come through
  * here, so the same journey cannot be described in different words on different screens.
+ *
+ * The standard verdict comes first: an operator description that only says when a route runs is
+ * not a name for an exception, and a bound whose every row was published as special still has a
+ * standard — its first published journey (§5.6b).
  */
 export function journeyName(
   entry: RouteEntry,
   siblings: readonly RouteEntry[] = [],
   lang: Lang = "en",
 ): string {
+  if (isStandardVariant(entry, siblings)) return "";
   const written = pickName(entry.description, lang);
   return written ? displayName(written) : variantName(entry, siblings, lang);
 }

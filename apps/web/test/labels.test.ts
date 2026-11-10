@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { isSpecialVariant } from "@hkbus/core";
+import { isSpecialVariant, isStandardVariant } from "@hkbus/core";
 import type { Arrival, LocalizedNames, RouteEntry, ServiceRef, StopAlternate } from "@hkbus/core";
 import { entryMarks, journeyMark, lineMarks, unclaimedMarks, type LineMark } from "../src/lineLabels.js";
 import { variantName } from "../src/ui.js";
@@ -264,7 +264,7 @@ test("the saved board asks the same question as the stop screen", () => {
   };
   const pinned = lineMarks(
     { service: ctbService(), description: null, arrivals: [] },
-    { alternate: { entry, siblings: [entry] } },
+    { alternate: { entry, siblings: boundWithStandard(entry) } },
   );
   assert.deepEqual(reasons(pinned.row), ["pattern"]);
   assert.equal(pinned.row[0]?.text, "Mon–Fri morning departure, terminates at Tai Hang Road");
@@ -302,7 +302,7 @@ test("a kerb only one pattern calls at names every bus standing there", () => {
     variant: 1,
     description: names("Mon–Fri morning departure, terminates at Tai Hang Road"),
   };
-  const alternate: StopAlternate = { entry, siblings: [entry] };
+  const alternate: StopAlternate = { entry, siblings: boundWithStandard(entry) };
   const buses = [
     arrival(ctbService(), { at: "2026-11-06T08:10:00+08:00" }),
     arrival(ctbService(), { at: "2026-11-06T08:40:00+08:00" }),
@@ -333,6 +333,19 @@ const routeEntry = (over: Partial<RouteEntry>): RouteEntry => ({
   destination: names("Sham Shui Po"),
   ...over,
 });
+
+/** A complete bound for a hand-made row: its published ordinary journey plus the exceptions. */
+const boundWithStandard = (...rows: RouteEntry[]): RouteEntry[] => {
+  const first = rows[0]!;
+  const plain = routeEntry({
+    operator: first.operator,
+    code: first.code,
+    direction: first.direction,
+    routeId: first.routeId,
+    routeSeq: first.routeSeq,
+  });
+  return [plain, ...rows];
+};
 
 /* ------------------------------------------- what the old four functions said -- */
 
@@ -372,7 +385,7 @@ test("two attributes on one bus are two pills, service first", () => {
   });
   const marks = lineMarks(
     { service: ctbService(), description: null, arrivals: [bus] },
-    { alternate: { entry, siblings: [entry] } },
+    { alternate: { entry, siblings: boundWithStandard(entry) } },
   );
 
   assert.deepEqual(reasons(marksAt(marks, 0)), ["pattern", "departure"]);
@@ -395,10 +408,11 @@ test("a catalogue row is marked exactly when the line is special", () => {
     routeEntry({ operator: "CTB", variant: 2 }),
   ];
   for (const row of busRows) {
-    const marks = entryMarks(row, [row]);
+    const bound = boundWithStandard(row);
+    const marks = entryMarks(row, bound);
     assert.equal(
       marks.length > 0,
-      isSpecialVariant(row),
+      !isStandardVariant(row, bound),
       `${row.operator} ${row.code} type=${row.serviceType ?? "-"} v=${row.variant ?? "-"}`,
     );
   }
@@ -413,11 +427,17 @@ test("a catalogue row is marked exactly when the line is special", () => {
   const gmb = (description?: LocalizedNames): RouteEntry =>
     routeEntry({ operator: "GMB", routeId: 2000001, routeSeq: 1, ...(description ? { description } : {}) });
 
-  assert.equal(isSpecialVariant(gmb(names("Short working"))), true);
-  assert.deepEqual(entryMarks(gmb()), []);
-  assert.deepEqual(texts(entryMarks(gmb(names("Short working")))), ["Short working"]);
-  assert.equal(entryMarks(gmb(names("Short working")))[0]?.special, true);
-  assert.equal(entryMarks(gmb(names("Supplementary service")))[0]?.special, true);
+  const plain = gmb();
+  const short = gmb(names("Short working"));
+  const bound = boundWithStandard(short);
+  assert.equal(isSpecialVariant(short), true);
+  assert.deepEqual(entryMarks(plain, [plain]), []);
+  assert.deepEqual(texts(entryMarks(short, bound)), ["Short working"]);
+  assert.equal(entryMarks(short, bound)[0]?.special, true);
+  // "Supplementary service" says when the ordinary route runs, not that it differs from it.
+  const supplementary = gmb(names("Supplementary service"));
+  assert.equal(isSpecialVariant(supplementary), false);
+  assert.deepEqual(entryMarks(supplementary, boundWithStandard(supplementary)), []);
 });
 
 /* ------------------------------------------------------------ green minibuses -- */
@@ -452,7 +472,9 @@ test("a minibus name that describes an ordinary run is grey, not violet", () => 
   });
 
   assert.equal(marksAt(marks, 0)[0]?.reason, "service");
-  assert.equal(marksAt(marks, 0)[0]?.special, true);
+  assert.equal(marksAt(marks, 0)[0]?.text, "Overnight service");
+  assert.equal(marksAt(marks, 0)[0]?.special, false);
+  assert.equal(marks.row[0]?.special, false);
 });
 
 test("a minibus with no published name prints nothing", () => {
@@ -466,7 +488,7 @@ test("a minibus with no published name prints nothing", () => {
 test("a catalogue row is marked by the same two attributes as a departure", () => {
   // The line page has no departures, so it asks the row-shaped question — and gets the same
   // answers: a KMB service type is a service, a Citybus alternate is a pattern.
-  const kmb = entryMarks(routeEntry({ serviceType: 2 }), [routeEntry({ serviceType: 2 })]);
+  const kmb = entryMarks(routeEntry({ serviceType: 2 }), boundWithStandard(routeEntry({ serviceType: 2 })));
   assert.deepEqual(reasons(kmb), ["service"]);
   assert.equal(kmb[0]?.text, "Special trip");
 
@@ -489,17 +511,16 @@ test("a catalogue row the operator never distinguished earns nothing", () => {
   assert.deepEqual(entryMarks(routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1 })), []);
 });
 
-test("a minibus catalogue row carries its run's name, grey or violet by the same test", () => {
-  const short = entryMarks(
-    routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Special departure") }),
-  );
-  assert.equal(short[0]?.special, true);
+test("a minibus catalogue row is violet only when it is not the bound's standard", () => {
+  const short = routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Special departure") });
+  assert.equal(entryMarks(short, boundWithStandard(short))[0]?.special, true);
 
-  const overnight = entryMarks(
-    routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Overnight service") }),
-  );
-  assert.equal(overnight[0]?.text, "Overnight service");
-  assert.equal(overnight[0]?.special, true);
+  const overnight = routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Overnight service") });
+  const bound = boundWithStandard(overnight);
+  // The words are a schedule note, not a journey name; the ordinary row earns no pill at all.
+  assert.equal(isSpecialVariant(overnight), false);
+  assert.deepEqual(entryMarks(overnight, bound), []);
+  assert.equal(isStandardVariant(overnight, bound), true);
 });
 
 test("a mark no departure carries is still printable", () => {
@@ -537,7 +558,15 @@ test("a Citybus variant is marked on its own departure, at a kerb it shares with
       destination: names("Causeway Bay (Moreton Terrace)"),
       stops: ["a", "b", "c"],
     },
-    siblings: [],
+    siblings: boundWithStandard({
+      operator: "CTB",
+      code: "969",
+      direction: "O",
+      variant: 2,
+      origin: names("Tin Yan Estate"),
+      destination: names("Causeway Bay (Moreton Terrace)"),
+      stops: ["a", "b", "c"],
+    }),
   };
   const ctb = (seq: number): Arrival =>
     ({
