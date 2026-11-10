@@ -575,6 +575,12 @@ words, so there is none of those either. What follows from that:
   Hour", "Overnight service") and prints nothing for the run it did not name. The old
   `search.normal` fallback called that row "Normal"/「正常」; that was the same stand-in tag, so
   the key is gone too (§5.7);
+* **those words are violet in a search result.** A row whose journey differs from the ordinary
+  one prints the operator's description ("Busy Hour", 「經鶴咀班次」, "Short working") or the
+  Citybus pattern note ("Express, Mon–Fri only, peak only") in the same violet as the board's
+  marks, with the ✦, and no second pill saying the same thing. A bare "Circular"/「循環」 shape
+  note is a caption about the ordinary route, not a differing journey, so it stays grey. An
+  unnamed special journey keeps its violet "Special trip" pill (§5.7);
 * `variantName` (`apps/web/src/ui.tsx`) and `variantLabel` (`packages/core/src/variants.ts`) return
   the empty string for `kind: "standard"`, and the `/stop.standard/`, `/route.variant.ordinary/`
   and `/search.normal/` message keys are gone, so nothing can print a stand-in from a stale key.
