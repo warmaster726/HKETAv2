@@ -382,12 +382,13 @@ function RouteRow({
     entry.operator === "GMB"
       ? [
           regionName(regionOf(entry), lang) ?? t("search.minibus"),
-          // Every minibus entry says which service it is: the operator's own word for a
-          // variant ("Busy Hour"), or "Normal" — 54's busy-hour and night services end
-          // at the same place as its ordinary one, so silence cannot mean "normal".
+          // Only a run the operator named gets words here ("Busy Hour", "Overnight
+          // service"). The ordinary minibus is the row with no such words, not a row
+          // labelled "Normal": naming the unremarkable journey is the tag this app
+          // removed, and a second word for it would put the tag back.
           entry.description && (entry.description.en || entry.description.tc)
             ? displayName(pickName(entry.description, lang))
-            : t("search.normal"),
+            : null,
           t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
         ]
       : [

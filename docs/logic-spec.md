@@ -571,9 +571,13 @@ words, so there is none of those either. What follows from that:
   own *Follow this departure* still follows it;
 * the **service-type chips** above a kerb's departure list are the named journeys only; “All”
   already includes the ordinary ones;
+* a **search result** for a minibus prints the operator's own words for a run it named ("Busy
+  Hour", "Overnight service") and prints nothing for the run it did not name. The old
+  `search.normal` fallback called that row "Normal"/「正常」; that was the same stand-in tag, so
+  the key is gone too (§5.7);
 * `variantName` (`apps/web/src/ui.tsx`) and `variantLabel` (`packages/core/src/variants.ts`) return
-  the empty string for `kind: "standard"`, and the `/stop.standard/` message key is gone, so
-  nothing can print the word from a stale key.
+  the empty string for `kind: "standard"`, and the `/stop.standard/`, `/route.variant.ordinary/`
+  and `/search.normal/` message keys are gone, so nothing can print a stand-in from a stale key.
 
 A standard journey still wears no violet anywhere it is shown, and nothing about it is hidden:
 its departures, times, fares and stops are unchanged. Only the name that said “this one is
