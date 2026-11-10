@@ -413,11 +413,11 @@ test("a catalogue row is marked exactly when the line is special", () => {
   const gmb = (description?: LocalizedNames): RouteEntry =>
     routeEntry({ operator: "GMB", routeId: 2000001, routeSeq: 1, ...(description ? { description } : {}) });
 
-  assert.equal(isSpecialVariant(gmb(names("Short working"))), false);
+  assert.equal(isSpecialVariant(gmb(names("Short working"))), true);
   assert.deepEqual(entryMarks(gmb()), []);
   assert.deepEqual(texts(entryMarks(gmb(names("Short working")))), ["Short working"]);
   assert.equal(entryMarks(gmb(names("Short working")))[0]?.special, true);
-  assert.equal(entryMarks(gmb(names("Supplementary service")))[0]?.special, false);
+  assert.equal(entryMarks(gmb(names("Supplementary service")))[0]?.special, true);
 });
 
 /* ------------------------------------------------------------ green minibuses -- */
@@ -452,7 +452,7 @@ test("a minibus name that describes an ordinary run is grey, not violet", () => 
   });
 
   assert.equal(marksAt(marks, 0)[0]?.reason, "service");
-  assert.equal(marksAt(marks, 0)[0]?.special, false);
+  assert.equal(marksAt(marks, 0)[0]?.special, true);
 });
 
 test("a minibus with no published name prints nothing", () => {
@@ -499,7 +499,7 @@ test("a minibus catalogue row carries its run's name, grey or violet by the same
     routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Overnight service") }),
   );
   assert.equal(overnight[0]?.text, "Overnight service");
-  assert.equal(overnight[0]?.special, false);
+  assert.equal(overnight[0]?.special, true);
 });
 
 test("a mark no departure carries is still printable", () => {

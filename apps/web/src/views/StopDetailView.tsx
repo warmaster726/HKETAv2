@@ -2,6 +2,9 @@ import { useCallback, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   stopDisplayOperators,
+  isSpecialVariant,
+  resolveDeparture,
+  entryKey,
   alternateIndex,
   patternSeqIndex,
   cycleOperator,
@@ -16,6 +19,7 @@ import {
   nextOperatorDepartures,
   stopPoleQueries,
 } from "@hkbus/core";
+import { entryForDeparture } from "../data/departure.js";
 import { onePerTime, sortLinesByNextArrival } from "@hkbus/domain";
 import {
   scopedStopLines,
@@ -37,7 +41,6 @@ import {
   arrivalServiceType,
   arrivalServiceTypes,
   runnerOf,
-  specialDepartures,
   LiveSignal,
   money,
   pickName,
@@ -48,6 +51,7 @@ import {
   routeLabel,
   clusterTitle,
   toneClasses,
+  variantName,
 } from "../ui.js";
 
 const POLL_MS = 30_000;
@@ -85,7 +89,7 @@ export function StopDetailView({
   pinIdFor: (line: LineGroup) => string;
   onTogglePin: (line: LineGroup) => void;
   /** Follow one departure down its route, in the line view. */
-  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string, pattern?:RouteEntry) => void;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -240,6 +244,7 @@ export function StopDetailView({
                 pinned={hasPin(pinIdFor(line))}
                 alternate={alternateOf(line)}
                 patternAt={patternAt}
+                catalogue={routes}
                 onPin={() => onTogglePin(line)}
                 onTraceDeparture={onTraceDeparture}
               />
@@ -262,10 +267,12 @@ export function StopLineRow({
   pinned,
   alternate,
   patternAt,
+  catalogue,
   onPin,
   onTraceDeparture,
 }: {
   line: LineGroup;
+  catalogue?: readonly RouteEntry[];
   /** The opened stop, not the company selected by a merged feed row. */
   stopOperator: Operator;
   now: number;
@@ -281,7 +288,7 @@ export function StopLineRow({
     seq: number,
   ) => StopAlternate | null;
   onPin: () => void;
-  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string, pattern?:RouteEntry) => void;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -300,26 +307,6 @@ export function StopLineRow({
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
   const first = collapsed[0] ?? null;
-  // Which *departures* are special — one bus at a time, for the marks on their own rows. The
-  // row's verdict below is a different question and is asked in `feedHighlights`.
-  /*
-   * Which of these times is not the ordinary service — the diamonds in the closed row. Two
-   * sources: the operator's own service type or remark (`specialDepartures`), and the pattern a
-   * bus's sequence places it on, which is the only way a Citybus variant is tellable when the
-   * kerb is shared with the ordinary service.
-   */
-  const lineRef = {
-    operator: line.service.operator,
-    route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
-    direction: "direction" in line.service ? line.service.direction : undefined,
-  };
-  const specials = new Set([
-    ...specialDepartures(arrivals),
-    ...arrivals.filter(
-      (arrival) =>
-        arrival.seq != null && patternAt(lineRef, line.stop.stopId, arrival.seq) !== null,
-    ),
-  ]);
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
@@ -334,12 +321,13 @@ export function StopLineRow({
    * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
    * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  const marks = lineMarks({ ...line, arrivals }, { alternate, patternAt, lang });
+  const marks = lineMarks({ ...line, arrivals }, { alternate, patternAt, catalogue, lang });
+  const specials = new Set(arrivals.filter((_,i) => marks.departures[i]?.some(mark => mark.special)));
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: StopBoardArrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
     const index = arrivals.indexOf(arrival);
-    return index >= 0 ? (marks.departures[index] ?? []) : [];
+    return index >= 0 ? (marks.departures[index] ?? []) : lineMarks({...line,arrivals:[arrival]}, {alternate,patternAt,catalogue,lang}).departures[0] ?? [];
   };
   const nextMarks = marksOf(first);
   const arrivalOnly = line.arrivalOnly === true;
@@ -388,12 +376,18 @@ export function StopLineRow({
   const [variant, setVariant] = useState<number | null>(null);
   const types = arrivalServiceTypes(withTime);
   const activeVariant = variant !== null && types.includes(variant) ? variant : null;
+  const journeyName = (type: number) => {
+    const resolution = withTime.find(arrival => arrival.resolution?.siblings.some(entry => entry.serviceType === type))?.resolution;
+    const entry = resolution?.siblings.find(entry => entry.serviceType === type);
+    return entry ? variantName(entry, resolution!.siblings, lang)
+      : t("route.variant.journeyN", {n:types.indexOf(type)+1});
+  };
   // Filter first, then cap: capping first hid a special bus that sat beyond the fourth
   // departure, so asking for the special variant could show fewer buses than exist.
   const matching =
     activeVariant === null
       ? withTime
-      : withTime.filter((a) => arrivalServiceType(a) === activeVariant);
+      : withTime.filter((a) => (a.alternatives ?? [a]).some(candidate => arrivalServiceType(candidate) === activeVariant));
   const listed = matching.slice(0, MAX_LISTED_DEPARTURES);
   const hidden = matching.length - listed.length;
   const shown = collapseByTime(listed);
@@ -424,8 +418,8 @@ export function StopLineRow({
           {/* A hard edge: the caption and its pills belong to this column, and a pill that
               does not fit truncates here rather than printing over the prediction beside it. */}
           <div className="min-w-0 flex-1 overflow-hidden">
-            <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
-              <span className="min-w-0 truncate">{displayName(pickName(line.destination, lang))}</span>
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] font-semibold leading-tight">
+              <span className="min-w-0 max-w-full line-clamp-2">{displayName(pickName(line.destination, lang))}</span>
               {arrivalOnly && <span className="shrink-0 text-[11px] font-medium text-muted"> · {t("stop.arrivalOnly")}</span>}
               {/* On a joint route the rider needs to know whose bus the next one is. */}
               {joint && first?.etaIso && <OperatorBadge operator={runnerOf(first)} route={routeLabel(first.service)} compact />}
@@ -586,11 +580,7 @@ export function StopLineRow({
                   special={type !== 1}
                   onClick={() => setVariant(activeVariant === type ? null : type)}
                 >
-                  {type === 1
-                    ? t("stop.standard")
-                    : type === 2
-                      ? t("stop.special")
-                      : t("stop.specialN", { n: type })}
+                  {journeyName(type)}
                 </VariantChip>
               ))}
             </div>
@@ -600,7 +590,7 @@ export function StopLineRow({
             <p className="text-[13px] text-muted">{t("stop.noPrediction")}</p>
           ) : shown.length === 0 ? (
             <p className="text-[13px] text-muted">
-              {t(activeVariant === 1 ? "stop.noneStandard" : "stop.noneSpecial")}
+              {t("stop.noneJourney")}
             </p>
           ) : (
             <ul className="space-y-1.5">
@@ -612,7 +602,25 @@ export function StopLineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   marks={marksOf(arrival)}
-                  onTrace={() => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))}
+                  onTrace={(arrival.resolution?.status === "ambiguous" || arrival.journeyAmbiguous ||
+                    (catalogue && !entryForDeparture(arrival,catalogue,line.destination))) ? undefined
+                    : () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))}
+                  choices={(() => {
+                    const resolution=arrival.resolution ?? (catalogue?resolveDeparture(arrival,catalogue):null);
+                    if(!resolution || resolution.status === "resolved")return null;
+                    const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
+                      (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant);
+                    if(!candidates.length)return null;
+                    return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
+                      <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>
+                      {candidates.map(entry=><button key={entryKey(entry)} type="button"
+                        className={`rounded-md border px-2 py-1 text-left text-[11px] font-semibold ${isSpecialVariant(entry)?"border-special bg-special-soft text-special":"border-border bg-raised text-muted"}`}
+                        onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
+                        {isSpecialVariant(entry)&&<span aria-hidden="true">✦ </span>}
+                        {entry.description ? displayName(pickName(entry.description,lang)) : variantName(entry,resolution.siblings,lang)}
+                      </button>)}
+                    </div>;
+                  })()}
                 />
               ))}
             </ul>
@@ -653,7 +661,7 @@ function VariantChip({
           ? special
             ? "border-special bg-special-soft text-special"
             : "border-accent bg-accent-soft text-accent"
-          : "border-border bg-raised text-muted hover:bg-sunken"
+          : special ? "border-special bg-special-soft text-special hover:bg-raised" : "border-border bg-raised text-muted hover:bg-sunken"
       }`}
     >
       {special && (
@@ -673,6 +681,7 @@ function DepartureRow({
   lineOperator,
   marks,
   onTrace,
+  choices,
 }: {
   arrival: StopBoardArrival;
   index: number;
@@ -683,6 +692,7 @@ function DepartureRow({
   marks: readonly LineMark[];
   /** Follow this bus down the route. Absent when the departure has no time to follow. */
   onTrace?: () => void;
+  choices?: React.ReactNode;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -703,9 +713,9 @@ function DepartureRow({
       <span className="w-[4.5rem] shrink-0 text-[11px] font-semibold uppercase leading-tight tracking-wider text-faint">
         {ordinal}
       </span>
-      <span className={`flex min-w-0 flex-1 items-center gap-1 ${tone.text}`}>
+      <span className={`flex min-w-0 flex-1 flex-wrap items-center gap-1 ${tone.text}`}>
         {display.tone === "live" && <LiveSignal />}
-        <span className="num" aria-hidden="true">
+        <span className="num whitespace-nowrap" aria-hidden="true">
           {display.primary}
         </span>
         <span className="sr-only">{etaDescription(display, lang)}</span>
@@ -732,7 +742,7 @@ function DepartureRow({
    * question a rider asks, and it needs this exact bus — so the tap carries the departure
    * into the line view rather than opening the route clean.
    */
-  if (!onTrace) return <li className="flex items-center gap-3 text-[13px]">{body}</li>;
+  if (!onTrace) return <li><div className="flex items-center gap-3 text-[13px]">{body}</div>{choices}</li>;
   return (
     <li>
       <button

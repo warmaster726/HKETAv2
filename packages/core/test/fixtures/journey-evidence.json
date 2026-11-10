@@ -1,0 +1,1061 @@
+{
+  "note": "Official-response excerpts. Source timestamps are retained verbatim, not asserted as the current date. Unrelated route rows omitted. Replays establish feed semantics, not vehicle identity.",
+  "samples": [
+    {
+      "case": "CTB969 shared",
+      "url": "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001992/969",
+      "payload": {
+        "type": "ETA",
+        "version": "2.0",
+        "generated_timestamp": "2026-11-10T09:40:49+08:00",
+        "data": [
+          {
+            "co": "CTB",
+            "route": "969",
+            "dir": "O",
+            "seq": 8,
+            "stop": "001992",
+            "dest_tc": "銅鑼灣(摩頓台)",
+            "dest_en": "Causeway Bay (Moreton Terrace)",
+            "eta": "2026-11-10T09:42:31+08:00",
+            "rmk_tc": "",
+            "eta_seq": 1,
+            "dest_sc": "铜锣湾(摩顿台)",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:11+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "969",
+            "dir": "O",
+            "seq": 8,
+            "stop": "001992",
+            "dest_tc": "銅鑼灣(摩頓台)",
+            "dest_en": "Causeway Bay (Moreton Terrace)",
+            "eta": "2026-11-10T09:54:11+08:00",
+            "rmk_tc": "",
+            "eta_seq": 2,
+            "dest_sc": "铜锣湾(摩顿台)",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:11+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "969",
+            "dir": "O",
+            "seq": 8,
+            "stop": "001992",
+            "dest_tc": "銅鑼灣(摩頓台)",
+            "dest_en": "Causeway Bay (Moreton Terrace)",
+            "eta": "2026-11-10T10:07:11+08:00",
+            "rmk_tc": "",
+            "eta_seq": 3,
+            "dest_sc": "铜锣湾(摩顿台)",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:11+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "CTB12A repeated",
+      "url": "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001157/12A",
+      "payload": {
+        "type": "ETA",
+        "version": "2.0",
+        "generated_timestamp": "2026-11-10T09:40:48+08:00",
+        "data": [
+          {
+            "co": "CTB",
+            "route": "12A",
+            "dir": "O",
+            "seq": 1,
+            "stop": "001157",
+            "dest_tc": "麥當勞道",
+            "dest_en": "MacDonnell Road",
+            "eta": "2026-11-10T09:45:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 3,
+            "dest_sc": "麦当劳道",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "12A",
+            "dir": "O",
+            "seq": 12,
+            "stop": "001157",
+            "dest_tc": "金鐘(添馬街)",
+            "dest_en": "Admiralty (Tamar Street)",
+            "eta": "2026-11-10T09:43:21+08:00",
+            "rmk_tc": "",
+            "eta_seq": 2,
+            "dest_sc": "金钟(添马街)",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "CTB103 call1",
+      "url": "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001115/103",
+      "payload": {
+        "type": "ETA",
+        "version": "2.0",
+        "generated_timestamp": "2026-11-10T09:40:49+08:00",
+        "data": [
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "I",
+            "seq": 36,
+            "stop": "001115",
+            "dest_tc": "蒲飛路",
+            "dest_en": "Pokfield Road",
+            "eta": "2026-11-10T09:41:15+08:00",
+            "rmk_tc": "",
+            "eta_seq": 1,
+            "dest_sc": "蒲飞路",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "I",
+            "seq": 36,
+            "stop": "001115",
+            "dest_tc": "蒲飛路",
+            "dest_en": "Pokfield Road",
+            "eta": "2026-11-10T09:52:33+08:00",
+            "rmk_tc": "",
+            "eta_seq": 2,
+            "dest_sc": "蒲飞路",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "I",
+            "seq": 36,
+            "stop": "001115",
+            "dest_tc": "蒲飛路",
+            "dest_en": "Pokfield Road",
+            "eta": "2026-11-10T10:23:36+08:00",
+            "rmk_tc": "",
+            "eta_seq": 3,
+            "dest_sc": "蒲飞路",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "O",
+            "seq": 1,
+            "stop": "001115",
+            "dest_tc": "竹園邨",
+            "dest_en": "Chuk Yuen Estate",
+            "eta": "2026-11-10T09:45:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 1,
+            "dest_sc": "竹园邨",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "O",
+            "seq": 1,
+            "stop": "001115",
+            "dest_tc": "竹園邨",
+            "dest_en": "Chuk Yuen Estate",
+            "eta": "2026-11-10T10:05:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 2,
+            "dest_sc": "竹园邨",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "O",
+            "seq": 1,
+            "stop": "001115",
+            "dest_tc": "竹園邨",
+            "dest_en": "Chuk Yuen Estate",
+            "eta": "2026-11-10T10:30:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 3,
+            "dest_sc": "竹园邨",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "CTB103 call2",
+      "url": "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001111/103",
+      "payload": {
+        "type": "ETA",
+        "version": "2.0",
+        "generated_timestamp": "2026-11-10T09:40:49+08:00",
+        "data": [
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "O",
+            "seq": 2,
+            "stop": "001111",
+            "dest_tc": "竹園邨",
+            "dest_en": "Chuk Yuen Estate",
+            "eta": "2026-11-10T09:45:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 1,
+            "dest_sc": "竹园邨",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "O",
+            "seq": 2,
+            "stop": "001111",
+            "dest_tc": "竹園邨",
+            "dest_en": "Chuk Yuen Estate",
+            "eta": "2026-11-10T10:05:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 2,
+            "dest_sc": "竹园邨",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "103",
+            "dir": "O",
+            "seq": 2,
+            "stop": "001111",
+            "dest_tc": "竹園邨",
+            "dest_en": "Chuk Yuen Estate",
+            "eta": "2026-11-10T10:30:00+08:00",
+            "rmk_tc": "",
+            "eta_seq": 3,
+            "dest_sc": "竹园邨",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "CTB107 shared",
+      "url": "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/002347/107",
+      "payload": {
+        "type": "ETA",
+        "version": "2.0",
+        "generated_timestamp": "2026-11-10T09:40:49+08:00",
+        "data": [
+          {
+            "co": "CTB",
+            "route": "107",
+            "dir": "O",
+            "seq": 10,
+            "stop": "002347",
+            "dest_tc": "九龍灣企業廣場",
+            "dest_en": "Kowloon Bay (Enterprise Square)",
+            "eta": "",
+            "rmk_tc": "九巴時段",
+            "eta_seq": 1,
+            "dest_sc": "九龙湾企业广场",
+            "rmk_en": "KMB Cycle",
+            "rmk_sc": "九巴时段",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "107",
+            "dir": "O",
+            "seq": 10,
+            "stop": "002347",
+            "dest_tc": "九龍灣企業廣場",
+            "dest_en": "Kowloon Bay (Enterprise Square)",
+            "eta": "2026-11-10T09:59:59+08:00",
+            "rmk_tc": "",
+            "eta_seq": 2,
+            "dest_sc": "九龙湾企业广场",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          },
+          {
+            "co": "CTB",
+            "route": "107",
+            "dir": "O",
+            "seq": 10,
+            "stop": "002347",
+            "dest_tc": "九龍灣企業廣場",
+            "dest_en": "Kowloon Bay (Enterprise Square)",
+            "eta": "2026-11-10T10:19:45+08:00",
+            "rmk_tc": "",
+            "eta_seq": 3,
+            "dest_sc": "九龙湾企业广场",
+            "rmk_en": "",
+            "rmk_sc": "",
+            "data_timestamp": "2026-11-10T09:40:02+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "NLB11 shared",
+      "url": "https://rt.data.gov.hk/v1/transport/batch/stop-eta/NLB/240?lang=en",
+      "payload": {
+        "type": "StopETA",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:40:50+08:00",
+        "data": [
+          {
+            "co": "NLB",
+            "route": "11",
+            "dir": null,
+            "seq": null,
+            "stop": "240",
+            "dest": "Tung Chung Station Bus Terminus",
+            "eta_seq": null,
+            "eta": "",
+            "rmk": "This route has no departure via this stop in next 60 mins",
+            "routeVariantName": "",
+            "departed": "",
+            "noGPS": "",
+            "wheelChair": "",
+            "data_timestamp": "2026-11-10T09:40:50+08:00"
+          },
+          {
+            "co": "NLB",
+            "route": "11",
+            "dir": null,
+            "seq": null,
+            "stop": "240",
+            "dest": "Tung Chung Station Bus Terminus",
+            "eta_seq": null,
+            "eta": "2026-11-10T09:41:10+08:00",
+            "rmk": "Actual arrival time can be affected by traffic conditions, please wait at the bus stop in advance; Scheduled arrival time is calculated from timetable, actual departure time may change subject to operational adjustment",
+            "routeVariantName": "",
+            "departed": 1,
+            "noGPS": 1,
+            "wheelChair": 0,
+            "data_timestamp": "2026-11-10T09:40:50+08:00"
+          },
+          {
+            "co": "NLB",
+            "route": "11",
+            "dir": null,
+            "seq": null,
+            "stop": "240",
+            "dest": "Tung Chung Station Bus Terminus",
+            "eta_seq": null,
+            "eta": "2026-11-10T10:06:10+08:00",
+            "rmk": "Actual arrival time can be affected by traffic conditions, please wait at the bus stop in advance; Scheduled arrival time is calculated from timetable, actual departure time may change subject to operational adjustment",
+            "routeVariantName": "",
+            "departed": 0,
+            "noGPS": 0,
+            "wheelChair": 0,
+            "data_timestamp": "2026-11-10T09:40:50+08:00"
+          },
+          {
+            "co": "NLB",
+            "route": "11",
+            "dir": null,
+            "seq": null,
+            "stop": "240",
+            "dest": "Tung Chung Station Bus Terminus",
+            "eta_seq": null,
+            "eta": "2026-11-10T10:31:19+08:00",
+            "rmk": "Actual arrival time can be affected by traffic conditions, please wait at the bus stop in advance; Scheduled arrival time is calculated from timetable, actual departure time may change subject to operational adjustment",
+            "routeVariantName": "",
+            "departed": 0,
+            "noGPS": 1,
+            "wheelChair": 0,
+            "data_timestamp": "2026-11-10T09:40:50+08:00"
+          },
+          {
+            "co": "NLB",
+            "route": "11",
+            "dir": null,
+            "seq": null,
+            "stop": "240",
+            "dest": "Tung Chung Station Bus Terminus",
+            "eta_seq": null,
+            "eta": "",
+            "rmk": "This route has no departure via this stop in next 60 mins",
+            "routeVariantName": "",
+            "departed": "",
+            "noGPS": "",
+            "wheelChair": "",
+            "data_timestamp": "2026-11-10T09:40:50+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "GMB54 terminal",
+      "url": "https://data.etagmb.gov.hk/eta/stop/20000284",
+      "payload": {
+        "type": "ETA-Stop",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:40:50.938+08:00",
+        "data": [
+          {
+            "route_id": 2003637,
+            "route_seq": 1,
+            "stop_seq": 1,
+            "enabled": true,
+            "eta": [
+              {
+                "eta_seq": 1,
+                "diff": 9,
+                "timestamp": "2026-11-10T09:50:00.000+08:00",
+                "remarks_tc": "未開出",
+                "remarks_sc": "未开出",
+                "remarks_en": "Scheduled"
+              },
+              {
+                "eta_seq": 2,
+                "diff": 14,
+                "timestamp": "2026-11-10T09:55:00.000+08:00",
+                "remarks_tc": "未開出",
+                "remarks_sc": "未开出",
+                "remarks_en": "Scheduled"
+              },
+              {
+                "eta_seq": 3,
+                "diff": 34,
+                "timestamp": "2026-11-10T10:15:00.000+08:00",
+                "remarks_tc": "未開出",
+                "remarks_sc": "未开出",
+                "remarks_en": "Scheduled"
+              }
+            ]
+          },
+          {
+            "route_id": 2003636,
+            "route_seq": 1,
+            "stop_seq": 1,
+            "enabled": true,
+            "eta": [
+              {
+                "eta_seq": 1,
+                "diff": 9,
+                "timestamp": "2026-11-10T09:50:00.000+08:00",
+                "remarks_tc": "未開出",
+                "remarks_sc": "未开出",
+                "remarks_en": "Scheduled"
+              }
+            ]
+          },
+          {
+            "route_id": 2003636,
+            "route_seq": 1,
+            "stop_seq": 24,
+            "enabled": true,
+            "eta": [
+              {
+                "eta_seq": 1,
+                "diff": 8,
+                "timestamp": "2026-11-10T09:49:14.486+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              },
+              {
+                "eta_seq": 2,
+                "diff": 23,
+                "timestamp": "2026-11-10T10:03:31.162+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              },
+              {
+                "eta_seq": 3,
+                "diff": 49,
+                "timestamp": "2026-11-10T10:29:38.968+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              }
+            ]
+          },
+          {
+            "route_id": 2003637,
+            "route_seq": 1,
+            "stop_seq": 25,
+            "enabled": true,
+            "eta": []
+          }
+        ]
+      }
+    },
+    {
+      "case": "GMB621 repeated hospital",
+      "url": "https://data.etagmb.gov.hk/eta/stop/20007365",
+      "payload": {
+        "type": "ETA-Stop",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:41:17.641+08:00",
+        "data": [
+          {
+            "route_id": 2009807,
+            "route_seq": 1,
+            "stop_seq": 10,
+            "enabled": true,
+            "eta": []
+          },
+          {
+            "route_id": 2009774,
+            "route_seq": 1,
+            "stop_seq": 12,
+            "enabled": true,
+            "eta": [
+              {
+                "eta_seq": 1,
+                "diff": 5,
+                "timestamp": "2026-11-10T09:45:56.724+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              },
+              {
+                "eta_seq": 2,
+                "diff": 8,
+                "timestamp": "2026-11-10T09:49:46.315+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              },
+              {
+                "eta_seq": 3,
+                "diff": 26,
+                "timestamp": "2026-11-10T10:07:17.037+08:00",
+                "remarks_tc": "未開出",
+                "remarks_sc": "未开出",
+                "remarks_en": "Scheduled"
+              }
+            ]
+          },
+          {
+            "route_id": 2009807,
+            "route_seq": 1,
+            "stop_seq": 20,
+            "enabled": true,
+            "eta": []
+          },
+          {
+            "route_id": 2009774,
+            "route_seq": 1,
+            "stop_seq": 22,
+            "enabled": true,
+            "eta": [
+              {
+                "eta_seq": 1,
+                "diff": 21,
+                "timestamp": "2026-11-10T10:02:40.075+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              },
+              {
+                "eta_seq": 2,
+                "diff": 25,
+                "timestamp": "2026-11-10T10:06:29.666+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              },
+              {
+                "eta_seq": 3,
+                "diff": 43,
+                "timestamp": "2026-11-10T10:24:00.389+08:00",
+                "remarks_tc": "未開出",
+                "remarks_sc": "未开出",
+                "remarks_en": "Scheduled"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "case": "GMB69 repeated terminal",
+      "url": "https://data.etagmb.gov.hk/eta/stop/20003337",
+      "payload": {
+        "type": "ETA-Stop",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:41:17.661+08:00",
+        "data": [
+          {
+            "route_id": 2000410,
+            "route_seq": 1,
+            "stop_seq": 1,
+            "enabled": true,
+            "eta": []
+          },
+          {
+            "route_id": 2000410,
+            "route_seq": 1,
+            "stop_seq": 43,
+            "enabled": true,
+            "eta": [
+              {
+                "eta_seq": 1,
+                "diff": 11,
+                "timestamp": "2026-11-10T09:51:49.423+08:00",
+                "remarks_tc": null,
+                "remarks_sc": null,
+                "remarks_en": null
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "case": "KMB80 copied",
+      "url": "https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/17F010FBF594E572",
+      "payload": {
+        "type": "StopETA",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:35:38+08:00",
+        "data": [
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "O",
+            "service_type": 1,
+            "seq": 1,
+            "dest_tc": "觀塘碼頭",
+            "dest_sc": "观塘码头",
+            "dest_en": "KWUN TONG FERRY",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:46:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "O",
+            "service_type": 1,
+            "seq": 1,
+            "dest_tc": "觀塘碼頭",
+            "dest_sc": "观塘码头",
+            "dest_en": "KWUN TONG FERRY",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:00:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "O",
+            "service_type": 1,
+            "seq": 1,
+            "dest_tc": "觀塘碼頭",
+            "dest_sc": "观塘码头",
+            "dest_en": "KWUN TONG FERRY",
+            "eta_seq": 3,
+            "eta": "2026-11-10T10:15:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 1,
+            "dest_tc": "觀塘碼頭",
+            "dest_sc": "观塘码头",
+            "dest_en": "KWUN TONG FERRY",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:46:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 1,
+            "dest_tc": "觀塘碼頭",
+            "dest_sc": "观塘码头",
+            "dest_en": "KWUN TONG FERRY",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:00:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 1,
+            "dest_tc": "觀塘碼頭",
+            "dest_sc": "观塘码头",
+            "dest_en": "KWUN TONG FERRY",
+            "eta_seq": 3,
+            "eta": "2026-11-10T10:15:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "I",
+            "service_type": 1,
+            "seq": 28,
+            "dest_tc": "美林",
+            "dest_sc": "美林",
+            "dest_en": "MEI LAM",
+            "eta_seq": 1,
+            "eta": "2026-11-10T10:10:18+08:00",
+            "rmk_tc": "",
+            "rmk_sc": "",
+            "rmk_en": "",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "80",
+            "dir": "I",
+            "service_type": 1,
+            "seq": 28,
+            "dest_tc": "美林",
+            "dest_sc": "美林",
+            "dest_en": "MEI LAM",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:32:09+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "KMB84M repeated",
+      "url": "https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/36D7B643B6B5680A",
+      "payload": {
+        "type": "StopETA",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:35:38+08:00",
+        "data": [
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 1,
+            "seq": 1,
+            "dest_tc": "樂富",
+            "dest_sc": "乐富",
+            "dest_en": "LOK FU",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:35:00+08:00",
+            "rmk_tc": "",
+            "rmk_sc": "",
+            "rmk_en": "",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 1,
+            "seq": 1,
+            "dest_tc": "樂富",
+            "dest_sc": "乐富",
+            "dest_en": "LOK FU",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:05:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 1,
+            "seq": 1,
+            "dest_tc": "樂富",
+            "dest_sc": "乐富",
+            "dest_en": "LOK FU",
+            "eta_seq": 3,
+            "eta": "2026-11-10T10:25:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 1,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:35:00+08:00",
+            "rmk_tc": "",
+            "rmk_sc": "",
+            "rmk_en": "",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 1,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:05:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 1,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 3,
+            "eta": "2026-11-10T10:25:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 42,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 4,
+            "eta": "2026-11-10T09:47:39+08:00",
+            "rmk_tc": "",
+            "rmk_sc": "",
+            "rmk_en": "",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 42,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 5,
+            "eta": "2026-11-10T10:18:01+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 3,
+            "seq": 18,
+            "dest_tc": "富安花園",
+            "dest_sc": "富安花园",
+            "dest_en": "CHEVALIER GARDEN",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:47:39+08:00",
+            "rmk_tc": "",
+            "rmk_sc": "",
+            "rmk_en": "",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 3,
+            "seq": 18,
+            "dest_tc": "富安花園",
+            "dest_sc": "富安花园",
+            "dest_en": "CHEVALIER GARDEN",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:18:01+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          }
+        ]
+      }
+    },
+    {
+      "case": "KMB84M Lok Fu",
+      "url": "https://data.etabus.gov.hk/v1/transport/kmb/stop-eta/8569ED53DDB3A570",
+      "payload": {
+        "type": "StopETA",
+        "version": "1.0",
+        "generated_timestamp": "2026-11-10T09:35:39+08:00",
+        "data": [
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 19,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:35:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 19,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:00:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 2,
+            "seq": 19,
+            "dest_tc": "黃大仙，樂富，廣源，富安花園",
+            "dest_sc": "黄大仙，乐富，广源，富安花园",
+            "dest_en": "LOK FU, KWONG YUEN & CHEVALIER GARDEN",
+            "eta_seq": 3,
+            "eta": "2026-11-10T10:25:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 3,
+            "seq": 1,
+            "dest_tc": "富安花園",
+            "dest_sc": "富安花园",
+            "dest_en": "CHEVALIER GARDEN",
+            "eta_seq": 1,
+            "eta": "2026-11-10T09:35:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 3,
+            "seq": 1,
+            "dest_tc": "富安花園",
+            "dest_sc": "富安花园",
+            "dest_en": "CHEVALIER GARDEN",
+            "eta_seq": 2,
+            "eta": "2026-11-10T10:00:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          },
+          {
+            "co": "KMB",
+            "route": "84M",
+            "dir": "O",
+            "service_type": 3,
+            "seq": 1,
+            "dest_tc": "富安花園",
+            "dest_sc": "富安花园",
+            "dest_en": "CHEVALIER GARDEN",
+            "eta_seq": 3,
+            "eta": "2026-11-10T10:25:00+08:00",
+            "rmk_tc": "原定班次",
+            "rmk_sc": "原定班次",
+            "rmk_en": "Scheduled Bus",
+            "data_timestamp": "2026-11-10T09:35:23+08:00"
+          }
+        ]
+      }
+    }
+  ]
+}

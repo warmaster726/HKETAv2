@@ -19,8 +19,8 @@ export interface RawRouteRow {
   dest: [string, string, string];
   /** KMB service_type. */
   st?: number;
-  /** Published final native stop id and whether it also occurs earlier. */
-  end?: [string, boolean];
+  /** Final native stop ID, repeated-ID flag and optional published final sequence. */
+  end?: [string, boolean, number?];
   /** GMB numeric ids. */
   rid?: number;
   rseq?: number;
