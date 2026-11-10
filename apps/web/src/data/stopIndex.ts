@@ -236,14 +236,13 @@ export function gmbRegionOf(
  * by routeId and lets the adapter match the row's destination to the journey it belongs to.
  */
 export function nlbJourneysAt(index: StopIndex, stopId: string) {
-  const out = new Map<number, { code: string; variant?: number; stops?: readonly string[]; endsHere: boolean; direction: "O" | "I"; orig: ReturnType<typeof names>; dest: ReturnType<typeof names> }>();
+  const out = new Map<number, { code: string; variant?: number; endsHere: boolean; direction: "O" | "I"; orig: ReturnType<typeof names>; dest: ReturnType<typeof names> }>();
   for (const routeId of index.nlbStopRoutes[stopId] ?? []) {
     const row = index.nlbByRouteId.get(routeId);
     if (!row) continue;
     out.set(routeId, {
       code: row.code,
       variant: row.variant,
-      stops: row.stops,
       endsHere: row.last === stopId && !(row.stops?.length
         ? row.stops.slice(0, -1).includes(stopId)
         : row.first === stopId),

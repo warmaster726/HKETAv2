@@ -1,4 +1,3 @@
-import type {DepartureResolution} from './departureResolution.js';
 /**
  * The normalized model. Every operator feed is squashed into these types so the
  * UI never branches on "which API did this come from".
@@ -64,7 +63,7 @@ export type ServiceRef =
       route: string;
       /** "O" = outbound, "I" = inbound, as published by KMB. */
       direction: "O" | "I";
-      /** KMB native pattern identifier; non-baseline values are violet pattern distinctions, not vehicle IDs. */
+      /** KMB service_type, e.g. 1 = normal, 2 = special/short-working. */
       serviceType: number;
     }
   | {
@@ -131,10 +130,10 @@ export interface RouteEntry {
   direction: "O" | "I";
   origin: LocalizedNames;
   destination: LocalizedNames;
-  /** Operator-native KMB pattern identifier; its number does not classify the journey. */
+  /** KMB service_type (1 = normal, 2 = short-working/special). */
   serviceType?: number;
-  /** Final native stop ID, repeated-ID flag, and optional published final sequence. */
-  endCall?: [string, boolean, number?];
+  /** Published final native stop id and whether it also occurs earlier on this journey. */
+  endCall?: [string, boolean];
   /** GMB numeric ids — the only handle its ETA and route-stop APIs accept. */
   routeId?: number;
   routeSeq?: number;
@@ -173,11 +172,11 @@ export interface RouteEntry {
   optionalStops?: string[];
 
   /**
-   * Published native stop sequence for a journey, in call order.
+   * Citybus/NLB: the stop sequence for a variant, in call order.
    *
-   * Baked at build time from the operator's own stop tables. KMB retains each native
-   * service_type separately. Citybus's ETA API has no variant identifier, so its published
-   * pattern sequences supply the exclusive-stop and call-order evidence.
+   * Baked at build time from the operator's own stop table. The feed has one sequence per
+   * (number, direction) and no way to ask for another, so this is the only source for the
+   * stops a second journey calls at.
    */
   stops?: string[];
   /**
@@ -202,20 +201,6 @@ export type ArrivalState =
   | "suspended";
 
 export interface Arrival {
-  /** Native response/request identity versus legacy destination-inferred batch context. */
-  patternSource?: "operator-native" | "batch-compatibility";
-  /** Other native observations reconciled into this presentation item, not vehicle identity. */
-  alternatives?: readonly Arrival[];
-  /** Possible cross-destination advertisement overlap, not a confirmed duplicate vehicle. */
-  advertisementOverlap?: boolean;
-  /** Experimental KMB/LWB view: a same-destination copied advertisement is folded into this row. */
-  overlapFolded?: boolean;
-  /** More than one published journey fits; never treat the representative as proof. */
-  journeyAmbiguous?: boolean;
-  /** Shared call resolution, attached by the board projection; never persisted to pins. */
-  resolution?: DepartureResolution;
-  /** Proven final arrival at this call, not a whole-pole boarding assertion. */
-  arrivalOnly?: boolean;
   service: ServiceRef;
   stop: StopRef;
   /** 1st, 2nd, 3rd upcoming bus. */

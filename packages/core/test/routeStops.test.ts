@@ -169,8 +169,6 @@ test("tracking requires an exact occurrence at a repeated pole without changing 
   assert.equal(callAtStop(rows,'CTB:loop',null,true),null);
   assert.equal(callAtStop(rows,'CTB:loop',4,true),null);
   assert.equal(callAtStop(rows,'CTB:loop',5,true)?.seq,5);
-  assert.equal(callAtStop(rows,'CTB:only',99,true),null);
-  assert.equal(callAtStop(rows,'CTB:only',null,true)?.seq,3);
-  assert.equal(callAtStop(rows,'CTB:only',99)?.seq,3);
+  assert.equal(callAtStop(rows,'CTB:only',99,true)?.seq,3);
   assert.equal(callAtStop(rows,'CTB:loop',4)?.seq,5);
 });

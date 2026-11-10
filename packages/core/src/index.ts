@@ -188,8 +188,6 @@ export {
   nlbUrls,
   parseNlbRouteStops,
   parseNlbStopEta,
-  parseNlbNativeEta,
-  nlbVariantKey,
   type NlbJourney,
 } from "./adapters/nlb.js";
 export {
@@ -269,12 +267,3 @@ export {buildPoleEvidence,jointBoardingKey,type PoleJourney} from './poleEvidenc
 export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
 
 export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
-
-export {entriesAtCall, resolveDeparture, type DepartureResolution} from './departureResolution.js';
-
-export {nativeJourneyEntries} from "./departureResolution.js";
-
-export {isNonBaselinePattern} from "./patternClassification.js";
-
-export {linkOverlappingAdvertisements} from "./advertisementOverlap.js";
-export {foldOverlappingAdvertisements} from "./overlapPresentation.js";
