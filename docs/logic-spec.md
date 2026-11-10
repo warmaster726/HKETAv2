@@ -366,8 +366,8 @@ number at all. It is not `service_type`: KMB files 110 under 1, 2, 5 and 6, so n
 left a picker reading “Special trip 2”, “Special trip 5”, “Special trip 6” — three journeys a
 rider cannot count, in a code with gaps. The count covers the pills a rider can actually see
 together: on the line page's switch that is every special the switch lists, so R8 — whose LWB
-service type 2 *is* the line's standard — reads “Standard”, “✦ Special trip”, not a stranded
-“Special trip 2”. At a kerb the mark is the attribute alone (“✦ Special trip”): a number exists to
+service type 2 *is* the line's standard and is therefore not a pill at all — reads “✦ Special
+trip”, not a stranded “Special trip 2”. At a kerb the mark is the attribute alone (“✦ Special trip”): a number exists to
 separate pills with nothing else between them, and a departure's own row already says where that
 bus goes and when. The reason is still carried, because it is what tells the app which of these
 three questions a mark answers, but it is not printed: two marks that read alike are therefore one
@@ -550,7 +550,33 @@ trace primitive remains available, but is not the line view's selected best-effo
   wears no violet, in either place;
 * the **search results** — under the destination, so two patterns of one number are tellable
   apart before the rider opens either;
-* the **variant pills** — the pill for a special pattern is violet, and the ordinary one is not.
+* the **variant pills** — the pill for a special pattern is violet; the ordinary journey has no
+  pill at all (§5.6a).
+
+### 5.6a The ordinary journey is never named
+
+There is no “Standard”. The ordinary service of a number is what the page is about, so a tag
+calling it standard spent a badge on the unremarkable case while the alternatives were the marked
+ones — and a substitute for it (“Ordinary journey”, “Normal service”) is the same badge in other
+words, so there is none of those either. What follows from that:
+
+* the **line page's variant switch** lists special journeys only. Every pill is a journey that
+  differs from the ordinary one, and each is violet, so the switch is a list of exceptions with
+  no head;
+* the **joint switch** does the same: the ledger's ordinary journey gets no pill, only the others
+  (`jointLine.choiceFor` returns `label: ""` for the standard, and the view skips an empty label);
+* the **pattern picker** under an unconfirmed departure offers a button only for a journey app
+  can name — the ordinary candidate has no button, because the button would need words. The row's
+  own *Follow this departure* still follows it;
+* the **service-type chips** above a kerb's departure list are the named journeys only; “All”
+  already includes the ordinary ones;
+* `variantName` (`apps/web/src/ui.tsx`) and `variantLabel` (`packages/core/src/variants.ts`) return
+  the empty string for `kind: "standard"`, and the `/stop.standard/` message key is gone, so
+  nothing can print the word from a stale key.
+
+A standard journey still wears no violet anywhere it is shown, and nothing about it is hidden:
+its departures, times, fares and stops are unchanged. Only the name that said “this one is
+normal” is gone.
 
 ## 5.7 A search lists what it found, not what won
 

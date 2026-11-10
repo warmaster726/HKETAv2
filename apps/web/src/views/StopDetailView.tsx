@@ -573,16 +573,25 @@ export function StopLineRow({
               <VariantChip active={activeVariant === null} onClick={() => setVariant(null)}>
                 {t("stop.all")}
               </VariantChip>
-              {types.map((type) => (
-                <VariantChip
-                  key={type}
-                  active={activeVariant === type}
-                  special={type !== 1}
-                  onClick={() => setVariant(activeVariant === type ? null : type)}
-                >
-                  {journeyName(type)}
-                </VariantChip>
-              ))}
+              {types.map((type) => {
+                /*
+                 * The ordinary service has no name — "Standard" is gone and nothing replaces
+                 * it — so it gets no chip either. It is every departure the special chips do
+                 * not name, and "All" already includes it.
+                 */
+                const name = journeyName(type);
+                if (!name) return null;
+                return (
+                  <VariantChip
+                    key={type}
+                    active={activeVariant === type}
+                    special={type !== 1}
+                    onClick={() => setVariant(activeVariant === type ? null : type)}
+                  >
+                    {name}
+                  </VariantChip>
+                );
+              })}
             </div>
           )}
 
@@ -608,8 +617,14 @@ export function StopLineRow({
                   choices={(() => {
                     const resolution=arrival.resolution ?? (catalogue?resolveDeparture(arrival,catalogue):null);
                     if(!resolution || resolution.status === "resolved")return null;
+                    /*
+                     * A candidate with no name of its own is the ordinary service, which the
+                     * app does not name; offering it as a button would need a tag of some kind,
+                     * so it gets none. The row itself still opens the ordinary pattern.
+                     */
                     const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
-                      (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant);
+                      (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant)
+                      .filter(entry=>Boolean(entry.description ? pickName(entry.description,lang) : variantName(entry,resolution.siblings,lang)));
                     if(!candidates.length)return null;
                     return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
                       <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>

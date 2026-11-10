@@ -1,6 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import type {RouteEntry} from '@hkbus/core';
-import {lineMarks} from '../src/lineLabels.js';
+import {entryMarks,lineMarks} from '../src/lineLabels.js';
+import {variantName} from '../src/ui.js';
 
 /*
  * Which departures carry "Journey pattern unconfirmed".
@@ -53,5 +54,25 @@ describe('journey-pattern label scope', () => {
     ).departures[0]!;
     const unconfirmed = marks.find(mark => mark.text === 'Journey pattern unconfirmed')!;
     expect(unconfirmed.special).toBe(false);
+  });
+});
+
+describe('the ordinary journey is never named', () => {
+  it('gives no mark to a KMB row that only has siblings to differ from', () => {
+    // A plain service_type 1 row with a special sibling used to be marked for having siblings;
+    // with no name to print, that produced an empty violet pill.
+    const standard: RouteEntry = {operator:'KMB',code:'5C',direction:'O',origin:names('A'),
+      destination:names('B'),serviceType:1};
+    const special: RouteEntry = {...standard,serviceType:2};
+    expect(entryMarks(standard,[standard,special],'en')).toEqual([]);
+    expect(entryMarks(special,[standard,special],'en').map(mark=>mark.text)).toEqual(['Special trip']);
+  });
+
+  it('names no journey "Standard" in either language', () => {
+    const standard: RouteEntry = {operator:'KMB',code:'5C',direction:'O',origin:names('A'),
+      destination:names('B'),serviceType:1};
+    for (const lang of ['en','tc'] as const) {
+      expect(variantName(standard,[standard,{...standard,serviceType:2}],lang)).toBe('');
+    }
   });
 });
