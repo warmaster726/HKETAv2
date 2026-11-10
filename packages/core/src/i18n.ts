@@ -172,7 +172,6 @@ export const MESSAGES = {
   "stop.save": { en: "Save this line", tc: "儲存此路線" },
   "stop.unsave": { en: "Remove saved line", tc: "移除已儲存路線" },
   "stop.variant": { en: "Service variant", tc: "服務類型" },
-  "stop.standard": { en: "Standard", tc: "正常班次" },
   "stop.follow": {
     en: "Follow this departure down the route — {when}",
     tc: "沿路線追蹤此班次 — {when}",
@@ -251,6 +250,7 @@ export const MESSAGES = {
    */
   "route.variant.alternate": { en: "Alternate route", tc: "替代走線" },
   "route.variant.alternateN": { en: "Alternate {n}", tc: "替代走線 {n}" },
+  "route.variant.ordinary": {en:"Ordinary journey",tc:"普通班次"},
   "route.variant.journey": {en:"Journey", tc:"走線"},
   "route.variant.journeyN": {en:"Journey {n}", tc:"走線 {n}"},
   "route.possiblePattern": {en:"Following your selected possible pattern; the feed does not confirm this departure’s pattern.",tc:"正按你選擇的可能走線追蹤；資料未能確認此班次的走線。"},

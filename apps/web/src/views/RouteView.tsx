@@ -512,20 +512,25 @@ export function RouteView({
 
                 {joint.journeys.length > 1 && (
                   <ToggleGroup label={t("stop.variant")}>
-                    {joint.journeys.map((journey) => (
-                      <TogglePill
-                        key={journey.id}
-                        active={journey.active}
-                        mark={
-                          journey.reason
-                            ? { reason: journey.reason, text: journey.label, special: true }
-                            : null
-                        }
-                        onClick={() => !journey.active && onSwitchVariant(journey.row)}
-                      >
-                        {journey.label}
-                      </TogglePill>
-                    ))}
+                    {joint.journeys.map((journey) => {
+                      // The ordinary journey of a joint number is unmarked, so it gets no pill:
+                      // an empty pill is not a choice. The alternatives keep their own.
+                      if (!journey.label) return null;
+                      return (
+                        <TogglePill
+                          key={journey.id}
+                          active={journey.active}
+                          mark={
+                            journey.reason
+                              ? { reason: journey.reason, text: journey.label, special: true }
+                              : null
+                          }
+                          onClick={() => !journey.active && onSwitchVariant(journey.row)}
+                        >
+                          {journey.label}
+                        </TogglePill>
+                      );
+                    })}
                   </ToggleGroup>
                 )}
               </>
@@ -559,29 +564,33 @@ export function RouteView({
 
                 {variants.length > 1 && (
                   <ToggleGroup label={t("stop.variant")}>
-                    {variants.map((variant) => (
-                      <TogglePill
-                        key={entryKey(variant)}
-                        active={isCurrentEntry(variant, entry)}
-                        // The same violet mark the joint list draws, from the same two
-                        // attributes: a KMB service type is a "Service", a Citybus alternate is
-                        // a "Pattern".
-                        mark={
-                          isSpecialVariant(variant)
-                            ? {
-                                reason: variant.variant !== undefined ? "pattern" : "service",
-                                text: variantName(variant, variants, lang),
-                                special: true,
-                              }
-                            : null
-                        }
-                        onClick={() =>
-                          !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
-                        }
-                      >
-                        {variantName(variant, variants, lang)}
-                      </TogglePill>
-                    ))}
+                    {variants.map((variant) => {
+                      /*
+                       * The ordinary journey is the plain way through the line, so it carries
+                       * no name and no button: an unlabelled pill reading nothing is not a
+                       * choice a rider can read. Every other variant keeps its own pill.
+                       */
+                      if (!isSpecialVariant(variant)) return null;
+                      return (
+                        <TogglePill
+                          key={entryKey(variant)}
+                          active={isCurrentEntry(variant, entry)}
+                          // The same violet mark the joint list draws, from the same two
+                          // attributes: a KMB service type is a "Service", a Citybus alternate
+                          // is a "Pattern".
+                          mark={{
+                            reason: variant.variant !== undefined ? "pattern" : "service",
+                            text: variantName(variant, variants, lang),
+                            special: true,
+                          }}
+                          onClick={() =>
+                            !isCurrentEntry(variant, entry) && onSwitchVariant(variant)
+                          }
+                        >
+                          {variantName(variant, variants, lang)}
+                        </TogglePill>
+                      );
+                    })}
                   </ToggleGroup>
                 )}
               </>
