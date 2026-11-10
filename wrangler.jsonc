@@ -21,16 +21,11 @@
     "binding": "ASSETS",
     // Unknown paths fall through to index.html (client-side routing).
     "not_found_handling": "single-page-application",
-    // Hong Kong only: the Worker has to see the page itself to refuse it, so every request
-    // goes through the Worker first and static files are handed back from the ASSETS binding.
-    //
-    // This is also the region gate's level control, and the only place it lives:
-    //   true            every request is gated — the page included (current behaviour)
-    //   [...] data paths only — page at any location, /__relay and /api/* gated (cheaper:
-    //         static assets are then free and unlimited, and page loads cost no invocation)
-    // Requests that miss the gate cost one invocation each either way; only the asset
-    // passthrough is billable, which is why the cheaper form exists at all.
-    "run_worker_first": true
+    // Asset routing, not a location policy. `true` used to send every request through the
+    // Worker so it could refuse visitors outside Hong Kong; that gate is gone. Static files
+    // are now served from the asset worker directly, and only the data paths listed here
+    // reach the Worker — the relay, the Citybus batch lookup and the stop directory.
+    "run_worker_first": ["/__relay", "/api/*", "/data/stops.index.json"]
   },
 
   "observability": {
