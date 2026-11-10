@@ -1013,3 +1013,33 @@ Regression examples (not runtime route exceptions):
   separate rather than asserting a copied schedule or independent vehicles.
 - Citybus 969 unique call fits and 12A final call 12 still identify their published patterns;
   12A shared starting call 1 stays ambiguous. Citybus 103 consecutive poles remain isolated.
+
+## 11. Experimental KMB/LWB presentation fold (branch only)
+
+`experiment/fold-shared-eta` restores the earlier, simpler display idea for KMB and LWB only,
+without rolling back the detection rules on `main`. It is a presentation experiment; the
+reasoning below is what keeps it from becoming a guess.
+
+The fold is on for builds of this branch and off when the build sets
+`VITE_HKETA_EXPERIMENT=0`. `main` does not contain the module at all, so the released
+application is unaffected and continues to show every destination row with its unconfirmed
+possible-pattern choices. An experimental build shows an "Experimental build" badge in the app
+header, so a screenshot of the folded rows cannot be mistaken for the released behaviour.
+
+An advertisement is folded only when all of these already hold:
+- the resolver linked it as a possible overlap (`advertisementOverlap`), which requires the
+  complete, ordered, same-context evidence described in §10;
+- both rows are KMB-family (KMB or LWB) and carry a predicted time;
+- the destination names are identical, so a circular/return pair with a different terminus is
+  never collapsed;
+- the published time is identical — one departure, one clock, never a merged window;
+- the row being folded is not the ordinary (lowest native service type) pattern.
+
+The surviving row keeps the neutral `Shared ETA · one departure` / `共用預報 · 同一班次` mark, so
+the collapsed display still discloses that two advertisements produced the time. It does not
+claim a vehicle or an actual pattern. Times with no same-destination partner are never removed.
+
+Other operators are outside the experiment: Citybus, NLB and GMB rows are returned unchanged,
+including their own copied advertisements, so the successful Citybus pattern evidence and the
+NLB/GMB rules are not reinterpreted. The earlier `6b13cf1` recovery redesign, the three-minute
+Due grace and the refresh behaviour are untouched.

@@ -42,6 +42,7 @@ import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
 import { positionLabel, stopLabel } from "./ui.js";
 import { pickName, useLanguage, useT } from "./i18n.js";
+import { experimentalFolds } from "./experimental.js";
 import { useNavigationStack } from "./navigation.js";
 import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
@@ -478,6 +479,11 @@ export default function App() {
           <div>
             <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{t("app.title")}</h1>
             <p className="mt-0.5 text-[13px] text-muted">{t("app.subtitle")}</p>
+            {experimentalFolds && (
+              <span className="mt-1 inline-block rounded-md bg-special-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-special">
+                {t("app.experimental")}
+              </span>
+            )}
           </div>
         </button>
         {/* Language and appearance in one place: a reader who cannot read the page should not
