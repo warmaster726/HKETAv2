@@ -70,7 +70,10 @@ export interface JointAxisChoice {
 /** One journey of the number, as a pill. */
 export interface JointJourneyChoice {
   id: string;
-  /** "Standard", "Special trip", "Alternate 1" — the operator's own idea of it. */
+  /**
+   * The pill's words — "Special trip", "Alternate 1" — or the empty string for the number's
+   * ordinary journey, which is never named (§5.6a of the logic spec).
+   */
   label: string;
   /** The violet sparkle: this is not the number's ordinary service. */
   special: boolean;
@@ -230,11 +233,11 @@ export function jointLineChoices(input: {
   /*
    * The standard comes first, always.
    *
-   * These pills are one line's journeys, and the ordinary one is what the others vary from — a
-   * list that opens with "Alternate route" and puts "Standard" second reads as if the variation
-   * were the norm. The ledger's order is the order the feeds published, which is by operator
-   * and by code, and on R8 that puts the LWB-only direct run first because its service type is
-   * 1 — the row that everybody runs is service type 2 there.
+   * The ordinary journey has no pill of its own, but it still heads the list: the switch's first
+   * journey is the one the others vary from, and "active" is decided by walking these choices in
+   * order. The ledger's order is the order the feeds published, which is by operator and by
+   * code, and on R8 that puts the LWB-only direct run first because its service type is 1 —
+   * the row that everybody runs is service type 2 there.
    *
    * A stable sort, so the alternatives keep the ledger's order behind it.
    */
@@ -292,8 +295,8 @@ function familyOf(operator: Operator): Operator {
  * one of the two. A joint number needs one answer for both companies, though, and they do not
  * always agree. R8 is the case: LWB's `service_type` 1 is a direct run that skips Inspiration
  * Lake, while the journey Citybus publishes as its own ordinary one — and the journey LWB
- * publishes as `service_type` 2 — calls there. Naming both of them "Standard" left the page with
- * two standards and one pill that read "Service · Standard", which is two words that cannot both
+ * publishes as `service_type` 2 — calls there. Naming both of them the standard left the page
+ * with two standards and one pill that contradicted itself, which is two claims that cannot both
  * be true.
  *
  * So the ranking is: an entry is more standard the more companies publish it as their ordinary
@@ -343,7 +346,7 @@ function standardEntryOf(entries: readonly JointEntry[]): JointEntry | null {
  *
  * The words used to be read off the row the *current company* publishes, so the same journey
  * could be "Special trip" on KMB's page and "Alternate route" on Citybus's, and a journey that
- * was special only because its partner runs it plainly read "Service · Standard". Both are the
+ * was special only because its partner runs it plainly read as a plain service. Both are the
  * page leaking into the label. The attribute is a fact about the journey, so it is read off the
  * journey: a service type the operator numbered, or a pattern the operator numbers separately.
  */
@@ -372,8 +375,8 @@ function choiceFor(
   if (standard && journ.id === standard.id) {
     return {
       id: journ.id,
-      // The ordinary journey carries no name: it is the way through the line, and a pill
-      // reading "Standard" tagged the unremarkable case while the alternatives were marked.
+      // The ordinary journey carries no name and no pill: it is the way through the line, and
+      // naming it tagged the unremarkable case while the alternatives were already marked.
       label: "",
       special: false,
       reason: null,
@@ -391,9 +394,9 @@ function choiceFor(
   const named = rowFor(rowOfKey, (numbered ?? patterned)?.key ?? "");
   /*
    * The number a pill carries counts the specials a rider can see in this switch, so the list
-   * reads 1, 2, 3 with nothing missing. The line's standard is one of them by code on R8 —
-   * LWB's service type 2 is the journey both companies run, so it is the "Standard" pill and
-   * must not use up a number the other pills then have to skip.
+   * reads 1, 2, 3 with nothing missing. The line's standard is not a pill at all, so it must
+   * not use up a number the other pills would then have to skip — R8's LWB service type 2 is
+   * the journey both companies run, so it is left out of the count.
    */
   const standardRows = new Set<RouteEntry>();
   for (const real of standard?.realisations ?? []) {
@@ -403,8 +406,8 @@ function choiceFor(
   const numberedPeers = siblings.filter((sibling) => !standardRows.has(sibling));
   const peers = numberedPeers.length > 0 ? numberedPeers : siblings.length > 0 ? siblings : [row];
   // A journey every company publishes plainly is still an alternative when another entry is the
-  // line's standard — by its routeing, not by a number — so it is an alternate route and not a
-  // second "Standard".
+  // line's standard — by its routeing, not by a number — so it is an alternate route, not a
+  // second standard.
   const label = numbered || patterned
     ? variantName(named ?? row, peers, lang)
     : translate(lang, "route.variant.alternate");
