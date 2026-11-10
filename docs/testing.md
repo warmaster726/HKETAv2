@@ -8,12 +8,12 @@ replaces.
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
 | Local review gate | this checkout | `npm run review:app` | everything below, in this order |
-| CI | GitHub Actions, `.github/workflows/ci.yml` | push to `main`, pull request | `npm ci`, `npm test`, `npm run typecheck` |
+| CI | GitHub Actions, `.github/workflows/ci.yml` | push to `main`, pull request | `npm ci`, then `npm run review:app` |
 
-CI deliberately runs less than the local gate: it does not run `data:check`, `audit:routes` or a
-production build, because those read committed data and produce a bundle rather than validating
-a change in isolation. The manual deploy workflow (`.github/workflows/deploy.yml`) does build,
-but only when a person triggers it. Cloudflare Workers Builds remains the main deployment path.
+CI runs the same command as a person at the checkout. There is one definition of the gate, in
+`package.json`; CI does not keep its own shorter list. The manual deploy workflow
+(`.github/workflows/deploy.yml`) also builds, but only when a person triggers it. Cloudflare
+Workers Builds remains the main deployment path.
 
 ## `npm run review:app`
 
