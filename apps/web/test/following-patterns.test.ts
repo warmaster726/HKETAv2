@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {act,createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
-import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
+import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,resolveDeparture,entryKey,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
 import {entryForDeparture,selectDeparturePattern,departurePredictionWindow} from '../src/data/departure.js';
@@ -131,4 +131,60 @@ it('explicit selection cannot borrow an unsupported native pattern or a contradi
  expect(entryForDeparture(arrival,[entry],null)).toBeNull();
  expect(selectDeparturePattern(arrival,entry,[entry])).toBeNull();
  expect(selectDeparturePattern({...arrival,seq:2},{...entry,variant:2},[entry])).toBeNull();
+});
+
+it('re-evaluates pattern evidence when exact display copies are folded after catalogue annotation',()=>{
+ const raw=parseKmbStopEta(sample('KMB80 copied'),'17F010FBF594E572');
+ // Incomplete windows need not pass whole-list copy reconciliation, but the exact common
+ // prediction is still folded by the display layer. Its old resolved cache must not survive.
+ const partial=raw.filter(a=>a.service.kind==='kmb' && a.service.direction==='O' &&
+   (a.service.serviceType===1 || (a.service.serviceType===2 && a.etaSeq===1)));
+ const line=board(partial)[0]!;
+ const ui=render(line);
+ try{
+  const group=document.querySelector('[role="group"][aria-label="Choose a possible pattern to follow"]');
+  expect(group).not.toBeNull();
+  expect(group!.querySelectorAll('button')).toHaveLength(2);
+  expect(group!.querySelector('button.text-special')).not.toBeNull();
+  const alternate=group!.querySelector<HTMLButtonElement>('button.text-special')!;
+  act(()=>alternate.click());
+  const [,arrival,,chosen]=ui.follow.mock.calls[0]!;
+  expect(chosen.serviceType).toBe(2);
+  expect(selectDeparturePattern(arrival,chosen,catalogue)?.uncertain).toBe(true);
+  expect(lineMarks({...line,arrivals:[arrival]},{catalogue}).departures[0]!.some(m=>m.special)).toBe(false);
+ }finally{ui.close();}
+});
+
+it('explicit non-standard minibus metadata remains violet even without a published description',()=>{
+ const entry:RouteEntry={operator:'GMB',code:'TEST',direction:'O',routeId:876,routeSeq:1,special:true,
+  origin:names('A'),destination:names('Z'),stops:['A','P','Z']};
+ expect(isSpecialVariant(entry)).toBe(true);
+ expect(entryMarks(entry).some(mark=>mark.special)).toBe(true);
+ const arrival:Arrival={service:{kind:'gmb',operator:'GMB',region:'NT',routeId:876,routeSeq:1,routeCode:'TEST'},
+  stop:{operator:'GMB',stopId:'P'},seq:2,etaSeq:1,etaIso:'2026-11-10T09:50:00+08:00',
+  destination:names('Z'),remark:null,state:'live',dataTimestamp:null};
+ expect(lineMarks(board([arrival],[entry])[0]!,{catalogue:[entry]}).departures[0]!.some(mark=>mark.special)).toBe(true);
+});
+
+
+it('every published catalogue call retains its own native pattern candidate and conservative violet consensus',()=>{
+ let checked=0;
+ for(const entry of catalogue){
+  const stopId=entry.stops?.[0] ?? entry.endCall?.[0];
+  if(!stopId)continue;
+  const seq=entry.stops?.length ? 1 : entry.endCall?.[2] ?? null;
+  const operator=entry.operator;
+  const service:ServiceRef=operator==='CTB'?{kind:'ctb',operator,route:entry.code,direction:entry.direction}
+   :operator==='NLB'?{kind:'nlb',operator,route:entry.code,direction:entry.direction,routeId:entry.routeId!}
+   :operator==='GMB'?{kind:'gmb',operator,region:'NT',routeCode:entry.code,routeId:entry.routeId!,routeSeq:entry.routeSeq!}
+   :{kind:'kmb',operator,route:entry.code,direction:entry.direction,serviceType:entry.serviceType??1};
+  const arrival:Arrival={service,stop:{operator,stopId},seq,etaSeq:1,etaIso:'2026-11-10T09:50:00+08:00',
+   destination:entry.destination,remark:null,state:'live',dataTimestamp:null};
+  const resolved=resolveDeparture(arrival,catalogue);
+  expect(resolved.candidates.some(candidate=>entryKey(candidate)===entryKey(entry)),entryKey(entry)).toBe(true);
+  const marks=lineMarks({service,stop:{stopId},description:null,arrivals:[arrival]},{catalogue}).departures[0]!;
+  expect(marks.some(mark=>mark.special),entryKey(entry)).toBe(resolved.candidates.every(isSpecialVariant));
+  checked++;
+ }
+ expect(checked).toBeGreaterThan(3000);
 });
