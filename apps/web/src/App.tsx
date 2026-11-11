@@ -261,7 +261,6 @@ export default function App() {
         anchor: {
           stopKey: `${selected.stop.operator}:${selected.stop.stopId}`,
           seq: selected.seq,
-          patternUnconfirmed:selection?.uncertain ?? false,
           atMs:selectedAtMs,
           ordinal,
           times: departurePredictionWindow(selected, line.arrivals, selection?.entry, routeCatalogue),
