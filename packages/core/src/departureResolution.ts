@@ -1,4 +1,5 @@
 import {samePlace} from '@hkbus/domain';
+import {evaluateGtfsSchedule} from './gtfsSchedule.js';
 import type {Arrival, RouteEntry, ServiceRef} from './types.js';
 
 /** Resolve a native call against published order, including every occurrence of a stop ID. */
@@ -15,6 +16,19 @@ export function entriesAtCall(entries: readonly RouteEntry[], stopId: string, se
   });
 }
 
+export interface GtfsDepartureEvidence {
+  source: 'td-gtfs';
+  status: 'unique-fit' | 'supported' | 'outside-window' | 'mixed';
+  /** Candidate patterns whose exact origin-call time is inside a published GTFS window. */
+  supported: RouteEntry[];
+  /** Candidate patterns checked at the origin but not scheduled for this service date/time. */
+  outsideWindow: RouteEntry[];
+  /** A non-authoritative suggestion; native ETA evidence remains intact and selectable. */
+  recommended: RouteEntry | null;
+  candidateCount: number;
+  evaluatedCount: number;
+}
+
 export interface DepartureResolution {
   status: 'resolved' | 'ambiguous' | 'unknown';
   candidates: RouteEntry[];
@@ -23,6 +37,8 @@ export interface DepartureResolution {
   /** A unique published journey; never an arbitrary display representative. */
   entry: RouteEntry | null;
   arrivalOnly: boolean;
+  /** Supporting timetable evidence; it never erases live/native candidates or proves operation. */
+  gtfsEvidence?: GtfsDepartureEvidence;
 }
 
 interface CatalogueIndex {
@@ -85,6 +101,38 @@ function finalCall(entry: RouteEntry, arrival: Arrival): boolean {
     ? seq === end[2] : !end[1]));
 }
 
+function gtfsEvidenceOf(
+  candidates: readonly RouteEntry[],
+  observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
+): GtfsDepartureEvidence | undefined {
+  const scored = candidates.map((entry) => {
+    const rows = observations.get(entry) ?? [];
+    const fits = rows.map((observation) => evaluateGtfsSchedule(entry.gtfsSchedule, observation));
+    const fit = fits.length > 0 && fits.every((value) => value === 'supported') ? 'supported'
+      : fits.length > 0 && fits.every((value) => value === 'outside-window') ? 'outside-window'
+      : 'not-applicable';
+    return {entry, fit};
+  });
+  if (!scored.some((row) => row.fit !== 'not-applicable')) return undefined;
+
+  const supported = scored.filter((row) => row.fit === 'supported').map((row) => row.entry);
+  const outsideWindow = scored.filter((row) => row.fit === 'outside-window').map((row) => row.entry);
+  const complete = scored.every((row) => row.fit !== 'not-applicable');
+  const recommended = complete && supported.length === 1 && outsideWindow.length > 0
+    ? supported[0]!
+    : null;
+  const status: GtfsDepartureEvidence['status'] = recommended ? 'unique-fit'
+    : scored.every((row) => row.fit === 'outside-window') ? 'outside-window'
+    : scored.every((row) => row.fit === 'supported') ? 'supported'
+    : 'mixed';
+
+  return {
+    source: 'td-gtfs', status, supported, outsideWindow, recommended,
+    candidateCount: scored.length,
+    evaluatedCount: scored.filter((row) => row.fit !== 'not-applicable').length,
+  };
+}
+
 /**
  * Native advertisements are not vehicle identities. Reconciled observations contribute all
  * their candidates. Unknown/contradictory evidence never silently becomes the baseline.
@@ -93,6 +141,7 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   const index = indexFor(catalogue);
   const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
   const all: RouteEntry[] = [];
+  const observationsByEntry = new Map<RouteEntry, Arrival[]>();
   let complete = true;
   let arrivalOnly = true;
   for (const observation of observations) {
@@ -108,9 +157,14 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
     }
     if (!candidates.length) complete = false;
     arrivalOnly = arrivalOnly && candidates.length > 0 && candidates.every(entry => finalCall(entry, {...observation,seq}));
-    for (const candidate of candidates) if (!all.includes(candidate)) all.push(candidate);
+    for (const candidate of candidates) {
+      if (!all.includes(candidate)) all.push(candidate);
+      observationsByEntry.set(candidate, [...(observationsByEntry.get(candidate) ?? []), observation]);
+    }
   }
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];
+  const gtfsEvidence = gtfsEvidenceOf(all, observationsByEntry);
   return {siblings, status: !complete || !all.length ? 'unknown' : all.length === 1 ? 'resolved' : 'ambiguous',
-    candidates: all, entry: complete && all.length === 1 ? all[0]! : null, arrivalOnly};
+    candidates: all, entry: complete && all.length === 1 ? all[0]! : null, arrivalOnly,
+    ...(gtfsEvidence ? {gtfsEvidence} : {})};
 }

@@ -622,28 +622,35 @@ export function StopLineRow({
                   choices={(() => {
                     const resolution=arrival.resolution ?? (catalogue?resolveDeparture(arrival,catalogue):null);
                     if(!resolution || resolution.status === "resolved")return null;
-                    /*
-                     * A candidate with no name of its own is the ordinary service, which the
-                     * app does not name; offering it as a button would need a tag of some kind,
-                     * so it gets none. The row itself still opens the ordinary pattern.
-                     */
                     const nameOf = (entry: RouteEntry) => catalogueJourneyName(
                       entry,
                       catalogue ? entriesOfBound(catalogue, entry) : resolution.siblings,
                       lang,
                     );
+                    const recommended = resolution.gtfsEvidence?.recommended ?? null;
+                    const isStandardKmb = (entry: RouteEntry) =>
+                      (entry.operator === "KMB" || entry.operator === "LWB") && (entry.serviceType ?? 1) === 1;
                     const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
                       (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant)
-                      .filter(entry=>Boolean(nameOf(entry)));
+                      .filter(entry=>Boolean(nameOf(entry)) || (isStandardKmb(entry) && entryKey(entry) === (recommended ? entryKey(recommended) : "")))
+                      .sort((a,b)=>Number(entryKey(b)=== (recommended ? entryKey(recommended) : ""))-Number(entryKey(a)=== (recommended ? entryKey(recommended) : "")));
                     if(!candidates.length)return null;
                     return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
                       <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>
-                      {candidates.map(entry=><button key={entryKey(entry)} type="button"
-                        className="rounded-md border border-special bg-special-soft px-2 py-1 text-left text-[11px] font-semibold text-special"
-                        onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
-                        <span aria-hidden="true">✦ </span>
-                        {nameOf(entry)}
-                      </button>)}
+                      {candidates.map(entry=>{
+                        const standard=isStandardKmb(entry);
+                        const suggested=Boolean(recommended && entryKey(entry)===entryKey(recommended));
+                        const label=nameOf(entry) || (standard ? t("stop.standard") : "");
+                        return <button key={entryKey(entry)} type="button"
+                          className={standard
+                            ? "rounded-md border border-border bg-raised px-2 py-1 text-left text-[11px] font-semibold text-muted hover:bg-sunken"
+                            : "rounded-md border border-special bg-special-soft px-2 py-1 text-left text-[11px] font-semibold text-special"}
+                          onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
+                          {!standard && <span aria-hidden="true">✦ </span>}
+                          {label}
+                          {suggested && <span className="ml-1 rounded bg-raised px-1 py-0.5 text-[9px] font-medium text-muted">{t("stop.gtfsRecommended")}</span>}
+                        </button>;
+                      })}
                     </div>;
                   })()}
                 />
@@ -725,6 +732,12 @@ function DepartureRow({
   const tone = toneClasses(display.tone);
   const ordinal = ordinalOf(index, t, lang);
   const scheduled = arrival.state === "scheduled";
+  const gtfsEvidence = arrival.resolution?.gtfsEvidence;
+  const gtfsNotice = gtfsEvidence?.status === "unique-fit"
+    ? t("stop.gtfsSupportsPattern")
+    : gtfsEvidence?.status === "outside-window"
+      ? t("stop.gtfsOutsideWindow")
+      : null;
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
   const runner = runnerOf(arrival);
@@ -747,6 +760,7 @@ function DepartureRow({
         {/* This bus's own labels — 「走線 · 中環交易廣場開出」, 「備註 · 只限星期一至五」 — on the row
             of the bus they describe, each naming the attribute that makes it different. */}
         <MarkPills marks={marks} />
+        {gtfsNotice && <span title={t("stop.gtfsCaveat")} className="rounded bg-raised px-1 py-0.5 text-[10px] font-medium text-muted">{gtfsNotice}</span>}
         {showRunner && <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />}
         {arrival.arrivalOnly && <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>}
       </span>

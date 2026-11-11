@@ -63,6 +63,7 @@ const OUT_FILE = join(ROOT, "data", "stops.index.json");
  * directory's 3.2 MB — so the app loads it in the background after the stops render.
  */
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
+const KMB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "kmb-gtfs-schedules.json");
 
 const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
 /** When TD's minibus routes-and-fares file was last read, for the catalogue's provenance. */
@@ -1449,7 +1450,7 @@ function buildStopFares(routes) {
 /** Final-call evidence is separate from pricing and is refreshed on every catalogue path. */
 async function boardingEndpoints(routes) {
   const tables = existsSync(FARE_STOPS_FILE) ? JSON.parse(await readFile(FARE_STOPS_FILE, "utf8")) : {};
-  return withBoardingEndpoints(routes, tables, async row => {
+  const withEndpoints = await withBoardingEndpoints(routes, tables, async row => {
     const bound = row.dir === "I" ? "inbound" : "outbound";
     const url = row.o === "KMB"
       ? `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${row.code}/${bound}/${row.st ?? 1}`
@@ -1457,6 +1458,23 @@ async function boardingEndpoints(routes) {
     const payload = await fetchCached(url);
     return [...(payload.data ?? [])].sort((a, b) => Number(a.seq) - Number(b.seq)).map(call => String(call.stop));
   });
+
+  // Attach only the explicit, stop-sequence-verified GTFS → KMB mappings. A route number match
+  // alone is never enough to assign one feed's schedule to a KMB service_type.
+  if (!existsSync(KMB_GTFS_SCHEDULES_FILE)) return withEndpoints;
+  const schedules = JSON.parse(readFileSync(KMB_GTFS_SCHEDULES_FILE, "utf8"));
+  const matched = new Set();
+  const enriched = withEndpoints.map(row => {
+    if (row.o !== "KMB") return row;
+    const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
+    const gtfs = schedules.patterns?.[key];
+    if (!gtfs) return row;
+    matched.add(key);
+    return { ...row, gtfs };
+  });
+  const missing = Object.keys(schedules.patterns ?? {}).filter(key => !matched.has(key));
+  if (missing.length) console.warn(`GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+  return enriched;
 }
 
 const only = argValue("--only")?.split(",");
