@@ -69,11 +69,12 @@ function serviceRunsOn(
 }
 
 /**
- * Compare an ETA only with an official GTFS window for the exact KMB origin call.
+ * Compare an ETA with the official frequency profile at a reviewed KMB call.
  *
- * `frequencies.txt` describes origin departures, not timetable times at every stop. A match
- * supports that pattern's schedule; a miss says only that the published schedule does not
- * cover this origin/time. Neither result proves whether a vehicle did or did not operate.
+ * The TD feed provides exact timing at the trip origin and terminal. Intermediate 84M stop_times
+ * have no times, so those calls use a conservative feasible envelope from origin departure to
+ * terminal arrival. That envelope can support a pattern, but it cannot provide a per-stop ETA or
+ * prove a bus did or did not operate.
  */
 export function evaluateGtfsSchedule(
   schedule: GtfsPatternSchedule | undefined,
@@ -82,44 +83,63 @@ export function evaluateGtfsSchedule(
   if (!schedule || !observation.etaIso || observation.seq == null || !schedule.services.length) {
     return "not-applicable";
   }
-  if (
-    observation.stop.operator !== schedule.origin.operator ||
-    observation.stop.stopId !== schedule.origin.stopId ||
-    observation.seq !== schedule.origin.sequence
-  ) {
+  if (observation.stop.operator !== schedule.origin.operator) return "not-applicable";
+
+  const atOrigin = observation.stop.stopId === schedule.origin.stopId &&
+    observation.seq === schedule.origin.sequence;
+  const mappedCall = schedule.calls?.find((call) => call.sequence === observation.seq);
+  if (schedule.calls) {
+    if (!mappedCall || mappedCall.stopId !== observation.stop.stopId) return "not-applicable";
+  } else if (!atOrigin) {
+    // Older/manual profiles can still be checked at their explicit origin, but never projected
+    // to a call whose KMB stop identity was not verified.
     return "not-applicable";
   }
+
+  const atTerminal = !atOrigin && schedule.terminalSequence === observation.seq;
+  const atIntermediate = !atOrigin && !atTerminal;
+  if (atIntermediate && !schedule.calls) return "not-applicable";
+  if (atIntermediate && schedule.services.some((service) =>
+    !Number.isFinite(service.maxJourneyDurationSeconds) || service.maxJourneyDurationSeconds! <= 0)) {
+    // A missing service duration makes the profile incomplete: it is not safe to call another
+    // pattern outside the feasible range just because one calendar entry lacks a terminal time.
+    return "not-applicable";
+  }
+  if (atTerminal && schedule.services.some((service) =>
+    !Number.isFinite(service.maxJourneyDurationSeconds) || service.maxJourneyDurationSeconds! <= 0)) {
+    return "not-applicable";
+  }
+
   const clock = clockInHongKong(observation.etaIso);
   if (!clock) return "not-applicable";
-
+  const tolerance = Math.max(0, schedule.toleranceSeconds ?? 0);
+  const durationOf = (service: GtfsPatternSchedule["services"][number]) =>
+    atOrigin ? 0 : service.maxJourneyDurationSeconds ?? 0;
+  const latestEnd = Math.max(0, ...schedule.services.flatMap((service) =>
+    service.windows.map((window) => window.endSeconds + durationOf(service))));
   // GTFS permits service times past midnight (for example 25:10). Try the event's calendar
-  // date and the preceding service date, plus any further day the feed's window requires.
-  const latestEnd = Math.max(0, ...schedule.services.flatMap((service) => service.windows.map((window) => window.endSeconds)));
+  // date and preceding service date, plus any further day the feed's profile requires.
   const lookbackDays = Math.min(3, Math.max(1, Math.ceil(latestEnd / SECONDS_PER_DAY)));
   let covered = false;
   let activeWindow = false;
-  const tolerance = Math.max(0, schedule.toleranceSeconds ?? 0);
 
   for (let back = 0; back <= lookbackDays; back += 1) {
     const serviceDate = shiftDate(clock.date, -back);
     const eventSeconds = clock.seconds + back * SECONDS_PER_DAY;
     for (const service of schedule.services) {
-      const serviceLatestEnd = Math.max(0, ...service.windows.map((window) => window.endSeconds));
-      // A previous service date only covers a post-midnight ETA if its schedule could extend
-      // to that clock time. Otherwise a valid calendar from yesterday must not make today's
-      // out-of-range date look covered.
+      const duration = durationOf(service);
+      const serviceLatestEnd = Math.max(0, ...service.windows.map((window) => window.endSeconds + duration));
+      // A previous service date only covers a post-midnight ETA if its service could reach this
+      // call by that clock time. A calendar from yesterday must not cover today's unrelated time.
       if (back > 0 && eventSeconds > serviceLatestEnd + tolerance) continue;
       const hasCalendarRange = serviceDate >= service.startDate && serviceDate <= service.endDate;
       const exception = service.exceptions?.find((row) => row.date === serviceDate);
       if (hasCalendarRange || exception?.exceptionType === 1) covered = true;
       if (serviceRunsOn(service, serviceDate) !== true) continue;
       for (const window of service.windows) {
-        if (
-          eventSeconds >= window.startSeconds - tolerance &&
-          eventSeconds < window.endSeconds + tolerance
-        ) {
-          activeWindow = true;
-        }
+        const start = atTerminal ? window.startSeconds + duration : window.startSeconds;
+        const end = window.endSeconds + duration;
+        if (eventSeconds >= start - tolerance && eventSeconds < end + tolerance) activeWindow = true;
       }
     }
   }

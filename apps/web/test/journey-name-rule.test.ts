@@ -226,7 +226,7 @@ describe("search results", () => {
     // The operator's words remain as a grey route note, not a violet journey name.
     expect(captionOf(html)).toContain("Special departure");
     expect(html).not.toContain("Standard");
-    // The line view has no named journeys to switch between, so there is no switch at all.
+    // A single published row has no selector choice to make.
     expect(routeHtml([lone])).not.toContain('aria-label="Service variant"');
   });
 });
@@ -245,16 +245,19 @@ describe("the line view", () => {
     );
   });
 
-  it("still draws no switch for a number with only the ordinary journey", () => {
+  it("keeps a one-journey line simple and shows the standard with every alternative", () => {
     expect(routeHtml([ordinary()])).not.toContain('aria-label="Service variant"');
-  });
 
-  it("still names an unnamed special journey by its variant label", () => {
     const base: RouteEntry = ordinary({ operator: "KMB", code: "5C", serviceType: 1 });
     const special: RouteEntry = { ...base, serviceType: 2 };
     const html = routeHtml([base, special]);
     expect(html).toContain('aria-label="Service variant"');
+    expect(html).toContain("Standard");
     expect(html).toContain("Special trip");
-    expect(html).not.toContain("Standard");
+    const group = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+    const standardPill = group.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? "";
+    expect(standardPill).not.toBe("");
+    expect(standardPill).not.toContain("bg-special-soft");
+    expect(routeHtml([base, special], "tc")).toContain("正常班次");
   });
 });

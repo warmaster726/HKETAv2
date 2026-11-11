@@ -8,6 +8,7 @@ import type {RouteEntry} from '@hkbus/core';
 import type {StopIndex} from '../src/data/stopIndex.js';
 import {LanguageProvider} from '../src/i18n.js';
 import {RouteView} from '../src/views/RouteView.js';
+import type {JointLineChoices} from '../src/data/jointLine.js';
 
 vi.mock('@tanstack/react-query', () => ({useQuery:vi.fn()}));
 beforeEach(() => {
@@ -32,8 +33,12 @@ it.each(['KMB','CTB'] as const)('omits the running-now sentence and its polling 
   })));
   expect(html).not.toContain('Running now:');
   expect(html).toContain('aria-label="Service variant"');
-  // Only the variants are pills; the ordinary journey carries no "Standard" tag.
-  expect(html).not.toContain('Standard');
+  // Every variant is selectable. The ordinary choice is the plain, non-violet "Standard" pill.
+  const variantGroup = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+  const standardPill = variantGroup.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? "";
+  expect(standardPill).not.toBe("");
+  expect(standardPill).not.toContain("bg-special-soft");
+  expect(variantGroup).toContain("Test alternate");
   expect(vi.mocked(useQuery).mock.calls.some(([options]) => options.queryKey[0] === 'route-running')).toBe(false);
 });
 
@@ -216,18 +221,46 @@ const renderVariantSwitch = (variants: RouteEntry[]) => {
   })));
 };
 
-it('draws no variant switch at all for a number with only the ordinary journey', () => {
-  // The switch used to hold nothing but "Standard"; with no name to give the ordinary service it
-  // would hold nothing at all, so it is not drawn.
+it('keeps a one-journey line simple and shows every journey when there is a choice', () => {
   const entry: RouteEntry = {
     operator:'KMB',code:'5C',direction:'O',serviceType:1,
     origin:{en:'Origin',tc:'Origin',sc:null},destination:{en:'Destination',tc:'Destination',sc:null},
   };
   expect(renderVariantSwitch([entry])).not.toContain('aria-label="Service variant"');
-  // Where a special exists, the switch is there holding only that special.
+
   const special: RouteEntry = {...entry,serviceType:2};
   const html = renderVariantSwitch([entry,special]);
   expect(html).toContain('aria-label="Service variant"');
-  expect(html).toContain('Special trip');
-  expect(html).not.toContain('Standard');
+  const variantGroup = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  const standardPill = variantGroup.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? '';
+  expect(standardPill).not.toBe('');
+  expect(standardPill).not.toContain('bg-special-soft');
+  expect(variantGroup).toContain('Special trip');
+});
+
+it('shows the standard option on a joint-line selector without marking it violet', () => {
+  const entry: RouteEntry = {
+    operator:'KMB',code:'101',direction:'O',serviceType:1,
+    origin:{en:'Origin',tc:'Origin',sc:null},destination:{en:'Destination',tc:'Destination',sc:null},
+  };
+  const special: RouteEntry = {...entry,serviceType:2};
+  const joint: JointLineChoices = {
+    axisKind:'bound',
+    axes:[{id:'axis',label:'Outbound',title:'Origin → Destination',active:true,row:entry}],
+    journeys:[
+      {id:'standard',label:'Standard',special:false,reason:null,active:true,row:entry},
+      {id:'special',label:'Special trip',special:true,reason:'service',active:false,row:special},
+    ],
+  };
+  const index = {gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),stops:[],byKey:new Map()} as unknown as StopIndex;
+  const html = renderToStaticMarkup(createElement(LanguageProvider,null,createElement(RouteView, {
+    entry,index,now:Date.parse('2026-11-01T20:00:00+08:00'),origin:{lat:22.3,lng:114.17},variants:[entry,special],
+    operators:['KMB','CTB'],directions:{O:entry,I:null},joint,anchor:null,backLabel:'Stops',onBack:()=>{},
+    onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},onClearAnchor:()=>{},
+  })));
+  const group = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  const standardPill = group.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? '';
+  expect(standardPill).not.toBe('');
+  expect(standardPill).not.toContain('bg-special-soft');
+  expect(group).toContain('Special trip');
 });
