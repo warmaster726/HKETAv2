@@ -92,6 +92,25 @@ export function parseCsv(text) {
   return values.map((cells) => Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? ""])));
 }
 
+/** Parse only selected trips from the large stop_times table without materializing every row. */
+export function parseTripStopTimes(text, tripIds) {
+  const wanted = tripIds instanceof Set ? tripIds : new Set(tripIds);
+  const firstBreak = text.indexOf("\n");
+  const header = firstBreak < 0 ? text : text.slice(0, firstBreak).replace(/\r$/, "");
+  const selected = [header];
+  let cursor = firstBreak < 0 ? text.length : firstBreak + 1;
+  while (cursor < text.length) {
+    const end = text.indexOf("\n", cursor);
+    const next = end < 0 ? text.length : end;
+    const line = text.slice(cursor, next).replace(/\r$/, "");
+    const comma = line.indexOf(",");
+    if (comma > 0 && wanted.has(line.slice(0, comma))) selected.push(line);
+    if (end < 0) break;
+    cursor = end + 1;
+  }
+  return selected.length > 1 ? parseCsv(selected.join("\n")) : [];
+}
+
 function gtfsTimeSeconds(value) {
   const match = /^(\d{1,3}):(\d{2}):(\d{2})$/.exec(value ?? "");
   if (!match) throw new Error(`Invalid GTFS time: ${value}`);
@@ -121,10 +140,19 @@ export function buildKmbGtfsSchedules({
   frequencies,
   calendar,
   calendarDates,
+  stopTimes,
+  kmbCalls,
   revisionDate,
 }) {
   const patterns = {};
   const verifiedMappings = [];
+  const stopTimesByTrip = new Map();
+  for (const row of stopTimes ?? []) {
+    const rows = stopTimesByTrip.get(row.trip_id) ?? [];
+    rows.push(row);
+    stopTimesByTrip.set(row.trip_id, rows);
+  }
+  for (const rows of stopTimesByTrip.values()) rows.sort((a, b) => Number(a.stop_sequence) - Number(b.stop_sequence));
   for (const mapping of KMB_GTFS_MAPPINGS) {
     const route = routes.find((row) => row.route_id === mapping.routeId);
     if (!route || route.agency_id !== "KMB" || route.route_short_name !== "84M") {
@@ -144,6 +172,22 @@ export function buildKmbGtfsSchedules({
       throw new Error(`Sequence-evidence trip ${mapping.crosswalkEvidence?.gtfsTripId ?? "(missing)"} is absent for ${mapping.key}`);
     }
 
+    const orderedKmbCalls = [...(kmbCalls?.[mapping.key] ?? [])]
+      .map((call) => ({sequence: Number(call.sequence), stopId: String(call.stopId)}))
+      .sort((a, b) => a.sequence - b.sequence);
+    if (orderedKmbCalls.length !== mapping.crosswalkEvidence.kmbStopCount ||
+      mapping.crosswalkEvidence.kmbStopCount !== mapping.crosswalkEvidence.matchedBoardingCalls ||
+      orderedKmbCalls.some((call, index) => call.sequence !== index + 1 || !call.stopId) ||
+      orderedKmbCalls[0]?.stopId !== mapping.originStopId) {
+      throw new Error(`KMB route-stop calls no longer match the reviewed crosswalk for ${mapping.key}`);
+    }
+    const sampleRows = stopTimesByTrip.get(mapping.crosswalkEvidence.gtfsTripId) ?? [];
+    if (sampleRows.length !== mapping.crosswalkEvidence.gtfsStopCount ||
+      sampleRows.some((row, index) => Number(row.stop_sequence) !== index + 1)) {
+      throw new Error(`GTFS stop_times calls no longer match the reviewed sample for ${mapping.key}`);
+    }
+    const sampleSequence = sampleRows.map((row) => row.stop_id).join("|");
+
     const tripsByService = new Map();
     for (const trip of selectedTrips) {
       const serviceId = String(trip.service_id);
@@ -161,8 +205,8 @@ export function buildKmbGtfsSchedules({
     const services = [];
     for (const [serviceId, serviceTrips] of [...tripsByService].sort(([a], [b]) => a.localeCompare(b))) {
       const tripIds = new Set(serviceTrips.map((trip) => trip.trip_id));
-      const windows = frequencies
-        .filter((row) => tripIds.has(row.trip_id))
+      const frequencyRows = frequencies.filter((row) => tripIds.has(row.trip_id));
+      const windows = frequencyRows
         .map((row) => ({
           startSeconds: gtfsTimeSeconds(row.start_time),
           endSeconds: gtfsTimeSeconds(row.end_time),
@@ -174,6 +218,20 @@ export function buildKmbGtfsSchedules({
       )) {
         throw new Error(`Invalid or missing frequency rows for ${mapping.key}, service ${serviceId}`);
       }
+      let maxJourneyDurationSeconds = 0;
+      for (const tripId of new Set(frequencyRows.map((row) => row.trip_id))) {
+        const calls = stopTimesByTrip.get(tripId) ?? [];
+        if (calls.length !== sampleRows.length || calls.map((row) => row.stop_id).join("|") !== sampleSequence) {
+          throw new Error(`Frequency trip ${tripId} no longer matches the reviewed calls for ${mapping.key}`);
+        }
+        const originTime = calls[0]?.departure_time || calls[0]?.arrival_time;
+        const terminalTime = calls.at(-1)?.arrival_time || calls.at(-1)?.departure_time;
+        if (!originTime || !terminalTime) throw new Error(`Frequency trip ${tripId} has no timed origin/terminal calls`);
+        const duration = gtfsTimeSeconds(terminalTime) - gtfsTimeSeconds(originTime);
+        if (!Number.isInteger(duration) || duration <= 0) throw new Error(`Invalid trip duration for ${tripId}`);
+        maxJourneyDurationSeconds = Math.max(maxJourneyDurationSeconds, duration);
+      }
+      if (!maxJourneyDurationSeconds) throw new Error(`No trip duration evidence for ${mapping.key}, service ${serviceId}`);
       const exceptionRows = calendarDates.filter((row) => String(row.service_id) === serviceId);
       const exceptions = exceptionRows
         .map((row) => ({ date: row.date, exceptionType: Number(row.exception_type) }))
@@ -182,7 +240,7 @@ export function buildKmbGtfsSchedules({
         throw new Error(`Invalid calendar_dates rows for service ${serviceId}`);
       }
       const serviceDates = calendarForService(calendar.find((row) => String(row.service_id) === serviceId), serviceId, exceptions);
-      services.push({ serviceId, ...serviceDates, exceptions, windows });
+      services.push({ serviceId, ...serviceDates, exceptions, windows, maxJourneyDurationSeconds });
     }
 
     patterns[mapping.key] = {
@@ -191,6 +249,10 @@ export function buildKmbGtfsSchedules({
       routeId: mapping.routeId,
       directionId: mapping.directionId,
       origin: { operator: "KMB", stopId: mapping.originStopId, sequence: mapping.originSequence },
+      calls: orderedKmbCalls,
+      ...(orderedKmbCalls.length === sampleRows.length
+        ? {terminalSequence: orderedKmbCalls.at(-1).sequence}
+        : {}),
       toleranceSeconds: 180,
       services,
     };
@@ -210,7 +272,7 @@ export function buildKmbGtfsSchedules({
     source: "Transport Department Headway Information of Public Transport Services (English GTFS)",
     sourceUrl: "https://static.data.gov.hk/td/pt-headway-en/gtfs.zip",
     revisionDate,
-    mappingNote: "GTFS route IDs are not KMB service_types. Only reviewed KMB/GTFS ordered-stop crosswalks are mapped; the sample-trip evidence is recorded in verifiedMappings. Schedule windows apply only at the exact mapped origin call.",
+    mappingNote: "GTFS route IDs are not KMB service_types. Only reviewed KMB/GTFS ordered-stop crosswalks are mapped; current KMB calls are recorded per profile. Origin and terminal windows use GTFS times; intermediate calls use a conservative whole-trip feasible envelope because stop_times has no intermediate times.",
     verifiedMappings,
     patterns,
   };

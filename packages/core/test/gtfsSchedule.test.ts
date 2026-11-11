@@ -84,14 +84,16 @@ test('Sunday and public-holiday exceptions use the GTFS service calendar, not we
   assert.equal(evaluateGtfsSchedule(type2.gtfsSchedule, bus(2, '2026-02-17T06:00:00+08:00')), 'supported');
 });
 
-test('GTFS supports a unique candidate but leaves native ambiguity intact for the rider', () => {
+test('a unique GTFS fit resolves a duplicate pattern while preserving all native candidates', () => {
   const peak = bus(1, '2026-11-02T19:45:00+08:00');
   const circular = bus(2, peak.etaIso!);
   const result = resolveDeparture({...peak, alternatives: [peak, circular], journeyAmbiguous: true}, catalogue);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.entry, null);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry?.serviceType, 2);
   assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
   assert.equal(result.gtfsEvidence?.status, 'unique-fit');
+  assert.equal(result.gtfsEvidence?.basis, 'origin-window');
   assert.equal(result.gtfsEvidence?.recommended?.serviceType, 2);
   assert.equal(result.gtfsEvidence?.supported[0]?.serviceType, 2);
   assert.equal(result.gtfsEvidence?.outsideWindow[0]?.serviceType, 1);
@@ -105,11 +107,45 @@ test('an out-of-window single pattern is flagged but never reassigned to a diffe
   assert.equal(result.gtfsEvidence?.recommended, null);
 });
 
-test('headway evidence is not projected from the origin onto intermediate or terminal calls', () => {
-  assert.equal(evaluateGtfsSchedule(type1.gtfsSchedule, bus(1, '2026-11-02T08:00:00+08:00', 2)), 'not-applicable');
-  assert.equal(evaluateGtfsSchedule(type3.gtfsSchedule, bus(3, '2026-11-02T08:00:00+08:00', 18)), 'not-applicable');
-  assert.equal(evaluateGtfsSchedule(type3.gtfsSchedule, {
-    ...bus(3, '2026-11-02T08:00:00+08:00', 1),
-    stop: {operator: 'KMB', stopId: '8569ED53DDB3A570'},
+test('intermediate calls use a mapped whole-trip envelope; the terminal uses its exact GTFS offset', () => {
+  const type1Call2 = type1.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
+  const type2Call2 = type2.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
+  assert.equal(type1Call2.stopId, type2Call2.stopId);
+  assert.equal(evaluateGtfsSchedule(type1.gtfsSchedule, {
+    ...bus(1, '2026-11-02T10:00:00+08:00', 2),
+    stop: {operator: 'KMB', stopId: type1Call2.stopId},
   }), 'supported');
+  assert.equal(evaluateGtfsSchedule(type2.gtfsSchedule, {
+    ...bus(2, '2026-11-02T10:00:00+08:00', 2),
+    stop: {operator: 'KMB', stopId: type2Call2.stopId},
+  }), 'outside-window');
+  assert.equal(evaluateGtfsSchedule(type1.gtfsSchedule, {
+    ...bus(1, '2026-11-02T10:00:00+08:00', 2),
+    stop: {operator: 'KMB', stopId: 'not-a-mapped-kmb-call'},
+  }), 'not-applicable');
+  const terminal = type3.gtfsSchedule!.calls!.find(call => call.sequence === type3.gtfsSchedule!.terminalSequence)!;
+  assert.equal(evaluateGtfsSchedule(type3.gtfsSchedule, {
+    ...bus(3, '2026-11-02T06:56:00+08:00', terminal.sequence),
+    stop: {operator: 'KMB', stopId: terminal.stopId},
+  }), 'supported');
+});
+
+test('a unique intermediate-envelope fit resolves the shared 84M call without losing alternatives', () => {
+  const type1Call2 = type1.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
+  const type2Call2 = type2.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
+  const first = {
+    ...bus(1, '2026-11-02T10:00:00+08:00', 2),
+    stop: {operator: 'KMB' as const, stopId: type1Call2.stopId},
+  };
+  const second = {
+    ...bus(2, first.etaIso!, 2),
+    stop: {operator: 'KMB' as const, stopId: type2Call2.stopId},
+  };
+  const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, catalogue);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry?.serviceType, 1);
+  assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
+  assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
+  assert.equal(result.gtfsEvidence?.status, 'unique-fit');
 });
