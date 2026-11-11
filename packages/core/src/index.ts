@@ -36,6 +36,9 @@ export {
 export type {
   Arrival,
   ArrivalState,
+  GtfsHeadwayWindow,
+  GtfsPatternSchedule,
+  GtfsServiceCalendar,
   GmbRegion,
   Heading,
   LocalizedNames,
@@ -270,6 +273,7 @@ export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
 
 export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
 
-export {entriesAtCall, resolveDeparture, type DepartureResolution} from './departureResolution.js';
+export {entriesAtCall, resolveDeparture, type DepartureResolution, type GtfsDepartureEvidence} from './departureResolution.js';
+export {evaluateGtfsSchedule, type GtfsScheduleFit, type GtfsScheduleObservation} from './gtfsSchedule.js';
 
 export {nativeJourneyEntries} from "./departureResolution.js";
