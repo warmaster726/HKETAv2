@@ -238,6 +238,23 @@ it('keeps a one-journey line simple and shows every journey when there is a choi
   expect(variantGroup).toContain('Special trip');
 });
 
+it('shows the ordinary option as a plain 正常班次 selector in Traditional Chinese', () => {
+  const entry: RouteEntry = {
+    operator:'KMB',code:'5C',direction:'O',serviceType:1,
+    origin:{en:'Origin',tc:'起點',sc:null},destination:{en:'Destination',tc:'終點',sc:null},
+  };
+  const special: RouteEntry = {...entry,serviceType:2};
+  vi.stubGlobal('localStorage',{getItem:()=> 'tc'});
+  try {
+    const html = renderVariantSwitch([entry,special]);
+    const standardPill = html.match(new RegExp('<button[^>]*>正常班次</button>'))?.[0] ?? '';
+    expect(standardPill).not.toBe('');
+    expect(standardPill).not.toContain('bg-special-soft');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('shows the standard option on a joint-line selector without marking it violet', () => {
   const entry: RouteEntry = {
     operator:'KMB',code:'101',direction:'O',serviceType:1,
