@@ -3,7 +3,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-"$(dirname "$0")/git-setup.sh"
+bash "$(dirname "$0")/git-setup.sh"
 
 MSG="${1:-chore: update}"
 
