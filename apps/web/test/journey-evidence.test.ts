@@ -29,7 +29,7 @@ describe('official-response journey and call evidence',()=>{
     expect(bus.alternatives).toHaveLength(2);expect(bus.journeyAmbiguous).toBe(true);
     expect(resolveDeparture(bus,routes).candidates.map(r=>r.serviceType).sort()).toEqual([1,2]);
     expect(arrivalServiceTypes(lines[0]!.arrivals)).toEqual([1,2]);
-    expect(lineMarks(lines[0]!).departures[0]).toEqual([{reason:'pattern',text:'Journey pattern unconfirmed',special:false}]);
+    expect(lineMarks(lines[0]!).departures[0]).toEqual([]);
     expect(entryForDeparture(bus,routes,null)).toBeNull();
     expect(dropCopies(lines[0]!.arrivals)).toEqual(lines[0]!.arrivals);
   });
@@ -112,10 +112,10 @@ describe('official-response journey and call evidence',()=>{
     expect(state.line).toBe(line);expect(state.line!.arrivals).toHaveLength(3);
     expect(state.line!.arrivals[0]!.alternatives).toHaveLength(2);
   });
-  it('renders uncertainty and final-call labels in the actual stop row without claiming a special bus',()=>{
+  it('renders pattern choices and final-call labels without a generic ambiguity badge',()=>{
     const line=board(kmb('KMB80 copied','17F010FBF594E572'))[0]!;
     const html=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line,stopOperator:'KMB',now:Date.parse(sample('KMB80 copied').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
-    expect(html).toContain('Journey pattern unconfirmed');expect(html).toContain('Choose a possible pattern to follow');
+    expect(html).toContain('Choose a pattern to follow');
     expect(lineMarks(line).departures.flat().some(mark=>mark.special)).toBe(false);
     expect(html).not.toContain('Follow this departure down the route');
     const circular=board(kmb('KMB84M repeated','36D7B643B6B5680A')).find(l=>l.arrivals.some(a=>a.seq===42))!;

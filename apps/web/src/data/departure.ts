@@ -33,8 +33,8 @@ export function departurePredictionWindow(selected: Arrival, arrivals: readonly 
     .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite))].sort((a,b)=>a-b);
 }
 
-/** A deliberate possible-pattern choice, validated against this departure's native evidence. */
-export function selectDeparturePattern(arrival: Arrival, selected: RouteEntry, catalogue: readonly RouteEntry[]): {entry:RouteEntry;arrival:Arrival;uncertain:boolean} | null {
+/** A rider-selected candidate pattern, validated against this departure's native evidence. */
+export function selectDeparturePattern(arrival: Arrival, selected: RouteEntry, catalogue: readonly RouteEntry[]): {entry:RouteEntry;arrival:Arrival} | null {
   const resolved=resolveDeparture(arrival,catalogue);
   const key=entryKey(selected);
   const entry=resolved.candidates.find(candidate=>entryKey(candidate)===key);
@@ -42,6 +42,5 @@ export function selectDeparturePattern(arrival: Arrival, selected: RouteEntry, c
   const observation=(arrival.alternatives?.length?arrival.alternatives:[arrival]).find(candidate=>
     resolveDeparture({...candidate,alternatives:undefined},catalogue).candidates.some(pattern=>entryKey(pattern)===key));
   if(!observation)return null;
-  return {entry,arrival:observation,uncertain:resolved.status!=='resolved'||
-    (Boolean(arrival.journeyAmbiguous)&&resolved.resolutionSource!=='td-gtfs')};
+  return {entry,arrival:observation};
 }

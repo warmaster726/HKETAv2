@@ -33,9 +33,13 @@ function ambiguousOriginArrivals(etaIso: string, seq: number | null = 1): Arriva
   return [{...standard, alternatives: [standard, circular], journeyAmbiguous: true}];
 }
 
-function renderDeparture(etaIso: string, seq: number | null = 1): string {
+function markedDeparture(etaIso: string, seq: number | null = 1) {
   const line = buildLines({departures: ambiguousOriginArrivals(etaIso, seq)})[0]!;
-  const marked = markArrivalOnly([line], undefined, catalogue)[0]!;
+  return markArrivalOnly([line], undefined, catalogue)[0]!;
+}
+
+function renderDeparture(etaIso: string, seq: number | null = 1): string {
+  const marked = markedDeparture(etaIso, seq);
   return renderToStaticMarkup(createElement(LanguageProvider, null, createElement(StopLineRow, {
     line: marked,
     catalogue,
@@ -85,23 +89,26 @@ describe('GTFS pattern evidence presentation', () => {
   it('resolves an ambiguous origin call when only one 84M schedule window fits', () => {
     const html = renderDeparture('2026-11-02T19:45:00+08:00');
     expect(html).toContain('TD timetable supports one pattern');
-    expect(html).not.toContain('Journey pattern unconfirmed');
-    expect(html).not.toContain('Choose a possible pattern to follow');
+    expect(lineMarks(markedDeparture('2026-11-02T19:45:00+08:00'), {catalogue}).departures.flat()
+      .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
+    expect(html).not.toContain('Choose a pattern to follow');
     expect(html).toContain('Special trip');
   });
 
   it('can resolve the ordinary 84M pattern without inventing a Standard journey badge', () => {
     const html = renderDeparture('2026-11-02T08:00:00+08:00');
     expect(html).toContain('TD timetable supports one pattern');
-    expect(html).not.toContain('Journey pattern unconfirmed');
-    expect(html).not.toContain('Choose a possible pattern to follow');
+    expect(lineMarks(markedDeparture('2026-11-02T08:00:00+08:00'), {catalogue}).departures.flat()
+      .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
+    expect(html).not.toContain('Choose a pattern to follow');
     expect(html).not.toContain('Standard');
   });
 
-  it('keeps the warning when no exact stop call is available to GTFS', () => {
+  it('keeps the native pattern choices when no exact stop call is available to GTFS', () => {
     const html = renderDeparture('2026-11-02T19:45:00+08:00', null);
-    expect(html).toContain('Journey pattern unconfirmed');
-    expect(html).toContain('Choose a possible pattern to follow');
+    expect(lineMarks(markedDeparture('2026-11-02T19:45:00+08:00', null), {catalogue}).departures.flat()
+      .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
+    expect(html).toContain('Choose a pattern to follow');
   });
 
   it.each(['live', 'scheduled'] as const)(
@@ -118,7 +125,7 @@ describe('GTFS pattern evidence presentation', () => {
       expect(supported.arrivals[0]?.resolution?.resolutionSource).toBe('td-gtfs');
       expect(supported.arrivals[0]?.resolution?.gtfsEvidence?.basis).toBe('route-envelope');
       expect(supported.arrivals[0]?.journeyAmbiguous).toBe(false);
-      expect(lineMarks(supported, {catalogue}).departures.flat().some(mark => mark.text === 'Journey pattern unconfirmed')).toBe(false);
+      expect(lineMarks(supported, {catalogue}).departures.flat().some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
     },
   );
 
