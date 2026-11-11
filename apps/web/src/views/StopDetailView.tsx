@@ -374,7 +374,7 @@ export function StopLineRow({
    * showing everything.
    */
   const [variant, setVariant] = useState<number | null>(null);
-  const types = arrivalServiceTypes(withTime);
+  const types = arrivalServiceTypes(arrivals.filter(arrival => Boolean(arrival.etaIso) || arrival.gtfsNoPrediction));
   const activeVariant = variant !== null && types.includes(variant) ? variant : null;
   const journeyName = (type: number) => {
     const resolution = withTime.find(arrival => arrival.resolution?.siblings.some(entry => entry.serviceType === type))?.resolution;
@@ -579,28 +579,27 @@ export function StopLineRow({
                 {t("stop.all")}
               </VariantChip>
               {types.map((type) => {
-                /*
-                 * The ordinary service has no name — "Standard" is gone and nothing replaces
-                 * it — so it gets no chip either. It is every departure the special chips do
-                 * not name, and "All" already includes it.
-                 */
+                const noPrediction = arrivals.some(arrival =>
+                  arrival.gtfsNoPrediction && arrivalServiceType(arrival) === type);
                 const name = journeyName(type);
-                if (!name) return null;
+                if (!name && !noPrediction) return null;
                 return (
                   <VariantChip
                     key={type}
                     active={activeVariant === type}
-                    special={type !== 1}
+                    special={Boolean(name) && type !== 1}
                     onClick={() => setVariant(activeVariant === type ? null : type)}
                   >
-                    {name}
+                    {name || t("stop.standard")}
                   </VariantChip>
                 );
               })}
             </div>
           )}
 
-          {listed.length === 0 ? (
+          {activeVariant !== null && matching.length === 0 ? (
+            <p className="text-[13px] text-muted">{t("stop.noneJourney")}</p>
+          ) : listed.length === 0 ? (
             <p className="text-[13px] text-muted">{t("stop.noPrediction")}</p>
           ) : shown.length === 0 ? (
             <p className="text-[13px] text-muted">
@@ -616,7 +615,8 @@ export function StopLineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   marks={marksOf(arrival)}
-                  onTrace={(arrival.resolution?.status === "ambiguous" || arrival.journeyAmbiguous ||
+                  onTrace={(arrival.resolution?.status === "ambiguous" ||
+                    (arrival.journeyAmbiguous && arrival.resolution?.resolutionSource !== "td-gtfs") ||
                     (catalogue && !entryForDeparture(arrival,catalogue,line.destination))) ? undefined
                     : () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))}
                   choices={(() => {
@@ -734,9 +734,9 @@ function DepartureRow({
   const scheduled = arrival.state === "scheduled";
   const gtfsEvidence = arrival.resolution?.gtfsEvidence;
   const gtfsNotice = gtfsEvidence?.status === "unique-fit"
-    ? t("stop.gtfsSupportsPattern")
+    ? t(gtfsEvidence.basis === "route-envelope" ? "stop.gtfsEnvelopeFit" : "stop.gtfsSupportsPattern")
     : gtfsEvidence?.status === "outside-window"
-      ? t("stop.gtfsOutsideWindow")
+      ? t(gtfsEvidence.basis === "route-envelope" ? "stop.gtfsOutsideEnvelope" : "stop.gtfsOutsideWindow")
       : null;
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.

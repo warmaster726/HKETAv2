@@ -71,8 +71,8 @@ export interface JointAxisChoice {
 export interface JointJourneyChoice {
   id: string;
   /**
-   * The pill's words — "Special trip", "Alternate 1" — or the empty string for the number's
-   * ordinary journey, which is never named (§5.6a of the logic spec).
+   * The pill's words — "Standard" for the ordinary journey, otherwise the operator's
+   * description or the variant's own label.
    */
   label: string;
   /** The violet sparkle: this is not the number's ordinary service. */
@@ -233,11 +233,11 @@ export function jointLineChoices(input: {
   /*
    * The standard comes first, always.
    *
-   * The ordinary journey has no pill of its own, but it still heads the list: the switch's first
-   * journey is the one the others vary from, and "active" is decided by walking these choices in
-   * order. The ledger's order is the order the feeds published, which is by operator and by
-   * code, and on R8 that puts the LWB-only direct run first because its service type is 1 —
-   * the row that everybody runs is service type 2 there.
+   * Its unmarked "Standard" pill heads the list: the switch's first journey is the one the
+   * others vary from, and "active" is decided by walking these choices in order. The ledger's
+   * order is the order the feeds published, which is by operator and by code, and on R8 that
+   * puts the LWB-only direct run first because its service type is 1 — the row that everybody
+   * runs is service type 2 there.
    *
    * A stable sort, so the alternatives keep the ledger's order behind it.
    */
@@ -247,11 +247,12 @@ export function jointLineChoices(input: {
 
   // Two pills reading the same is a pill nobody can act on: "Special trip" beside "Special
   // trip" is the KMB-only case where both short-workings differ by where they stop. The
-  // destination is what differs, so that is what the second label says.
+  // destination is what differs, so that is what the alternative's label says. The standard's
+  // fixed "Standard" label stays unadorned even if an operator happened to reuse that word.
   const seen = new Map<string, number>();
   for (const journey of choices) seen.set(journey.label, (seen.get(journey.label) ?? 0) + 1);
   for (const journey of choices) {
-    if ((seen.get(journey.label) ?? 0) < 2) continue;
+    if (!journey.special || (seen.get(journey.label) ?? 0) < 2) continue;
     // The directory publishes termini in capitals; the pill reads better in the same
     // sentence case the rest of the page uses.
     const destination = displayName(pickName(journey.row.destination, lang));
@@ -375,9 +376,8 @@ function choiceFor(
   if (standard && journ.id === standard.id) {
     return {
       id: journ.id,
-      // The ordinary journey carries no name and no pill: it is the way through the line, and
-      // naming it tagged the unremarkable case while the alternatives were already marked.
-      label: "",
+      // The ordinary journey is a selectable option, but it is not a violet exception.
+      label: translate(lang, "stop.standard"),
       special: false,
       reason: null,
       active: isCurrentEntry(row, entry),
@@ -393,10 +393,10 @@ function choiceFor(
   const patterned = realisation.find((real) => real.variant !== undefined);
   const named = rowFor(rowOfKey, (numbered ?? patterned)?.key ?? "");
   /*
-   * The number a pill carries counts the specials a rider can see in this switch, so the list
-   * reads 1, 2, 3 with nothing missing. The line's standard is not a pill at all, so it must
-   * not use up a number the other pills would then have to skip — R8's LWB service type 2 is
-   * the journey both companies run, so it is left out of the count.
+   * The number an alternative carries counts the specials a rider can see in this switch, so
+   * the list reads 1, 2, 3 with nothing missing. The standard has a selector pill, but it is not
+   * part of that numbered series — R8's LWB service type 2 is the journey both companies run,
+   * so it is left out of the count.
    */
   const standardRows = new Set<RouteEntry>();
   for (const real of standard?.realisations ?? []) {
@@ -408,9 +408,14 @@ function choiceFor(
   // A journey every company publishes plainly is still an alternative when another entry is the
   // line's standard — by its routeing, not by a number — so it is an alternate route, not a
   // second standard.
-  const label = numbered || patterned
+  // The old line-view naming habit: quote the operator's description where it exists, then
+  // fall back to the translated variant name. `named` is chosen from the journey's own
+  // numbered/patterned realisation so the wording stays the same from either joint operator.
+  const writtenName = pickName((named ?? row).description, lang);
+  const written = writtenName ? displayName(writtenName) : "";
+  const label = written || (numbered || patterned
     ? variantName(named ?? row, peers, lang)
-    : translate(lang, "route.variant.alternate");
+    : translate(lang, "route.variant.alternate"));
 
   return {
     id: journ.id,

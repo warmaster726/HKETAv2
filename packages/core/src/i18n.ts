@@ -258,9 +258,12 @@ export const MESSAGES = {
   "stop.nonStandardPattern": {en:"Non-standard pattern",tc:"非標準走線"},
   "stop.patternUnconfirmed": {en:"Journey pattern unconfirmed", tc:"未能確認走線"},
   "stop.gtfsSupportsPattern": {en:"TD timetable supports one pattern", tc:"運輸署時刻表支持其中一種走線"},
+  "stop.gtfsEnvelopeFit": {en:"TD timetable fits one pattern's travel-time range", tc:"運輸署時刻表的行程時間範圍符合其中一種走線"},
   "stop.gtfsOutsideWindow": {en:"Outside published timetable window", tc:"不在已公布班次時段內"},
+  "stop.gtfsOutsideEnvelope": {en:"Outside the TD feasible travel-time range", tc:"不在運輸署可行行程時間範圍內"},
   "stop.gtfsRecommended": {en:"Schedule fit", tc:"符合時刻表"},
-  "stop.gtfsCaveat": {en:"Scheduled service evidence only; this does not prove that a bus did or did not run.", tc:"此為表定班次證據，不能證明巴士實際有沒有行駛。"},
+  "stop.gtfsCaveat": {en:"Advisory GTFS evidence only. Intermediate stop times are not published, so their broad travel-time range cannot prove an ETA wrong or show whether a bus operated.", tc:"此為 GTFS 參考資料。運輸署未公布中途站時間，因此其較寬的行程時間範圍不能證明預報錯誤或巴士實際有沒有行駛。"},
+
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
   "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },

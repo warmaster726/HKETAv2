@@ -187,6 +187,7 @@ export function RouteView({
 }) {
   const { lang } = useLanguage();
   const t = useT();
+  const standardJourneyLabel = t("stop.standard");
   /*
    * The line's own violet, read off the journey pill that is pressed.
    *
@@ -509,27 +510,22 @@ export function RouteView({
                   </ToggleGroup>
                 )}
 
-                {joint.journeys.some((journey) => journey.label) && (
+                {joint.journeys.length > 1 && (
                   <ToggleGroup label={t("stop.variant")}>
-                    {joint.journeys.map((journey) => {
-                      // The ordinary journey of a joint number is unmarked, so it gets no pill:
-                      // an empty pill is not a choice. The alternatives keep their own.
-                      if (!journey.label) return null;
-                      return (
-                        <TogglePill
-                          key={journey.id}
-                          active={journey.active}
-                          mark={
-                            journey.reason
-                              ? { reason: journey.reason, text: journey.label, special: true }
-                              : null
-                          }
-                          onClick={() => !journey.active && onSwitchVariant(journey.row)}
-                        >
-                          {journey.label}
-                        </TogglePill>
-                      );
-                    })}
+                    {joint.journeys.map((journey) => (
+                      <TogglePill
+                        key={journey.id}
+                        active={journey.active}
+                        mark={
+                          journey.reason
+                            ? { reason: journey.reason, text: journey.label, special: true }
+                            : null
+                        }
+                        onClick={() => !journey.active && onSwitchVariant(journey.row)}
+                      >
+                        {journey.label}
+                      </TogglePill>
+                    ))}
                   </ToggleGroup>
                 )}
               </>
@@ -562,39 +558,37 @@ export function RouteView({
                 )}
 
                 {/*
-                  A switch with nothing but the ordinary journey in it is no switch at all. The
-                  test is the journey's *name*, not `isSpecialVariant`: a Citybus special
-                  departure is published as a description on a plain row, and asking the feed's
-                  service type for it left that journey with words in search but no pill here.
+                  When a line has choices, show every published journey. `journeyName` keeps
+                  named alternatives description-first, with the variant label as its fallback;
+                  the standard uses the historical selector-only label and remains unmarked.
                 */}
-                {variants.some((variant) => journeyName(variant, variants, lang)) && (
+                {variants.length > 1 && (
                   <ToggleGroup label={t("stop.variant")}>
                     {(() => {
-                      const named = variants
-                        .map((row) => ({ row, name: journeyName(row, variants, lang) }))
-                        .filter((choice) => choice.name);
+                      const choices = variants.map((row) => {
+                        const name = journeyName(row, variants, lang);
+                        return { row, name, baseLabel: name || standardJourneyLabel };
+                      });
                       const counts = new Map<string, number>();
-                      for (const choice of named) {
-                        counts.set(choice.name, (counts.get(choice.name) ?? 0) + 1);
+                      for (const choice of choices) {
+                        counts.set(choice.baseLabel, (counts.get(choice.baseLabel) ?? 0) + 1);
                       }
-                      return named.map(({ row, name }) => {
+                      return choices.map(({ row, name, baseLabel }) => {
                         // Two pills reading the same is a pill nobody can act on; where the
                         // operator reused one name, the destination is what differs.
-                        const label = (counts.get(name) ?? 0) > 1
-                          ? `${name} · ${displayName(pickName(row.destination, lang))}`
-                          : name;
+                        const label = name && (counts.get(baseLabel) ?? 0) > 1
+                          ? `${baseLabel} · ${displayName(pickName(row.destination, lang))}`
+                          : baseLabel;
                         return (
                           <TogglePill
                             key={entryKey(row)}
                             active={isCurrentEntry(row, entry)}
-                            // The same violet mark the joint list draws, from the same two
-                            // attributes: a KMB service type is a "Service", a Citybus alternate
-                            // is a "Pattern".
-                            mark={{
+                            // The standard is a readable choice, not a violet exception.
+                            mark={name ? {
                               reason: row.variant !== undefined ? "pattern" : "service",
                               text: label,
                               special: true,
-                            }}
+                            } : null}
                             onClick={() =>
                               !isCurrentEntry(row, entry) && onSwitchVariant(row)
                             }
