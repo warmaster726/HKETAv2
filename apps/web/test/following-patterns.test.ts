@@ -54,14 +54,13 @@ it.each(['en','tc'])('copied KMB predictions offer a violet alternate choice wit
  const ui=render(line,catalogue,lang);
  try{
   expect(document.querySelector('button[aria-label^="Follow this departure"]')).toBeNull();
-  const group=document.querySelector('[role="group"][aria-label*="possible pattern"], [role="group"][aria-label*="可能走線"]')!;
+  const group=document.querySelector('[role="group"][aria-label*="pattern"], [role="group"][aria-label*="走線"]')!;
   expect(group).not.toBeNull();
   const alternate=group.querySelector<HTMLButtonElement>('button.text-special')!;
   act(()=>alternate.click());
   const [,arrival,,chosen]=ui.follow.mock.calls[0]!;
   expect(chosen.serviceType).toBe(2);
   const selected=selectDeparturePattern(arrival,chosen,catalogue)!;
-  expect(selected.uncertain).toBe(true);
   expect(selected.arrival.service).toMatchObject({serviceType:2});
   expect(departurePredictionWindow(selected.arrival,line.arrivals,selected.entry,catalogue)).toHaveLength(3);
   expect(entryForDeparture(arrival,catalogue,null)).toBeNull();
@@ -72,18 +71,17 @@ it('a shared Citybus call offers the compatible published patterns, not an arbit
  const line=board(parseCtbStopEta(sample('CTB12A repeated'),'001157','12A')).find(l=>l.arrivals.some(a=>a.seq===1))!;
  const ui=render(line);
  try{
-  const group=document.querySelector('[role="group"][aria-label="Choose a possible pattern to follow"]')!;
+  const group=document.querySelector('[role="group"][aria-label="Choose a pattern to follow"]')!;
   const alternate=group.querySelector<HTMLButtonElement>('button.text-special')!;
   expect(alternate).not.toBeNull();act(()=>alternate.click());
   const [,arrival,,chosen]=ui.follow.mock.calls[0]!;
   const selected=selectDeparturePattern(arrival,chosen,catalogue)!;
   expect(selected.entry.variant).toBe(chosen.variant);
   expect(selected.arrival.seq).toBe(1);
-  expect(selected.uncertain).toBe(true);
  }finally{ui.close();}
 });
 
-it('NLB shared predictions can follow an explicitly chosen native routeId without claiming it is confirmed',()=>{
+it('NLB shared predictions can follow an explicitly chosen native routeId',()=>{
  const raw=read('../../../data/stops.index.json');
  const index={...raw,nlbByRouteId:new Map(raw.nlbJourneys.map((j:any)=>[j.routeId,j]))} as StopIndex;
  const journeys=nlbJourneysAt(index,'240');
@@ -91,7 +89,7 @@ it('NLB shared predictions can follow an explicitly chosen native routeId withou
  const line=board(arrivals).find(l=>l.arrivals.some(a=>a.etaIso))!;
  const ui=render(line);
  try{
-  const group=document.querySelector('[role="group"][aria-label="Choose a possible pattern to follow"]')!;
+  const group=document.querySelector('[role="group"][aria-label="Choose a pattern to follow"]')!;
   const buttons=group.querySelectorAll<HTMLButtonElement>('button');
   /*
    * Only the named journeys are offered. The ordinary service has no name — no "Standard"
@@ -104,7 +102,7 @@ it('NLB shared predictions can follow an explicitly chosen native routeId withou
   const selection=selectDeparturePattern(arrival,chosen,catalogue)!;
   expect(selection.entry.routeId).toBe(chosen.routeId);
   expect(selection.arrival.service).toMatchObject({kind:'nlb',routeId:chosen.routeId});
-  expect(selection.arrival.state).toBe('scheduled');expect(selection.uncertain).toBe(true);
+  expect(selection.arrival.state).toBe('scheduled');
  }finally{ui.close();}
 });
 

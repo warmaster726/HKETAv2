@@ -57,9 +57,10 @@ and KMB's `Scheduled Bus` entries.
 
 A unique TD-GTFS fit now resolves an otherwise ambiguous candidate: the chosen `entry` is the
 schedule-supported pattern and the resolution records `resolutionSource: "td-gtfs"`. The complete
-native candidate list and GTFS evidence remain attached for audit; the UI stops calling that
-pattern unconfirmed and shows the schedule basis. At intermediate calls the UI describes a
-feasible travel-time range, not an exact timetable match.
+native candidate list and GTFS evidence remain attached for audit. A unique fit shows its
+schedule basis; when evidence does not choose one pattern, the native choices remain available
+without a generic ambiguity-status label. At intermediate calls the UI describes a feasible
+travel-time range, not an exact timetable match.
 
 For 84M copies published under different KMB service types, the board compares the exact same
 operator/route, KMB stop, call sequence, ETA sequence, timestamp, state, remark and data snapshot.
@@ -70,9 +71,10 @@ one feed record being presented as two pattern-specific buses. A single ETA outs
 partial GTFS evidence, overlapping feasible envelopes, or two supported patterns are left intact;
 they do not imply that service did or did not operate.
 
-`Journey pattern unconfirmed` therefore remains for calls where schedule evidence cannot uniquely
-resolve the candidates. That is intentional: the TD feed has no intermediate stop times for a
-more precise comparison, and a wide envelope cannot truthfully break every tie.
+When schedule evidence cannot uniquely resolve the candidates, the native pattern choices remain
+available and no single pattern is attached to the prediction. That is intentional: the TD feed
+has no intermediate stop times for a more precise comparison, and a wide envelope cannot
+truthfully break every tie.
 
 ## Refresh
 

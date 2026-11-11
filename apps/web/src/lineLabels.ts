@@ -178,20 +178,13 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     const note = departureMark(arrival, lang);
     if (note) marks.push(note);
     /*
-     * Two different failures, two different sentences.
-     *
-     * `unknown` means the catalogue could not place this bus anywhere — no published order for
-     * this call, or no stop sequence in the feed. That is our gap, not a choice the rider can
-     * act on, and measured on the live Citybus board it covered most rows (an `11` whose feed
-     * sequence did not line up with any published list, for one). Printing "unconfirmed" there
-     * was true and useless.
-     *
-     * `ambiguous` is the case the label was written for: two published journeys both fit, and
-     * the wider app can offer the rider the choice. Only that deserves the warning.
+     * Keep only marks shared by every candidate when the native call can map to more than one
+     * journey. The route choices remain available elsewhere, but the stop row adds no generic
+     * ambiguity-status wording.
      */
-    const unresolvedJourney = resolution?.status === "ambiguous" ||
+    const ambiguousJourney = resolution?.status === "ambiguous" ||
       (Boolean(arrival.journeyAmbiguous) && resolution?.resolutionSource !== "td-gtfs");
-    if (unresolvedJourney) {
+    if (ambiguousJourney) {
       // Keep only labels supported by every possible native advertisement. The representative
       // is retained for compatibility, never promoted into evidence about this bus.
       const observations = arrival.alternatives ?? [arrival];
@@ -205,9 +198,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
         const ownNote = departureMark(observation, lang);
         return [ownService, ownNote].some(candidate => candidate && markKey(candidate) === markKey(mark));
       }));
-      const unconfirmed = unresolvedJourney;
-      return unique([...agreed,...consensus,
-        ...(unconfirmed ? [{reason:"pattern" as const,text:translate(lang,"stop.patternUnconfirmed"),special:false}] : [])]);
+      return unique([...agreed,...consensus]);
     }
     return unique(marks);
   });
