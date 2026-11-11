@@ -129,8 +129,6 @@ export interface DepartureAnchor {
   ordinal: string;
   /** Same native journey/call's prediction window at selection, excluding joint partners. */
   times?: readonly number[];
-  /** The rider deliberately chose a possible pattern; the feed did not confirm it. */
-  patternUnconfirmed?: boolean;
 }
 
 export function RouteView({
@@ -644,7 +642,6 @@ export function RouteView({
                     : "",
                 })}
               </p>
-              {anchor.patternUnconfirmed && <p className="mt-1 text-[11px] text-muted">{t("route.possiblePattern")}</p>}
               {followingLoading && (
                 <p role="status" className="mt-2 flex items-center gap-2 text-[11px] text-muted">
                   <span aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none rounded-full border-2 border-accent border-t-transparent" />

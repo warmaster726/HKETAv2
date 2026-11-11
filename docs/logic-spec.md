@@ -582,9 +582,11 @@ other screens.
   the variant's own label where it did not ("Special trip", "Alternate route"), and the empty
   string for the standard. The line-view selector alone maps that empty result to “Standard” as a
   navigational choice, not as a journey mark;
-* the **pattern picker** under an unconfirmed departure still offers only named journeys. The
-  standard candidate has no button there, because this control is for choosing a possible pattern;
-  the row's own *Follow this departure* still follows it;
+* the **pattern picker** appears when one prediction maps to multiple native journeys and offers
+  named alternatives without attaching a generic ambiguity-status label. The standard candidate
+  remains a plain “Standard” choice in the line-view selector; in the stop-row picker, an
+  ambiguous departure can be followed after a candidate is selected, while uniquely mapped
+  departures retain their direct follow action;
 * the **service-type chips** above a kerb's departure list remain the named alternatives only;
   “All” already includes the ordinary departures;
 * a **search result** draws one violet pill with the journey's `journeyName` under the

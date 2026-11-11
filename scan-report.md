@@ -33,9 +33,9 @@ Ordered by how much they mislead, not by how hard they are to fix.
    wrapping. The full text exists, so this is a layout choice, not missing data — but a rider
    comparing two rows cannot tell the two long names apart at a glance.
 
-3. **"Journey pattern unconfirmed" appears on almost every Citybus row.** On the Central Ferry
-   board all 15 rows carry it, including rows with a single departure and no visible choice.
-   Because it is on everything, it stops distinguishing the one row where it matters.
+3. **Resolved: ambiguous-pattern status copy was removed from departure rows.** Pattern choices
+   remain available when native data identifies multiple journeys, and route-detail selectors still
+   include an unmarked Standard option beside named alternatives.
 
 4. **The mismatch between the collapsed time and the expanded first departure.** The 84M
    "Special trip 1" row counts down to 1 min while the expanded panel's NEXT entry at the same
