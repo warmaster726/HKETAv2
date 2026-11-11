@@ -125,6 +125,46 @@ export interface RoutePattern {
   fare?: number;
 }
 
+/** One headway interval in the Transport Department's GTFS frequencies file. */
+export interface GtfsHeadwayWindow {
+  /** Seconds after the GTFS service day's midnight; may exceed 86,400. */
+  startSeconds: number;
+  /** End of this interval, in GTFS local time. */
+  endSeconds: number;
+  /** Published time between departures; a schedule, not observed vehicle spacing. */
+  headwaySeconds: number;
+}
+
+/** One regular GTFS calendar plus its date-specific additions/removals. */
+export interface GtfsServiceCalendar {
+  serviceId: string;
+  /** JavaScript weekday numbers: Sunday 0 through Saturday 6. */
+  days: number[];
+  startDate: string;
+  endDate: string;
+  exceptions?: Array<{ date: string; exceptionType: 1 | 2 }>;
+  windows: GtfsHeadwayWindow[];
+}
+
+/**
+ * A verified GTFS-to-KMB pattern mapping, attached only where the stop sequence was checked.
+ *
+ * `windows` are origin-departure windows. They are not shifted onto intermediate stops: the
+ * app only compares one with an ETA at this exact native origin call. Calendars represent
+ * planned service; they do not prove that a bus operated.
+ */
+export interface GtfsPatternSchedule {
+  source: "td-pt-headway-gtfs";
+  revisionDate: string;
+  routeId: string;
+  /** The TD feed's direction token for this route's `trip_id`s. */
+  directionId: string;
+  origin: { operator: "KMB" | "LWB"; stopId: string; sequence: number };
+  /** Small allowance for ETA drift around a published window edge. */
+  toleranceSeconds?: number;
+  services: GtfsServiceCalendar[];
+}
+
 export interface RouteEntry {
   operator: Operator;
   code: string;
@@ -189,6 +229,9 @@ export interface RouteEntry {
    * `service_type`, which the catalogue already carries as separate rows.
    */
   patterns?: RoutePattern[];
+
+  /** Official scheduled evidence for this pattern, when a stop-sequence crosswalk is verified. */
+  gtfsSchedule?: GtfsPatternSchedule;
 }
 
 export type ArrivalState =

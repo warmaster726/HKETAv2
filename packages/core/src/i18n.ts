@@ -172,6 +172,7 @@ export const MESSAGES = {
   "stop.save": { en: "Save this line", tc: "儲存此路線" },
   "stop.unsave": { en: "Remove saved line", tc: "移除已儲存路線" },
   "stop.variant": { en: "Service variant", tc: "服務類型" },
+  "stop.standard": { en: "Standard", tc: "正常班次" },
   "stop.follow": {
     en: "Follow this departure down the route — {when}",
     tc: "沿路線追蹤此班次 — {when}",
@@ -256,6 +257,10 @@ export const MESSAGES = {
   "stop.choosePattern": {en:"Choose a possible pattern to follow",tc:"選擇可能走線以追蹤"},
   "stop.nonStandardPattern": {en:"Non-standard pattern",tc:"非標準走線"},
   "stop.patternUnconfirmed": {en:"Journey pattern unconfirmed", tc:"未能確認走線"},
+  "stop.gtfsSupportsPattern": {en:"TD timetable supports one pattern", tc:"運輸署時刻表支持其中一種走線"},
+  "stop.gtfsOutsideWindow": {en:"Outside published timetable window", tc:"不在已公布班次時段內"},
+  "stop.gtfsRecommended": {en:"Schedule fit", tc:"符合時刻表"},
+  "stop.gtfsCaveat": {en:"Scheduled service evidence only; this does not prove that a bus did or did not run.", tc:"此為表定班次證據，不能證明巴士實際有沒有行駛。"},
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
   "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },

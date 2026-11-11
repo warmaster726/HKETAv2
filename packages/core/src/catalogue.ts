@@ -1,5 +1,5 @@
 import { names } from "./normalize.js";
-import type { LocalizedNames, Operator, RouteEntry, RoutePattern } from "./types.js";
+import type { GtfsPatternSchedule, LocalizedNames, Operator, RouteEntry, RoutePattern } from "./types.js";
 
 /**
  * One row of `data/routes.index.json`, as the build writes it.
@@ -37,6 +37,8 @@ export interface RawRouteRow {
   optionalStops?: string[];
   /** Citybus only: the operator's description of each pattern run in this direction. */
   patterns?: RoutePattern[];
+  /** Verified official GTFS schedule for this native pattern, when available. */
+  gtfs?: GtfsPatternSchedule;
   /** Anything the build learns to write after this table was last touched. */
   [extra: string]: unknown;
 }
@@ -61,6 +63,7 @@ const FIELDS = {
   desc: "description",
   fare: "fare",
   patterns: "patterns",
+  gtfs: "gtfsSchedule",
   v: "variant",
   special: "special",
   stops: "stops",
