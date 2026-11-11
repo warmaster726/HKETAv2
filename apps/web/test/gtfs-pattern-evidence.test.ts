@@ -79,6 +79,31 @@ function duplicateAtIntermediate(etaIso: string, state: Arrival['state'] = 'live
   }];
 }
 
+function duplicateAcrossDifferentSequences(
+  stopId: string,
+  circularSeq: number,
+  shortWorkingSeq: number,
+  etaIso: string,
+  circularEtaSeq: number,
+  shortWorkingEtaSeq: number,
+): Arrival[] {
+  const make = (serviceType: 2 | 3, seq: number, etaSeq: number, destination: string): Arrival => ({
+    service: {kind: 'kmb', operator: 'KMB', route: '84M', direction: 'O', serviceType},
+    stop: {operator: 'KMB', stopId},
+    etaSeq,
+    etaIso,
+    destination: names(destination),
+    remark: null,
+    state: 'live',
+    seq,
+    dataTimestamp: '2026-11-02T23:00:00+08:00',
+  });
+  return [
+    make(2, circularSeq, circularEtaSeq, 'LOK FU, KWONG YUEN & CHEVALIER GARDEN'),
+    make(3, shortWorkingSeq, shortWorkingEtaSeq, 'CHEVALIER GARDEN'),
+  ];
+}
+
 function reconcile(arrivals: Arrival[]) {
   const stop = arrivals[0]!.stop;
   const fetched = buildLines({departures: arrivals});
@@ -128,6 +153,64 @@ describe('GTFS pattern evidence presentation', () => {
       expect(lineMarks(supported, {catalogue}).departures.flat().some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
     },
   );
+
+  it.each([
+    ['Lok Fu', '8569ED53DDB3A570', 19, 1, '2026-11-02T23:15:00+08:00', 1, 1, 'route-envelope'],
+    ['Chevalier Garden terminal', '36D7B643B6B5680A', 42, 18, '2026-11-02T23:20:35+08:00', 4, 1, 'terminal-window'],
+  ] as const)(
+    'resolves the same physical ETA at %s despite pattern-local sequence offsets',
+    (location, stopId, circularSeq, shortWorkingSeq, etaIso, circularEtaSeq, shortWorkingEtaSeq, basis) => {
+      const lines = reconcile(duplicateAcrossDifferentSequences(
+        stopId, circularSeq, shortWorkingSeq, etaIso, circularEtaSeq, shortWorkingEtaSeq,
+      ));
+      const circular = lines.find(line => line.service.kind === 'kmb' && line.service.serviceType === 2)!;
+      const shortWorking = lines.find(line => line.service.kind === 'kmb' && line.service.serviceType === 3)!;
+      const kept = circular.arrivals.find(arrival => arrival.etaIso)!;
+      expect(kept.etaIso).toBe(etaIso);
+      expect(kept.resolution).toMatchObject({
+        resolutionSource: 'td-gtfs',
+        gtfsEvidence: {status: 'unique-fit', basis},
+      });
+      expect(shortWorking.arrivals).toHaveLength(1);
+      expect(shortWorking.arrivals[0]).toMatchObject({
+        etaIso: null, state: 'no-signal', gtfsNoPrediction: true,
+      });
+      if (location === 'Chevalier Garden terminal') expect(shortWorking.arrivalOnly).toBe(true);
+    },
+  );
+
+  it('retains an out-of-window ETA when there is no matching pattern observation', () => {
+    const [, shortWorking] = duplicateAcrossDifferentSequences(
+      '36D7B643B6B5680A', 42, 18, '2026-11-02T23:20:35+08:00', 4, 1,
+    );
+    const line = reconcile([shortWorking]).find(row => row.service.kind === 'kmb' && row.service.serviceType === 3)!;
+    expect(line.arrivals).toHaveLength(1);
+    expect(line.arrivals[0]).toMatchObject({
+      etaIso: '2026-11-02T23:20:35+08:00', state: 'live',
+    });
+    expect(line.arrivals[0]?.gtfsNoPrediction).not.toBe(true);
+  });
+
+  it('preserves same-time patterns when GTFS supports both instead of assuming they are copies', () => {
+    const lines = reconcile(duplicateAcrossDifferentSequences(
+      '36D7B643B6B5680A', 42, 18, '2026-11-02T20:00:00+08:00', 1, 1,
+    ));
+    for (const serviceType of [2, 3]) {
+      const line = lines.find(row => row.service.kind === 'kmb' && row.service.serviceType === serviceType)!;
+      expect(line.arrivals.some(arrival => arrival.etaIso === '2026-11-02T20:00:00+08:00')).toBe(true);
+    }
+  });
+
+  it('does not collapse cross-sequence matches when one pattern contributes multiple calls', () => {
+    const [circular, shortWorking] = duplicateAcrossDifferentSequences(
+      '36D7B643B6B5680A', 42, 18, '2026-11-02T23:20:35+08:00', 4, 1,
+    );
+    const circularAtItsOrigin = {...circular, seq: 1, etaSeq: 1};
+    const lines = reconcile([circular, circularAtItsOrigin, shortWorking]);
+    const shortWorkingLine = lines.find(row => row.service.kind === 'kmb' && row.service.serviceType === 3)!;
+    expect(shortWorkingLine.arrivals.some(arrival => arrival.etaIso === '2026-11-02T23:20:35+08:00')).toBe(true);
+    expect(shortWorkingLine.arrivals.some(arrival => arrival.gtfsNoPrediction)).toBe(false);
+  });
 
   it('retains one no-prediction pattern option beside a shared-destination ETA', () => {
     const lines = reconcile(duplicateAtIntermediate('2026-11-02T10:30:00+08:00', 'live', true));
