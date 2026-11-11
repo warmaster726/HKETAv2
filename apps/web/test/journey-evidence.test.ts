@@ -44,10 +44,12 @@ describe('official-response journey and call evidence',()=>{
   it('84M distinguishes the starting and final calls, even when the terminal ID repeats',()=>{
     const lines=board(kmb('KMB84M repeated','36D7B643B6B5680A'));
     const buses=lines.flatMap(l=>l.arrivals);
-    expect(buses.filter(a=>a.seq===42).every(a=>a.arrivalOnly)).toBe(true);
+    // At this time the circular type-2 terminal reports the same ETA as type 3, but its own
+    // timetable window is outside service. The retained type-3 call is the true final arrival.
+    expect(buses.filter(a=>a.seq===18).every(a=>a.arrivalOnly)).toBe(true);
     expect(buses.filter(a=>a.seq===1).every(a=>!a.arrivalOnly)).toBe(true);
-    expect(buses.filter(a=>a.seq===42).length).toBeGreaterThan(0);
-    expect(onePerTime(buses).filter(a=>a.seq===42)).toHaveLength(buses.filter(a=>a.seq===42).length);
+    expect(buses.filter(a=>a.seq===18).length).toBeGreaterThan(0);
+    expect(onePerTime(buses).filter(a=>a.seq===18)).toHaveLength(buses.filter(a=>a.seq===18).length);
   });
   it('969 uses published sequence to select the same native journey for labels and following',()=>{
     const parsed=ctb('CTB969 shared','001992','969');const bus=parsed[0]!;
@@ -118,8 +120,8 @@ describe('official-response journey and call evidence',()=>{
     expect(html).toContain('Choose a pattern to follow');
     expect(lineMarks(line).departures.flat().some(mark=>mark.special)).toBe(false);
     expect(html).not.toContain('Follow this departure down the route');
-    const circular=board(kmb('KMB84M repeated','36D7B643B6B5680A')).find(l=>l.arrivals.some(a=>a.seq===42))!;
-    const finalHtml=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line:circular,stopOperator:'KMB',now:Date.parse(sample('KMB84M repeated').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
+    const returning=board(kmb('KMB84M repeated','36D7B643B6B5680A')).find(l=>l.arrivals.some(a=>a.seq===18))!;
+    const finalHtml=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line:returning,stopOperator:'KMB',now:Date.parse(sample('KMB84M repeated').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
     expect(finalHtml).toContain('Arrival Only');
   });
 });
