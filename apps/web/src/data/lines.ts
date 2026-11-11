@@ -275,32 +275,36 @@ function destinationKey(destination: LocalizedNames | null | undefined): string 
   return (destination?.en || destination?.tc || "").trim().toUpperCase();
 }
 
-function kmbDuplicateKey(ref: KmbDuplicateObservation): string | null {
-  const arrival = ref.observation;
+function kmbDuplicateKey(arrival: Arrival): string | null {
   const service = arrival.service;
   if (service.kind !== "kmb" || !arrival.etaIso) return null;
+  /*
+   * `seq` and `eta_seq` belong to one pattern's stop list and ETA ordering, not to the bus
+   * observation. Two 84M patterns can report the same physical call with different indices;
+   * destination and arrival-only status are pattern-specific too. Match the shared feed record
+   * at a physical pole, then use each observation's own sequence to evaluate its GTFS profile.
+   */
   return JSON.stringify([
     service.operator,
     service.route,
     service.direction,
     arrival.stop.operator,
     arrival.stop.stopId,
-    arrival.seq,
-    arrival.etaSeq,
     arrival.etaIso,
     arrival.state,
     arrival.dataTimestamp,
     arrival.remark?.en ?? "",
     arrival.remark?.tc ?? "",
-    ref.arrivalOnly,
   ]);
 }
 
 /**
- * When KMB republishes the exact same stop/time data under two 84M service types, a unique
- * TD-GTFS fit may identify which copy belongs to which pattern. Only the duplicated record is
- * collapsed; a lone ETA outside a published window is retained as a possible extra operation.
- * The unsupported copy becomes a no-time placeholder so its pattern reads as "No prediction".
+ * When KMB republishes the same physical stop/time record under different 84M service types,
+ * a unique TD-GTFS fit may identify which copy belongs to which pattern. Native sequence and
+ * ETA-order numbers need not match across patterns; each is checked independently against its
+ * own reviewed stop list. Only a matched duplicate is collapsed; a lone ETA outside a published
+ * window is retained as a possible extra operation. The unsupported copy becomes a no-time
+ * placeholder so its pattern reads as "No prediction".
  */
 function resolveGtfsDuplicatePatterns(
   lines: readonly LineGroup[],
@@ -321,7 +325,7 @@ function resolveGtfsDuplicatePatterns(
           observation,
           arrivalOnly: observation.arrivalOnly ?? parent.arrivalOnly ?? false,
         };
-        const key = kmbDuplicateKey(ref);
+        const key = kmbDuplicateKey(observation);
         if (key) groups.set(key, [...(groups.get(key) ?? []), ref]);
       }
     }
@@ -415,7 +419,13 @@ function resolveGtfsDuplicatePatterns(
     for (const observation of observations) {
       const pattern = kmbPatternKey(observation);
       if (pattern && observation.etaIso) {
-        hasPrediction.add(JSON.stringify([pattern, observation.stop.operator, observation.stop.stopId, destinationKey(observation.destination)]));
+        hasPrediction.add(JSON.stringify([
+          pattern,
+          observation.stop.operator,
+          observation.stop.stopId,
+          observation.seq,
+          destinationKey(observation.destination),
+        ]));
       }
     }
   }
@@ -424,7 +434,13 @@ function resolveGtfsDuplicatePatterns(
     const observation = ref.observation;
     const pattern = kmbPatternKey(observation);
     if (!pattern) continue;
-    const key = JSON.stringify([pattern, observation.stop.operator, observation.stop.stopId, destinationKey(observation.destination)]);
+    const key = JSON.stringify([
+      pattern,
+      observation.stop.operator,
+      observation.stop.stopId,
+      observation.seq,
+      destinationKey(observation.destination),
+    ]);
     if (hasPrediction.has(key) || placeholders.has(key)) continue;
     placeholders.set(key, {
       lineIndex: ref.lineIndex,

@@ -62,14 +62,21 @@ schedule basis; when evidence does not choose one pattern, the native choices re
 without a generic ambiguity-status label. At intermediate calls the UI describes a feasible
 travel-time range, not an exact timetable match.
 
-For 84M copies published under different KMB service types, the board compares the exact same
-operator/route, KMB stop, call sequence, ETA sequence, timestamp, state, remark and data snapshot.
-If (and only if) that same ETA record is duplicated under multiple patterns, every candidate has
-applicable GTFS evidence, and exactly one pattern fits, the board keeps the prediction under that
-pattern and replaces the unsupported copy with a **no-time / No prediction** entry. This prevents
-one feed record being presented as two pattern-specific buses. A single ETA outside a profile,
-partial GTFS evidence, overlapping feasible envelopes, or two supported patterns are left intact;
-they do not imply that service did or did not operate.
+For 84M copies published under different KMB service types, the board groups reports with the
+same operator/route/direction, physical KMB stop, exact ETA, state, remark and data snapshot. It
+does **not** require matching `seq` or `eta_seq`: these indices are local to each pattern's stop
+list and ETA ordering, which can differ even when reports refer to the same physical call. Nor do
+destination and arrival-only role identify the feed record; they can be pattern-specific. Instead,
+each candidate's own sequence is checked independently against that pattern's reviewed KMB calls
+and TD-GTFS schedule.
+
+If (and only if) a grouped report has one observation per pattern, every candidate has applicable
+GTFS evidence, and exactly one pattern fits, the board keeps the prediction under that pattern and
+replaces the unsupported copy with a **no-time / No prediction** entry. This prevents one feed
+record being presented as two pattern-specific buses without treating a lone out-of-window ETA as
+invalid. Multiple observations within one pattern, partial GTFS evidence, overlapping feasible
+envelopes, or two supported patterns are left intact; they do not imply that service did or did
+not operate.
 
 When schedule evidence cannot uniquely resolve the candidates, the native pattern choices remain
 available and no single pattern is attached to the prediction. That is intentional: the TD feed
