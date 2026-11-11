@@ -42,5 +42,6 @@ export function selectDeparturePattern(arrival: Arrival, selected: RouteEntry, c
   const observation=(arrival.alternatives?.length?arrival.alternatives:[arrival]).find(candidate=>
     resolveDeparture({...candidate,alternatives:undefined},catalogue).candidates.some(pattern=>entryKey(pattern)===key));
   if(!observation)return null;
-  return {entry,arrival:observation,uncertain:resolved.status!=='resolved'||Boolean(arrival.journeyAmbiguous)};
+  return {entry,arrival:observation,uncertain:resolved.status!=='resolved'||
+    (Boolean(arrival.journeyAmbiguous)&&resolved.resolutionSource!=='td-gtfs')};
 }

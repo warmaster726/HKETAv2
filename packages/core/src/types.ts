@@ -144,14 +144,16 @@ export interface GtfsServiceCalendar {
   endDate: string;
   exceptions?: Array<{ date: string; exceptionType: 1 | 2 }>;
   windows: GtfsHeadwayWindow[];
+  /** Longest origin-to-terminal time in this service's frequency trips. */
+  maxJourneyDurationSeconds?: number;
 }
 
 /**
  * A verified GTFS-to-KMB pattern mapping, attached only where the stop sequence was checked.
  *
- * `windows` are origin-departure windows. They are not shifted onto intermediate stops: the
- * app only compares one with an ETA at this exact native origin call. Calendars represent
- * planned service; they do not prove that a bus operated.
+ * `windows` are origin-departure windows. The TD 84M stop_times has times only at each trip's
+ * first and last calls, so intermediate ETA checks use a conservative route-time envelope, not
+ * invented per-stop offsets. Calendars and envelopes are advisory; neither proves operation.
  */
 export interface GtfsPatternSchedule {
   source: "td-pt-headway-gtfs";
@@ -160,6 +162,10 @@ export interface GtfsPatternSchedule {
   /** The TD feed's direction token for this route's `trip_id`s. */
   directionId: string;
   origin: { operator: "KMB" | "LWB"; stopId: string; sequence: number };
+  /** Reviewed KMB calls; GTFS stop ids are intentionally not equated with KMB ids. */
+  calls?: Array<{ sequence: number; stopId: string }>;
+  /** Present only when the final GTFS timing call maps to the final KMB call. */
+  terminalSequence?: number;
   /** Small allowance for ETA drift around a published window edge. */
   toleranceSeconds?: number;
   services: GtfsServiceCalendar[];

@@ -1,6 +1,7 @@
 import {
   boardingFareStatus,
   resolveDeparture,
+  entryKey,
   jointBoardingKey,
   type StopPoleQuery,
   gmbUrls,
@@ -32,7 +33,11 @@ import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
  * The shape and the rules that fill it live in `@hkbus/domain`; this module only fetches the
  * feeds and hands the departures over. `LineGroup` is kept as the name the views already use.
  */
-export type StopBoardArrival = Arrival & { arrivalOnly?: boolean };
+export type StopBoardArrival = Arrival & {
+  arrivalOnly?: boolean;
+  /** Synthetic no-time call left when GTFS resolves copied pattern predictions. */
+  gtfsNoPrediction?: boolean;
+};
 export type LineGroup = LineRow<StopBoardArrival>;
 
 /**
@@ -219,7 +224,13 @@ export function markArrivalOnly(
   routes: readonly RouteEntry[] = [],
 ): LineGroup[] {
   const finalFor = (arrival: StopBoardArrival): StopBoardArrival => {
-    const resolution = resolveDeparture(arrival, routes);
+    const recalculated = resolveDeparture(arrival, routes);
+    const priorGtfs = arrival.resolution?.resolutionSource === "td-gtfs" && arrival.resolution.entry &&
+      recalculated.candidates.some(candidate => entryKey(candidate) === entryKey(arrival.resolution!.entry!))
+      ? arrival.resolution
+      : null;
+    const resolution = priorGtfs ?? recalculated;
+    const gtfsResolved = resolution.resolutionSource === "td-gtfs" && Boolean(resolution.entry);
     // Explicit drop-off fare evidence remains a fallback, but must not override an earlier
     // visit to a repeated terminal or an unresolved final/through pattern ambiguity.
     const repeatedVisit = resolution.candidates.some(entry => {
@@ -233,7 +244,7 @@ export function markArrivalOnly(
     const fareOnly = !repeatedVisit && resolution.status !== "ambiguous" && service.kind !== "gmb" &&
       boardingFareStatus(book, service.operator, service.route, service.direction, arrival.stop.stopId,
         service.kind === "nlb" ? service.routeId : undefined) === "no-boarding";
-    return { ...arrival, resolution, journeyAmbiguous: resolution.status === "ambiguous" || arrival.journeyAmbiguous,
+    return { ...arrival, resolution, journeyAmbiguous: gtfsResolved ? false : resolution.status === "ambiguous" || arrival.journeyAmbiguous,
       arrivalOnly: resolution.arrivalOnly || fareOnly || (routes.length === 0 && arrival.arrivalOnly === true) };
   };
   return lines.map(line => {
@@ -244,6 +255,199 @@ export function markArrivalOnly(
       ? arrivals.every(arrival => arrival.arrivalOnly)
       : line.arrivalOnly === true || finalFor(emptyCall).arrivalOnly };
   });
+}
+
+interface KmbDuplicateObservation {
+  lineIndex: number;
+  parent: StopBoardArrival;
+  observation: StopBoardArrival;
+  arrivalOnly: boolean;
+}
+
+function kmbPatternKey(arrival: Arrival): string | null {
+  const service = arrival.service;
+  return service.kind === "kmb"
+    ? `${service.operator}:${service.route}:${service.direction}:${service.serviceType}`
+    : null;
+}
+
+function destinationKey(destination: LocalizedNames | null | undefined): string {
+  return (destination?.en || destination?.tc || "").trim().toUpperCase();
+}
+
+function kmbDuplicateKey(ref: KmbDuplicateObservation): string | null {
+  const arrival = ref.observation;
+  const service = arrival.service;
+  if (service.kind !== "kmb" || !arrival.etaIso) return null;
+  return JSON.stringify([
+    service.operator,
+    service.route,
+    service.direction,
+    arrival.stop.operator,
+    arrival.stop.stopId,
+    arrival.seq,
+    arrival.etaSeq,
+    arrival.etaIso,
+    arrival.state,
+    arrival.dataTimestamp,
+    arrival.remark?.en ?? "",
+    arrival.remark?.tc ?? "",
+    ref.arrivalOnly,
+  ]);
+}
+
+/**
+ * When KMB republishes the exact same stop/time data under two 84M service types, a unique
+ * TD-GTFS fit may identify which copy belongs to which pattern. Only the duplicated record is
+ * collapsed; a lone ETA outside a published window is retained as a possible extra operation.
+ * The unsupported copy becomes a no-time placeholder so its pattern reads as "No prediction".
+ */
+function resolveGtfsDuplicatePatterns(
+  lines: readonly LineGroup[],
+  routes: readonly RouteEntry[],
+): LineGroup[] {
+  if (!routes.some(route => route.gtfsSchedule) || !lines.length) return [...lines];
+  const groups = new Map<string, KmbDuplicateObservation[]>();
+  for (const [lineIndex, line] of lines.entries()) {
+    for (const parent of line.arrivals) {
+      if (parent.service.kind !== "kmb") continue;
+      const observations = parent.alternatives?.length
+        ? parent.alternatives as readonly StopBoardArrival[]
+        : [parent];
+      for (const observation of observations) {
+        const ref: KmbDuplicateObservation = {
+          lineIndex,
+          parent,
+          observation,
+          arrivalOnly: observation.arrivalOnly ?? parent.arrivalOnly ?? false,
+        };
+        const key = kmbDuplicateKey(ref);
+        if (key) groups.set(key, [...(groups.get(key) ?? []), ref]);
+      }
+    }
+  }
+
+  const suppressed = new Set<StopBoardArrival>();
+  const gtfsResolution = new Map<StopBoardArrival, ReturnType<typeof resolveDeparture>>();
+  const suppressedRefs: KmbDuplicateObservation[] = [];
+  for (const refs of groups.values()) {
+    const byPattern = new Map<string, KmbDuplicateObservation[]>();
+    for (const ref of refs) {
+      const key = kmbPatternKey(ref.observation);
+      if (key) byPattern.set(key, [...(byPattern.get(key) ?? []), ref]);
+    }
+    // A pattern that contributed more than one identical-looking row is not safe to collapse.
+    if (byPattern.size < 2 || [...byPattern.values()].some(rows => rows.length !== 1)) continue;
+    const uniqueRefs = [...byPattern.values()].flatMap(rows => rows[0] ? [rows[0]] : []);
+    if (uniqueRefs.length !== byPattern.size) continue;
+
+    const scored = uniqueRefs.map(ref => {
+      const native = resolveDeparture({
+        ...ref.observation,
+        alternatives: undefined,
+        journeyAmbiguous: false,
+        resolution: undefined,
+      }, routes);
+      const fit = native.candidates.length === 1
+        ? native.gtfsEvidence?.status === "supported" ? "supported"
+          : native.gtfsEvidence?.status === "outside-window" ? "outside-window" : null
+        : null;
+      return {ref, fit};
+    });
+    if (scored.some(row => row.fit === null)) continue;
+    const supported = scored.filter(row => row.fit === "supported");
+    const unsupported = scored.filter(row => row.fit === "outside-window");
+    if (supported.length !== 1 || unsupported.length === 0) continue;
+
+    const winner = supported[0]?.ref;
+    if (!winner) continue;
+    const groupResolution = resolveDeparture({
+      ...winner.observation,
+      alternatives: scored.map(row => row.ref.observation),
+      journeyAmbiguous: true,
+      resolution: undefined,
+    }, routes);
+    if (groupResolution.resolutionSource !== "td-gtfs" || !groupResolution.entry) continue;
+
+    gtfsResolution.set(winner.observation, groupResolution);
+    for (const row of unsupported) {
+      suppressed.add(row.ref.observation);
+      suppressedRefs.push(row.ref);
+    }
+  }
+
+  if (!suppressed.size) return [...lines];
+  const output = lines.map(line => {
+    const arrivals: StopBoardArrival[] = [];
+    for (const parent of line.arrivals) {
+      if (parent.service.kind !== "kmb") {
+        arrivals.push(parent);
+        continue;
+      }
+      const observations = parent.alternatives?.length
+        ? parent.alternatives as readonly StopBoardArrival[]
+        : [parent];
+      const remaining = observations.filter(observation => !suppressed.has(observation));
+      if (remaining.length === observations.length) {
+        const preserved = observations.length === 1 ? gtfsResolution.get(observations[0]!) : undefined;
+        arrivals.push(preserved
+          ? {...parent, resolution: preserved, journeyAmbiguous: false}
+          : parent);
+      } else if (remaining.length === 1) {
+        const observation = remaining[0]!;
+        const resolution = gtfsResolution.get(observation);
+        arrivals.push({
+          ...observation,
+          alternatives: undefined,
+          resolution,
+          journeyAmbiguous: resolution?.resolutionSource === "td-gtfs" ? false : observation.journeyAmbiguous,
+        });
+      } else if (remaining.length > 1) {
+        arrivals.push({...parent, alternatives: remaining, resolution: undefined, journeyAmbiguous: true});
+      }
+    }
+    return {...line, arrivals, state: arrivals.length ? line.state : "no-signal" as const};
+  });
+
+  const hasPrediction = new Set<string>();
+  for (const line of output) for (const arrival of line.arrivals) {
+    const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
+    for (const observation of observations) {
+      const pattern = kmbPatternKey(observation);
+      if (pattern && observation.etaIso) {
+        hasPrediction.add(JSON.stringify([pattern, observation.stop.operator, observation.stop.stopId, destinationKey(observation.destination)]));
+      }
+    }
+  }
+  const placeholders = new Map<string, {lineIndex: number; arrival: StopBoardArrival}>();
+  for (const ref of suppressedRefs) {
+    const observation = ref.observation;
+    const pattern = kmbPatternKey(observation);
+    if (!pattern) continue;
+    const key = JSON.stringify([pattern, observation.stop.operator, observation.stop.stopId, destinationKey(observation.destination)]);
+    if (hasPrediction.has(key) || placeholders.has(key)) continue;
+    placeholders.set(key, {
+      lineIndex: ref.lineIndex,
+      arrival: {
+        ...observation,
+        etaSeq: 1,
+        etaIso: null,
+        remark: null,
+        state: "no-signal",
+        dataTimestamp: null,
+        alternatives: undefined,
+        resolution: undefined,
+        journeyAmbiguous: false,
+        arrivalOnly: ref.arrivalOnly,
+        gtfsNoPrediction: true,
+      },
+    });
+  }
+  for (const {lineIndex, arrival} of placeholders.values()) {
+    const line = output[lineIndex];
+    if (line) output[lineIndex] = {...line, arrivals: [...line.arrivals, arrival]};
+  }
+  return output;
 }
 
 /** Fold per-pole line lists into one list for the kerb. */
@@ -285,9 +489,12 @@ export function scopedStopLines(
 ): LineGroup[] {
   // LWB uses the KMB stop-ID namespace; keep its company label without rejecting its feed.
   const nativeOperator = (operator: string) => operator === "LWB" ? "KMB" : operator;
-  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => markArrivalOnly((answer ?? []).filter(line =>
-    nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
-    line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId)), book, routes);
+  const atPole = (query: StopPoleQuery, answer: LineGroup[] | undefined) => {
+    const matching = (answer ?? []).filter(line =>
+      nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
+      line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId));
+    return markArrivalOnly(resolveGtfsDuplicatePatterns(matching, routes), book, routes);
+  };
   const own = plan.flatMap((query, index) => query.own ? atPole(query, answers[index]) : []);
   // The planner already proves the published boarding-call match. A live own feed may
   // omit this route during the partner's operating cycle, or fail independently; neither

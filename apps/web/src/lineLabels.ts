@@ -189,7 +189,9 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
      * `ambiguous` is the case the label was written for: two published journeys both fit, and
      * the wider app can offer the rider the choice. Only that deserves the warning.
      */
-    if (arrival.journeyAmbiguous || resolution?.status === "ambiguous") {
+    const unresolvedJourney = resolution?.status === "ambiguous" ||
+      (Boolean(arrival.journeyAmbiguous) && resolution?.resolutionSource !== "td-gtfs");
+    if (unresolvedJourney) {
       // Keep only labels supported by every possible native advertisement. The representative
       // is retained for compatibility, never promoted into evidence about this bus.
       const observations = arrival.alternatives ?? [arrival];
@@ -203,7 +205,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
         const ownNote = departureMark(observation, lang);
         return [ownService, ownNote].some(candidate => candidate && markKey(candidate) === markKey(mark));
       }));
-      const unconfirmed = resolution?.status === "ambiguous" || Boolean(arrival.journeyAmbiguous);
+      const unconfirmed = unresolvedJourney;
       return unique([...agreed,...consensus,
         ...(unconfirmed ? [{reason:"pattern" as const,text:translate(lang,"stop.patternUnconfirmed"),special:false}] : [])]);
     }

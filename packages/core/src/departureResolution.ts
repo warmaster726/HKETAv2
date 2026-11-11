@@ -19,11 +19,13 @@ export function entriesAtCall(entries: readonly RouteEntry[], stopId: string, se
 export interface GtfsDepartureEvidence {
   source: 'td-gtfs';
   status: 'unique-fit' | 'supported' | 'outside-window' | 'mixed';
-  /** Candidate patterns whose exact origin-call time is inside a published GTFS window. */
+  /** How precise the published time evidence is at this call. */
+  basis: 'origin-window' | 'terminal-window' | 'route-envelope';
+  /** Candidate patterns inside their exact origin/terminal window or feasible route envelope. */
   supported: RouteEntry[];
-  /** Candidate patterns checked at the origin but not scheduled for this service date/time. */
+  /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /** A non-authoritative suggestion; native ETA evidence remains intact and selectable. */
+  /** A unique schedule-supported candidate; native observations remain in `candidates`. */
   recommended: RouteEntry | null;
   candidateCount: number;
   evaluatedCount: number;
@@ -34,10 +36,12 @@ export interface DepartureResolution {
   candidates: RouteEntry[];
   /** Same-number native journeys, for stable neutral picker labels. */
   siblings: RouteEntry[];
-  /** A unique published journey; never an arbitrary display representative. */
+  /** A unique published journey, resolved natively or by a unique GTFS schedule fit. */
   entry: RouteEntry | null;
+  /** Distinguishes the feed's own unique match from a schedule-based disambiguation. */
+  resolutionSource?: 'native' | 'td-gtfs';
   arrivalOnly: boolean;
-  /** Supporting timetable evidence; it never erases live/native candidates or proves operation. */
+  /** Supporting timetable evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
 }
 
@@ -125,9 +129,19 @@ function gtfsEvidenceOf(
     : scored.every((row) => row.fit === 'outside-window') ? 'outside-window'
     : scored.every((row) => row.fit === 'supported') ? 'supported'
     : 'mixed';
+  const observedAtIntermediate = scored.some(({entry}) =>
+    (observations.get(entry) ?? []).some(observation =>
+      observation.seq !== entry.gtfsSchedule?.origin.sequence &&
+      observation.seq !== entry.gtfsSchedule?.terminalSequence));
+  const observedAtTerminal = !observedAtIntermediate && scored.some(({entry}) =>
+    (observations.get(entry) ?? []).some(observation =>
+      observation.seq === entry.gtfsSchedule?.terminalSequence &&
+      observation.seq !== entry.gtfsSchedule?.origin.sequence));
+  const basis: GtfsDepartureEvidence['basis'] = observedAtIntermediate ? 'route-envelope'
+    : observedAtTerminal ? 'terminal-window' : 'origin-window';
 
   return {
-    source: 'td-gtfs', status, supported, outsideWindow, recommended,
+    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended,
     candidateCount: scored.length,
     evaluatedCount: scored.filter((row) => row.fit !== 'not-applicable').length,
   };
@@ -164,7 +178,17 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   }
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];
   const gtfsEvidence = gtfsEvidenceOf(all, observationsByEntry);
-  return {siblings, status: !complete || !all.length ? 'unknown' : all.length === 1 ? 'resolved' : 'ambiguous',
-    candidates: all, entry: complete && all.length === 1 ? all[0]! : null, arrivalOnly,
-    ...(gtfsEvidence ? {gtfsEvidence} : {})};
+  const nativeEntry = complete && all.length === 1 ? all[0]! : null;
+  const gtfsEntry = complete && all.length > 1 ? gtfsEvidence?.recommended ?? null : null;
+  const entry = nativeEntry ?? gtfsEntry;
+  return {
+    siblings,
+    status: !complete || !all.length ? 'unknown' : entry ? 'resolved' : 'ambiguous',
+    candidates: all,
+    entry,
+    ...(nativeEntry ? {resolutionSource: 'native' as const}
+      : gtfsEntry ? {resolutionSource: 'td-gtfs' as const} : {}),
+    arrivalOnly,
+    ...(gtfsEvidence ? {gtfsEvidence} : {}),
+  };
 }
