@@ -17,7 +17,7 @@ import {
   nextOperatorDepartures,
   stopPoleQueries,
 } from "@hkbus/core";
-import { entryForDeparture } from "../data/departure.js";
+import { departureTimeForFollowing, entryForDeparture } from "../data/departure.js";
 import { onePerTime, sortLinesByNextArrival } from "@hkbus/domain";
 import {
   scopedStopLines,
@@ -309,10 +309,11 @@ export function StopLineRow({
   const firstRemark = remarkTag(first, lang);
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
-  const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
-  // Rows the operator listed but has no time for ("no prediction" placeholders) would fill
-  // the expanded list with three identical lines; the line itself is still shown.
-  const withTime = arrivals.filter((a) => Boolean(a.etaIso));
+  const later = collapsed.slice(1, MAX_LISTED_DEPARTURES)
+    .filter((arrival) => departureTimeForFollowing(arrival) !== null);
+  // Rows with no usable timestamp ("no prediction" placeholders) would fill the expanded list
+  // with identical lines. Live ETAs and scheduled-only clock times are both followable anchors.
+  const withTime = arrivals.filter((arrival) => departureTimeForFollowing(arrival) !== null);
 
   /*
    * The violet labels, one list per departure, each naming the attribute it speaks about.
@@ -396,10 +397,13 @@ export function StopLineRow({
   const listed = matching.slice(0, MAX_LISTED_DEPARTURES);
   const hidden = matching.length - listed.length;
   const shown = collapseByTime(listed);
-  const canTraceDeparture = (arrival: StopBoardArrival) => catalogue
-    ? entryForDeparture(arrival, catalogue, line.destination) !== null
-    : arrival.resolution?.status !== "ambiguous" &&
-      (!arrival.journeyAmbiguous || arrival.resolution?.resolutionSource === "td-gtfs");
+  // A live ETA is not required: any valid timestamp, including a scheduled-only time, can anchor following.
+  const canTraceDeparture = (arrival: StopBoardArrival) => departureTimeForFollowing(arrival) !== null && (
+    catalogue
+      ? entryForDeparture(arrival, catalogue, line.destination) !== null
+      : arrival.resolution?.status !== "ambiguous" &&
+        (!arrival.journeyAmbiguous || arrival.resolution?.resolutionSource === "td-gtfs")
+  );
 
   return (
     <div>

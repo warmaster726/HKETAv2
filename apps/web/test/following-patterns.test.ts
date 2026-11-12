@@ -6,7 +6,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,isStandardVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
-import {entryForDeparture} from '../src/data/departure.js';
+import {departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
 import {nlbJourneysAt,type StopIndex} from '../src/data/stopIndex.js';
 import {lineMarks,entryMarks} from '../src/lineLabels.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
@@ -83,6 +83,25 @@ it('automatically follows a uniquely matched Citybus pattern without asking the 
   act(()=>buttons[0]!.click());
   const selected=ui.follow.mock.calls[0]![1] as Arrival;
   expect(entryForDeparture(selected,[entry],null)).toBe(entry);
+ }finally{ui.close();}
+});
+
+it('offers following for a scheduled-only clock time as well as live ETA departures',()=>{
+ const entry:RouteEntry={operator:'CTB',code:'SCHEDULED',direction:'O',origin:names('START'),destination:names('END'),stops:['A','P','B']};
+ const etaIso='2026-11-10T09:50:00+08:00';
+ const arrival:Arrival={service:{kind:'ctb',operator:'CTB',route:'SCHEDULED',direction:'O'},stop:{operator:'CTB',stopId:'P'},seq:2,etaSeq:1,
+  etaIso,destination:names('END'),remark:names('Scheduled Bus'),state:'scheduled',dataTimestamp:null};
+ const line=board([arrival],[entry])[0]!;
+ const ui=render(line,[entry]);
+ try{
+  expect(departureTimeForFollowing(arrival)).toBe(Date.parse(etaIso));
+  const buttons=followButtons();expect(buttons).toHaveLength(1);
+  expect(buttons[0]!.getAttribute('aria-label')).toContain('09:50');
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(selected.state).toBe('scheduled');
+  expect(selected.etaIso).toBe(etaIso);
+  expect(departureTimeForFollowing(selected)).toBe(Date.parse(etaIso));
  }finally{ui.close();}
 });
 
