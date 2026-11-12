@@ -45,6 +45,18 @@ export function departureForFollowing(
   return {entry, arrival: selected ?? arrival};
 }
 
+/**
+ * A departure can anchor following from either a live ETA or a scheduled-only clock time.
+ * Both carry an absolute timestamp in `etaIso`; a no-signal or suspended row is not an anchor.
+ */
+export function departureTimeForFollowing(
+  arrival: Pick<Arrival, "etaIso" | "state">,
+): number | null {
+  if ((arrival.state !== "live" && arrival.state !== "scheduled") || !arrival.etaIso) return null;
+  const atMs = Date.parse(arrival.etaIso);
+  return Number.isFinite(atMs) ? atMs : null;
+}
+
 /** Initial temporal context must not mix a joint partner, another variant or another pole. */
 export function departurePredictionWindow(selected: Arrival, arrivals: readonly Arrival[]): number[] {
   const selectedService = serviceKey(selected.service);

@@ -33,7 +33,11 @@ import {
 } from "./data/stopIndex.js";
 import {markArrivalOnly, type LineGroup} from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
-import { departureForFollowing, departurePredictionWindow } from "./data/departure.js";
+import {
+  departureForFollowing,
+  departurePredictionWindow,
+  departureTimeForFollowing,
+} from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -244,11 +248,12 @@ export default function App() {
   const traceDeparture = useCallback(
     (line: LineGroup, arrival: Arrival, ordinal: string) => {
       const following = departureForFollowing(arrival, routeCatalogue, line.destination);
-      const etaIso = following?.arrival.etaIso;
-      if (!following || !etaIso) return;
+      if (!following) return;
       const {entry, arrival: selected} = following;
-      const atMs = Date.parse(etaIso);
-      if (!Number.isFinite(atMs)) return;
+      // Both a live ETA and a scheduled-only clock are valid temporal anchors. Do not require
+      // real-time data just to open the same route-following view.
+      const atMs = departureTimeForFollowing(selected);
+      if (atMs === null) return;
 
       push({
         kind: "route",
