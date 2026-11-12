@@ -18,8 +18,14 @@ export { isStale, shortVersion };
 
 /** The bundle this page is actually executing, e.g. `/assets/index-8rt2f7Rv.js`. */
 export function runningVersion(): string | null {
+  if (typeof document === "undefined") return null;
   const script = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]');
   return script?.src ?? null;
+}
+
+/** Short identifier of the JavaScript currently on screen, or an explicit dev/unknown label. */
+export function runningBuildNumber(): string {
+  return shortVersion(runningVersion()) ?? (import.meta.env.DEV ? "dev" : "unknown");
 }
 
 /** What the server is serving now. Null when it cannot be read (offline, sandboxed frame). */
