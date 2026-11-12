@@ -163,6 +163,7 @@ export const MESSAGES = {
   "stop.loadError": { en: "Could not load arrivals for this stop.", tc: "無法載入本站的到站時間。" },
   "stop.noLines": { en: "No lines are listed for this stop.", tc: "本站沒有列出任何路線。" },
   "stop.noPrediction": { en: "No prediction for this line right now.", tc: "此路線暫時沒有預測。" },
+  "stop.operatorRemark": { en: "Operator remark", tc: "營辦商備註" },
   "stop.showDepartures": { en: "Show departures for {route}", tc: "顯示 {route} 的班次" },
   "stop.hideDepartures": { en: "Hide departures for {route}", tc: "收起 {route} 的班次" },
   "stop.save": { en: "Save this line", tc: "儲存此路線" },
