@@ -51,7 +51,8 @@ describe('operator remarks on stop rows', () => {
     const later = withRemark(bus('CTB', '05'), 'Later run note');
     const html = render(false, {...line, arrivals:[next, later]});
 
-    expect(html).toContain('Operator remark: Moving slowly');
+    expect(html).toContain('Moving slowly');
+    expect(html).not.toContain('Operator remark');
     expect(html).not.toContain('Later run note');
     // A status-style note remains ordinary text, never a derived special-service mark.
     expect(html).not.toContain('bg-special-soft text-special');
@@ -64,9 +65,11 @@ describe('operator remarks on stop rows', () => {
     const rows = html.match(/<li><button\b[\s\S]*?<\/button><\/li>/g) ?? [];
 
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toContain('Operator remark:</span> Moving slowly');
+    expect(rows[0]).toContain('Moving slowly');
+    expect(rows[0]).not.toContain('Operator remark');
     expect(rows[0]).not.toContain('Later run note');
-    expect(rows[1]).toContain('Operator remark:</span> Later run note');
+    expect(rows[1]).toContain('Later run note');
+    expect(rows[1]).not.toContain('Operator remark');
     expect(rows[1]).not.toContain('Moving slowly');
     expect(rows[0]).not.toContain('bg-special-soft text-special');
   });

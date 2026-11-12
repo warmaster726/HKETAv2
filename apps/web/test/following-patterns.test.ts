@@ -6,7 +6,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,isStandardVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
-import {departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
+import {departureAnchorStopKey,departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
 import {nlbJourneysAt,type StopIndex} from '../src/data/stopIndex.js';
 import {lineMarks,entryMarks} from '../src/lineLabels.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
@@ -112,6 +112,23 @@ it('offers following for a scheduled-only clock time as well as live ETA departu
   expect(selected.state).toBe('scheduled');
   expect(selected.etaIso).toBe(etaIso);
   expect(departureTimeForFollowing(selected)).toBe(Date.parse(etaIso));
+ }finally{ui.close();}
+});
+
+it('keeps LWB stop departures followable using the KMB route-stop namespace',()=>{
+ const entry:RouteEntry={operator:'KMB',code:'LWB-SYNTHETIC',direction:'O',serviceType:1,
+  origin:names('START'),destination:names('END'),stops:['A','P','B']};
+ const arrival:Arrival={service:{kind:'kmb',operator:'LWB',route:entry.code,direction:'O',serviceType:1},
+  stop:{operator:'LWB',stopId:'P'},seq:2,etaSeq:1,etaIso:'2026-11-10T09:50:00+08:00',
+  destination:names('END'),remark:null,state:'live',dataTimestamp:null};
+ const line=board([arrival],[entry])[0]!;
+ const ui=render(line,[entry]);
+ try{
+  const buttons=followButtons();expect(buttons).toHaveLength(1);
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(selected.service.operator).toBe('LWB');
+  expect(departureAnchorStopKey(entry,selected)).toBe('KMB:P');
  }finally{ui.close();}
 });
 
