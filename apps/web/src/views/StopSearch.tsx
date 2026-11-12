@@ -390,7 +390,7 @@ function RouteRow({
    * combobox reads them out in one breath — and the pill below is part of what the row says, so
    * an aria-label built from anything else would be a second description of the row that drifts.
    *
-   * One name per journey, from the same rule the line view and the pattern picker use
+   * One name per journey, from the same rule the line view and service-type chips use
    * (§5.6): the operator's own description where it published one, the variant's own label
    * where it did not. The ordinary journey has neither, so it has no name and no pill. The
    * words go in the violet pill below the destination rather than in this grey caption —
