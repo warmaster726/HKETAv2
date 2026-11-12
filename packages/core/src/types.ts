@@ -133,6 +133,8 @@ export interface GtfsHeadwayWindow {
   endSeconds: number;
   /** Published time between departures; a schedule, not observed vehicle spacing. */
   headwaySeconds: number;
+  /** Origin-to-terminal offset of this window's GTFS template trip; absent in older profiles. */
+  journeyDurationSeconds?: number;
 }
 
 /** One regular GTFS calendar plus its date-specific additions/removals. */
