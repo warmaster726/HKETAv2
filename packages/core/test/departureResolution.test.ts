@@ -13,9 +13,19 @@ test('shared-prefix call remains ambiguous; all repeated occurrences are address
   assert.equal(resolveDeparture(bus({seq:1}),[a,b]).arrivalOnly,false);
   assert.equal(resolveDeparture(bus({seq:null}),[a,b]).arrivalOnly,false);
 });
-test('contradictory sequence is unknown, never a baseline fallback or a final-call assertion',()=>{
+test('a unique physical call resolves when the ETA and route-stop sequence numbers drift',()=>{
+  const entry=route(['A','B','P','Z']);
+  const result=resolveDeparture(bus({stop:{operator:'CTB',stopId:'P'},seq:1}),[entry]);
+  assert.equal(result.status,'resolved');assert.equal(result.entry,entry);assert.equal(result.arrivalOnly,false);
+});
+test('a repeated physical call remains unknown when its ETA sequence matches no occurrence',()=>{
   const result=resolveDeparture(bus({seq:9}),[route(['A','B','A'])]);
   assert.equal(result.status,'unknown');assert.equal(result.entry,null);assert.equal(result.arrivalOnly,false);
+});
+test('a sequence drift cannot choose between patterns that share a unique physical call',()=>{
+  const a=route(['A','P','Z']);const b=route(['A','B','P','Z'],{variant:1});
+  const result=resolveDeparture(bus({stop:{operator:'CTB',stopId:'P'},seq:1}),[a,b]);
+  assert.equal(result.status,'ambiguous');assert.equal(result.entry,null);
 });
 test('arrival-only consensus can be known even when the exact journey remains ambiguous',()=>{
   const a=route(['A','B','Z']);const b=route(['A','C','Z'],{variant:1});
