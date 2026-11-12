@@ -751,28 +751,19 @@ export function toneClasses(tone: EtaDisplay["tone"]): ToneClasses {
 }
 
 /**
- * The operator's remark for one departure, when it is a remark worth printing.
+ * The operator's remark for one departure, when it is useful to print.
  *
- * The tag is drawn in the special colour, so *what* may be a tag is not a styling decision:
- * a status line is the feed saying nothing more is coming, and printing it in violet marks
- * the ordinary service as a special one — worse than printing nothing. The classification
- * itself is `remarkKindOf` in `@hkbus/domain`, the same one the violet verdict uses, so the
- * two can never disagree about whether a sentence is about the bus or about the timetable:
- *
- *   service   printed — "Final Bus", "Departs from Exchange Square"
- *   schedule  dropped here — a weekday note describes the route, not this bus; it is printed
- *             only on a departure that is special for another reason (`departureViolet`)
- *   operator  dropped — "KMB Cycle" names the company, drawn as an operator marker
- *   status    dropped — "Scheduled Bus" is the amber state; "the final bus has departed" is
- *             the absence of a bus, not a property of one
+ * This is plain, attributed text, not a verdict about the bus: a feed note such as "Moving
+ * slowly" must not become a special-service mark or imply independent vehicle tracking. Keep
+ * status wording, while avoiding a duplicate operator identifier and the scheduled-mode boilerplate
+ * already communicated by the ETA styling. Derived marks continue to use their own classifiers.
  */
 export function remarkTag(arrival: Arrival | null | undefined, lang: Lang = "en"): string | null {
   const en = arrival?.remark?.en?.trim();
-  if (!en) return null;
-  const kind = remarkKindOf(en);
-  if (kind === "operator" || kind === "status" || kind === "schedule") return null;
-  // The operator wrote this sentence in both languages, so it is printed in the one on
-  // screen rather than translated here — the casing rule below is English-only anyway.
+  if (!en || /schedul/i.test(en)) return null;
+  if (remarkKindOf(en) === "operator") return null;
+  // The operator wrote this sentence in both languages, so show its published wording in the
+  // selected language rather than trying to translate it in the client.
   return pickName(arrival?.remark, lang) || en;
 }
 
