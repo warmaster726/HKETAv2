@@ -43,7 +43,7 @@ import { SearchBox } from "./views/StopSearch.js";
 import { positionLabel, stopLabel } from "./ui.js";
 import { pickName, useLanguage, useT } from "./i18n.js";
 import { useNavigationStack } from "./navigation.js";
-import { isStale, publishedVersion, reloadOntoLatest, runningVersion } from "./version.js";
+import { isStale, publishedVersion, reloadOntoLatest, runningBuildNumber, runningVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
@@ -70,6 +70,7 @@ export default function App() {
   const { pref, setPref } = useTheme();
   const { lang } = useLanguage();
   const t = useT();
+  const jsBuildNumber = runningBuildNumber();
 
   // The board opens where you are and follows you: the browser starts reporting the device's
   // position on first paint, with the last known fix (or a default) as the instant centre while
@@ -594,6 +595,9 @@ export default function App() {
 
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
         <p>{t("app.footer")}</p>
+        <p className="font-mono text-[10px] tracking-wide" data-testid="js-build-number">
+          {t("app.jsBuild", { build: jsBuildNumber })}
+        </p>
       </footer>
     </div>
   );
