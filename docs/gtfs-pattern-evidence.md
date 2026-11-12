@@ -33,25 +33,62 @@ reorganisation before retaining or expanding the mapping.
 
 ## What the GTFS actually times
 
-For these headway trips, `frequencies.txt` describes origin departures. The TD data specification
-says `stop_times.txt` carries the origin departure and destination arrival for these headway
+For these headway trips, `frequencies.txt` describes origin departure windows. The TD data
+specification says `stop_times.txt` carries the origin departure and destination arrival for these
 trips; the intermediate 84M rows have no times. Therefore:
 
-- At a reviewed origin, compare the ETA with the exact GTFS frequency window.
-- Where the KMB terminal call aligns with the GTFS final call (84M service types 2 and 3), shift
-the frequency window by the observed origin-to-terminal duration and compare against the exact
-terminal window.
-- At a reviewed intermediate KMB call, there is no real per-stop offset to use. The app uses a
-  conservative **feasible route-time envelope**: from the earliest origin departure in the
-  frequency window through the latest origin departure plus the longest GTFS origin-to-terminal
-  duration. This can show that one pattern is feasible and another is outside its envelope; it
-  cannot claim the bus was exactly on schedule at that intermediate stop.
+- At a reviewed origin, the ETA is checked against each half-open frequency window `[start, end)`.
+  The check is window membership, not alignment to an individual headway departure. A profile's
+  180-second tolerance expands each edge: `start - 180s` is included and `end + 180s` is excluded.
+- Where the KMB terminal call aligns with the GTFS final call (84M service types 2 and 3), each
+  frequency window is shifted by the origin-to-terminal duration of that window's GTFS template
+  trip. The builder keeps this duration per window; the service-wide maximum is only a fallback
+  for older profiles and remains the intermediate-envelope bound. This is a schedule range, not a
+  measured duration of the live bus.
+- At a reviewed intermediate KMB call, there is no per-stop offset to use. The app uses a broad
+  route-time envelope: from the origin-window start through the latest origin-window departure
+  plus the longest GTFS origin-to-terminal duration. It can reject a time beyond that envelope,
+  but it cannot verify a particular intermediate arrival time. The lower edge does not add a
+  minimum time to reach that stop.
 - If the ETA lacks a usable sequence, its stop ID is not in the reviewed KMB call list, or the
   profile lacks duration evidence, GTFS returns no evidence rather than guessing.
 
-The schedule profiles use the latest `calendar.txt` and `calendar_dates.txt` rules, including
-explicit additions and removals. The evaluator checks every ETA state, including live predictions
-and KMB's `Scheduled Bus` entries.
+The matcher evaluates the timestamp in `etaIso`, converted to `Asia/Hong_Kong`; it does not compare
+`Date.now()` directly with the timetable. For overnight terminal/intermediate ETAs, it checks the
+preceding service date as well, so a Monday service can end after midnight on Tuesday. The origin
+profile has no whole-route duration extension. Calendar start/end dates and `calendar_dates.txt`
+additions/removals are applied to the service date. The evaluator checks every ETA state, including
+live predictions and KMB's `Scheduled Bus` entries.
+
+### Boundary examples for the current 84M profiles
+
+After merging adjacent frequency rows, the weekday origin windows have these effective ranges
+with the three-minute tolerance:
+
+| Pattern | Published origin period | Effective matching range |
+|---|---:|---:|
+| Type 1 morning | 06:00–09:35 | 05:57–09:38 (end excluded) |
+| Type 1 evening | 16:00–18:30 | 15:57–18:33 (end excluded) |
+| Type 2 midday | 10:05–15:35 | 10:02–15:38 (end excluded) |
+| Type 2 evening | 19:00–23:50 | 18:57–23:53 (end excluded) |
+
+For example, the Type 1 evening pattern no longer matches at 18:33, while Type 2 begins matching
+at 18:57. From 18:33 up to (but not including) 18:57, both are outside their windows, so GTFS
+cannot choose between duplicated observations. If both candidates are supported near a boundary,
+that overlap also produces no unique recommendation. A unique fit is recorded only when all
+candidates are evaluable and exactly one is supported; an out-of-window lone ETA is retained.
+
+At a Type 2 weekday terminal, the final 19:00–23:50 origin window is shifted by its template
+journey duration and can extend into the following civil day. At intermediate calls the whole-trip
+envelope is wider and should be treated as weaker evidence, especially near its start/end edges.
+
+The per-window terminal change matters when durations vary within a service. For example, if the
+service-wide maximum is 40 minutes but a later window's template trip takes 30 minutes, an 08:00
+origin window now accepts terminal ETAs from 08:27 (start + 30 minutes − tolerance). Applying the
+service maximum to every window would incorrectly delay that lower boundary to 08:37. A regression
+test covers this case. In the current refreshed 84M feed, all windows within each service have the
+same duration (41 minutes for types 1 and 3; 53 minutes for type 2), so existing 84M boundary
+results are unchanged; the retained per-window values protect later feed revisions.
 
 ## Resolving duplicate stop-board data
 

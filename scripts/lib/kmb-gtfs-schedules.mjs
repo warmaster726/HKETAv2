@@ -206,18 +206,7 @@ export function buildKmbGtfsSchedules({
     for (const [serviceId, serviceTrips] of [...tripsByService].sort(([a], [b]) => a.localeCompare(b))) {
       const tripIds = new Set(serviceTrips.map((trip) => trip.trip_id));
       const frequencyRows = frequencies.filter((row) => tripIds.has(row.trip_id));
-      const windows = frequencyRows
-        .map((row) => ({
-          startSeconds: gtfsTimeSeconds(row.start_time),
-          endSeconds: gtfsTimeSeconds(row.end_time),
-          headwaySeconds: Number(row.headway_secs),
-        }))
-        .sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds);
-      if (!windows.length || windows.some((window) =>
-        !Number.isInteger(window.headwaySeconds) || window.headwaySeconds <= 0 || window.endSeconds <= window.startSeconds
-      )) {
-        throw new Error(`Invalid or missing frequency rows for ${mapping.key}, service ${serviceId}`);
-      }
+      const journeyDurationByTrip = new Map();
       let maxJourneyDurationSeconds = 0;
       for (const tripId of new Set(frequencyRows.map((row) => row.trip_id))) {
         const calls = stopTimesByTrip.get(tripId) ?? [];
@@ -229,9 +218,27 @@ export function buildKmbGtfsSchedules({
         if (!originTime || !terminalTime) throw new Error(`Frequency trip ${tripId} has no timed origin/terminal calls`);
         const duration = gtfsTimeSeconds(terminalTime) - gtfsTimeSeconds(originTime);
         if (!Number.isInteger(duration) || duration <= 0) throw new Error(`Invalid trip duration for ${tripId}`);
+        journeyDurationByTrip.set(tripId, duration);
         maxJourneyDurationSeconds = Math.max(maxJourneyDurationSeconds, duration);
       }
       if (!maxJourneyDurationSeconds) throw new Error(`No trip duration evidence for ${mapping.key}, service ${serviceId}`);
+      const windows = frequencyRows
+        .map((row) => {
+          const journeyDurationSeconds = journeyDurationByTrip.get(row.trip_id);
+          if (!journeyDurationSeconds) throw new Error(`No trip duration evidence for ${row.trip_id}`);
+          return {
+            startSeconds: gtfsTimeSeconds(row.start_time),
+            endSeconds: gtfsTimeSeconds(row.end_time),
+            headwaySeconds: Number(row.headway_secs),
+            journeyDurationSeconds,
+          };
+        })
+        .sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds);
+      if (!windows.length || windows.some((window) =>
+        !Number.isInteger(window.headwaySeconds) || window.headwaySeconds <= 0 || window.endSeconds <= window.startSeconds
+      )) {
+        throw new Error(`Invalid or missing frequency rows for ${mapping.key}, service ${serviceId}`);
+      }
       const exceptionRows = calendarDates.filter((row) => String(row.service_id) === serviceId);
       const exceptions = exceptionRows
         .map((row) => ({ date: row.date, exceptionType: Number(row.exception_type) }))
