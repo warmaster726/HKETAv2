@@ -23,15 +23,17 @@ const ctb=(name:string,id:string,code:string)=>parseCtbStopEta(sample(name),id,c
 function board(arrivals:Arrival[]){const stop=arrivals[0]!.stop;return scopedStopLines([{pole:stop,own:true,jointKeys:[]}],[buildLines({departures:arrivals})],undefined,routes);}
 
 describe('official-response journey and call evidence',()=>{
-  it('80 reconciles copied times without promoting the representative into a known ordinary bus',()=>{
-    const parsed=kmb('KMB80 copied','17F010FBF594E572');const lines=board(parsed);const bus=lines[0]!.arrivals[0]!;
-    expect(lines[0]!.arrivals).toHaveLength(3);
-    expect(bus.alternatives).toHaveLength(2);expect(bus.journeyAmbiguous).toBe(true);
-    expect(resolveDeparture(bus,routes).candidates.map(r=>r.serviceType).sort()).toEqual([1,2]);
-    expect(arrivalServiceTypes(lines[0]!.arrivals)).toEqual([1,2]);
-    expect(lineMarks(lines[0]!).departures[0]).toEqual([]);
-    expect(entryForDeparture(bus,routes,null)).toBeNull();
-    expect(dropCopies(lines[0]!.arrivals)).toEqual(lines[0]!.arrivals);
+  it('80 resolves a copied origin ETA only when the verified GTFS windows uniquely support one pattern',()=>{
+    const parsed=kmb('KMB80 copied','17F010FBF594E572');const lines=board(parsed);const line=lines[0]!;const bus=line.arrivals[0]!;
+    expect(line.arrivals).toHaveLength(4); // Three type-1 ETAs plus a no-prediction type-2 placeholder.
+    expect(bus.alternatives).toBeUndefined();expect(bus.journeyAmbiguous).toBe(false);
+    expect(bus.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1}});
+    expect(resolveDeparture(bus,routes)).toMatchObject({status:'resolved',resolutionSource:'native',entry:{serviceType:1}});
+    expect(arrivalServiceTypes(line.arrivals)).toEqual([1,2]);
+    expect(lineMarks(line).departures[0]).toEqual([]);
+    expect(entryForDeparture(bus,routes,null)?.serviceType).toBe(1);
+    expect(line.arrivals.find(row=>row.service.kind==='kmb'&&row.service.serviceType===2)?.gtfsNoPrediction).toBe(true);
+    expect(dropCopies(line.arrivals)).toEqual(line.arrivals);
   });
   it('84M preserves different destinations instead of dropping the ordinary return under circular type 2',()=>{
     const lines=board(kmb('KMB84M Lok Fu','8569ED53DDB3A570'));
@@ -108,19 +110,20 @@ describe('official-response journey and call evidence',()=>{
   });
   it('a saved copied-pattern entry can find its candidate-aware combined row without slicing the feed',()=>{
     const line=board(kmb('KMB80 copied','17F010FBF594E572'))[0]!;
-    const copy=line.arrivals[0]!.alternatives!.find(a=>a.service.kind==='kmb'&&a.service.serviceType===2)!;
+    const copy=line.arrivals.find(a=>a.service.kind==='kmb'&&a.service.serviceType===2)!;
     const pin={id:'fixture',service:copy.service,stop:copy.stop,destination:copy.destination,stopName:copy.destination,createdAt:'2026-11-01'};
     const state=savedLineState(pin,{data:{lines:[line],failedRoutes:[]},isPending:false,isError:false,failureReason:null,error:null},true);
-    expect(state.line).toBe(line);expect(state.line!.arrivals).toHaveLength(3);
-    expect(state.line!.arrivals[0]!.alternatives).toHaveLength(2);
+    expect(state.line).toBe(line);expect(state.line!.arrivals).toHaveLength(4);
+    expect(state.line!.arrivals.some(a=>a.service.kind==='kmb'&&a.service.serviceType===2&&a.gtfsNoPrediction)).toBe(true);
   });
-  it('renders ambiguous copied predictions without a pattern chooser and preserves final-call labels',()=>{
+  it('renders a GTFS-resolved copied prediction without a chooser and preserves variant/final-call labels',()=>{
     const line=board(kmb('KMB80 copied','17F010FBF594E572'))[0]!;
     const html=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line,stopOperator:'KMB',now:Date.parse(sample('KMB80 copied').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
     expect(html).not.toContain('Choose a service to follow');
     expect(html).not.toContain('選擇要追蹤的班次');
-    expect(lineMarks(line).departures.flat().some(mark=>mark.special)).toBe(false);
-    expect(html).not.toContain('Follow this departure down the route');
+    const marks=lineMarks(line).departures;
+    expect(marks.some((row,index)=>line.arrivals[index]?.service.kind==='kmb'&&line.arrivals[index]!.service.serviceType===2&&row.some(mark=>mark.special))).toBe(true);
+    expect(html.match(/Follow this departure down the route/g)).toHaveLength(3);
     const returning=board(kmb('KMB84M repeated','36D7B643B6B5680A')).find(l=>l.arrivals.some(a=>a.seq===18))!;
     const finalHtml=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line:returning,stopOperator:'KMB',now:Date.parse(sample('KMB84M repeated').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
     expect(finalHtml).toContain('Arrival Only');

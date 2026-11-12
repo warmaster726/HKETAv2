@@ -137,7 +137,15 @@ export interface GtfsHeadwayWindow {
   journeyDurationSeconds?: number;
 }
 
-/** One regular GTFS calendar plus its date-specific additions/removals. */
+/** One exact non-frequency GTFS trip from its first to final timed call. */
+export interface GtfsScheduledTrip {
+  /** Exact GTFS origin departure, in seconds after the service day's midnight. */
+  departureSeconds: number;
+  /** Exact GTFS terminal arrival, in seconds after the service day's midnight. */
+  terminalSeconds: number;
+}
+
+/** One GTFS service calendar plus its date-specific additions/removals. */
 export interface GtfsServiceCalendar {
   serviceId: string;
   /** JavaScript weekday numbers: Sunday 0 through Saturday 6. */
@@ -145,17 +153,21 @@ export interface GtfsServiceCalendar {
   startDate: string;
   endDate: string;
   exceptions?: Array<{ date: string; exceptionType: 1 | 2 }>;
+  /** Headway-based operation from GTFS frequencies.txt. */
   windows: GtfsHeadwayWindow[];
-  /** Longest origin-to-terminal time in this service's frequency trips. */
+  /** Fixed trips from trips.txt/stop_times.txt when no frequencies row exists. */
+  scheduledTrips?: GtfsScheduledTrip[];
+  /** Longest origin-to-terminal time in this service's frequency or fixed trips. */
   maxJourneyDurationSeconds?: number;
 }
 
 /**
  * A verified GTFS-to-KMB pattern mapping, attached only where the stop sequence was checked.
  *
- * `windows` are origin-departure windows. The TD 84M stop_times has times only at each trip's
- * first and last calls, so intermediate ETA checks use a conservative route-time envelope, not
- * invented per-stop offsets. Calendars and envelopes are advisory; neither proves operation.
+ * `windows` are GTFS headway windows; `scheduledTrips` preserve exact non-frequency times.
+ * The TD feed's stop_times commonly has times only at each trip's first and last calls, so
+ * intermediate ETA checks use a conservative whole-trip envelope, not invented per-stop offsets.
+ * Calendars and envelopes are advisory; neither proves operation or live vehicle identity.
  */
 export interface GtfsPatternSchedule {
   source: "td-pt-headway-gtfs";
