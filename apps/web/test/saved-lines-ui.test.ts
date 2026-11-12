@@ -15,7 +15,7 @@ it.each(['en','tc'] as const)('shows dependency waiting, failed loading and genu
  }))));
  try {
   show(base);act(()=>document.querySelector<HTMLButtonElement>('button[aria-controls="saved-line-test-pin"]')!.click());
-  expect(document.body.textContent).toContain(lang==='en'?'Checking the feed':'正在查詢班次');
+  expect(document.body.textContent).toContain(lang==='en'?'Refreshing':'正在更新');
   expect(document.body.textContent).not.toContain(lang==='en'?'No prediction for this line':'此路線暫時沒有預測');
   show({...base,loading:false,error:true});
   expect(document.body.textContent).toContain(lang==='en'?'Could not update this saved line':'未能更新此已儲存路線');

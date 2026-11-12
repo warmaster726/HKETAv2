@@ -113,19 +113,19 @@ function reconcile(arrivals: Arrival[]) {
 describe('GTFS pattern evidence presentation', () => {
   it('resolves an ambiguous origin call when only one 84M schedule window fits', () => {
     const html = renderDeparture('2026-11-02T19:45:00+08:00');
-    expect(html).toContain('TD timetable supports one pattern');
+    expect(html).toContain('Timetable points to this service');
     expect(lineMarks(markedDeparture('2026-11-02T19:45:00+08:00'), {catalogue}).departures.flat()
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
-    expect(html).not.toContain('Choose a pattern to follow');
+    expect(html).not.toContain('Choose a service to follow');
     expect(html).toContain('Special trip');
   });
 
   it('can resolve the ordinary 84M pattern without inventing a Standard journey badge', () => {
     const html = renderDeparture('2026-11-02T08:00:00+08:00');
-    expect(html).toContain('TD timetable supports one pattern');
+    expect(html).toContain('Timetable points to this service');
     expect(lineMarks(markedDeparture('2026-11-02T08:00:00+08:00'), {catalogue}).departures.flat()
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
-    expect(html).not.toContain('Choose a pattern to follow');
+    expect(html).not.toContain('Choose a service to follow');
     expect(html).not.toContain('Standard');
   });
 
@@ -133,7 +133,7 @@ describe('GTFS pattern evidence presentation', () => {
     const html = renderDeparture('2026-11-02T19:45:00+08:00', null);
     expect(lineMarks(markedDeparture('2026-11-02T19:45:00+08:00', null), {catalogue}).departures.flat()
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
-    expect(html).toContain('Choose a pattern to follow');
+    expect(html).toContain('Choose a service to follow');
   });
 
   it.each(['live', 'scheduled'] as const)(

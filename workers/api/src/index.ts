@@ -7,8 +7,8 @@
  *                    CORS header on successful responses)
  *   everything else  the built SPA from ./apps/web/dist, via the ASSETS binding
  *
- * No visitor is refused by network country. The relay's allowlist, not a location gate,
- * is what keeps this from being a general-purpose proxy.
+ * Every request is checked at the edge and served only when Cloudflare identifies a
+ * Hong Kong network location. Unknown locations are refused as well.
  *
  * Because the relay is same-origin, the browser never makes a cross-origin request
  * for Citybus data. That is why no VITE_RELAY_URL configuration is needed.
@@ -22,6 +22,7 @@
  * which the dev middleware reads too. Only the transport is written here: the edge cache and
  * `ctx.waitUntil` are things a Vite dev server does not have.
  */
+import { countryName, regionDecision } from "../../../packages/core/src/region.js";
 import {
   CTB_BATCH_CONCURRENCY,
   EDGE_TTL_SECONDS,
@@ -210,9 +211,109 @@ async function handleStopIndex(request: Request, env: Env): Promise<Response> {
   return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
 }
 
+const GATE_JSON_PREFIXES = ["/api/", "/data/", "/__relay"];
+
+/** Trust Cloudflare's IP-derived country at the edge. The header override is local-test only. */
+function visitorCountry(request: Request, url: URL): string | undefined {
+  const cf = (request as Request & { cf?: { country?: string | null } }).cf;
+  const host = url.hostname.toLowerCase();
+  const loopback =
+    host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1" ||
+    host.endsWith(".local");
+  if (loopback) return request.headers.get("cf-ipcountry") ?? cf?.country ?? undefined;
+  return cf?.country ?? undefined;
+}
+
+function wantsJson(url: URL): boolean {
+  return GATE_JSON_PREFIXES.some(prefix => url.pathname.startsWith(prefix));
+}
+
+function blockedPage(country: string): string {
+  const where = countryName(country, "en");
+  const whereTc = countryName(country, "tc");
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>HKETA is available in Hong Kong · HKETA 僅限香港使用</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --ink:#111827; --muted:#6b7280;
+          --line:#e5e7eb; --accent:#2563eb; --soft:#eff6ff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0d1117; --card:#161b22; --ink:#e6edf3; --muted:#8b949e; --line:#21262d;
+            --accent:#60a5fa; --soft:#12233b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px;
+         background:var(--bg); color:var(--ink);
+         font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { width:100%; max-width:30rem; background:var(--card); border:1px solid var(--line);
+         border-radius:16px; padding:24px; }
+  h1,h2 { margin:0 0 10px; font-size:19px; letter-spacing:-0.01em; }
+  h2 { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+  p { margin:0 0 12px; }
+  .where { display:inline-block; border-radius:8px; background:var(--soft); color:var(--accent);
+           padding:2px 8px; font-weight:600; }
+  footer { margin-top:16px; padding-top:12px; border-top:1px solid var(--line);
+           color:var(--muted); font-size:12px; }
+</style></head>
+<body><main>
+  <h1>HKETA is available only from Hong Kong networks</h1>
+  <p>This app provides bus and minibus arrivals in Hong Kong. Your connection appears to be from
+     <span class="where">${escapeHtml(where)}</span>, so the app cannot be opened.</p>
+  <p>If you are in Hong Kong, try turning off a VPN, private relay, roaming connection, or work
+     network. Network location can sometimes be inaccurate.</p>
+
+  <section lang="zh-Hant-HK">
+    <h2>HKETA 只限透過香港網絡使用</h2>
+    <p>此應用程式提供香港巴士及小巴到站時間。你的連線似乎來自
+       <span class="where">${escapeHtml(whereTc)}</span>，因此暫時無法開啟。</p>
+    <p>若你身在香港，請嘗試關閉 VPN、「私密轉送」、漫遊連線或公司網絡後再試。網絡位置有時未必準確。</p>
+  </section>
+
+  <footer>The check uses your internet connection's approximate location, not your phone's GPS.
+    <span lang="zh-Hant-HK"><br>此檢查使用網絡的大約位置，並非手機 GPS 定位。</span></footer>
+</main></body></html>`;
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>\"']/g, char =>
+    char === "&" ? "&amp;" : char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '\"' ? "&quot;" : "&#39;",
+  );
+}
+
+function regionGate(request: Request): Response | null {
+  const url = new URL(request.url);
+  const decision = regionDecision(visitorCountry(request, url));
+  if (decision.allowed) return null;
+
+  const headers: HeadersInit = {
+    "cache-control": "no-store",
+    vary: "cf-ipcountry",
+    "x-region-decision": decision.reason,
+  };
+  if (wantsJson(url)) {
+    return json(
+      { error: "region_not_allowed", reason: decision.reason, country: decision.country },
+      451,
+      headers,
+    );
+  }
+  return new Response(blockedPage(decision.country), {
+    status: 451,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'",
+      "referrer-policy": "no-referrer",
+      ...headers,
+    },
+  });
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const refusal = regionGate(request);
+    if (refusal) return refusal;
     const url = new URL(request.url);
 
     // Stop directory, with a cache policy the UI's ?v= parameter makes safe.

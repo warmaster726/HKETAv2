@@ -54,7 +54,7 @@ it.each(['en','tc'])('copied KMB predictions offer a violet alternate choice wit
  const ui=render(line,catalogue,lang);
  try{
   expect(document.querySelector('button[aria-label^="Follow this departure"]')).toBeNull();
-  const group=document.querySelector('[role="group"][aria-label*="pattern"], [role="group"][aria-label*="走線"]')!;
+  const group=document.querySelector('[role="group"][aria-label="Choose a service to follow"], [role="group"][aria-label="選擇要追蹤的班次"]')!;
   expect(group).not.toBeNull();
   const alternate=group.querySelector<HTMLButtonElement>('button.text-special')!;
   act(()=>alternate.click());
@@ -71,7 +71,7 @@ it('a shared Citybus call offers the compatible published patterns, not an arbit
  const line=board(parseCtbStopEta(sample('CTB12A repeated'),'001157','12A')).find(l=>l.arrivals.some(a=>a.seq===1))!;
  const ui=render(line);
  try{
-  const group=document.querySelector('[role="group"][aria-label="Choose a pattern to follow"]')!;
+  const group=document.querySelector('[role="group"][aria-label="Choose a service to follow"]')!;
   const alternate=group.querySelector<HTMLButtonElement>('button.text-special')!;
   expect(alternate).not.toBeNull();act(()=>alternate.click());
   const [,arrival,,chosen]=ui.follow.mock.calls[0]!;
@@ -89,7 +89,7 @@ it('NLB shared predictions can follow an explicitly chosen native routeId',()=>{
  const line=board(arrivals).find(l=>l.arrivals.some(a=>a.etaIso))!;
  const ui=render(line);
  try{
-  const group=document.querySelector('[role="group"][aria-label="Choose a pattern to follow"]')!;
+  const group=document.querySelector('[role="group"][aria-label="Choose a service to follow"]')!;
   const buttons=group.querySelectorAll<HTMLButtonElement>('button');
   /*
    * Only the named journeys are offered. The ordinary service has no name — no "Standard"

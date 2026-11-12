@@ -43,7 +43,7 @@ import { SearchBox } from "./views/StopSearch.js";
 import { positionLabel, stopLabel } from "./ui.js";
 import { pickName, useLanguage, useT } from "./i18n.js";
 import { useNavigationStack } from "./navigation.js";
-import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
+import { isStale, publishedVersion, reloadOntoLatest, runningVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
@@ -505,7 +505,7 @@ export default function App() {
       />
 
       {indexQuery.isLoading && (
-        <TopProgress label={t("app.loadingDirectory")} />
+        <TopProgress label={t("app.loading")} />
       )}
 
       {view.kind === "route" && index ? (
@@ -594,12 +594,6 @@ export default function App() {
 
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
         <p>{t("app.footer")}</p>
-        {/* The build on screen, so "did the update land?" has an answer without devtools. */}
-        {shortVersion(runningVersion()) && (
-          <p className="text-[10px] text-faint">
-            {t("app.build", { version: shortVersion(runningVersion()) ?? "" })}
-          </p>
-        )}
       </footer>
     </div>
   );

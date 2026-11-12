@@ -227,7 +227,7 @@ describe("search results", () => {
     expect(captionOf(html)).toContain("Special departure");
     expect(html).not.toContain("Standard");
     // A single published row has no selector choice to make.
-    expect(routeHtml([lone])).not.toContain('aria-label="Service variant"');
+    expect(routeHtml([lone])).not.toContain('aria-label="Service option"');
   });
 });
 
@@ -235,7 +235,7 @@ describe("the line view", () => {
   it("offers a violet pill for a special departure described but not numbered", () => {
     // Open the described row: the plate describes the journey the rider is looking at.
     const html = routeHtml([described, ordinary()]);
-    expect(html).toContain('aria-label="Service variant"');
+    expect(html).toContain('aria-label="Service option"');
     // The plate beside the operator name and the pill in the switch say the same words.
     expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([
       "Sundays & public holidays, not via Ice House St",
@@ -246,15 +246,15 @@ describe("the line view", () => {
   });
 
   it("keeps a one-journey line simple and shows the standard with every alternative", () => {
-    expect(routeHtml([ordinary()])).not.toContain('aria-label="Service variant"');
+    expect(routeHtml([ordinary()])).not.toContain('aria-label="Service option"');
 
     const base: RouteEntry = ordinary({ operator: "KMB", code: "5C", serviceType: 1 });
     const special: RouteEntry = { ...base, serviceType: 2 };
     const html = routeHtml([base, special]);
-    expect(html).toContain('aria-label="Service variant"');
+    expect(html).toContain('aria-label="Service option"');
     expect(html).toContain("Standard");
     expect(html).toContain("Special trip");
-    const group = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+    const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
     const standardPill = group.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? "";
     expect(standardPill).not.toBe("");
     expect(standardPill).not.toContain("bg-special-soft");

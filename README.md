@@ -14,8 +14,9 @@ Picture-in-Picture window and native desktop widgets are **not implemented**.
 [Logic specification](docs/logic-spec.md) · [Data maintenance](docs/data-sources.md) ·
 [Minibus audit](docs/minibus-audit.md)
 
-> The app is served to **every network location**. The deployed Worker no longer refuses
-> visitors by country; there is no HTTP 451 page and no local-only header override to test one.
+> The deployed app is available only from **Hong Kong network locations**. Connections identified
+> outside Hong Kong, or with an unknown location, are blocked. VPNs, roaming and work networks can
+> affect this check; see [the access policy](docs/geo-restriction.md).
 
 ## Quick start
 
@@ -138,7 +139,7 @@ the latest Cloudflare deployment has been independently verified from a Hong Kon
 apps/web/                   React 19 + Vite + Tailwind v4 browser app
 packages/domain/            Pure identity, fare, time, circular and row-building rules
 packages/core/              Feed adapters, matching, search, translations and generated evidence
-workers/api/                Cloudflare Worker: Citybus relay, batch lookup, stop directory
+workers/api/                Cloudflare Worker: Hong Kong access gate, Citybus relay and data
 scripts/                    Data builders, audits and regression checks
 scripts/lib/                Shared build-time source/identity and journey-label helpers
 data/                       Committed operator directories, catalogues, fares and patterns
@@ -189,9 +190,10 @@ the same command a person runs before committing, defined once in `package.json`
 builds and deploys using `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repository secrets.
 Do not enable a second automatic deployment path that races the Cloudflare build.
 
-The Worker answers the relay, the Citybus batch lookup and the stop directory, and lets the
-asset worker serve the page. It makes no location decision; see
-[the automatic testing guide](docs/testing.md) for what the gate below actually runs.
+The Worker checks the network location before serving the page, static assets, data or relay.
+Only connections identified as Hong Kong proceed; unknown locations fail closed. Vite's local
+development server does not apply this edge restriction. See the
+[Hong Kong access policy](docs/geo-restriction.md) and [automatic testing guide](docs/testing.md).
 
 ## Known limits and unfinished work
 
@@ -213,6 +215,7 @@ asset worker serve the page. It makes no location decision; see
 - [Minibus audit](docs/minibus-audit.md): the source-isolation fix and remaining source discrepancies.
 - [Languages](docs/i18n.md): translation ownership, coverage and tests.
 - [Automatic testing](docs/testing.md): every local and CI gate, and what it cannot prove.
+- [Hong Kong access policy](docs/geo-restriction.md): network-country restriction and local verification.
 - [Citybus mobile API](docs/citybus-mobile-api.md): operator journey census and build inputs.
 - [Citybus legacy pattern audit](docs/citybus-patterns.md), [variant audit](docs/variant-audit.md)
   and [KMB duplicate audit](docs/kmb-duplicates.md): historical measurements, not current inventories.
