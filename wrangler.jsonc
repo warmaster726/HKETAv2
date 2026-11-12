@@ -21,11 +21,9 @@
     "binding": "ASSETS",
     // Unknown paths fall through to index.html (client-side routing).
     "not_found_handling": "single-page-application",
-    // Asset routing, not a location policy. `true` used to send every request through the
-    // Worker so it could refuse visitors outside Hong Kong; that gate is gone. Static files
-    // are now served from the asset worker directly, and only the data paths listed here
-    // reach the Worker — the relay, the Citybus batch lookup and the stop directory.
-    "run_worker_first": ["/__relay", "/api/*", "/data/stops.index.json"]
+    // Every page, asset and data request must pass through the Worker so its Hong Kong-only
+    // network-location check applies consistently before static files are served.
+    "run_worker_first": true
   },
 
   "observability": {

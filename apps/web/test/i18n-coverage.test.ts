@@ -2,7 +2,6 @@ import {readFileSync} from 'node:fs';
 import {afterEach,expect,it,vi} from 'vitest';
 import {MESSAGES,patternNote,translate,type MessageKey} from '@hkbus/core';
 import {DataLoadError,describeLoadError,getStaticJson} from '../src/api.js';
-import worker from '../../../workers/api/src/index.js';
 
 const read=(path:string)=>JSON.parse(readFileSync(new URL(`../../../${path}`,import.meta.url),'utf8'));
 const catalogue=read('data/routes.index.json');
@@ -40,11 +39,11 @@ it('both installation manifests provide the matching localized description witho
 });
 
 it.each([
-  ['offline',()=>Promise.reject(new Error('network_fault_code')),'無法連接'],
-  ['http',()=>Promise.resolve(new Response('',{status:404})),'回傳 HTTP 404'],
-  ['html',()=>Promise.resolve(new Response('<html></html>',{headers:{'content-type':'text/html'}})),'回傳網頁'],
-  ['json',()=>Promise.resolve(new Response('invalid-json',{headers:{'content-type':'application/json'}})),'無法解析'],
-] as const)('localizes the explanation, not just the heading, for %s data failures',async(_kind,response,wording)=>{
+  ['offline',()=>Promise.reject(new Error('network_fault_code')),'檢查網絡連線'],
+  ['http',()=>Promise.resolve(new Response('',{status:404})),'請稍後再試'],
+  ['html',()=>Promise.resolve(new Response('<html></html>',{headers:{'content-type':'text/html'}})),'請稍後再試'],
+  ['json',()=>Promise.resolve(new Response('invalid-json',{headers:{'content-type':'application/json'}})),'請稍後再試'],
+] as const)('localizes a simple next step for %s data failures',async(_kind,response,wording)=>{
   vi.stubGlobal('fetch',vi.fn(response));
   let caught:unknown;
   try{await getStaticJson('/data/stops.index.json');}catch(error){caught=error;}
@@ -52,24 +51,25 @@ it.each([
   const shown=describeLoadError(caught,tc);
   expect(shown.message).toMatch(/[\u3400-\u9fff]/);
   expect(shown.detail).toContain(wording);
-  expect(shown.detail).toContain('/data/stops.index.json');
+  expect(shown.detail).not.toMatch(/HTTP|JSON|\/data\/|sandbox|deploy/i);
 });
 
-it('unexpected technical errors get a localized heading without rewriting diagnostic evidence',()=>{
+it('unexpected technical errors show a friendly message, not diagnostics',()=>{
   const err=new Error('untranslated_external_diagnostic');
   const shown=describeLoadError(err,tc);
   expect(shown.message).toBe(MESSAGES['error.data'].tc);
-  expect(shown.detail).toContain(err.message);
+  expect(shown.detail).toBe(MESSAGES['error.noDetail'].tc);
+  expect(shown.detail).not.toContain(err.message);
+  const untranslated=describeLoadError(err);
+  expect(untranslated.detail).not.toContain(err.stack ?? err.name);
 });
 
-it.each(['HK','US','XX'])('serves the same app to a %s network without a location decision',async country=>{
-  // The Worker has no country gate: the asset worker answers the page whatever country the
-  // platform reports, and no refusal page or cf-ipcountry override survives in the source.
-  let shown:Request|null=null;
-  const request=new Request('https://hketa.example/');
-  Object.defineProperty(request,'cf',{value:{country}});
-  const response=await worker.fetch(request,{ASSETS:{fetch:async(next:Request)=>{shown=next;return new Response('<html>app</html>',{status:200});}}},{} as never);
-  expect(response.status).toBe(200);
-  expect(await response.text()).toContain('app');
-  expect(shown).toBeInstanceOf(Request);
+it('public interface copy avoids development-only implementation terms',()=>{
+  const values=Object.values(MESSAGES).flatMap(message=>[message.en,message.tc]);
+  const publicCopy=values.join(' ');
+  expect(publicCopy).not.toMatch(/\b(?:HTTP|JSON|GTFS|API|sandboxed|deployment|npm|cache|cached|feed|directory|poles)\b/i);
+  expect(MESSAGES['app.footer'].en).toContain('unofficial app');
+  expect(MESSAGES['stop.gtfsCaveat'].en).toContain('cannot confirm which bus this is');
+  expect('app.build' in MESSAGES).toBe(false);
+  expect('app.loadingDirectory' in MESSAGES).toBe(false);
 });

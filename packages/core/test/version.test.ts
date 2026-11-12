@@ -26,7 +26,7 @@ test("an unreadable version is never stale", () => {
   assert.equal(isStale("/assets/index-old.js", null), false);
 });
 
-test("the footer shows the hash, not the path", () => {
+test("shortVersion returns the asset hash, not a source path", () => {
   assert.equal(shortVersion("/assets/index-8rt2f7Rv.js"), "8rt2f7Rv");
   assert.equal(shortVersion("/src/main.tsx"), null);
 });

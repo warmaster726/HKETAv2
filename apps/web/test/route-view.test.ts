@@ -32,9 +32,9 @@ it.each(['KMB','CTB'] as const)('omits the running-now sentence and its polling 
     onSwitchVariant:() => {},onOpenStop:() => {},onClearAnchor:() => {},
   })));
   expect(html).not.toContain('Running now:');
-  expect(html).toContain('aria-label="Service variant"');
+  expect(html).toContain('aria-label="Service option"');
   // Every variant is selectable. The ordinary choice is the plain, non-violet "Standard" pill.
-  const variantGroup = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+  const variantGroup = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
   const standardPill = variantGroup.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? "";
   expect(standardPill).not.toBe("");
   expect(standardPill).not.toContain("bg-special-soft");
@@ -71,13 +71,13 @@ it('shows valid native-call matches while the selected anchor remains current',(
   expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
-  expect(html).not.toContain('There is not enough current data');
+  expect(html).not.toContain('There are not enough current arrival times');
 });
 
 it('leaves a gap for excessive isolated-prediction drift instead of rolling to a later bus',()=>{
   const html=followingHtml({anchorWindow:[minute(7)]});
   expect(html).toContain('Following the 20:05 departure');
-  expect(html).toContain('There is not enough current data');
+  expect(html).toContain('There are not enough current arrival times');
   expect(html).not.toContain('>20:05<');
   expect(html).not.toContain('>20:07<');
   expect(html).not.toContain('>20:09<');
@@ -85,28 +85,28 @@ it('leaves a gap for excessive isolated-prediction drift instead of rolling to a
 
 it('labels the expired original selection as an earlier prediction, not a current ETA',()=>{
   const html=followingHtml({now:minute(9)});
-  expect(html).toContain('There is not enough current data');
+  expect(html).toContain('There are not enough current arrival times');
   expect(html).toContain('>20:05<');
-  expect(html).toContain('Earlier prediction — not an actual arrival record');
+  expect(html).toContain('Earlier estimate — not a record of when the bus arrived');
   expect(html).not.toContain('>20:09<');
 });
 
 it.each([{failed:true},{updatedAt:referenceNow-60_001}])('does not show cached ETA cells after a failed or stale refresh: %j',options=>{
   const html=followingHtml(options);
-  expect(html).toContain('There is not enough current data');
+  expect(html).toContain('There are not enough current arrival times');
   expect(html).not.toContain('>20:05<');
   expect(html).not.toContain('>20:09<');
 });
 
 it('does not attach an absent native anchor to a coincidentally matching sequence number',()=>{
   const html=followingHtml({anchorKey:'KMB:not-on-route'});
-  expect(html).toContain('There is not enough current data');
+  expect(html).toContain('There are not enough current arrival times');
   expect(html).not.toContain('>20:05<');
 });
 
 it('does not choose a lap when the tapped repeated pole has no published call sequence',()=>{
   const html=followingHtml({anchorSeq:null,duplicate:true});
-  expect(html).toContain('There is not enough current data');
+  expect(html).toContain('There are not enough current arrival times');
   expect(html).not.toContain('>20:05<');
 });
 
@@ -123,11 +123,11 @@ it('updates the tapped ETA when its captured window supports a bounded predictio
   expect(html).toContain('Following the 20:05 departure');
   expect(html).toContain('>20:07<');
   expect(html).toContain('>20:09<');
-  expect(html).toContain('Inferred operator prediction');
+  expect(html).toContain('Estimated from arrival times');
   expect(html).not.toContain('≈');
   expect(html).not.toContain('Best-effort following:');
   expect(html).not.toContain('Hover a time for its status.');
-  expect(html).not.toContain('There is not enough current data');
+  expect(html).not.toContain('There are not enough current arrival times');
 });
 
 it('shows more than the tapped row for an ordinary multi-bus prediction window',()=>{
@@ -135,7 +135,7 @@ it('shows more than the tapped row for an ordinary multi-bus prediction window',
   expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
-  expect(html).toContain('not vehicle tracking');
+  expect(html).toContain('not live bus tracking');
   expect(html).not.toContain('>20:19<');
 });
 
@@ -193,7 +193,7 @@ it('shows animated following loading feedback and ETA placeholders while the fir
   expect(html).toContain('animate-pulse');
   expect(html).toContain('aria-busy="true"');
   expect(html).toContain('motion-reduce:animate-none');
-  expect(html).not.toContain('There is not enough current data');
+  expect(html).not.toContain('There are not enough current arrival times');
 });
 
 it('shows refresh activity without removing usable native-call times',()=>{
@@ -207,7 +207,7 @@ it('shows refresh activity without removing usable native-call times',()=>{
 
 it('does not attach a numbered anchor to a different unique native call',()=>{
   const html=followingHtml({anchorSeq:99});
-  expect(html).toContain('There is not enough current data');
+  expect(html).toContain('There are not enough current arrival times');
   expect(html).not.toContain('>20:05<');
 });
 
@@ -226,12 +226,12 @@ it('keeps a one-journey line simple and shows every journey when there is a choi
     operator:'KMB',code:'5C',direction:'O',serviceType:1,
     origin:{en:'Origin',tc:'Origin',sc:null},destination:{en:'Destination',tc:'Destination',sc:null},
   };
-  expect(renderVariantSwitch([entry])).not.toContain('aria-label="Service variant"');
+  expect(renderVariantSwitch([entry])).not.toContain('aria-label="Service option"');
 
   const special: RouteEntry = {...entry,serviceType:2};
   const html = renderVariantSwitch([entry,special]);
-  expect(html).toContain('aria-label="Service variant"');
-  const variantGroup = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  expect(html).toContain('aria-label="Service option"');
+  const variantGroup = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
   const standardPill = variantGroup.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? '';
   expect(standardPill).not.toBe('');
   expect(standardPill).not.toContain('bg-special-soft');
@@ -275,7 +275,7 @@ it('shows the standard option on a joint-line selector without marking it violet
     operators:['KMB','CTB'],directions:{O:entry,I:null},joint,anchor:null,backLabel:'Stops',onBack:()=>{},
     onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},onClearAnchor:()=>{},
   })));
-  const group = html.match(/<div role="group" aria-label="Service variant"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
   const standardPill = group.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? '';
   expect(standardPill).not.toBe('');
   expect(standardPill).not.toContain('bg-special-soft');
