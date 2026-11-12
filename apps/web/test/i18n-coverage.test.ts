@@ -70,6 +70,7 @@ it('public interface copy avoids development-only implementation terms',()=>{
   expect(publicCopy).not.toMatch(/\b(?:HTTP|JSON|GTFS|API|sandboxed|deployment|npm|cache|cached|feed|directory|poles)\b/i);
   expect(MESSAGES['app.footer'].en).toContain('unofficial app');
   expect(Object.keys(MESSAGES).some(key => key.startsWith('stop.gtfs'))).toBe(false);
-  expect('app.build' in MESSAGES).toBe(false);
+  expect(MESSAGES['app.build'].en).toBe('Build {version}');
+  expect(MESSAGES['app.build'].tc).toBe('版本 {version}');
   expect('app.loadingDirectory' in MESSAGES).toBe(false);
 });

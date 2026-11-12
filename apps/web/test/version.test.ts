@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it } from "vitest";
-import { runningBuildNumber } from "../src/version.js";
+import { runningVersion, shortVersion } from "../src/version.js";
 
 afterEach(() => {
   document.head.innerHTML = "";
 });
 
-it("shows the hash of the JavaScript bundle currently running", () => {
+it("extracts the executing bundle version shown in the footer", () => {
   const script = document.createElement("script");
   script.type = "module";
-  script.src = "/assets/index-DkL8p0PK.js";
+  script.src = "/assets/index-8rt2f7Rv.js";
   document.head.append(script);
 
-  expect(runningBuildNumber()).toBe("DkL8p0PK");
+  expect(shortVersion(runningVersion())).toBe("8rt2f7Rv");
 });
