@@ -34,9 +34,9 @@ Four suites, run in this order:
 | Suite | Command | Covers |
 |---|---|---|
 | Build scripts | `node --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints |
-| `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, region-free Worker rules |
+| `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, and Hong Kong region decisions |
 | `@hkbus/domain` | `tsx --test test/*.test.ts` | identity, fares, rows, joint pairs, saved-board rules |
-| `@hkbus/web` | `vitest run` | React views rendered as static markup, query behaviour, i18n coverage |
+| `@hkbus/web` | `vitest run` | React views, Worker access gate, query behaviour, i18n coverage |
 
 Every operator is covered by the same tests: KMB/LWB, Citybus, NLB and green minibuses. There
 are no per-route test exceptions; the 84M, 969, 12A and 103 fixtures exist because they are

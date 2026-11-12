@@ -117,7 +117,7 @@ describe('official-response journey and call evidence',()=>{
   it('renders pattern choices and final-call labels without a generic ambiguity badge',()=>{
     const line=board(kmb('KMB80 copied','17F010FBF594E572'))[0]!;
     const html=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line,stopOperator:'KMB',now:Date.parse(sample('KMB80 copied').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
-    expect(html).toContain('Choose a pattern to follow');
+    expect(html).toContain('Choose a service to follow');
     expect(lineMarks(line).departures.flat().some(mark=>mark.special)).toBe(false);
     expect(html).not.toContain('Follow this departure down the route');
     const returning=board(kmb('KMB84M repeated','36D7B643B6B5680A')).find(l=>l.arrivals.some(a=>a.seq===18))!;
