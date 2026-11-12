@@ -576,17 +576,14 @@ other screens.
 * the **joint switch** also includes every journey, with the ledger's standard first and labelled
   “Standard”. Named alternatives prefer the description from the deterministically chosen
   realisation, then the variant label, so their pill words do not change with the operator page;
-* **one shared journey name** still governs search results, the line plate, the pattern picker and
-  the service-type chips. `journeyName` asks the bound's standard verdict first (§5.6b), then
-  returns the operator's own description where it published one ("Short working", 「經鶴咀班次」),
-  the variant's own label where it did not ("Special trip", "Alternate route"), and the empty
-  string for the standard. The line-view selector alone maps that empty result to “Standard” as a
-  navigational choice, not as a journey mark;
-* the **pattern picker** appears when one prediction maps to multiple native journeys and offers
-  named alternatives without attaching a generic ambiguity-status label. The standard candidate
-  remains a plain “Standard” choice in the line-view selector; in the stop-row picker, an
-  ambiguous departure can be followed after a candidate is selected, while uniquely mapped
-  departures retain their direct follow action;
+* **one shared journey name** still governs search results, the line plate and the service-type
+  chips. `journeyName` asks the bound's standard verdict first (§5.6b), then returns the operator's
+  own description where it published one ("Short working", 「經鶴咀班次」), the variant's own label
+  where it did not ("Special trip", "Alternate route"), and the empty string for the standard.
+  The line-view selector alone maps that empty result to “Standard” as a navigational choice, not
+  as a journey mark;
+* the **stop-board Follow action** is available only when the app resolves one route automatically.
+  Ambiguous departures remain visible, but the stop view does not ask riders to choose a pattern;
 * the **service-type chips** above a kerb's departure list remain the named alternatives only;
   “All” already includes the ordinary departures;
 * a **search result** draws one violet pill with the journey's `journeyName` under the
@@ -627,17 +624,17 @@ the complete bound through `entriesOfBound`).
    “Standard” only as a plain choice label, while the later published rows keep their special names.
    This is the same tie-break §3b-2 uses for a joint direction where nothing is published
    plainly, applied generally instead of by route or screen.
-4. **The verdict needs the whole bound.** A search result limited to six rows or a picker's
+4. **The verdict needs the whole bound.** A search result limited to six rows or an incomplete
    candidate list is not evidence that no standard exists. Search passes the complete catalogue,
    the line page passes every variant of the opened direction, and the stop board passes the
    catalogue's bound for a resolved departure. `journeyName` asks this verdict before spending
    the operator's description, so a schedule note on a standard row cannot become a violet name.
 5. **The selector label is scoped.** The elected standard stays unnamed in `journeyName` and
    wears no violet. The line-view selector alone uses “Standard”/「正常班次」 as a plain choice
-   label when multiple journeys exist; it is not a shared journey name. Search, the plate, ordinary
-   service-type chips and the pattern picker still receive no standard tag or stand-in, and a
-   single-row bound still has no selector. Its departures, times, fares and Follow action remain
-   available.
+   label when multiple journeys exist; it is not a shared journey name. Search, the plate and
+   ordinary service-type chips receive no standard tag or stand-in, and a single-row bound still
+   has no selector. The stop-board Follow action is available only when the departure resolves to
+   one route automatically.
 
 This fixes the misclassification at the source: those patterns and departures were standard in
 the published data, but the app had called every described row special. No new bus, stop list,

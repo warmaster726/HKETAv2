@@ -1,4 +1,4 @@
-import {nativeJourneyEntries, entryKey, resolveDeparture, serviceKey, type Arrival, type LocalizedNames, type RouteEntry} from '@hkbus/core';
+import {entryKey, nativeJourneyEntries, resolveDeparture, serviceKey, type Arrival, type LocalizedNames, type RouteEntry} from '@hkbus/core';
 
 /** Resolve the tapped departure's native journey, never the merged line's representative. */
 export function entryForDeparture(
@@ -24,23 +24,36 @@ export function entryForDeparture(
   };
 }
 
-/** Initial temporal context must not mix a joint partner, another variant or another pole. */
-export function departurePredictionWindow(selected: Arrival, arrivals: readonly Arrival[], pattern?:RouteEntry, catalogue:readonly RouteEntry[]=[]): number[] {
-  if(pattern) arrivals=arrivals.map(arrival=>selectDeparturePattern(arrival,pattern,catalogue)?.arrival).filter((arrival):arrival is Arrival=>Boolean(arrival));
-  return [...new Set(arrivals.filter(a => serviceKey(a.service) === serviceKey(selected.service) &&
-    a.stop.operator === selected.stop.operator && a.stop.stopId === selected.stop.stopId &&
-    a.seq === selected.seq && a.etaIso)
-    .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite))].sort((a,b)=>a-b);
+/**
+ * The automatically resolved journey and the native observation that belongs to it.
+ *
+ * Reconciled predictions can retain several native observations under one displayed row. Once
+ * the catalogue and timetable evidence identify a journey, carry that journey's own sequence,
+ * operator identity and prediction window into the line view rather than the row's representative.
+ */
+export function departureForFollowing(
+  arrival: Arrival,
+  catalogue: readonly RouteEntry[],
+  fallbackOrigin: LocalizedNames | null,
+): {entry: RouteEntry; arrival: Arrival} | null {
+  const entry = entryForDeparture(arrival, catalogue, fallbackOrigin);
+  if (!entry) return null;
+  const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
+  const selected = observations.find(observation =>
+    resolveDeparture({...observation, alternatives: undefined}, catalogue).candidates
+      .some(candidate => entryKey(candidate) === entryKey(entry)));
+  return {entry, arrival: selected ?? arrival};
 }
 
-/** A rider-selected candidate pattern, validated against this departure's native evidence. */
-export function selectDeparturePattern(arrival: Arrival, selected: RouteEntry, catalogue: readonly RouteEntry[]): {entry:RouteEntry;arrival:Arrival} | null {
-  const resolved=resolveDeparture(arrival,catalogue);
-  const key=entryKey(selected);
-  const entry=resolved.candidates.find(candidate=>entryKey(candidate)===key);
-  if(!entry)return null;
-  const observation=(arrival.alternatives?.length?arrival.alternatives:[arrival]).find(candidate=>
-    resolveDeparture({...candidate,alternatives:undefined},catalogue).candidates.some(pattern=>entryKey(pattern)===key));
-  if(!observation)return null;
-  return {entry,arrival:observation};
+/** Initial temporal context must not mix a joint partner, another variant or another pole. */
+export function departurePredictionWindow(selected: Arrival, arrivals: readonly Arrival[]): number[] {
+  const selectedService = serviceKey(selected.service);
+  const times = arrivals.flatMap(arrival => {
+    const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
+    return observations.filter(observation => serviceKey(observation.service) === selectedService &&
+      observation.stop.operator === selected.stop.operator && observation.stop.stopId === selected.stop.stopId &&
+      observation.seq === selected.seq && observation.etaIso)
+      .map(observation => Date.parse(observation.etaIso!));
+  });
+  return [...new Set(times.filter(Number.isFinite))].sort((a,b)=>a-b);
 }

@@ -3,8 +3,6 @@ import { useQueries } from "@tanstack/react-query";
 import {
   stopDisplayOperators,
   entriesOfBound,
-  resolveDeparture,
-  entryKey,
   alternateIndex,
   patternSeqIndex,
   cycleOperator,
@@ -88,8 +86,8 @@ export function StopDetailView({
   hasPin: (pinId: string) => boolean;
   pinIdFor: (line: LineGroup) => string;
   onTogglePin: (line: LineGroup) => void;
-  /** Follow one departure down its route, in the line view. */
-  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string, pattern?:RouteEntry) => void;
+  /** Follow one automatically resolved departure down its route, in the line view. */
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -288,7 +286,7 @@ export function StopLineRow({
     seq: number,
   ) => StopAlternate | null;
   onPin: () => void;
-  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string, pattern?:RouteEntry) => void;
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -396,6 +394,10 @@ export function StopLineRow({
   const listed = matching.slice(0, MAX_LISTED_DEPARTURES);
   const hidden = matching.length - listed.length;
   const shown = collapseByTime(listed);
+  const canTraceDeparture = (arrival: StopBoardArrival) => catalogue
+    ? entryForDeparture(arrival, catalogue, line.destination) !== null
+    : arrival.resolution?.status !== "ambiguous" &&
+      (!arrival.journeyAmbiguous || arrival.resolution?.resolutionSource === "td-gtfs");
 
   return (
     <div>
@@ -615,40 +617,9 @@ export function StopLineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   marks={marksOf(arrival)}
-                  onTrace={(arrival.resolution?.status === "ambiguous" ||
-                    (arrival.journeyAmbiguous && arrival.resolution?.resolutionSource !== "td-gtfs") ||
-                    (catalogue && !entryForDeparture(arrival,catalogue,line.destination))) ? undefined
-                    : () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))}
-                  choices={(() => {
-                    const resolution=arrival.resolution ?? (catalogue?resolveDeparture(arrival,catalogue):null);
-                    if(!resolution || resolution.status === "resolved")return null;
-                    const nameOf = (entry: RouteEntry) => catalogueJourneyName(
-                      entry,
-                      catalogue ? entriesOfBound(catalogue, entry) : resolution.siblings,
-                      lang,
-                    );
-                    const isStandardKmb = (entry: RouteEntry) =>
-                      (entry.operator === "KMB" || entry.operator === "LWB") && (entry.serviceType ?? 1) === 1;
-                    const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
-                      (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant)
-                      .filter(entry=>Boolean(nameOf(entry)) || isStandardKmb(entry));
-                    if(!candidates.length)return null;
-                    return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
-                      <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>
-                      {candidates.map(entry=>{
-                        const standard=isStandardKmb(entry);
-                        const label=nameOf(entry) || (standard ? t("stop.standard") : "");
-                        return <button key={entryKey(entry)} type="button"
-                          className={standard
-                            ? "rounded-md border border-border bg-raised px-2 py-1 text-left text-[11px] font-semibold text-muted hover:bg-sunken"
-                            : "rounded-md border border-special bg-special-soft px-2 py-1 text-left text-[11px] font-semibold text-special"}
-                          onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
-                          {!standard && <span aria-hidden="true">✦ </span>}
-                          {label}
-                        </button>;
-                      })}
-                    </div>;
-                  })()}
+                  onTrace={canTraceDeparture(arrival)
+                    ? () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))
+                    : undefined}
                 />
               ))}
             </ul>
@@ -709,7 +680,6 @@ function DepartureRow({
   lineOperator,
   marks,
   onTrace,
-  choices,
 }: {
   arrival: StopBoardArrival;
   index: number;
@@ -718,9 +688,8 @@ function DepartureRow({
   lineOperator: Operator | null;
   /** This departure's violet labels, each naming its attribute. */
   marks: readonly LineMark[];
-  /** Follow this bus down the route. Absent when the departure has no time to follow. */
+  /** Follow this bus down the route when its pattern is resolved automatically. */
   onTrace?: () => void;
-  choices?: React.ReactNode;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -770,7 +739,7 @@ function DepartureRow({
    * question a rider asks, and it needs this exact bus — so the tap carries the departure
    * into the line view rather than opening the route clean.
    */
-  if (!onTrace) return <li><div className="flex items-center gap-3 text-[13px]">{body}</div>{choices}</li>;
+  if (!onTrace) return <li><div className="flex items-center gap-3 text-[13px]">{body}</div></li>;
   return (
     <li>
       <button
