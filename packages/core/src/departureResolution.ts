@@ -105,6 +105,14 @@ function finalCall(entry: RouteEntry, arrival: Arrival): boolean {
     ? seq === end[2] : !end[1]));
 }
 
+/** A stop-key fallback is safe only when the sequence is plausible and the route proves one call. */
+function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean {
+  if (entry.stops?.length) return seq <= entry.stops.length && entry.stops.filter(id => id === stopId).length === 1;
+  // Compact entries expose only the terminal and whether its ID repeats at the origin.
+  const end = entry.endCall;
+  return Boolean(end && end[0] === stopId && !end[1] && end[2] !== undefined && seq <= end[2]);
+}
+
 function gtfsEvidenceOf(
   candidates: readonly RouteEntry[],
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
@@ -160,7 +168,20 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   let arrivalOnly = true;
   for (const observation of observations) {
     const seq = observation.seq !== null && Number.isInteger(observation.seq) && observation.seq > 0 ? observation.seq : null;
-    let candidates = entriesAtCall(nativeJourneyEntries(observation.service,catalogue), observation.stop.stopId, seq);
+    const native = nativeJourneyEntries(observation.service,catalogue);
+    let candidates = entriesAtCall(native, observation.stop.stopId, seq);
+    let evidence = {...observation,seq};
+    // Some ETA feeds number calls differently from the route-stop list (for example when a
+    // stop is missing from the directory). If the numbered call matches nothing, the physical
+    // stop can still identify a pattern when every candidate proves it is a single visit. A
+    // repeated pole remains unresolved rather than guessing which lap the bus is on.
+    if (!candidates.length && seq !== null) {
+      const atStop = entriesAtCall(native, observation.stop.stopId, null);
+      if (atStop.length && atStop.every(entry => hasUniqueCall(entry, observation.stop.stopId, seq))) {
+        candidates = atStop;
+        evidence = {...observation,seq:null};
+      }
+    }
     // Circular patterns may describe the same physical endpoint using a turnaround name
     // on one catalogue row and the origin on another. Such text cannot break a shared-prefix
     // tie. Destination narrows only journeys with genuinely different published endpoints.
@@ -170,10 +191,10 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
       if (named.length) candidates = named;
     }
     if (!candidates.length) complete = false;
-    arrivalOnly = arrivalOnly && candidates.length > 0 && candidates.every(entry => finalCall(entry, {...observation,seq}));
+    arrivalOnly = arrivalOnly && candidates.length > 0 && candidates.every(entry => finalCall(entry, evidence));
     for (const candidate of candidates) {
       if (!all.includes(candidate)) all.push(candidate);
-      observationsByEntry.set(candidate, [...(observationsByEntry.get(candidate) ?? []), observation]);
+      observationsByEntry.set(candidate, [...(observationsByEntry.get(candidate) ?? []), evidence]);
     }
   }
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];

@@ -104,9 +104,11 @@ export function routeRowKey(row: {
  *
  * So a row is keyed by its call (`routeRowKey`), and a tap is resolved to a call: the stop key
  * names the place, and the feed's own sequence number picks which visit, when the feed gave
- * one. The stop key still wins over the number when the two disagree about the whole route —
- * the ETA feed and the route-stop list number a route differently when a stop is missing from
- * the directory — because a single call at that stop can only be the one that was tapped.
+ * one. The stop key still wins over an in-range number when the two disagree about the whole
+ * route — the ETA feed and the route-stop list number a route differently when a stop is missing
+ * from the directory — because a single call at that stop can only be the one that was tapped.
+ * At a repeated pole, following still requires the exact native call number; an out-of-range
+ * number is never attached to another call.
  */
 export function callAtStop<R extends { seq: number; stop: { operator: Operator; stopId: string } }>(
   rows: readonly R[],
@@ -116,10 +118,18 @@ export function callAtStop<R extends { seq: number; stop: { operator: Operator; 
 ): R | null {
   const atStop = rows.filter((row) => `${row.stop.operator}:${row.stop.stopId}` === stopKey);
   const first = atStop[0];
-  if (strictRepeatedCall && publishedSeq !== null) return atStop.find(row => row.seq === publishedSeq) ?? null;
-  if (first === undefined || atStop.length === 1) return first ?? null;
+  if (first === undefined) return null;
+  if (atStop.length === 1) {
+    // A single native call is unambiguous when the ETA feed's numbering is offset, but reject
+    // an impossible out-of-range number instead of attaching it to an unrelated stop.
+    if (strictRepeatedCall && publishedSeq !== null) {
+      const sequences = rows.map(row => row.seq);
+      if (publishedSeq < Math.min(...sequences) || publishedSeq > Math.max(...sequences)) return null;
+    }
+    return first;
+  }
   // Tracking must not guess which lap was tapped when the native pole repeats.
-  if (strictRepeatedCall) return atStop.find(row => row.seq === publishedSeq) ?? null;
+  if (strictRepeatedCall) return publishedSeq === null ? null : atStop.find(row => row.seq === publishedSeq) ?? null;
   if (publishedSeq === null) return first;
   // The visit the feed numbered. `reduce` without a seed keeps the earliest of two equally near
   // calls, which is the one a rider scrolling the list reaches first.

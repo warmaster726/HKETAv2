@@ -169,6 +169,9 @@ test("tracking requires an exact occurrence at a repeated pole without changing 
   assert.equal(callAtStop(rows,'CTB:loop',null,true),null);
   assert.equal(callAtStop(rows,'CTB:loop',4,true),null);
   assert.equal(callAtStop(rows,'CTB:loop',5,true)?.seq,5);
+  // A unique pole needs no loop disambiguation when the feed sequence is a plausible offset;
+  // an impossible out-of-range number still cannot anchor a different call.
+  assert.equal(callAtStop(rows,'CTB:only',1,true)?.seq,3);
   assert.equal(callAtStop(rows,'CTB:only',99,true),null);
   assert.equal(callAtStop(rows,'CTB:only',null,true)?.seq,3);
   assert.equal(callAtStop(rows,'CTB:only',99)?.seq,3);

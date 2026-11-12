@@ -74,6 +74,14 @@ it('shows valid native-call matches while the selected anchor remains current',(
   expect(html).not.toContain('There are not enough current arrival times');
 });
 
+it('anchors a unique native stop when the ETA and route-list sequence numbers differ',()=>{
+  const html=followingHtml({anchorSeq:1});
+  expect(html).toContain('Following the 20:05 departure');
+  expect(html).toContain('>20:05<');
+  expect(html).toContain('>20:09<');
+  expect(html).not.toContain('There are not enough current arrival times');
+});
+
 it('leaves a gap for excessive isolated-prediction drift instead of rolling to a later bus',()=>{
   const html=followingHtml({anchorWindow:[minute(7)]});
   expect(html).toContain('Following the 20:05 departure');
