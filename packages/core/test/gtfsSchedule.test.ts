@@ -8,6 +8,8 @@ const catalogue = raw.routes.map(expandRouteRow);
 const type1 = catalogue.find(row => row.operator === 'KMB' && row.code === '84M' && row.serviceType === 1)!;
 const type2 = catalogue.find(row => row.operator === 'KMB' && row.code === '84M' && row.serviceType === 2)!;
 const type3 = catalogue.find(row => row.operator === 'KMB' && row.code === '84M' && row.serviceType === 3)!;
+const a31Type1 = catalogue.find(row => row.operator === 'KMB' && row.code === 'A31' && row.direction === 'O' && row.serviceType === 1)!;
+const a31Type3 = catalogue.find(row => row.operator === 'KMB' && row.code === 'A31' && row.direction === 'O' && row.serviceType === 3)!;
 const names = (en: string) => ({en, tc: en, sc: null});
 
 function bus(serviceType: number, etaIso: string, seq = 1): Arrival {
@@ -88,6 +90,64 @@ test('calendar-date additions override the weekly range; removals override a run
   assert.equal(evaluateGtfsSchedule(schedule, bus(1, '2026-02-02T06:30:00+08:00')), 'not-applicable');
 });
 
+test('fixed-time trips support exact origin and terminal ETAs plus conservative intermediate envelopes', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId: 'fixed', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'middle'}, {sequence: 3, stopId: 'terminal'}],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: 'fixed-weekday', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [], scheduledTrips: [
+        {departureSeconds: 21_600, terminalSeconds: 23_400},
+        {departureSeconds: 82_800, terminalSeconds: 87_300},
+      ], maxJourneyDurationSeconds: 4_500}],
+  };
+  const fit = (seq: number, stopId: string, time: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId}, seq, etaIso: `2026-11-02T${time}+08:00`,
+  });
+  assert.equal(fit(1, 'origin', '06:02:59'), 'supported');
+  assert.equal(fit(1, 'origin', '06:03:01'), 'outside-window');
+  assert.equal(fit(3, 'terminal', '06:30:00'), 'supported');
+  assert.equal(fit(3, 'terminal', '06:33:01'), 'outside-window');
+  assert.equal(fit(2, 'middle', '06:15:00'), 'supported');
+  assert.equal(fit(2, 'middle', '07:00:00'), 'outside-window');
+  assert.equal(fit(1, 'middle', '06:15:00'), 'not-applicable');
+});
+
+test('fixed trips may arrive after midnight on the previous GTFS service date', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId: 'overnight-fixed', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'terminal'}],
+    terminalSequence: 2, toleranceSeconds: 180,
+    services: [{serviceId: 'monday-fixed', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [], scheduledTrips: [{departureSeconds: 84_600, terminalSeconds: 87_300}],
+      maxJourneyDurationSeconds: 2_700}],
+  };
+  assert.equal(evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'terminal'}, seq: 2, etaIso: '2026-11-03T00:15:00+08:00',
+  }), 'supported');
+  assert.equal(evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'origin'}, seq: 1, etaIso: '2026-11-03T00:01:00+08:00',
+  }), 'outside-window');
+});
+
+test('exception-only calendars do not claim coverage on dates between their exceptions', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId: 'exception-only', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    services: [{serviceId: 'special', days: [], startDate: '20260101', endDate: '20260131',
+      exceptions: [{date: '20260101', exceptionType: 1}, {date: '20260131', exceptionType: 2}],
+      windows: [], scheduledTrips: [{departureSeconds: 21_600, terminalSeconds: 22_800}],
+      maxJourneyDurationSeconds: 1_200}],
+  };
+  const observation = (etaIso: string) => ({
+    stop: {operator: 'KMB', stopId: 'origin'}, seq: 1, etaIso,
+  });
+  assert.equal(evaluateGtfsSchedule(schedule, observation('2026-01-15T09:00:00+08:00')), 'not-applicable');
+  assert.equal(evaluateGtfsSchedule(schedule, observation('2026-01-01T09:00:00+08:00')), 'outside-window');
+});
+
 test('Sunday and public-holiday exceptions use the GTFS service calendar, not weekday guesses', () => {
   assert.equal(evaluateGtfsSchedule(type1.gtfsSchedule, bus(1, '2026-11-01T08:00:00+08:00')), 'outside-window');
   assert.equal(evaluateGtfsSchedule(type2.gtfsSchedule, bus(2, '2026-11-01T08:00:00+08:00')), 'supported');
@@ -110,6 +170,43 @@ test('a unique GTFS fit resolves a duplicate pattern while preserving all native
   assert.equal(result.gtfsEvidence?.recommended?.serviceType, 2);
   assert.equal(result.gtfsEvidence?.supported[0]?.serviceType, 2);
   assert.equal(result.gtfsEvidence?.outsideWindow[0]?.serviceType, 1);
+});
+
+test('A31 fixed trips can disambiguate a unique origin fit but keep the shared-stop overlap ambiguous', () => {
+  assert.ok(a31Type1.gtfsSchedule?.services.some(service => service.windows.length));
+  assert.ok(a31Type3.gtfsSchedule?.services.some(service => service.scheduledTrips?.length));
+  const a31Bus = (serviceType: number, etaIso: string, seq = 2): Arrival => {
+    const schedule = serviceType === 1 ? a31Type1.gtfsSchedule! : a31Type3.gtfsSchedule!;
+    const call = schedule.calls!.find(row => row.sequence === seq)!;
+    return {
+      service: {kind: 'kmb', operator: 'LWB', route: 'A31', direction: 'O', serviceType},
+      stop: {operator: 'LWB', stopId: call.stopId}, etaSeq: 1, etaIso,
+      destination: names('AIRPORT'), remark: null, state: 'live', seq, dataTimestamp: null,
+    };
+  };
+
+  const origin1 = a31Bus(1, '2026-11-02T06:50:00+08:00', 1);
+  const origin3 = a31Bus(3, origin1.etaIso!, 1);
+  const unique = resolveDeparture({...origin1, alternatives: [origin1, origin3], journeyAmbiguous: true}, catalogue);
+  assert.equal(unique.status, 'resolved');
+  assert.equal(unique.resolutionSource, 'td-gtfs');
+  assert.equal(unique.entry?.serviceType, 3);
+  assert.equal(unique.gtfsEvidence?.status, 'unique-fit');
+
+  const intermediate1 = a31Bus(1, '2026-11-02T06:50:00+08:00', 2);
+  const intermediate3 = a31Bus(3, intermediate1.etaIso!, 2);
+  assert.equal(evaluateGtfsSchedule(a31Type1.gtfsSchedule, intermediate1), 'supported');
+  assert.equal(evaluateGtfsSchedule(a31Type3.gtfsSchedule, intermediate3), 'supported');
+  const ambiguous = resolveDeparture({
+    ...intermediate1,
+    alternatives: [intermediate1, intermediate3],
+    journeyAmbiguous: true,
+  }, catalogue);
+  assert.equal(ambiguous.status, 'ambiguous');
+  assert.equal(ambiguous.entry, null);
+  assert.deepEqual(ambiguous.candidates.map(row => row.serviceType), [1, 3]);
+  assert.equal(ambiguous.gtfsEvidence?.status, 'supported');
+  assert.equal(ambiguous.gtfsEvidence?.recommended, null);
 });
 
 test('GTFS does not choose a pattern in the weekday evening gap but resolves at the padded next start', () => {

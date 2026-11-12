@@ -67,17 +67,20 @@ it.each(['en','tc'])('automatically follows each actual 84M service type in %s',
  }
 });
 
-it.each(['en','tc'])('does not offer a manual choice for ambiguous copied KMB predictions in %s',lang=>{
+it.each(['en','tc'])('follows a copied KMB prediction when verified GTFS evidence uniquely resolves it in %s',lang=>{
  const line=board(parseKmbStopEta(sample('KMB80 copied'),'17F010FBF594E572'))[0]!;
+ const arrival=line.arrivals.find(row=>row.etaIso)!;
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1}});
  const ui=render(line,catalogue,lang);
  try{
   expectNoPatternChooser();
-  // Candidate service types alone are not enough: without a positively identified special
-  // departure there is no useful filter to show, and the ambiguous bus remains unfollowable.
   expect(document.querySelector('[role="group"][aria-label="Service option"], [role="group"][aria-label="班次選項"]')).toBeNull();
-  expect(followButtons()).toHaveLength(0);
-  expect(entryForDeparture(line.arrivals[0]!,catalogue,null)).toBeNull();
-  expect(ui.follow).not.toHaveBeenCalled();
+  const buttons=followButtons();
+  expect(buttons).toHaveLength(3);
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(entryForDeparture(selected,catalogue,null)?.serviceType).toBe(1);
+  expect(ui.follow).toHaveBeenCalledOnce();
  }finally{ui.close();}
 });
 
