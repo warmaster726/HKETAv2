@@ -5,6 +5,7 @@ import {describe, expect, it} from 'vitest';
 import {buildLines} from '@hkbus/domain';
 import {expandRouteRow, type Arrival, type RawRouteRow} from '@hkbus/core';
 import {markArrivalOnly, scopedStopLines} from '../src/data/lines.js';
+import {departureForFollowing, departurePredictionWindow, entryForDeparture} from '../src/data/departure.js';
 import {lineMarks} from '../src/lineLabels.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
 import {LanguageProvider} from '../src/i18n.js';
@@ -111,30 +112,60 @@ function reconcile(arrivals: Arrival[]) {
 }
 
 describe('GTFS pattern evidence presentation', () => {
-  it('resolves an ambiguous origin call without displaying timetable hints', () => {
+  it('automatically resolves an ambiguous origin call without a manual chooser or timetable hints', () => {
+    const line = markedDeparture('2026-11-02T19:45:00+08:00');
+    const arrival = line.arrivals[0]!;
     const html = renderDeparture('2026-11-02T19:45:00+08:00');
+    expect(arrival.resolution).toMatchObject({status: 'resolved', resolutionSource: 'td-gtfs'});
+    expect(entryForDeparture(arrival, catalogue, null)?.serviceType).toBe(2);
+    expect(html).toContain('Follow this departure down the route');
+    expect(html).not.toContain('Choose a service to follow');
     expect(html).not.toContain('Timetable points to this service');
     expect(html).not.toContain('Timetable match');
-    expect(lineMarks(markedDeparture('2026-11-02T19:45:00+08:00'), {catalogue}).departures.flat()
+    expect(lineMarks(line, {catalogue}).departures.flat()
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
-    expect(html).not.toContain('Choose a service to follow');
     expect(html).toContain('Special trip');
   });
 
-  it('can resolve the ordinary 84M pattern without displaying timetable hints', () => {
+  it('anchors an automatically resolved pattern to its own native observation and time window', () => {
+    const [circular, shortWorking] = duplicateAcrossDifferentSequences(
+      '36D7B643B6B5680A', 42, 18, '2026-11-02T23:20:35+08:00', 4, 1,
+    );
+    // The displayed row happens to use the short-working observation as its representative.
+    // GTFS evidence identifies the circular call, whose native sequence is different.
+    const parent = {...shortWorking, alternatives: [circular, shortWorking], journeyAmbiguous: true};
+    const following = departureForFollowing(parent, catalogue, null)!;
+    expect(following.entry.serviceType).toBe(2);
+    expect(following.arrival.service).toMatchObject({serviceType: 2});
+    expect(following.arrival.seq).toBe(42);
+
+    const laterCircular = {...circular, etaIso: '2026-11-02T23:25:00+08:00'};
+    const laterShortWorking = {...shortWorking, etaIso: '2026-11-02T23:25:00+08:00'};
+    const laterParent = {...laterShortWorking, alternatives: [laterCircular, laterShortWorking], journeyAmbiguous: true};
+    expect(departurePredictionWindow(following.arrival, [parent, laterParent]))
+      .toEqual([Date.parse(circular.etaIso!), Date.parse(laterCircular.etaIso!)]);
+  });
+
+  it('automatically resolves the ordinary 84M pattern without a chooser or timetable hints', () => {
+    const line = markedDeparture('2026-11-02T08:00:00+08:00');
+    const arrival = line.arrivals[0]!;
     const html = renderDeparture('2026-11-02T08:00:00+08:00');
+    expect(arrival.resolution).toMatchObject({status: 'resolved', resolutionSource: 'td-gtfs'});
+    expect(entryForDeparture(arrival, catalogue, null)?.serviceType).toBe(1);
+    expect(html).toContain('Follow this departure down the route');
+    expect(html).not.toContain('Choose a service to follow');
     expect(html).not.toContain('Timetable points to this service');
     expect(html).not.toContain('Timetable match');
-    expect(lineMarks(markedDeparture('2026-11-02T08:00:00+08:00'), {catalogue}).departures.flat()
+    expect(lineMarks(line, {catalogue}).departures.flat()
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
-    expect(html).not.toContain('Choose a service to follow');
     expect(html).not.toContain('Standard');
   });
 
-  it('keeps the user choice in the evening gap without showing timetable status or recommendation hints', () => {
+  it('does not offer manual pattern choices when timetable evidence is still ambiguous', () => {
     const html = renderDeparture('2026-11-02T18:45:00+08:00');
-    expect(html).toContain('Choose a service to follow');
-    expect(html).toContain('Standard');
+    expect(html).not.toContain('Choose a service to follow');
+    expect(html).not.toContain('Follow this departure down the route');
+    expect(html).not.toContain('Standard');
     for (const hint of [
       'Timetable points to this service',
       'Timetable timing is consistent with this service',
@@ -144,11 +175,13 @@ describe('GTFS pattern evidence presentation', () => {
     ]) expect(html).not.toContain(hint);
   });
 
-  it('keeps the native pattern choices when no exact stop call is available to GTFS', () => {
+  it('does not offer a manual choice when the published call sequence is unknown', () => {
+    const line = markedDeparture('2026-11-02T19:45:00+08:00', null);
     const html = renderDeparture('2026-11-02T19:45:00+08:00', null);
-    expect(lineMarks(markedDeparture('2026-11-02T19:45:00+08:00', null), {catalogue}).departures.flat()
+    expect(lineMarks(line, {catalogue}).departures.flat()
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
-    expect(html).toContain('Choose a service to follow');
+    expect(html).not.toContain('Choose a service to follow');
+    expect(html).not.toContain('Follow this departure down the route');
   });
 
   it.each(['live', 'scheduled'] as const)(

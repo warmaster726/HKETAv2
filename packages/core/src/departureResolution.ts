@@ -34,7 +34,7 @@ export interface GtfsDepartureEvidence {
 export interface DepartureResolution {
   status: 'resolved' | 'ambiguous' | 'unknown';
   candidates: RouteEntry[];
-  /** Same-number native journeys, for stable neutral picker labels. */
+  /** Same-number native journeys, for consistent pattern labels. */
   siblings: RouteEntry[];
   /** A unique published journey, resolved natively or by a unique GTFS schedule fit. */
   entry: RouteEntry | null;
