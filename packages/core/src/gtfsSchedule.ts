@@ -1,4 +1,4 @@
-import type { GtfsPatternSchedule } from "./types.js";
+import type { GtfsPatternSchedule, GtfsServiceCalendar } from "./types.js";
 
 export type GtfsScheduleFit = "supported" | "outside-window" | "not-applicable";
 
@@ -57,7 +57,7 @@ function weekdayOf(date: string): number {
 
 /** `null` means the feed does not cover that date; false is an explicit no-service result. */
 function serviceRunsOn(
-  service: GtfsPatternSchedule["services"][number],
+  service: GtfsServiceCalendar,
   date: string,
 ): boolean | null {
   // A date-specific GTFS addition overrides the weekly calendar even beyond its range; a
@@ -68,13 +68,30 @@ function serviceRunsOn(
   return service.days.includes(weekdayOf(date));
 }
 
+function scheduleEndForObservation(
+  service: GtfsServiceCalendar,
+  atOrigin: boolean,
+  atTerminal: boolean,
+): number {
+  const frequencyEnd = Math.max(0, ...service.windows.map((window) => {
+    if (atOrigin) return window.endSeconds;
+    const duration = atTerminal
+      ? window.journeyDurationSeconds ?? service.maxJourneyDurationSeconds ?? 0
+      : service.maxJourneyDurationSeconds ?? 0;
+    return window.endSeconds + duration;
+  }));
+  const fixedTripEnd = Math.max(0, ...(service.scheduledTrips ?? []).map((trip) =>
+    atOrigin ? trip.departureSeconds : trip.terminalSeconds));
+  return Math.max(frequencyEnd, fixedTripEnd);
+}
+
 /**
- * Compare an ETA with the official frequency profile at a reviewed KMB call.
+ * Compare a native ETA with the official service profile at a reviewed route call.
  *
- * The TD feed provides exact timing at the trip origin and terminal. Intermediate 84M stop_times
- * have no times, so those calls use a conservative feasible envelope from origin departure to
- * terminal arrival. That envelope can support a pattern, but it cannot provide a per-stop ETA or
- * prove a bus did or did not operate.
+ * GTFS frequencies provide headway windows; trips without a frequency row provide exact
+ * origin/terminal times. When `stop_times` has no intermediate times, an intermediate call is
+ * checked against a conservative whole-trip envelope, never against an invented stop time.
+ * The result is schedule evidence, not vehicle identity or proof of operation.
  */
 export function evaluateGtfsSchedule(
   schedule: GtfsPatternSchedule | undefined,
@@ -83,7 +100,12 @@ export function evaluateGtfsSchedule(
   if (!schedule || !observation.etaIso || observation.seq == null || !schedule.services.length) {
     return "not-applicable";
   }
-  if (observation.stop.operator !== schedule.origin.operator) return "not-applicable";
+  // KMB and LWB use the same native stop-ID namespace and route-stop feed. GTFS may name
+  // the agency LWB while the ETA observation and reviewed call are both keyed as KMB, or vice versa.
+  const sameStopNamespace = observation.stop.operator === schedule.origin.operator ||
+    ((observation.stop.operator === "KMB" || observation.stop.operator === "LWB") &&
+      (schedule.origin.operator === "KMB" || schedule.origin.operator === "LWB"));
+  if (!sameStopNamespace) return "not-applicable";
 
   const atOrigin = observation.stop.stopId === schedule.origin.stopId &&
     observation.seq === schedule.origin.sequence;
@@ -92,39 +114,27 @@ export function evaluateGtfsSchedule(
     if (!mappedCall || mappedCall.stopId !== observation.stop.stopId) return "not-applicable";
   } else if (!atOrigin) {
     // Older/manual profiles can still be checked at their explicit origin, but never projected
-    // to a call whose KMB stop identity was not verified.
+    // to a call whose native stop identity was not verified.
     return "not-applicable";
   }
 
   const atTerminal = !atOrigin && schedule.terminalSequence === observation.seq;
   const atIntermediate = !atOrigin && !atTerminal;
-  if (atIntermediate && !schedule.calls) return "not-applicable";
-  if (atIntermediate && schedule.services.some((service) =>
+  if ((atIntermediate || atTerminal) && schedule.services.some((service) =>
+    (!service.windows.length && !service.scheduledTrips?.length) ||
     !Number.isFinite(service.maxJourneyDurationSeconds) || service.maxJourneyDurationSeconds! <= 0)) {
-    // A missing service duration makes the profile incomplete: it is not safe to call another
-    // pattern outside the feasible range just because one calendar entry lacks a terminal time.
-    return "not-applicable";
-  }
-  if (atTerminal && schedule.services.some((service) =>
-    !Number.isFinite(service.maxJourneyDurationSeconds) || service.maxJourneyDurationSeconds! <= 0)) {
+    // A missing duration makes the profile incomplete: do not call another pattern outside a
+    // feasible range simply because this service has no usable origin-to-terminal evidence.
     return "not-applicable";
   }
 
   const clock = clockInHongKong(observation.etaIso);
   if (!clock) return "not-applicable";
   const tolerance = Math.max(0, schedule.toleranceSeconds ?? 0);
-  // A mapped terminal uses the duration of this frequency window's template trip. Intermediate
-  // calls still use the service maximum for a deliberately broad whole-route envelope.
-  const durationOf = (
-    service: GtfsPatternSchedule["services"][number],
-    window: GtfsPatternSchedule["services"][number]["windows"][number],
-  ) => atOrigin ? 0
-    : atTerminal ? window.journeyDurationSeconds ?? service.maxJourneyDurationSeconds ?? 0
-      : service.maxJourneyDurationSeconds ?? 0;
-  const latestEnd = Math.max(0, ...schedule.services.flatMap((service) =>
-    service.windows.map((window) => window.endSeconds + durationOf(service, window))));
+  const latestEnd = Math.max(0, ...schedule.services.map((service) =>
+    scheduleEndForObservation(service, atOrigin, atTerminal)));
   // GTFS permits service times past midnight (for example 25:10). Try the event's calendar
-  // date and preceding service date, plus any further day the feed's profile requires.
+  // date and preceding service date, plus any further day the profile's trip duration requires.
   const lookbackDays = Math.min(3, Math.max(1, Math.ceil(latestEnd / SECONDS_PER_DAY)));
   let covered = false;
   let activeWindow = false;
@@ -133,20 +143,37 @@ export function evaluateGtfsSchedule(
     const serviceDate = shiftDate(clock.date, -back);
     const eventSeconds = clock.seconds + back * SECONDS_PER_DAY;
     for (const service of schedule.services) {
-      const serviceLatestEnd = Math.max(0, ...service.windows.map((window) =>
-        window.endSeconds + durationOf(service, window)));
-      // A previous service date only covers a post-midnight ETA if its service could reach this
+      const serviceLatestEnd = scheduleEndForObservation(service, atOrigin, atTerminal);
+      // A previous service date only covers a post-midnight ETA if its schedule could reach this
       // call by that clock time. A calendar from yesterday must not cover today's unrelated time.
       if (back > 0 && eventSeconds > serviceLatestEnd + tolerance) continue;
       const hasCalendarRange = serviceDate >= service.startDate && serviceDate <= service.endDate;
       const exception = service.exceptions?.find((row) => row.date === serviceDate);
-      if (hasCalendarRange || exception?.exceptionType === 1) covered = true;
+      if ((service.days.length > 0 && hasCalendarRange) || exception) covered = true;
       if (serviceRunsOn(service, serviceDate) !== true) continue;
+
       for (const window of service.windows) {
-        const duration = durationOf(service, window);
+        const duration = atOrigin ? 0
+          : atTerminal ? window.journeyDurationSeconds ?? service.maxJourneyDurationSeconds ?? 0
+            : service.maxJourneyDurationSeconds ?? 0;
         const start = atTerminal ? window.startSeconds + duration : window.startSeconds;
         const end = window.endSeconds + duration;
         if (eventSeconds >= start - tolerance && eventSeconds < end + tolerance) activeWindow = true;
+      }
+
+      for (const trip of service.scheduledTrips ?? []) {
+        if (atOrigin) {
+          if (eventSeconds >= trip.departureSeconds - tolerance &&
+              eventSeconds <= trip.departureSeconds + tolerance) activeWindow = true;
+        } else if (atTerminal) {
+          if (eventSeconds >= trip.terminalSeconds - tolerance &&
+              eventSeconds <= trip.terminalSeconds + tolerance) activeWindow = true;
+        } else if (eventSeconds >= trip.departureSeconds - tolerance &&
+            eventSeconds <= trip.terminalSeconds + tolerance) {
+          // There are no invented per-call times here; this only says the time is feasible
+          // somewhere between the scheduled origin departure and terminal arrival.
+          activeWindow = true;
+        }
       }
     }
   }

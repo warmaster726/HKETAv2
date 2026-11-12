@@ -38,6 +38,7 @@ export type {
   ArrivalState,
   GtfsHeadwayWindow,
   GtfsPatternSchedule,
+  GtfsScheduledTrip,
   GtfsServiceCalendar,
   GmbRegion,
   Heading,

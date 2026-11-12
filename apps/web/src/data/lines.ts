@@ -280,7 +280,7 @@ function kmbDuplicateKey(arrival: Arrival): string | null {
   if (service.kind !== "kmb" || !arrival.etaIso) return null;
   /*
    * `seq` and `eta_seq` belong to one pattern's stop list and ETA ordering, not to the bus
-   * observation. Two 84M patterns can report the same physical call with different indices;
+   * observation. KMB/LWB patterns can report the same physical call with different indices;
    * destination and arrival-only status are pattern-specific too. Match the shared feed record
    * at a physical pole, then use each observation's own sequence to evaluate its GTFS profile.
    */
@@ -299,7 +299,7 @@ function kmbDuplicateKey(arrival: Arrival): string | null {
 }
 
 /**
- * When KMB republishes the same physical stop/time record under different 84M service types,
+ * When KMB/LWB republishes the same physical stop/time record under different service types,
  * a unique TD-GTFS fit may identify which copy belongs to which pattern. Native sequence and
  * ETA-order numbers need not match across patterns; each is checked independently against its
  * own reviewed stop list. Only a matched duplicate is collapsed; a lone ETA outside a published

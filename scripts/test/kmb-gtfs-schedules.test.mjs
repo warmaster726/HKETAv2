@@ -1,35 +1,113 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {buildKmbGtfsSchedules, parseCsv, parseTripStopTimes} from '../lib/kmb-gtfs-schedules.mjs';
+import {
+  buildKmbGtfsSchedules,
+  discoverKmbGtfsMappings,
+  matchKmbGtfsCalls,
+  parseCsv,
+  parseTripStopTimes,
+} from '../lib/kmb-gtfs-schedules.mjs';
 
 const source = JSON.parse(readFileSync(new URL('../../data/kmb-gtfs-schedules.json', import.meta.url), 'utf8'));
 const routeIndex = JSON.parse(readFileSync(new URL('../../data/routes.index.json', import.meta.url), 'utf8'));
 
-test('the 84M schedule input contains only the three verified KMB service-type mappings', () => {
-  assert.deepEqual(Object.keys(source.patterns).sort(), [
-    'KMB:84M:O:1', 'KMB:84M:O:2', 'KMB:84M:O:3',
-  ]);
-  const attached = routeIndex.routes.filter(row => row.gtfs).map(row => `KMB:${row.code}:${row.dir}:${row.st}`).sort();
-  assert.deepEqual(attached, Object.keys(source.patterns).sort());
-  assert.ok(Object.values(source.patterns).every(pattern => pattern.source === 'td-pt-headway-gtfs'));
-  const evidence = Object.fromEntries(source.verifiedMappings.map(row => [row.key, row.crosswalkEvidence]));
-  assert.deepEqual(Object.fromEntries(Object.entries(evidence).map(([key, value]) => [key, [value.kmbStopCount, value.gtfsTripId, value.gtfsStopCount, value.matchedBoardingCalls]])), {
-    'KMB:84M:O:1': [15, '1349-1-287-0600', 16, 15],
-    'KMB:84M:O:2': [42, '1000634-1-287-1005', 42, 42],
-    'KMB:84M:O:3': [18, '1349-2-287-0615', 18, 18],
+const key = 'KMB:R:O:1';
+const routeRow = {o: 'KMB', code: 'R', dir: 'O', st: 1};
+const catalogueCalls = [
+  {sequence: 1, stopId: 'kmb-a'},
+  {sequence: 2, stopId: 'kmb-b'},
+  {sequence: 3, stopId: 'kmb-c'},
+];
+const kmbStops = new Map([
+  ['kmb-a', {lat: 22.3000, lng: 114.1700, n: ['Alpha Terminal']}],
+  ['kmb-b', {lat: 22.3010, lng: 114.1700, n: ['Market Street']}],
+  ['kmb-c', {lat: 22.3020, lng: 114.1700, n: ['Beta Terminal']}],
+]);
+const gtfsStops = new Map([
+  ['gtfs-a', {stop_lat: '22.3000', stop_lon: '114.1700', stop_name: 'Alpha Terminal'}],
+  ['gtfs-b', {stop_lat: '22.3010', stop_lon: '114.1700', stop_name: 'Market Street'}],
+  ['gtfs-c', {stop_lat: '22.3020', stop_lon: '114.1700', stop_name: 'Beta Terminal'}],
+]);
+
+function tripTimes(tripId, start, end, {extra = false} = {}) {
+  const rows = [
+    {stop_id: 'gtfs-a', pickup_type: '0', drop_off_type: '0'},
+    {stop_id: 'gtfs-b', pickup_type: '0', drop_off_type: '0'},
+    {stop_id: 'gtfs-c', pickup_type: '0', drop_off_type: '0'},
+  ];
+  if (extra) rows.splice(2, 0, {
+    stop_id: 'gtfs-extra', pickup_type: '1', drop_off_type: '0',
   });
-  assert.equal(source.patterns['KMB:84M:O:1'].calls.length, 15);
-  assert.equal(source.patterns['KMB:84M:O:1'].terminalSequence, undefined);
-  assert.equal(source.patterns['KMB:84M:O:2'].terminalSequence, 42);
-  assert.equal(source.patterns['KMB:84M:O:3'].terminalSequence, 18);
-  assert.deepEqual(
-    [...new Set(Object.values(source.patterns).flatMap(pattern => pattern.services.map(service => service.maxJourneyDurationSeconds)))].sort(),
-    [2460, 3180],
-  );
+  return rows.map((row, index) => ({
+    trip_id: tripId,
+    arrival_time: index === 0 ? start : index === rows.length - 1 ? end : '',
+    departure_time: index === 0 ? start : index === rows.length - 1 ? end : '',
+    stop_sequence: String(index + 1),
+    ...row,
+  }));
+}
+
+function simpleDiscovery({extraRoute = false, farAway = false, ambiguousAlignment = false} = {}) {
+  const baseStops = new Map(gtfsStops);
+  if (farAway) {
+    baseStops.set('gtfs-a', {stop_lat: '22.3100', stop_lon: '114.1800', stop_name: 'Far Away'});
+    baseStops.set('gtfs-b', {stop_lat: '22.3110', stop_lon: '114.1800', stop_name: 'Far Away B'});
+    baseStops.set('gtfs-c', {stop_lat: '22.3120', stop_lon: '114.1800', stop_name: 'Far Away C'});
+  }
+  let calls = catalogueCalls;
+  let rows = [
+    {trip_id: '101-1-287-0600', arrival_time: '06:00:00', departure_time: '06:00:00', stop_sequence: '1', stop_id: 'gtfs-a', pickup_type: '0', drop_off_type: '0'},
+    {trip_id: '101-1-287-0600', arrival_time: '', departure_time: '', stop_sequence: '2', stop_id: 'gtfs-b', pickup_type: '0', drop_off_type: '0'},
+    {trip_id: '101-1-287-0600', arrival_time: '06:30:00', departure_time: '06:30:00', stop_sequence: '3', stop_id: 'gtfs-c', pickup_type: '0', drop_off_type: '0'},
+  ];
+  baseStops.set('gtfs-extra', {stop_lat: '22.3015', stop_lon: '114.1700', stop_name: 'Service Stop'});
+  if (ambiguousAlignment) {
+    calls = [catalogueCalls[0], catalogueCalls[1], catalogueCalls[2]];
+    baseStops.set('gtfs-x', {stop_lat: '22.3010', stop_lon: '114.1700', stop_name: 'Market Street'});
+    baseStops.set('gtfs-y', {stop_lat: '22.3010', stop_lon: '114.1700', stop_name: 'Market Street'});
+    rows = [
+      {trip_id: '101-1-287-0600', arrival_time: '06:00:00', departure_time: '06:00:00', stop_sequence: '1', stop_id: 'gtfs-a', pickup_type: '0', drop_off_type: '0'},
+      {trip_id: '101-1-287-0600', arrival_time: '', departure_time: '', stop_sequence: '2', stop_id: 'gtfs-x', pickup_type: '1', drop_off_type: '0'},
+      {trip_id: '101-1-287-0600', arrival_time: '', departure_time: '', stop_sequence: '3', stop_id: 'gtfs-y', pickup_type: '1', drop_off_type: '0'},
+      {trip_id: '101-1-287-0600', arrival_time: '06:30:00', departure_time: '06:30:00', stop_sequence: '4', stop_id: 'gtfs-c', pickup_type: '0', drop_off_type: '0'},
+    ];
+  }
+  const routes = [{route_id: '101', agency_id: 'KMB', route_short_name: 'R', route_long_name: 'R - ALPHA TO BETA'}];
+  const trips = [{route_id: '101', service_id: '287', trip_id: '101-1-287-0600'}];
+  if (extraRoute) {
+    routes.push({route_id: '102', agency_id: 'LWB', route_short_name: 'R', route_long_name: 'R - ALPHA TO BETA'});
+    trips.push({route_id: '102', service_id: '288', trip_id: '102-1-288-0600'});
+    rows.push(...rows.map(row => ({...row, trip_id: '102-1-288-0600'})));
+  }
+  return discoverKmbGtfsMappings({
+    catalogue: [routeRow],
+    routes,
+    trips,
+    stopTimes: rows,
+    kmbStops,
+    gtfsStops: baseStops,
+    kmbCallsByKey: new Map([[key, calls]]),
+  });
+}
+
+test('published schedule profiles are attached only to verified KMB catalogue keys', () => {
+  const keys = Object.keys(source.patterns).sort();
+  const attached = routeIndex.routes.filter(row => row.gtfs)
+    .map(row => `KMB:${row.code}:${row.dir}:${row.st ?? 1}`).sort();
+  assert.equal(source.version, 2);
+  assert.ok(keys.length > 3, 'the GTFS build should extend beyond the original 84M profiles');
+  assert.deepEqual(attached, keys);
+  assert.equal(source.coverage.routeCatalogueAttached, keys.length);
+  assert.equal(source.coverage.cataloguePatterns, routeIndex.routes.filter(row => row.o === 'KMB').length);
+  assert.ok(Object.values(source.patterns).every(pattern =>
+    pattern.source === 'td-pt-headway-gtfs' && pattern.calls?.length &&
+    pattern.origin.stopId === pattern.calls[0].stopId));
+  assert.ok(source.verifiedMappings.every(row =>
+    row.crosswalkEvidence.kmbStopCount === row.crosswalkEvidence.matchedBoardingCalls &&
+    row.crosswalkEvidence.maxDistanceM <= 220));
   assert.ok(Object.values(source.patterns).flatMap(pattern => pattern.services)
-    .flatMap(service => service.windows)
-    .every(window => Number.isInteger(window.journeyDurationSeconds) && window.journeyDurationSeconds > 0));
+    .some(service => service.scheduledTrips?.length), 'fixed-time GTFS trips should be represented');
 });
 
 test('CSV parsing preserves quoted commas and escaped quotes', () => {
@@ -48,87 +126,122 @@ test('stop_times extraction reads only requested trip rows from the large table'
   ]);
 });
 
-function kmbCalls(count, origin) {
-  return Array.from({length: count}, (_, index) => ({
-    sequence: index + 1,
-    stopId: index === 0 ? origin : `KMB-${count}-${index + 1}`,
-  }));
-}
+test('sequence crosswalk accepts one unique ordered geometry match and records skipped non-boarding calls', () => {
+  const kmb = catalogueCalls;
+  const gtfs = [
+    {stop_sequence: '1', stop_id: 'gtfs-a', pickup_type: '0'},
+    {stop_sequence: '2', stop_id: 'gtfs-b', pickup_type: '0'},
+    {stop_sequence: '3', stop_id: 'gtfs-extra', pickup_type: '1'},
+    {stop_sequence: '4', stop_id: 'gtfs-c', pickup_type: '0'},
+  ];
+  assert.equal(matchKmbGtfsCalls(kmb, gtfs, kmbStops, gtfsStops)?.skippedGtfsCalls, 1);
+  const discovered = simpleDiscovery();
+  assert.equal(discovered.mappings.length, 1);
+  assert.equal(discovered.mappings[0].key, key);
+  assert.equal(discovered.mappings[0].routeId, '101');
+  assert.equal(discovered.mappings[0].directionId, '1');
+  assert.equal(discovered.mappings[0].crosswalkEvidence.matchedBoardingCalls, 3);
+});
 
-function stopTimesForTrip(tripId, count, start, end, routeKey) {
-  return Array.from({length: count}, (_, index) => ({
-    trip_id: tripId,
-    arrival_time: index === 0 ? start : index === count - 1 ? end : '',
-    departure_time: index === 0 ? start : index === count - 1 ? end : '',
-    stop_id: `${routeKey}-${index + 1}`,
-    stop_sequence: String(index + 1),
-    pickup_type: index === 0 ? '1' : '0',
-    drop_off_type: index === count - 1 ? '1' : '0',
-  }));
-}
+test('full-route geometry can bridge local labels, but the aggregate match must remain tight', () => {
+  const nearby = new Map(gtfsStops);
+  nearby.set('gtfs-b', {stop_lat: '22.3015', stop_lon: '114.1700', stop_name: 'Different local label'});
+  const gtfsCalls = [
+    {stop_sequence: '1', stop_id: 'gtfs-a', pickup_type: '0'},
+    {stop_sequence: '2', stop_id: 'gtfs-b', pickup_type: '0'},
+    {stop_sequence: '3', stop_id: 'gtfs-c', pickup_type: '0'},
+  ];
+  const alignment = matchKmbGtfsCalls(catalogueCalls, gtfsCalls, kmbStops, nearby);
+  assert.ok(alignment);
+  assert.ok(alignment.maxDistanceM > 25 && alignment.maxDistanceM < 80);
+  assert.equal(alignment.nameMatchedCalls, 2);
 
-test('builder keeps calendars, windows, reviewed KMB calls, and GTFS route durations', () => {
-  const rows = buildKmbGtfsSchedules({
-    revisionDate: '2026-01-01',
-    routes: [
-      {route_id: '1349', agency_id: 'KMB', route_short_name: '84M', route_long_name: '84M (PEAK HOURS SERVICE)'},
-      {route_id: '1000634', agency_id: 'KMB', route_short_name: '84M', route_long_name: '84M (CIRCULAR) (NON-PEAK HOURS SERVICE)'},
-    ],
-    trips: [
-      {route_id: '1349', service_id: '287', trip_id: '1349-1-287-0600'},
-      {route_id: '1349', service_id: '287', trip_id: '1349-2-287-0615'},
-      {route_id: '1000634', service_id: '448', trip_id: '1000634-1-448-0530'},
-      {route_id: '1000634', service_id: '287', trip_id: '1000634-1-287-1005'},
-      {route_id: '1000634', service_id: '287', trip_id: '1000634-1-287-1115'},
-    ],
-    frequencies: [
-      {trip_id: '1349-1-287-0600', start_time: '06:00:00', end_time: '06:27:00', headway_secs: '1620'},
-      {trip_id: '1349-2-287-0615', start_time: '06:15:00', end_time: '07:45:00', headway_secs: '1800'},
-      {trip_id: '1000634-1-448-0530', start_time: '05:30:00', end_time: '08:00:00', headway_secs: '1500'},
-      {trip_id: '1000634-1-287-1005', start_time: '10:05:00', end_time: '10:35:00', headway_secs: '1800'},
-      {trip_id: '1000634-1-287-1115', start_time: '11:15:00', end_time: '11:45:00', headway_secs: '1800'},
+  const consistentlyDistant = new Map([...gtfsStops].map(([id, stop]) => [id, {
+    ...stop,
+    stop_lat: String(Number(stop.stop_lat) + 0.0015),
+    stop_name: `Unrelated ${id}`,
+  }]));
+  assert.equal(matchKmbGtfsCalls(catalogueCalls, gtfsCalls, kmbStops, consistentlyDistant), null);
+});
+
+test('a route-number match alone is insufficient; two matching GTFS routes stay ambiguous', () => {
+  const twoRoutes = simpleDiscovery({extraRoute: true});
+  assert.equal(twoRoutes.mappings.length, 0);
+  assert.equal(twoRoutes.coverage.ambiguous, 1);
+  assert.deepEqual(twoRoutes.coverage.examples.ambiguous, [key]);
+
+  const far = simpleDiscovery({farAway: true});
+  assert.equal(far.mappings.length, 0);
+  assert.equal(far.coverage.noSequenceMatch, 1);
+});
+
+test('multiple valid stop alignments remain ambiguous even when one is geometrically nearer', () => {
+  const discovered = simpleDiscovery({ambiguousAlignment: true});
+  assert.equal(discovered.mappings.length, 0);
+  assert.equal(discovered.coverage.ambiguous, 1);
+  const gtfsCalls = [
+    {stop_sequence: '1', stop_id: 'gtfs-a', pickup_type: '0'},
+    {stop_sequence: '2', stop_id: 'gtfs-x', pickup_type: '1'},
+    {stop_sequence: '3', stop_id: 'gtfs-y', pickup_type: '1'},
+    {stop_sequence: '4', stop_id: 'gtfs-c', pickup_type: '0'},
+  ];
+  const alignment = matchKmbGtfsCalls(catalogueCalls, gtfsCalls, kmbStops, new Map([
+    ...gtfsStops,
+    ['gtfs-x', {stop_lat: '22.3010', stop_lon: '114.1700', stop_name: 'Market Street'}],
+    ['gtfs-y', {stop_lat: '22.3010', stop_lon: '114.1700', stop_name: 'Market Street'}],
+  ]));
+  assert.equal(alignment?.ambiguousAlignment, true);
+});
+
+test('builder retains frequency windows and exact fixed trips using official service IDs', () => {
+  const route = {route_id: '101', agency_id: 'KMB', route_short_name: 'R', route_long_name: 'R - ALPHA TO BETA'};
+  const trips = [
+    {route_id: '101', service_id: '287', trip_id: '101-1-287-0600'},
+    {route_id: '101', service_id: '288', trip_id: '101-1-288-0900'},
+  ];
+  const stopTimes = [
+    ...tripTimes('101-1-287-0600', '06:00:00', '06:40:00'),
+    ...tripTimes('101-1-288-0900', '09:00:00', '09:45:00'),
+  ];
+  const gtfsCalls = stopTimes.slice(0, 3).map(row => ({
+    stop_id: row.stop_id, pickup_type: row.pickup_type, drop_off_type: row.drop_off_type,
+  }));
+  const mappings = [{
+    key, routeId: '101', directionId: '1', agencyId: 'KMB', routeLongName: route.route_long_name,
+    tripIds: trips.map(row => row.trip_id), sampleTripId: trips[0].trip_id, gtfsCallCount: 3,
+    gtfsCalls, kmbCalls: catalogueCalls,
+    crosswalkEvidence: {kmbStopCount: 3, matchedBoardingCalls: 3, skippedGtfsCalls: 0},
+  }];
+  const built = buildKmbGtfsSchedules({
+    routes: [route], trips, frequencies: [
+      {trip_id: '101-1-287-0600', start_time: '06:00:00', end_time: '06:30:00', headway_secs: '1200'},
     ],
     calendar: [
       {service_id: '287', monday: '1', tuesday: '1', wednesday: '1', thursday: '1', friday: '1', saturday: '0', sunday: '0', start_date: '20200101', end_date: '20991231'},
+      {service_id: '288', monday: '0', tuesday: '0', wednesday: '0', thursday: '0', friday: '0', saturday: '1', sunday: '0', start_date: '20200101', end_date: '20991231'},
     ],
-    calendarDates: [{service_id: '448', date: '20260217', exception_type: '1'}],
-    stopTimes: [
-      ...stopTimesForTrip('1349-1-287-0600', 16, '06:00:00', '06:41:00', 'GTFS-1349-1'),
-      ...stopTimesForTrip('1349-2-287-0615', 18, '06:15:00', '06:56:00', 'GTFS-1349-2'),
-      ...stopTimesForTrip('1000634-1-448-0530', 42, '05:30:00', '06:23:00', 'GTFS-1000634-1'),
-      ...stopTimesForTrip('1000634-1-287-1005', 42, '10:05:00', '10:58:00', 'GTFS-1000634-1'),
-      ...stopTimesForTrip('1000634-1-287-1115', 42, '11:15:00', '12:05:00', 'GTFS-1000634-1'),
-    ],
-    kmbCalls: {
-      'KMB:84M:O:1': kmbCalls(15, '36D7B643B6B5680A'),
-      'KMB:84M:O:2': kmbCalls(42, '36D7B643B6B5680A'),
-      'KMB:84M:O:3': kmbCalls(18, '8569ED53DDB3A570'),
-    },
+    calendarDates: [], stopTimes, mappings,
+    coverage: {cataloguePatterns: 1, mapped: 1, ambiguous: 0}, revisionDate: '2026-11-01',
   });
-  assert.equal(rows.patterns['KMB:84M:O:1'].routeId, '1349');
-  assert.equal(rows.patterns['KMB:84M:O:1'].services[0].days.includes(1), true);
-  assert.deepEqual(rows.patterns['KMB:84M:O:1'].services[0].windows[0], {
-    startSeconds: 21600, endSeconds: 23220, headwaySeconds: 1620, journeyDurationSeconds: 2460,
-  });
-  const weekdayCircular = rows.patterns['KMB:84M:O:2'].services.find(service => service.serviceId === '287');
-  assert.deepEqual(weekdayCircular.windows.map(window => [window.startSeconds, window.endSeconds, window.journeyDurationSeconds]), [
-    [36300, 38100, 3180], [40500, 42300, 3000],
+  const profile = built.patterns[key];
+  assert.equal(profile.routeId, '101');
+  assert.equal(profile.terminalSequence, 3);
+  assert.equal(profile.services.find(service => service.serviceId === '287').windows[0].journeyDurationSeconds, 2400);
+  assert.deepEqual(profile.services.find(service => service.serviceId === '288').scheduledTrips, [
+    {departureSeconds: 32_400, terminalSeconds: 35_100},
   ]);
-  assert.equal(rows.patterns['KMB:84M:O:1'].calls.length, 15);
-  assert.equal(rows.patterns['KMB:84M:O:1'].terminalSequence, undefined);
-  assert.equal(rows.patterns['KMB:84M:O:1'].services[0].maxJourneyDurationSeconds, 2460);
-  const addedOnlyService = rows.patterns['KMB:84M:O:2'].services.find(service => service.serviceId === '448');
-  assert.deepEqual(addedOnlyService, {
-    serviceId: '448',
-    days: [],
-    startDate: '20260217',
-    endDate: '20260217',
-    exceptions: [{date: '20260217', exceptionType: 1}],
-    windows: [{startSeconds: 19800, endSeconds: 28800, headwaySeconds: 1500, journeyDurationSeconds: 3180}],
-    maxJourneyDurationSeconds: 3180,
-  });
-  assert.equal(rows.patterns['KMB:84M:O:2'].terminalSequence, 42);
-  assert.equal(rows.patterns['KMB:84M:O:3'].directionId, '2');
-  assert.equal(rows.patterns['KMB:84M:O:3'].terminalSequence, 18);
-  assert.equal(rows.verifiedMappings.find(row => row.key === 'KMB:84M:O:3').crosswalkEvidence.gtfsTripId, '1349-2-287-0615');
+  assert.equal(profile.services.find(service => service.serviceId === '288').maxJourneyDurationSeconds, 2700);
+  assert.equal(built.verifiedMappings[0].agencyId, 'KMB');
+});
+
+test('builder rejects trip IDs when route or service tokens disagree with official GTFS columns', () => {
+  const route = {route_id: '101', agency_id: 'KMB', route_short_name: 'R', route_long_name: 'R'};
+  const trip = {route_id: '101', service_id: '287', trip_id: '999-1-287-0600'};
+  assert.throws(() => buildKmbGtfsSchedules({
+    routes: [route], trips: [trip], frequencies: [], calendar: [], calendarDates: [], stopTimes: [],
+    mappings: [{key, routeId: '101', directionId: '1', agencyId: 'KMB', routeLongName: 'R',
+      tripIds: [trip.trip_id], sampleTripId: trip.trip_id, gtfsCallCount: 0, gtfsCalls: [],
+      kmbCalls: catalogueCalls, crosswalkEvidence: {skippedGtfsCalls: 0}}],
+    coverage: {}, revisionDate: '2026-11-01',
+  }), /Unsupported TD trip_id format/);
 });
