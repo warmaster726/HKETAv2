@@ -46,6 +46,7 @@ export const MESSAGES = {
     en: "Data from DATA.GOV.HK (KMB, LWB, Citybus, New Lantao Bus, Green Minibus). This is an unofficial app; arrival times are estimates, so check the operator's display when needed.",
     tc: "資料來自 DATA.GOV.HK（九巴、龍運、城巴、新大嶼山巴士、綠色專線小巴）。非官方應用程式 — 到站時間僅供參考，請以營運商本身的顯示為準。",
   },
+  "app.jsBuild": { en: "JS build: {build}", tc: "JS 版本：{build}" },
   "app.loading": { en: "Loading…", tc: "載入中…" },
 
   /* --------------------------------------------------------------- settings -- */
@@ -250,13 +251,6 @@ export const MESSAGES = {
   "route.variant.journeyN": {en:"Journey {n}", tc:"走線 {n}"},
   "stop.choosePattern": {en:"Choose a service to follow",tc:"選擇要追蹤的班次"},
   "stop.nonStandardPattern": {en:"Alternative service",tc:"替代班次"},
-  "stop.gtfsSupportsPattern": {en:"Timetable points to this service", tc:"時刻表顯示此班次較符合"},
-  "stop.gtfsEnvelopeFit": {en:"Timetable timing is consistent with this service", tc:"時刻表時間與此班次相符"},
-  "stop.gtfsOutsideWindow": {en:"Not shown in the timetable", tc:"時刻表未有列出此班次"},
-  "stop.gtfsOutsideEnvelope": {en:"Timing may not match the timetable", tc:"時間可能與時刻表不符"},
-  "stop.gtfsRecommended": {en:"Timetable match", tc:"時刻表相符"},
-  "stop.gtfsCaveat": {en:"A timetable can help distinguish services, but it cannot confirm which bus this is. Times between stops are estimates.", tc:"時刻表可協助分辨班次，但不能確認是哪一輛巴士；中途站時間僅為估算。"},
-
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
   "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },
