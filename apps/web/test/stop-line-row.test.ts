@@ -14,6 +14,10 @@ const bus = (operator: 'KMB'|'CTB', minute: string): Arrival => ({
   destination:{en:'Kennedy Town',tc:'堅尼地城',sc:null},remark:null,
   state:'live',seq:1,dataTimestamp:null,
 });
+const withRemark = (arrival: Arrival, en: string): Arrival => ({
+  ...arrival,
+  remark:{en,tc:'',sc:null},
+});
 const pole = (arrival: Arrival): LineGroup => ({
   key:arrival.service.operator,service:arrival.service,operator:arrival.service.operator,
   stop:arrival.stop,destination:arrival.destination,description:null,arrivals:[arrival],state:'live',
@@ -38,6 +42,33 @@ describe('joint stop-row operator tags',()=>{
     const html = render(true);
     expect(html).toContain('Follow this departure down the route');
     expect(badgeCount(html)).toBe(6); // Nearest + two company summaries + three departures.
+  });
+});
+
+describe('operator remarks on stop rows', () => {
+  it('uses only the next departure’s remark in the collapsed row', () => {
+    const next = withRemark(bus('KMB', '02'), 'Moving slowly');
+    const later = withRemark(bus('CTB', '05'), 'Later run note');
+    const html = render(false, {...line, arrivals:[next, later]});
+
+    expect(html).toContain('Operator remark: Moving slowly');
+    expect(html).not.toContain('Later run note');
+    // A status-style note remains ordinary text, never a derived special-service mark.
+    expect(html).not.toContain('bg-special-soft text-special');
+  });
+
+  it('shows each departure’s own remark in its expanded row as plain, attributed text', () => {
+    const next = withRemark(bus('KMB', '02'), 'Moving slowly');
+    const later = withRemark(bus('CTB', '05'), 'Later run note');
+    const html = render(true, {...line, arrivals:[next, later]});
+    const rows = html.match(/<li><button\b[\s\S]*?<\/button><\/li>/g) ?? [];
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('Operator remark:</span> Moving slowly');
+    expect(rows[0]).not.toContain('Later run note');
+    expect(rows[1]).toContain('Operator remark:</span> Later run note');
+    expect(rows[1]).not.toContain('Moving slowly');
+    expect(rows[0]).not.toContain('bg-special-soft text-special');
   });
 });
 
