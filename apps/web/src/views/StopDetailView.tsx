@@ -49,6 +49,7 @@ import {
   routeLabel,
   clusterTitle,
   toneClasses,
+  remarkTag,
   journeyName as catalogueJourneyName,
 } from "../ui.js";
 
@@ -305,6 +306,7 @@ export function StopLineRow({
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
   const first = collapsed[0] ?? null;
+  const firstRemark = remarkTag(first, lang);
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES).filter((a) => Boolean(a.etaIso));
@@ -435,6 +437,11 @@ export function StopLineRow({
                 variant name is the thing that tells two rows apart — truncating it to
                 "Minibus · Special Se…" hides exactly the information it was added for. */}
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-faint">
+              {firstRemark && (
+                <span className="font-medium text-muted">
+                  {t("stop.operatorRemark")}: {firstRemark} ·{" "}
+                </span>
+              )}
               <span className={joint ? "font-medium text-muted" : undefined}>
                 {lineOperatorName(line.operators, line.service, joint, lang)}
               </span>
@@ -696,6 +703,7 @@ function DepartureRow({
   const display = etaDisplay(arrival, now, lang);
   const tone = toneClasses(display.tone);
   const ordinal = ordinalOf(index, t, lang);
+  const remark = remarkTag(arrival, lang);
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
@@ -716,9 +724,13 @@ function DepartureRow({
           {display.primary}
         </span>
         <span className="sr-only">{etaDescription(display, lang)}</span>
-        {/* This bus's own labels — 「走線 · 中環交易廣場開出」, 「備註 · 只限星期一至五」 — on the row
-            of the bus they describe, each naming the attribute that makes it different. */}
+        {/* Derived special-service and pattern labels belong to this bus and stay as marks. */}
         <MarkPills marks={marks} />
+        {remark && (
+          <span className="basis-full min-w-0 break-words text-[11px] font-normal leading-snug text-muted">
+            <span className="font-semibold">{t("stop.operatorRemark")}:</span> {remark}
+          </span>
+        )}
         {showRunner && <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />}
         {arrival.arrivalOnly && <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>}
       </span>
