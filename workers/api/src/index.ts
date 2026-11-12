@@ -228,14 +228,33 @@ function wantsJson(url: URL): boolean {
   return GATE_JSON_PREFIXES.some(prefix => url.pathname.startsWith(prefix));
 }
 
-function blockedPage(country: string): string {
-  const where = countryName(country, "en");
-  const whereTc = countryName(country, "tc");
+/**
+ * The deployed bundle file name for the footer of the blocked page. Cache it per isolate;
+ * this page is the only one a visitor outside HK can receive from the gateway.
+ */
+let buildStamp: string | null = null;
+
+async function buildId(request: Request, env: Env): Promise<string> {
+  if (buildStamp !== null) return buildStamp;
+  try {
+    const asset = await env.ASSETS?.fetch(new Request(new URL("/version.json", request.url)));
+    const body = asset?.ok ? ((await asset.json()) as { version?: string }) : null;
+    buildStamp = body?.version?.split("/").pop() ?? "";
+  } catch {
+    buildStamp = "";
+  }
+  return buildStamp;
+}
+
+function blockedPage(country: string, build: string): string {
+  const where = country === "XX" ? "an unknown location" : countryName(country);
+  const whereTc = country === "XX" ? "未知地區" : countryName(country);
+  const stamp = build ? ` Build ${escapeHtml(build)}.` : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>HKETA is available in Hong Kong · HKETA 僅限香港使用</title>
+<title>Hong Kong only — HKETA · 只限香港 — HKETA</title>
 <style>
   :root { color-scheme: light dark; --bg:#f3f4f6; --card:#fff; --ink:#111827; --muted:#6b7280;
           --line:#e5e7eb; --accent:#2563eb; --soft:#eff6ff; }
@@ -246,33 +265,55 @@ function blockedPage(country: string): string {
   * { box-sizing: border-box; }
   body { margin:0; min-height:100dvh; display:grid; place-items:center; padding:24px;
          background:var(--bg); color:var(--ink);
-         font:15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+         font:15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   main { width:100%; max-width:30rem; background:var(--card); border:1px solid var(--line);
          border-radius:16px; padding:24px; }
-  h1,h2 { margin:0 0 10px; font-size:19px; letter-spacing:-0.01em; }
-  h2 { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+  h1 { margin:0 0 4px; font-size:19px; letter-spacing:-0.01em; }
+  h2 { margin:20px 0 4px; padding-top:16px; border-top:1px solid var(--line); font-size:19px;
+       letter-spacing:-0.01em; }
+  .eyebrow { margin:0 0 12px; font-size:11px; font-weight:700; letter-spacing:.09em;
+             text-transform:uppercase; color:var(--muted); }
   p { margin:0 0 12px; }
-  .where { display:inline-block; border-radius:8px; background:var(--soft); color:var(--accent);
-           padding:2px 8px; font-weight:600; }
-  footer { margin-top:16px; padding-top:12px; border-top:1px solid var(--line);
+  .where { display:inline-flex; align-items:center; gap:6px; border-radius:8px;
+           background:var(--soft); color:var(--accent); padding:3px 8px;
+           font-size:12px; font-weight:600; }
+  ul { margin:0 0 12px; padding-left:18px; color:var(--muted); font-size:13.5px; }
+  li { margin-bottom:4px; }
+  footer { margin:16px 0 0; padding-top:12px; border-top:1px solid var(--line);
            color:var(--muted); font-size:12px; }
 </style></head>
 <body><main>
-  <h1>HKETA is available only from Hong Kong networks</h1>
-  <p>This app provides bus and minibus arrivals in Hong Kong. Your connection appears to be from
-     <span class="where">${escapeHtml(where)}</span>, so the app cannot be opened.</p>
-  <p>If you are in Hong Kong, try turning off a VPN, private relay, roaming connection, or work
-     network. Network location can sometimes be inaccurate.</p>
+  <p class="eyebrow">Hong Kong only · 只限香港</p>
+  <h1>This app is for Hong Kong bus riders</h1>
+  <p>HKETA shows live arrivals at stops in Hong Kong, and it is limited to visitors on a
+     Hong Kong network. You appear to be connecting from
+     <span class="where">${escapeHtml(where)}</span></p>
+  <p><strong>If you are in Hong Kong</strong>, your connection is leaving through something
+     outside it. Turning any of these off should let you back in:</p>
+  <ul>
+    <li>a VPN or “private relay” app</li>
+    <li>a roaming SIM or travel eSIM</li>
+    <li>a work or school proxy</li>
+  </ul>
+  <p>Buses and minibuses are still running; the app is the only thing being held back.</p>
 
-  <section lang="zh-Hant-HK">
-    <h2>HKETA 只限透過香港網絡使用</h2>
-    <p>此應用程式提供香港巴士及小巴到站時間。你的連線似乎來自
-       <span class="where">${escapeHtml(whereTc)}</span>，因此暫時無法開啟。</p>
-    <p>若你身在香港，請嘗試關閉 VPN、「私密轉送」、漫遊連線或公司網絡後再試。網絡位置有時未必準確。</p>
-  </section>
+  <h2 lang="zh-Hant-HK">本應用程式只為香港巴士乘客而設</h2>
+  <div lang="zh-Hant-HK">
+    <p>「HKETA」顯示香港各站的實時到站時間，只限使用香港網絡的訪客。
+       你似乎正從 <span class="where">${escapeHtml(whereTc)}</span> 連線。</p>
+    <p><strong>如果你身處香港</strong>，即代表你的連線經過香港以外的地方。關掉以下任何一項，
+       應該就可以重新進入：</p>
+    <ul>
+      <li>VPN 或「私密轉送」類應用程式</li>
+      <li>漫遊 SIM 卡或旅遊 eSIM</li>
+      <li>公司或學校的代理伺服器</li>
+    </ul>
+    <p>巴士和小巴仍如常行駛，被攔下的只有這個應用程式。</p>
+  </div>
 
-  <footer>The check uses your internet connection's approximate location, not your phone's GPS.
-    <span lang="zh-Hant-HK"><br>此檢查使用網絡的大約位置，並非手機 GPS 定位。</span></footer>
+  <footer>The location comes from your connection's IP address, not from your phone's GPS.
+    Nothing about you was stored.${stamp}
+    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。</span></footer>
 </main></body></html>`;
 }
 
@@ -282,7 +323,7 @@ function escapeHtml(value: string): string {
   );
 }
 
-function regionGate(request: Request): Response | null {
+async function regionGate(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const decision = regionDecision(visitorCountry(request, url));
   if (decision.allowed) return null;
@@ -299,7 +340,7 @@ function regionGate(request: Request): Response | null {
       headers,
     );
   }
-  return new Response(blockedPage(decision.country), {
+  return new Response(blockedPage(decision.country, await buildId(request, env)), {
     status: 451,
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -312,7 +353,7 @@ function regionGate(request: Request): Response | null {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const refusal = regionGate(request);
+    const refusal = await regionGate(request, env);
     if (refusal) return refusal;
     const url = new URL(request.url);
 

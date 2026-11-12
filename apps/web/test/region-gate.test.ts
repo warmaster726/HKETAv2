@@ -9,7 +9,13 @@ function request(path:string,country?:string,host='hketa.example',headers?:Heade
 }
 
 function env(){
-  return {ASSETS:{fetch:vi.fn(async(next:Request)=>new Response(`asset:${new URL(next.url).pathname}`))}};
+  return {ASSETS:{fetch:vi.fn(async(next:Request)=>{
+    const path=new URL(next.url).pathname;
+    if(path==='/version.json')return new Response(JSON.stringify({version:'/assets/index-8rt2f7Rv.js'}),{
+      headers:{'content-type':'application/json'},
+    });
+    return new Response(`asset:${path}`);
+  })}};
 }
 
 it.each(['US','GB','CN','MO','XX','T1',undefined])('blocks app pages outside HK or when location is unknown (%s)',async country=>{
@@ -19,14 +25,17 @@ it.each(['US','GB','CN','MO','XX','T1',undefined])('blocks app pages outside HK 
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(response.headers.get('vary')).toBe('cf-ipcountry');
   expect(response.headers.get('content-type')).toContain('text/html');
-  expect(assets.ASSETS.fetch).not.toHaveBeenCalled();
+  expect(assets.ASSETS.fetch.mock.calls.every(([next])=>new URL(next.url).pathname==='/version.json')).toBe(true);
   const html=await response.text();
-  expect(html).toContain('HKETA is available only from Hong Kong networks');
-  expect(html).toContain('HKETA 只限透過香港網絡使用');
-  expect(html).not.toMatch(/Build [a-z0-9]/i);
+  expect(html).toContain('Hong Kong only · 只限香港');
+  expect(html).toContain('This app is for Hong Kong bus riders');
+  expect(html).toContain('本應用程式只為香港巴士乘客而設');
+  expect(html).toContain('Buses and minibuses are still running');
+  expect(html).toContain('Build index-8rt2f7Rv.js.');
+  expect(html).not.toContain('HKETA is available only from Hong Kong networks');
   if(country==='US'){
     expect(html).toContain('United States');
-    expect(html).toContain('美國');
+    expect(html).not.toContain('美國');
   }else if(country===undefined || country==='XX' || country==='T1'){
     expect(html).toContain('unknown location');
     expect(html).toContain('未知地區');
