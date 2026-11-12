@@ -247,8 +247,8 @@ async function buildId(request: Request, env: Env): Promise<string> {
 }
 
 function blockedPage(country: string, build: string): string {
-  const where = country === "XX" ? "an unknown location" : countryName(country);
-  const whereTc = country === "XX" ? "未知地區" : countryName(country);
+  const where = countryName(country, "en");
+  const whereTc = countryName(country, "tc");
   const stamp = build ? ` Build ${escapeHtml(build)}.` : "";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
