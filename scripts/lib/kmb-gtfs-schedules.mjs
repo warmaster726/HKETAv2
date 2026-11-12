@@ -1,57 +1,16 @@
 /**
- * Verified Transport Department GTFS → KMB service_type crosswalks.
+ * Transport Department GTFS → KMB/LWB `service_type` crosswalks.
  *
- * The GTFS route IDs are not KMB ETA service_type IDs. These 84M mappings were established by
- * comparing TD trip stop sequences with KMB's route-stop API before schedule evidence is built.
- * Extend this table only after making the same sequence-level comparison for another pattern.
+ * GTFS route IDs do not equal KMB ETA service types. A route-number match is therefore not
+ * enough: every KMB route-stop call must align, in order, to one GTFS trip pattern with a
+ * unique alignment, <=220 m per call and <=80 m mean distance. Only GTFS-only no-pickup calls
+ * may be skipped. Ambiguous and unmatched patterns stay without schedule evidence rather than
+ * being guessed.
  */
-export const KMB_GTFS_MAPPINGS = [
-  {
-    key: "KMB:84M:O:1",
-    routeId: "1349",
-    directionId: "1",
-    expectedRouteName: "PEAK HOURS SERVICE",
-    originStopId: "36D7B643B6B5680A",
-    originSequence: 1,
-    crosswalkEvidence: {
-      kmbStopCount: 15,
-      gtfsTripId: "1349-1-287-0600",
-      gtfsStopCount: 16,
-      matchedBoardingCalls: 15,
-      note: "The 15 KMB calls match the first 15 GTFS calls in order; GTFS call 16 is Lok Fu Bus Terminus with pickup_type=1 (drop-off-only).",
-    },
-  },
-  {
-    key: "KMB:84M:O:2",
-    routeId: "1000634",
-    directionId: "1",
-    expectedRouteName: "CIRCULAR",
-    originStopId: "36D7B643B6B5680A",
-    originSequence: 1,
-    crosswalkEvidence: {
-      kmbStopCount: 42,
-      gtfsTripId: "1000634-1-287-1005",
-      gtfsStopCount: 42,
-      matchedBoardingCalls: 42,
-      note: "The ordered circular sequence and Chevalier Garden return match; at call 16 both feeds name Wong Tai Sin BBI, with coordinates about 117 m apart within the interchange.",
-    },
-  },
-  {
-    key: "KMB:84M:O:3",
-    routeId: "1349",
-    directionId: "2",
-    expectedRouteName: "PEAK HOURS SERVICE",
-    originStopId: "8569ED53DDB3A570",
-    originSequence: 1,
-    crosswalkEvidence: {
-      kmbStopCount: 18,
-      gtfsTripId: "1349-2-287-0615",
-      gtfsStopCount: 18,
-      matchedBoardingCalls: 18,
-      note: "The reverse sequence and Chevalier Garden endpoint match; at call 2 KMB says Wing Kwong College and GTFS says Lung Cheung Govt. Sec. School, with coordinates about 7 m apart.",
-    },
-  },
-];
+export const KMB_FAMILY_GTFS_AGENCIES = new Set(["KMB", "LWB", "KMB+CTB", "LWB+CTB"]);
+const MAX_CALL_DISTANCE_M = 220;
+const MAX_AVERAGE_DISTANCE_M = 80;
+const OPTIONAL_GTFS_SKIP_PENALTY_M = 80;
 
 export function parseCsv(text) {
   const rows = [];
@@ -92,7 +51,7 @@ export function parseCsv(text) {
   return values.map((cells) => Object.fromEntries(headers.map((header, index) => [header, cells[index] ?? ""])));
 }
 
-/** Parse only selected trips from the large stop_times table without materializing every row. */
+/** Parse only requested trip rows from the large stop_times table without materializing every row. */
 export function parseTripStopTimes(text, tripIds) {
   const wanted = tripIds instanceof Set ? tripIds : new Set(tripIds);
   const firstBreak = text.indexOf("\n");
@@ -111,7 +70,7 @@ export function parseTripStopTimes(text, tripIds) {
   return selected.length > 1 ? parseCsv(selected.join("\n")) : [];
 }
 
-function gtfsTimeSeconds(value) {
+export function gtfsTimeSeconds(value) {
   const match = /^(\d{1,3}):(\d{2}):(\d{2})$/.exec(value ?? "");
   if (!match) throw new Error(`Invalid GTFS time: ${value}`);
   const hours = Number(match[1]);
@@ -133,7 +92,300 @@ function calendarForService(row, serviceId, exceptions) {
   return { days: [], startDate: dates[0], endDate: dates.at(-1) };
 }
 
-/** Build the compact schedule object attached to KMB route catalogue rows. */
+function routeKey(row) {
+  return `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
+}
+
+function normalizedCode(value) {
+  return String(value ?? "").trim().toUpperCase();
+}
+
+function tripParts(trip) {
+  // The current TD trips.txt has no direction_id column. Its trip_id convention is
+  // <route_id>-<direction>-<service_id>-<departure>; validate the route/service tokens
+  // against the official columns before using the middle token as a direction identifier.
+  const fields = String(trip.trip_id ?? "").split("-");
+  const routeId = String(trip.route_id ?? "");
+  const serviceId = String(trip.service_id ?? "");
+  if (fields.length < 4 || fields[0] !== routeId || fields[2] !== serviceId || !/^\d+$/.test(fields[1] ?? "")) {
+    throw new Error(`Unsupported TD trip_id format for route ${routeId}, service ${serviceId}: ${trip.trip_id}`);
+  }
+  return {routeId, directionId: fields[1], serviceId};
+}
+
+function stopTimesSignature(rows) {
+  return rows.map((row) => [
+    row.stop_id,
+    row.pickup_type ?? "0",
+    row.drop_off_type ?? "0",
+  ].join("~")).join("|");
+}
+
+function normalizeStopName(value) {
+  return String(value ?? "")
+    .toUpperCase()
+    .replace(/\b[A-Z]{1,4}\d{1,5}\b/g, " ")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function gtfsStopAliases(stop) {
+  // TD's stop_name commonly embeds operator-specific names separated by pipes and HTML <BR>.
+  // Split those alternatives before normalizing; otherwise the markup contaminates the label.
+  return String(stop?.stop_name ?? "").replace(/<br\s*\/?\s*>/gi, "|").split("|")
+    .map((alias) => normalizeStopName(alias
+      .replace(/^\s*\[[^\]]+\]\s*/, "")
+      .replace(/<[^>]*>/g, " ")))
+    .filter(Boolean);
+}
+
+function similarStopName(kmbStop, gtfsStop) {
+  const kmbName = normalizeStopName(kmbStop?.n?.[0] ?? kmbStop?.name_en ?? "");
+  if (!kmbName) return false;
+  const kmbTokens = new Set(kmbName.split(" ").filter(Boolean));
+  return gtfsStopAliases(gtfsStop).some((alias) => {
+    if (alias === kmbName) return true;
+    // Containment is useful when one operator appends a district/street, but reject generic
+    // short names (e.g. "MORSE PARK") that could denote several adjacent platforms.
+    const shorter = Math.min(alias.length, kmbName.length);
+    if (shorter >= 18 && (alias.includes(kmbName) || kmbName.includes(alias))) return true;
+    const aliasTokens = new Set(alias.split(" ").filter(Boolean));
+    const intersection = [...kmbTokens].filter((token) => aliasTokens.has(token)).length;
+    const union = new Set([...kmbTokens, ...aliasTokens]).size;
+    return kmbTokens.size >= 3 && union > 0 && intersection / union >= 0.82;
+  });
+}
+
+function distanceMeters(a, b) {
+  const lat1 = Number(a?.lat ?? a?.stop_lat);
+  const lon1 = Number(a?.lng ?? a?.stop_lon);
+  const lat2 = Number(b?.lat ?? b?.stop_lat);
+  const lon2 = Number(b?.lng ?? b?.stop_lon);
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLon = (lon2 - lon1) * rad;
+  const p1 = lat1 * rad;
+  const p2 = lat2 * rad;
+  const aValue = Math.sin(dLat / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dLon / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(aValue)));
+}
+
+function optionalGtfsCall(row) {
+  // A GTFS-only call may be skipped only when the trip explicitly says it cannot pick up
+  // passengers. Other calls must align to the operator's route-stop list.
+  return String(row.pickup_type ?? "0") === "1";
+}
+
+function updateBest(table, i, j, candidate) {
+  const existing = table[i][j];
+  if (!existing) {
+    table[i][j] = candidate;
+    return;
+  }
+  // Count every geometrically valid alignment, not only equal-scoring ones. A nearest-stop
+  // heuristic must not silently break a tie when both ordered crosswalks are plausible.
+  const ways = Math.min(2, existing.ways + candidate.ways);
+  if (candidate.cost < existing.cost - 0.001) {
+    table[i][j] = {...candidate, ways};
+  } else {
+    existing.ways = ways;
+  }
+}
+
+/** Align every KMB call to one GTFS call, allowing only GTFS-only no-pickup calls to be skipped. */
+export function matchKmbGtfsCalls(kmbCalls, gtfsCalls, kmbStops, gtfsStops) {
+  const kmb = [...kmbCalls].sort((a, b) => Number(a.sequence ?? a.seq) - Number(b.sequence ?? b.seq));
+  const gtfs = [...gtfsCalls].sort((a, b) => Number(a.stop_sequence) - Number(b.stop_sequence));
+  if (!kmb.length || !gtfs.length || gtfs.length < kmb.length) return null;
+
+  const table = Array.from({length: kmb.length + 1}, () => Array(gtfs.length + 1).fill(null));
+  table[0][0] = {cost: 0, maxDistanceM: 0, skipped: 0, ways: 1, distances: [], nameMatches: 0};
+
+  for (let i = 0; i <= kmb.length; i += 1) {
+    for (let j = 0; j <= gtfs.length; j += 1) {
+      const current = table[i][j];
+      if (!current) continue;
+
+      if (j < gtfs.length && optionalGtfsCall(gtfs[j])) {
+        updateBest(table, i, j + 1, {
+          ...current,
+          cost: current.cost + OPTIONAL_GTFS_SKIP_PENALTY_M,
+          skipped: current.skipped + 1,
+        });
+      }
+
+      if (i >= kmb.length || j >= gtfs.length) continue;
+      const kmbStopId = String(kmb[i].stopId ?? kmb[i].stop);
+      const kmbStop = kmbStops.get(kmbStopId);
+      const gtfsStop = gtfsStops.get(String(gtfs[j].stop_id));
+      const distance = distanceMeters(kmbStop, gtfsStop);
+      const sameName = similarStopName(kmbStop, gtfsStop);
+      if (distance === null || distance > MAX_CALL_DISTANCE_M) continue;
+
+      updateBest(table, i + 1, j + 1, {
+        cost: current.cost + distance,
+        maxDistanceM: Math.max(current.maxDistanceM, distance),
+        skipped: current.skipped,
+        ways: current.ways,
+        distances: [...current.distances, distance],
+        nameMatches: current.nameMatches + (sameName ? 1 : 0),
+      });
+    }
+  }
+
+  // Skipping optional GTFS-only calls is already represented in the DP, including at the tail.
+  // Looking only at the final cell avoids counting the same tail alignment once per possible
+  // stopping index.
+  const best = table[kmb.length][gtfs.length];
+  if (!best || best.distances.length !== kmb.length) return null;
+  const averageDistanceM = best.distances.reduce((sum, distance) => sum + distance, 0) / best.distances.length;
+  if (averageDistanceM > MAX_AVERAGE_DISTANCE_M) return null;
+  return {
+    averageDistanceM,
+    maxDistanceM: best.maxDistanceM,
+    nameMatchedCalls: best.nameMatches,
+    skippedGtfsCalls: best.skipped,
+    kmbCallCount: kmb.length,
+    gtfsCallCount: gtfs.length,
+    ambiguousAlignment: best.ways > 1,
+  };
+}
+
+function buildGtfsPatternGroups(routes, trips, stopTimes) {
+  const routeById = new Map(routes
+    .filter((route) => KMB_FAMILY_GTFS_AGENCIES.has(route.agency_id))
+    .map((route) => [String(route.route_id), route]));
+  const wantedRouteIds = new Set(routeById.keys());
+  const timesByTrip = new Map();
+  for (const row of stopTimes) {
+    const list = timesByTrip.get(row.trip_id) ?? [];
+    list.push(row);
+    timesByTrip.set(row.trip_id, list);
+  }
+  for (const list of timesByTrip.values()) list.sort((a, b) => Number(a.stop_sequence) - Number(b.stop_sequence));
+
+  const groups = new Map();
+  for (const trip of trips) {
+    const {routeId, directionId} = tripParts(trip);
+    if (!routeId || !directionId || !wantedRouteIds.has(routeId)) continue;
+    const route = routeById.get(routeId);
+    const rows = timesByTrip.get(trip.trip_id) ?? [];
+    if (!route || !rows.length) continue;
+    const signature = stopTimesSignature(rows);
+    const key = `${routeId}:${directionId}:${signature}`;
+    const group = groups.get(key) ?? {
+      route,
+      routeId,
+      directionId,
+      signature,
+      rows,
+      tripIds: [],
+    };
+    group.tripIds.push(trip.trip_id);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+/** Discover unique KMB service_type → GTFS route/trip-pattern mappings by ordered stop geometry. */
+export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, kmbStops, gtfsStops, kmbCallsByKey}) {
+  const routeRowsByCode = new Map();
+  for (const route of routes) {
+    if (!KMB_FAMILY_GTFS_AGENCIES.has(route.agency_id)) continue;
+    const code = normalizedCode(route.route_short_name);
+    routeRowsByCode.set(code, [...(routeRowsByCode.get(code) ?? []), route]);
+  }
+  const gtfsPatterns = buildGtfsPatternGroups(routes, trips, stopTimes);
+  const patternsByCode = new Map();
+  for (const pattern of gtfsPatterns) {
+    const code = normalizedCode(pattern.route.route_short_name);
+    patternsByCode.set(code, [...(patternsByCode.get(code) ?? []), pattern]);
+  }
+
+  const mappings = [];
+  const statuses = {mapped: 0, noGtfsRoute: 0, noRouteStops: 0, noSequenceMatch: 0, ambiguous: 0};
+  const examples = {noGtfsRoute: [], noRouteStops: [], noSequenceMatch: [], ambiguous: []};
+  const kmbEntries = catalogue.filter((row) => row.o === "KMB");
+
+  for (const entry of kmbEntries) {
+    const key = routeKey(entry);
+    const code = normalizedCode(entry.code);
+    if (!routeRowsByCode.has(code)) {
+      statuses.noGtfsRoute += 1;
+      if (examples.noGtfsRoute.length < 40) examples.noGtfsRoute.push(key);
+      continue;
+    }
+    const kmbCalls = [...(kmbCallsByKey.get(key) ?? [])]
+      .sort((a, b) => Number(a.sequence ?? a.seq) - Number(b.sequence ?? b.seq));
+    if (!kmbCalls.length) {
+      statuses.noRouteStops += 1;
+      if (examples.noRouteStops.length < 40) examples.noRouteStops.push(key);
+      continue;
+    }
+    if (kmbCalls.some((call, index) =>
+      Number(call.sequence ?? call.seq) !== index + 1 || !String(call.stopId ?? call.stop ?? "").trim())) {
+      throw new Error(`KMB route-stop sequence is malformed for ${key}`);
+    }
+    const candidates = [];
+    for (const pattern of patternsByCode.get(code) ?? []) {
+      const alignment = matchKmbGtfsCalls(kmbCalls, pattern.rows, kmbStops, gtfsStops);
+      if (alignment) candidates.push({pattern, alignment});
+    }
+    if (candidates.length === 1 && !candidates[0].alignment.ambiguousAlignment) {
+      const {pattern, alignment} = candidates[0];
+      const sortedCalls = [...kmbCalls].sort((a, b) => Number(a.sequence ?? a.seq) - Number(b.sequence ?? b.seq))
+        .map((call) => ({sequence: Number(call.sequence ?? call.seq), stopId: String(call.stopId ?? call.stop)}));
+      mappings.push({
+        key,
+        routeId: pattern.routeId,
+        directionId: pattern.directionId,
+        agencyId: pattern.route.agency_id,
+        routeLongName: pattern.route.route_long_name,
+        tripIds: [...pattern.tripIds].sort(),
+        sampleTripId: pattern.tripIds[0],
+        gtfsCallCount: pattern.rows.length,
+        gtfsCalls: pattern.rows.map((row) => ({
+          stop_id: row.stop_id,
+          pickup_type: row.pickup_type ?? "0",
+          drop_off_type: row.drop_off_type ?? "0",
+        })),
+        kmbCalls: sortedCalls,
+        crosswalkEvidence: {
+          kmbStopCount: sortedCalls.length,
+          gtfsTripId: pattern.tripIds[0],
+          gtfsStopCount: pattern.rows.length,
+          matchedBoardingCalls: sortedCalls.length,
+          nameMatchedCalls: alignment.nameMatchedCalls,
+          skippedGtfsCalls: alignment.skippedGtfsCalls,
+          averageDistanceM: Math.round(alignment.averageDistanceM * 10) / 10,
+          maxDistanceM: Math.round(alignment.maxDistanceM * 10) / 10,
+        },
+      });
+      statuses.mapped += 1;
+    } else if (candidates.length) {
+      statuses.ambiguous += 1;
+      if (examples.ambiguous.length < 40) examples.ambiguous.push(key);
+    } else {
+      statuses.noSequenceMatch += 1;
+      if (examples.noSequenceMatch.length < 40) examples.noSequenceMatch.push(key);
+    }
+  }
+
+  return {
+    mappings,
+    coverage: {
+      cataloguePatterns: kmbEntries.length,
+      catalogueRouteCodes: new Set(kmbEntries.map((row) => normalizedCode(row.code))).size,
+      patternsWithGtfsRouteCode: kmbEntries.length - statuses.noGtfsRoute,
+      ...statuses,
+      examples,
+    },
+  };
+}
+
+/** Build compact schedule profiles for every uniquely mapped pattern. */
 export function buildKmbGtfsSchedules({
   routes,
   trips,
@@ -141,145 +393,167 @@ export function buildKmbGtfsSchedules({
   calendar,
   calendarDates,
   stopTimes,
-  kmbCalls,
+  mappings,
+  coverage,
   revisionDate,
 }) {
   const patterns = {};
   const verifiedMappings = [];
+  const routeById = new Map(routes.map((route) => [String(route.route_id), route]));
+  const tripById = new Map(trips.map((trip) => [String(trip.trip_id), trip]));
   const stopTimesByTrip = new Map();
   for (const row of stopTimes ?? []) {
-    const rows = stopTimesByTrip.get(row.trip_id) ?? [];
-    rows.push(row);
-    stopTimesByTrip.set(row.trip_id, rows);
+    const list = stopTimesByTrip.get(row.trip_id) ?? [];
+    list.push(row);
+    stopTimesByTrip.set(row.trip_id, list);
   }
-  for (const rows of stopTimesByTrip.values()) rows.sort((a, b) => Number(a.stop_sequence) - Number(b.stop_sequence));
-  for (const mapping of KMB_GTFS_MAPPINGS) {
-    const route = routes.find((row) => row.route_id === mapping.routeId);
-    if (!route || route.agency_id !== "KMB" || route.route_short_name !== "84M") {
-      throw new Error(`GTFS route ${mapping.routeId} is not the expected KMB 84M route`);
+  for (const list of stopTimesByTrip.values()) list.sort((a, b) => Number(a.stop_sequence) - Number(b.stop_sequence));
+
+  const frequenciesByTrip = new Map();
+  for (const row of frequencies ?? []) {
+    const list = frequenciesByTrip.get(row.trip_id) ?? [];
+    list.push(row);
+    frequenciesByTrip.set(row.trip_id, list);
+  }
+
+  let noUsableSchedule = 0;
+  for (const mapping of mappings) {
+    const route = routeById.get(mapping.routeId);
+    if (!route || normalizedCode(route.route_short_name) !== normalizedCode(mapping.key.split(":")[1]) ||
+        !KMB_FAMILY_GTFS_AGENCIES.has(route.agency_id) || route.agency_id !== mapping.agencyId) {
+      throw new Error(`GTFS route crosswalk changed for ${mapping.key} → ${mapping.routeId}`);
     }
-    if (!route.route_long_name.toUpperCase().includes(mapping.expectedRouteName)) {
-      throw new Error(`GTFS route ${mapping.routeId} no longer matches ${mapping.expectedRouteName}`);
+    const sampleTrip = tripById.get(mapping.sampleTripId);
+    if (!sampleTrip || tripParts(sampleTrip).routeId !== mapping.routeId ||
+        tripParts(sampleTrip).directionId !== mapping.directionId) {
+      throw new Error(`GTFS sample trip no longer validates the crosswalk for ${mapping.key}`);
+    }
+    const sampleRows = stopTimesByTrip.get(mapping.sampleTripId) ?? [];
+    if (sampleRows.length !== mapping.gtfsCallCount ||
+        stopTimesSignature(sampleRows) !== stopTimesSignature(mapping.gtfsCalls ?? sampleRows)) {
+      throw new Error(`GTFS sample stop sequence changed for ${mapping.key}`);
     }
 
-    const selectedTrips = trips.filter((row) => {
-      if (row.route_id !== mapping.routeId) return false;
-      const fields = row.trip_id.split("-");
-      return fields[1] === mapping.directionId;
+    const selectedTrips = mapping.tripIds.map((tripId) => {
+      const trip = tripById.get(tripId);
+      if (!trip) throw new Error(`GTFS trip ${tripId} disappeared from trips.txt for ${mapping.key}`);
+      const parts = tripParts(trip);
+      if (parts.routeId !== mapping.routeId || parts.directionId !== mapping.directionId ||
+          parts.serviceId !== String(trip.service_id)) {
+        throw new Error(`GTFS trip ${tripId} no longer belongs to ${mapping.key}`);
+      }
+      return {tripId, serviceId: String(trip.service_id)};
     });
-    if (!selectedTrips.length) throw new Error(`No trips for ${mapping.key} in GTFS trips.txt`);
-    if (!mapping.crosswalkEvidence?.gtfsTripId || !selectedTrips.some((row) => row.trip_id === mapping.crosswalkEvidence.gtfsTripId)) {
-      throw new Error(`Sequence-evidence trip ${mapping.crosswalkEvidence?.gtfsTripId ?? "(missing)"} is absent for ${mapping.key}`);
-    }
-
-    const orderedKmbCalls = [...(kmbCalls?.[mapping.key] ?? [])]
-      .map((call) => ({sequence: Number(call.sequence), stopId: String(call.stopId)}))
-      .sort((a, b) => a.sequence - b.sequence);
-    if (orderedKmbCalls.length !== mapping.crosswalkEvidence.kmbStopCount ||
-      mapping.crosswalkEvidence.kmbStopCount !== mapping.crosswalkEvidence.matchedBoardingCalls ||
-      orderedKmbCalls.some((call, index) => call.sequence !== index + 1 || !call.stopId) ||
-      orderedKmbCalls[0]?.stopId !== mapping.originStopId) {
-      throw new Error(`KMB route-stop calls no longer match the reviewed crosswalk for ${mapping.key}`);
-    }
-    const sampleRows = stopTimesByTrip.get(mapping.crosswalkEvidence.gtfsTripId) ?? [];
-    if (sampleRows.length !== mapping.crosswalkEvidence.gtfsStopCount ||
-      sampleRows.some((row, index) => Number(row.stop_sequence) !== index + 1)) {
-      throw new Error(`GTFS stop_times calls no longer match the reviewed sample for ${mapping.key}`);
-    }
-    const sampleSequence = sampleRows.map((row) => row.stop_id).join("|");
-
     const tripsByService = new Map();
     for (const trip of selectedTrips) {
-      const serviceId = String(trip.service_id);
-      const fields = trip.trip_id.split("-");
-      // TD's current 84M trip IDs encode route-direction-service; fail closed if that format or
-      // the explicitly verified direction mapping changes rather than silently cross-wiring it.
-      if (fields[0] !== mapping.routeId || fields[1] !== mapping.directionId || fields[2] !== serviceId) {
-        throw new Error(`Unexpected trip_id ${trip.trip_id} for ${mapping.key}`);
-      }
-      const list = tripsByService.get(serviceId) ?? [];
-      list.push(trip);
-      tripsByService.set(serviceId, list);
+      const list = tripsByService.get(trip.serviceId) ?? [];
+      list.push(trip.tripId);
+      tripsByService.set(trip.serviceId, list);
     }
 
     const services = [];
-    for (const [serviceId, serviceTrips] of [...tripsByService].sort(([a], [b]) => a.localeCompare(b))) {
-      const tripIds = new Set(serviceTrips.map((trip) => trip.trip_id));
-      const frequencyRows = frequencies.filter((row) => tripIds.has(row.trip_id));
-      const journeyDurationByTrip = new Map();
+    for (const [serviceId, tripIds] of [...tripsByService].sort(([a], [b]) => a.localeCompare(b))) {
+      const windows = [];
+      const scheduledTrips = [];
       let maxJourneyDurationSeconds = 0;
-      for (const tripId of new Set(frequencyRows.map((row) => row.trip_id))) {
+      for (const tripId of tripIds) {
         const calls = stopTimesByTrip.get(tripId) ?? [];
-        if (calls.length !== sampleRows.length || calls.map((row) => row.stop_id).join("|") !== sampleSequence) {
-          throw new Error(`Frequency trip ${tripId} no longer matches the reviewed calls for ${mapping.key}`);
+        if (calls.length !== sampleRows.length || stopTimesSignature(calls) !== stopTimesSignature(sampleRows)) {
+          throw new Error(`GTFS trip ${tripId} no longer matches the reviewed calls for ${mapping.key}`);
         }
         const originTime = calls[0]?.departure_time || calls[0]?.arrival_time;
         const terminalTime = calls.at(-1)?.arrival_time || calls.at(-1)?.departure_time;
-        if (!originTime || !terminalTime) throw new Error(`Frequency trip ${tripId} has no timed origin/terminal calls`);
-        const duration = gtfsTimeSeconds(terminalTime) - gtfsTimeSeconds(originTime);
-        if (!Number.isInteger(duration) || duration <= 0) throw new Error(`Invalid trip duration for ${tripId}`);
-        journeyDurationByTrip.set(tripId, duration);
+        if (!originTime || !terminalTime) {
+          throw new Error(`GTFS trip ${tripId} has no timed origin/terminal calls for ${mapping.key}`);
+        }
+        const departureSeconds = gtfsTimeSeconds(originTime);
+        const terminalSeconds = gtfsTimeSeconds(terminalTime);
+        const duration = terminalSeconds - departureSeconds;
+        if (!Number.isInteger(duration) || duration <= 0) {
+          throw new Error(`Invalid GTFS journey duration for ${tripId} (${mapping.key})`);
+        }
         maxJourneyDurationSeconds = Math.max(maxJourneyDurationSeconds, duration);
+
+        const frequencyRows = frequenciesByTrip.get(tripId) ?? [];
+        if (frequencyRows.length) {
+          for (const row of frequencyRows) {
+            windows.push({
+              startSeconds: gtfsTimeSeconds(row.start_time),
+              endSeconds: gtfsTimeSeconds(row.end_time),
+              headwaySeconds: Number(row.headway_secs),
+              journeyDurationSeconds: duration,
+            });
+          }
+        } else {
+          scheduledTrips.push({departureSeconds, terminalSeconds});
+        }
       }
-      if (!maxJourneyDurationSeconds) throw new Error(`No trip duration evidence for ${mapping.key}, service ${serviceId}`);
-      const windows = frequencyRows
-        .map((row) => {
-          const journeyDurationSeconds = journeyDurationByTrip.get(row.trip_id);
-          if (!journeyDurationSeconds) throw new Error(`No trip duration evidence for ${row.trip_id}`);
-          return {
-            startSeconds: gtfsTimeSeconds(row.start_time),
-            endSeconds: gtfsTimeSeconds(row.end_time),
-            headwaySeconds: Number(row.headway_secs),
-            journeyDurationSeconds,
-          };
-        })
-        .sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds);
-      if (!windows.length || windows.some((window) =>
-        !Number.isInteger(window.headwaySeconds) || window.headwaySeconds <= 0 || window.endSeconds <= window.startSeconds
-      )) {
-        throw new Error(`Invalid or missing frequency rows for ${mapping.key}, service ${serviceId}`);
+      windows.sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds);
+      scheduledTrips.sort((a, b) => a.departureSeconds - b.departureSeconds || a.terminalSeconds - b.terminalSeconds);
+      const uniqueScheduled = [...new Map(scheduledTrips.map((trip) =>
+        [`${trip.departureSeconds}:${trip.terminalSeconds}`, trip])).values()];
+      if (!maxJourneyDurationSeconds || (!windows.length && !uniqueScheduled.length)) continue;
+      if (windows.some((window) => !Number.isInteger(window.headwaySeconds) || window.headwaySeconds <= 0 ||
+          window.endSeconds <= window.startSeconds)) {
+        throw new Error(`Invalid GTFS frequency rows for ${mapping.key}, service ${serviceId}`);
       }
+
       const exceptionRows = calendarDates.filter((row) => String(row.service_id) === serviceId);
       const exceptions = exceptionRows
-        .map((row) => ({ date: row.date, exceptionType: Number(row.exception_type) }))
+        .map((row) => ({date: row.date, exceptionType: Number(row.exception_type)}))
         .sort((a, b) => a.date.localeCompare(b.date));
       if (exceptions.some((row) => !/^\d{8}$/.test(row.date) || (row.exceptionType !== 1 && row.exceptionType !== 2))) {
         throw new Error(`Invalid calendar_dates rows for service ${serviceId}`);
       }
       const serviceDates = calendarForService(calendar.find((row) => String(row.service_id) === serviceId), serviceId, exceptions);
-      services.push({ serviceId, ...serviceDates, exceptions, windows, maxJourneyDurationSeconds });
+      services.push({
+        serviceId,
+        ...serviceDates,
+        exceptions,
+        windows,
+        ...(uniqueScheduled.length ? {scheduledTrips: uniqueScheduled} : {}),
+        maxJourneyDurationSeconds,
+      });
     }
 
-    patterns[mapping.key] = {
+    if (!services.length) {
+      noUsableSchedule += 1;
+      continue;
+    }
+    const calls = mapping.kmbCalls;
+    const profile = {
       source: "td-pt-headway-gtfs",
       revisionDate,
       routeId: mapping.routeId,
       directionId: mapping.directionId,
-      origin: { operator: "KMB", stopId: mapping.originStopId, sequence: mapping.originSequence },
-      calls: orderedKmbCalls,
-      ...(orderedKmbCalls.length === sampleRows.length
-        ? {terminalSequence: orderedKmbCalls.at(-1).sequence}
+      origin: {operator: "KMB", stopId: calls[0].stopId, sequence: calls[0].sequence},
+      calls,
+      ...(mapping.crosswalkEvidence.skippedGtfsCalls === 0 && calls.length === mapping.gtfsCallCount
+        ? {terminalSequence: calls.at(-1).sequence}
         : {}),
       toleranceSeconds: 180,
       services,
     };
+    patterns[mapping.key] = profile;
     verifiedMappings.push({
       key: mapping.key,
       gtfsRouteId: mapping.routeId,
       directionId: mapping.directionId,
-      routeLongName: route.route_long_name,
-      originStopId: mapping.originStopId,
-      originSequence: mapping.originSequence,
+      agencyId: mapping.agencyId,
+      routeLongName: mapping.routeLongName,
+      originStopId: calls[0].stopId,
+      originSequence: calls[0].sequence,
       crosswalkEvidence: mapping.crosswalkEvidence,
     });
   }
 
   return {
-    version: 1,
+    version: 2,
     source: "Transport Department Headway Information of Public Transport Services (English GTFS)",
     sourceUrl: "https://static.data.gov.hk/td/pt-headway-en/gtfs.zip",
     revisionDate,
-    mappingNote: "GTFS route IDs are not KMB service_types. Only reviewed KMB/GTFS ordered-stop crosswalks are mapped; current KMB calls are recorded per profile. Origin and terminal windows use GTFS times; intermediate calls use a conservative whole-trip feasible envelope because stop_times has no intermediate times.",
+    mappingNote: "Exact route short names only select GTFS candidates; a profile is attached only for one unique complete ordered-call alignment to a KMB route-stop pattern, with each matched call within 220 m and mean distance at most 80 m. Only GTFS-only calls explicitly marked pickup_type=1 may be skipped. Ambiguous and unmatched patterns receive no schedule evidence. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Intermediate ETAs use a conservative whole-trip envelope when stop_times contains no intermediate times.",
+    coverage: {...coverage, mappedSchedules: Object.keys(patterns).length, noUsableSchedule},
     verifiedMappings,
     patterns,
   };
