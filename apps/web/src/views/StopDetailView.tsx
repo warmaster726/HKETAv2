@@ -322,6 +322,7 @@ export function StopLineRow({
    */
   const marks = lineMarks({ ...line, arrivals }, { alternate, patternAt, catalogue, lang });
   const specials = new Set(arrivals.filter((_,i) => marks.departures[i]?.some(mark => mark.special)));
+  const hasSpecialDeparture = withTime.some(arrival => specials.has(arrival));
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: StopBoardArrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
@@ -605,7 +606,7 @@ export function StopLineRow({
             )}
           </div>
 
-          {types.length > 1 && (
+          {types.length > 1 && hasSpecialDeparture && (
             <div
               role="group"
               aria-label={t("stop.variant")}
