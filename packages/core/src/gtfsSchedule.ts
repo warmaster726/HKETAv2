@@ -113,10 +113,16 @@ export function evaluateGtfsSchedule(
   const clock = clockInHongKong(observation.etaIso);
   if (!clock) return "not-applicable";
   const tolerance = Math.max(0, schedule.toleranceSeconds ?? 0);
-  const durationOf = (service: GtfsPatternSchedule["services"][number]) =>
-    atOrigin ? 0 : service.maxJourneyDurationSeconds ?? 0;
+  // A mapped terminal uses the duration of this frequency window's template trip. Intermediate
+  // calls still use the service maximum for a deliberately broad whole-route envelope.
+  const durationOf = (
+    service: GtfsPatternSchedule["services"][number],
+    window: GtfsPatternSchedule["services"][number]["windows"][number],
+  ) => atOrigin ? 0
+    : atTerminal ? window.journeyDurationSeconds ?? service.maxJourneyDurationSeconds ?? 0
+      : service.maxJourneyDurationSeconds ?? 0;
   const latestEnd = Math.max(0, ...schedule.services.flatMap((service) =>
-    service.windows.map((window) => window.endSeconds + durationOf(service))));
+    service.windows.map((window) => window.endSeconds + durationOf(service, window))));
   // GTFS permits service times past midnight (for example 25:10). Try the event's calendar
   // date and preceding service date, plus any further day the feed's profile requires.
   const lookbackDays = Math.min(3, Math.max(1, Math.ceil(latestEnd / SECONDS_PER_DAY)));
@@ -127,8 +133,8 @@ export function evaluateGtfsSchedule(
     const serviceDate = shiftDate(clock.date, -back);
     const eventSeconds = clock.seconds + back * SECONDS_PER_DAY;
     for (const service of schedule.services) {
-      const duration = durationOf(service);
-      const serviceLatestEnd = Math.max(0, ...service.windows.map((window) => window.endSeconds + duration));
+      const serviceLatestEnd = Math.max(0, ...service.windows.map((window) =>
+        window.endSeconds + durationOf(service, window)));
       // A previous service date only covers a post-midnight ETA if its service could reach this
       // call by that clock time. A calendar from yesterday must not cover today's unrelated time.
       if (back > 0 && eventSeconds > serviceLatestEnd + tolerance) continue;
@@ -137,6 +143,7 @@ export function evaluateGtfsSchedule(
       if (hasCalendarRange || exception?.exceptionType === 1) covered = true;
       if (serviceRunsOn(service, serviceDate) !== true) continue;
       for (const window of service.windows) {
+        const duration = durationOf(service, window);
         const start = atTerminal ? window.startSeconds + duration : window.startSeconds;
         const end = window.endSeconds + duration;
         if (eventSeconds >= start - tolerance && eventSeconds < end + tolerance) activeWindow = true;
