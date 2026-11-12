@@ -40,6 +40,19 @@ test('a weekday peak candidate is supported at its origin while the circular pat
   assert.equal(evaluateGtfsSchedule(type2.gtfsSchedule, bus(2, '2026-11-02T08:00:00+08:00')), 'outside-window');
 });
 
+test('origin windows include three minutes before the start and exclude the padded end', () => {
+  const fit = (time: string) => evaluateGtfsSchedule(type1.gtfsSchedule, bus(1, `2026-11-02T${time}+08:00`));
+  // The morning frequency rows are contiguous from 06:00 through 09:35.
+  assert.equal(fit('05:56:59'), 'outside-window');
+  assert.equal(fit('05:57:00'), 'supported');
+  assert.equal(fit('06:00:00'), 'supported');
+  assert.equal(fit('09:37:59'), 'supported');
+  assert.equal(fit('09:38:00'), 'outside-window');
+  // The final evening row ends at 18:30; the +180-second edge is exclusive.
+  assert.equal(fit('18:32:59'), 'supported');
+  assert.equal(fit('18:33:00'), 'outside-window');
+});
+
 test('ETAs are interpreted in Hong Kong local time and only the exact mapped origin call is eligible', () => {
   assert.equal(evaluateGtfsSchedule(type1.gtfsSchedule, bus(1, '2026-11-02T00:00:00Z')), 'supported');
   assert.equal(evaluateGtfsSchedule(type1.gtfsSchedule, {
@@ -99,6 +112,24 @@ test('a unique GTFS fit resolves a duplicate pattern while preserving all native
   assert.equal(result.gtfsEvidence?.outsideWindow[0]?.serviceType, 1);
 });
 
+test('GTFS does not choose a pattern in the weekday evening gap but resolves at the padded next start', () => {
+  const resolveAt = (time: string) => {
+    const peak = bus(1, `2026-11-02T${time}+08:00`);
+    const circular = bus(2, peak.etaIso!);
+    return resolveDeparture({...peak, alternatives: [peak, circular], journeyAmbiguous: true}, catalogue);
+  };
+
+  const gap = resolveAt('18:45:00');
+  assert.equal(gap.status, 'ambiguous');
+  assert.equal(gap.gtfsEvidence?.status, 'outside-window');
+  assert.equal(gap.gtfsEvidence?.recommended, null);
+
+  const atCircularStart = resolveAt('18:57:00');
+  assert.equal(atCircularStart.status, 'resolved');
+  assert.equal(atCircularStart.entry?.serviceType, 2);
+  assert.equal(atCircularStart.resolutionSource, 'td-gtfs');
+});
+
 test('an out-of-window single pattern is flagged but never reassigned to a different journey', () => {
   const result = resolveDeparture(bus(1, '2026-11-02T19:45:00+08:00'), catalogue);
   assert.equal(result.status, 'resolved');
@@ -128,6 +159,61 @@ test('intermediate calls use a mapped whole-trip envelope; the terminal uses its
     ...bus(3, '2026-11-02T06:56:00+08:00', terminal.sequence),
     stop: {operator: 'KMB', stopId: terminal.stopId},
   }), 'supported');
+});
+
+test('terminal boundaries use each frequency template trip duration, not the service maximum', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId: 'fixture', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'middle'}, {sequence: 3, stopId: 'terminal'}],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: 'weekday', days: [1], startDate: '20260101', endDate: '20991231', windows: [
+      {startSeconds: 21_600, endSeconds: 25_200, headwaySeconds: 1_200, journeyDurationSeconds: 2_400},
+      {startSeconds: 28_800, endSeconds: 32_400, headwaySeconds: 1_200, journeyDurationSeconds: 1_800},
+    ], maxJourneyDurationSeconds: 2_400}],
+  };
+  const fit = (time: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'terminal'}, seq: 3, etaIso: `2026-11-02T${time}+08:00`,
+  });
+  // The second window starts at 08:00. Its own 30-minute trip duration makes 08:27
+  // the padded inclusive edge; applying the service-wide 40-minute maximum would reject it.
+  assert.equal(fit('08:26:59'), 'outside-window');
+  assert.equal(fit('08:27:00'), 'supported');
+  assert.equal(fit('09:32:59'), 'supported');
+  assert.equal(fit('09:33:00'), 'outside-window');
+});
+
+test('a terminal ETA can use the previous service date after midnight, but an origin ETA cannot borrow its trip duration', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId: 'overnight', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'terminal'}],
+    terminalSequence: 2, toleranceSeconds: 180,
+    services: [{serviceId: 'monday', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds: 79_200, endSeconds: 85_800, headwaySeconds: 1_200, journeyDurationSeconds: 3_000}],
+      maxJourneyDurationSeconds: 3_000}],
+  };
+  const terminalFit = (time: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'terminal'}, seq: 2, etaIso: `2026-11-03T${time}+08:00`,
+  });
+  assert.equal(terminalFit('00:42:59'), 'supported');
+  assert.equal(terminalFit('00:43:00'), 'outside-window');
+  assert.equal(evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'origin'}, seq: 1, etaIso: '2026-11-03T00:01:00+08:00',
+  }), 'outside-window');
+});
+
+test('intermediate envelope edges stay broad and extend overnight by the maximum route duration', () => {
+  const schedule = type2.gtfsSchedule!;
+  const middle = schedule.calls!.find(call => call.sequence === 2)!;
+  const fit = (date: string, time: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: middle.stopId}, seq: middle.sequence,
+    etaIso: `${date}T${time}+08:00`,
+  });
+  assert.equal(fit('2026-11-02', '18:56:59'), 'outside-window');
+  assert.equal(fit('2026-11-02', '18:57:00'), 'supported');
+  assert.equal(fit('2026-11-03', '00:45:59'), 'supported');
+  assert.equal(fit('2026-11-03', '00:46:00'), 'outside-window');
 });
 
 test('a unique intermediate-envelope fit resolves the shared 84M call without losing alternatives', () => {
