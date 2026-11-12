@@ -1,7 +1,7 @@
 import {expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {expandRouteRow,type Arrival,type RouteEntry} from '@hkbus/core';
-import {departurePredictionWindow,entryForDeparture} from '../src/data/departure.js';
+import {departureAnchorStopKey,departurePredictionWindow,entryForDeparture} from '../src/data/departure.js';
 import {routeStopsKey} from '../src/data/routes.js';
 
 const catalogue: RouteEntry[] = JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8')).routes.map(expandRouteRow);
@@ -40,6 +40,15 @@ it('still uses the tapped KMB departure type and bound rather than a joint row r
   const published=catalogue.find(r=>r.operator==='KMB'&&r.serviceType===2)!;
   const bus=departure({kind:'kmb',operator:'KMB',route:published.code,direction:published.direction,serviceType:2});
   expect(entryForDeparture(bus,catalogue,null)).toBe(published);
+});
+
+it('anchors LWB departures in the resolved KMB route-stop namespace',()=>{
+  const entry:RouteEntry={operator:'KMB',code:'A31',direction:'O',serviceType:1,
+    origin:{en:'Start',tc:'',sc:null},destination:{en:'End',tc:'',sc:null},stops:['A','pole','Z']};
+  const bus=departure({kind:'kmb',operator:'LWB',route:'A31',direction:'O',serviceType:1});
+  bus.stop={operator:'LWB',stopId:'pole'};bus.seq=2;
+  expect(entryForDeparture(bus,[entry],null)).toBe(entry);
+  expect(departureAnchorStopKey(entry,bus)).toBe('KMB:pole');
 });
 
 it('preserves Citybus stop-specific pattern selection',()=>{

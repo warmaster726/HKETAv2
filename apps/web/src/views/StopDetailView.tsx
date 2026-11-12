@@ -467,7 +467,7 @@ export function StopLineRow({
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-faint">
               {firstRemark && (
                 <span className="font-medium text-muted">
-                  {t("stop.operatorRemark")}: {firstRemark} ·{" "}
+                  {firstRemark} ·{" "}
                 </span>
               )}
               <span className={joint ? "font-medium text-muted" : undefined}>
@@ -756,7 +756,7 @@ function DepartureRow({
         <MarkPills marks={marks} />
         {remark && (
           <span className="basis-full min-w-0 break-words text-[11px] font-normal leading-snug text-muted">
-            <span className="font-semibold">{t("stop.operatorRemark")}:</span> {remark}
+            {remark}
           </span>
         )}
         {showRunner && <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />}

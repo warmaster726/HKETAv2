@@ -45,6 +45,11 @@ export function departureForFollowing(
   return {entry, arrival: selected ?? arrival};
 }
 
+/** Use the resolved route's stop namespace, not a shared-feed alias such as LWB. */
+export function departureAnchorStopKey(entry: RouteEntry, arrival: Arrival): string {
+  return `${entry.operator}:${arrival.stop.stopId}`;
+}
+
 /**
  * A departure can anchor following from either a live ETA or a scheduled-only clock time.
  * Both carry an absolute timestamp in `etaIso`; a no-signal or suspended row is not an anchor.
