@@ -23,11 +23,6 @@ export function runningVersion(): string | null {
   return script?.src ?? null;
 }
 
-/** Short identifier of the JavaScript currently on screen, or an explicit dev/unknown label. */
-export function runningBuildNumber(): string {
-  return shortVersion(runningVersion()) ?? (import.meta.env.DEV ? "dev" : "unknown");
-}
-
 /** What the server is serving now. Null when it cannot be read (offline, sandboxed frame). */
 export async function publishedVersion(signal?: AbortSignal): Promise<string | null> {
   try {
