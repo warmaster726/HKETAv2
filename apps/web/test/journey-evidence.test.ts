@@ -114,10 +114,11 @@ describe('official-response journey and call evidence',()=>{
     expect(state.line).toBe(line);expect(state.line!.arrivals).toHaveLength(3);
     expect(state.line!.arrivals[0]!.alternatives).toHaveLength(2);
   });
-  it('renders pattern choices and final-call labels without a generic ambiguity badge',()=>{
+  it('renders ambiguous copied predictions without a pattern chooser and preserves final-call labels',()=>{
     const line=board(kmb('KMB80 copied','17F010FBF594E572'))[0]!;
     const html=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(StopLineRow,{line,stopOperator:'KMB',now:Date.parse(sample('KMB80 copied').generated_timestamp),expanded:true,pinned:false,alternate:null,patternAt:patternSeqIndex(routes),onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{}})));
-    expect(html).toContain('Choose a service to follow');
+    expect(html).not.toContain('Choose a service to follow');
+    expect(html).not.toContain('選擇要追蹤的班次');
     expect(lineMarks(line).departures.flat().some(mark=>mark.special)).toBe(false);
     expect(html).not.toContain('Follow this departure down the route');
     const returning=board(kmb('KMB84M repeated','36D7B643B6B5680A')).find(l=>l.arrivals.some(a=>a.seq===18))!;

@@ -249,7 +249,6 @@ export const MESSAGES = {
   "route.variant.alternateN": { en: "Alternate {n}", tc: "替代走線 {n}" },
   "route.variant.journey": {en:"Journey", tc:"走線"},
   "route.variant.journeyN": {en:"Journey {n}", tc:"走線 {n}"},
-  "stop.choosePattern": {en:"Choose a service to follow",tc:"選擇要追蹤的班次"},
   "stop.nonStandardPattern": {en:"Alternative service",tc:"替代班次"},
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },

@@ -33,7 +33,7 @@ import {
 } from "./data/stopIndex.js";
 import {markArrivalOnly, type LineGroup} from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
-import { departurePredictionWindow, entryForDeparture, selectDeparturePattern } from "./data/departure.js";
+import { departureForFollowing, departurePredictionWindow } from "./data/departure.js";
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
@@ -236,25 +236,19 @@ export default function App() {
   /**
    * Open the line view for a departure the rider tapped at a stop.
    *
-   * The tapped row already knows which operator runs that bus, which direction it is going
-   * and which service variant it belongs to, so the catalogue entry is looked up rather than
-   * guessed — on a jointly operated route the KMB 20:14 and the Citybus 20:16 are different
-   * buses on different routes, and following the wrong one would send the rider to the wrong
-   * side of the harbour.
+   * Resolve the tapped row's native evidence automatically before entering the route. A
+   * reconciled row can carry more than one observation, so the selected route and anchor must
+   * come from the same native arrival — especially on a jointly operated line, where the KMB
+   * 20:14 and Citybus 20:16 are different buses on different routes.
    */
   const traceDeparture = useCallback(
-    (line: LineGroup, arrival: Arrival, ordinal: string, selectedPattern?: RouteEntry) => {
-      if (!arrival.etaIso) return;
-      const atMs = Date.parse(arrival.etaIso);
+    (line: LineGroup, arrival: Arrival, ordinal: string) => {
+      const following = departureForFollowing(arrival, routeCatalogue, line.destination);
+      const etaIso = following?.arrival.etaIso;
+      if (!following || !etaIso) return;
+      const {entry, arrival: selected} = following;
+      const atMs = Date.parse(etaIso);
       if (!Number.isFinite(atMs)) return;
-
-      const selection=selectedPattern?selectDeparturePattern(arrival,selectedPattern,routeCatalogue):null;
-      if(selectedPattern&&!selection)return;
-      const entry = selection?.entry ?? entryForDeparture(arrival, routeCatalogue, line.destination);
-      if (!entry) return;
-      const selected=selection?.arrival ?? arrival;
-      const selectedAtMs=Date.parse(selected.etaIso ?? "");
-      if(!Number.isFinite(selectedAtMs))return;
 
       push({
         kind: "route",
@@ -262,9 +256,9 @@ export default function App() {
         anchor: {
           stopKey: `${selected.stop.operator}:${selected.stop.stopId}`,
           seq: selected.seq,
-          atMs:selectedAtMs,
+          atMs,
           ordinal,
-          times: departurePredictionWindow(selected, line.arrivals, selection?.entry, routeCatalogue),
+          times: departurePredictionWindow(selected, line.arrivals),
         },
       });
     },
