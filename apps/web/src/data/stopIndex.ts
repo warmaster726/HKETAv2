@@ -185,15 +185,15 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
   const remaining = problem(raw);
   if (remaining === "unusable") {
     throw new DataLoadError(
-      "The stop directory is damaged and could not be replaced.",
-      "Storage may be full or blocked. Try 'Clear cached data'; if that fails, close other tabs of this app and reload.",
+      "Stop information could not be refreshed.",
+      "Reload the stop information to try again. Your saved lines will stay saved.",
       INDEX_PATH, "error.directoryDamaged", {}, "error.directoryDamagedDetail",
     );
   }
   if (remaining) {
     throw new DataLoadError(
-      `The stop directory is ${remaining}, but this build needs version ${INDEX_VERSION}.`,
-      `A fresh copy was fetched from ${INDEX_PATH} and is still ${remaining}, so the file deployed at that URL is older than the app. Rebuild it (npm run refresh:data) and redeploy.`,
+      "Stop information is out of date.",
+      "Reload the app and try again.",
       INDEX_PATH, "error.directoryVersion", {actual:String(raw.version), expected:INDEX_VERSION}, "error.directoryVersionDetail",
     );
   }

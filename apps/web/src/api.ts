@@ -172,44 +172,42 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
   let res: Response;
   try {
     res = await fetch(path, { signal, headers: { accept: "application/json" } });
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+  } catch {
     throw new DataLoadError(
-      "Could not reach the stop directory.",
-      `The request for ${path} failed: ${reason}. This usually means the browser is offline, or the page is being viewed from a sandboxed frame that blocks network access.`,
+      "Stop information could not be loaded.",
+      "Check your internet connection and try again.",
       path,
-      "error.offline", {}, "error.offlineDetail", {url:path, reason},
+      "error.offline", {}, "error.offlineDetail", {},
     );
   }
 
   if (!res.ok) {
     throw new DataLoadError(
-      `The stop directory returned HTTP ${res.status}.`,
-      `${path} answered ${res.status} ${res.statusText}. If this is a 404, data/stops.index.json is missing from the deployment (run \`npm run build\` before \`wrangler deploy\`).`,
+      "Stop information is temporarily unavailable.",
+      "Please try again in a moment. If the problem continues, check back later.",
       path,
-      "error.http",
-      { status: res.status }, "error.httpDetail", {url:path, status:res.status},
+      "error.http", {}, "error.httpDetail", {},
     );
   }
 
   const contentType = res.headers.get("content-type") ?? "";
   if (contentType.includes("text/html")) {
     throw new DataLoadError(
-      "The server sent an HTML page instead of the stop directory.",
-      `${path} answered with text/html, which means the request fell through to the app's single-page fallback and the JSON file is not deployed.`,
+      "Stop information could not be loaded.",
+      "Please try again in a moment. If the problem continues, check back later.",
       path,
-      "error.html", {}, "error.htmlDetail", {url:path},
+      "error.html", {}, "error.htmlDetail", {},
     );
   }
 
   try {
     return (await res.json()) as T;
-  } catch (err) {
+  } catch {
     throw new DataLoadError(
-      "The stop directory is not valid JSON.",
-      `Parsing ${path} failed: ${err instanceof Error ? err.message : String(err)}`,
+      "Stop information could not be read.",
+      "Please try again in a moment. If the problem continues, check back later.",
       path,
-      "error.json", {}, "error.jsonDetail", {url:path, reason:err instanceof Error ? err.message : String(err)},
+      "error.json", {}, "error.jsonDetail", {},
     );
   }
 }
@@ -227,13 +225,18 @@ export function describeLoadError(
   }
   if (err instanceof UpstreamError) {
     return {
-      message: t ? t("error.upstream", { status: err.status }) : `The data source returned HTTP ${err.status}.`,
-      detail: err.url,
+      message: t ? t("error.upstream") : "Arrival information is temporarily unavailable.",
+      detail: t ? t("error.noDetail") : "Please try again shortly.",
     };
   }
-  if (err instanceof Error) return { message: t ? t("error.data") : err.message, detail: err.stack ?? err.name };
+  if (err instanceof Error) {
+    return {
+      message: t ? t("error.data") : "Stop information could not be loaded.",
+      detail: t ? t("error.noDetail") : "Please try again shortly.",
+    };
+  }
   return {
-    message: t ? t("error.data") : String(err),
-    detail: t ? t("error.noDetail") : "No further detail available.",
+    message: t ? t("error.data") : "Stop information could not be loaded.",
+    detail: t ? t("error.noDetail") : "Please try again shortly.",
   };
 }
