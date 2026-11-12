@@ -37,7 +37,6 @@ import {
   etaDescription,
   etaDisplay,
   arrivalServiceType,
-  arrivalServiceTypes,
   runnerOf,
   LiveSignal,
   money,
@@ -306,7 +305,6 @@ export function StopLineRow({
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
   const first = collapsed[0] ?? null;
-  const firstRemark = remarkTag(first, lang);
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES)
@@ -331,6 +329,8 @@ export function StopLineRow({
     return index >= 0 ? (marks.departures[index] ?? []) : lineMarks({...line,arrivals:[arrival]}, {alternate,patternAt,catalogue,lang}).departures[0] ?? [];
   };
   const nextMarks = marksOf(first);
+  // A journey remark already printed as a violet departure mark needs no second plain-text copy.
+  const firstRemark = nextMarks.some(mark => mark.reason === "departure") ? null : remarkTag(first, lang);
   const arrivalOnly = line.arrivalOnly === true;
   /** The marks the line owns and no departure can (see `unclaimedMarks`). */
   const unclaimed = unclaimedMarks(marks);
@@ -375,7 +375,28 @@ export function StopLineRow({
    * showing everything.
    */
   const [variant, setVariant] = useState<number | null>(null);
-  const types = arrivalServiceTypes(arrivals.filter(arrival => Boolean(arrival.etaIso) || arrival.gtfsNoPrediction));
+  const serviceTypesFor = (arrival: StopBoardArrival): number[] => {
+    // Reconciliation can retain several native service types for one displayed bus. If the
+    // timetable or call sequence has already resolved that bus, only the resolved type is a
+    // real filter match; the discarded candidates must not create a redundant chip or make
+    // this departure appear under the wrong service.
+    const entry = catalogue
+      ? entryForDeparture(arrival, catalogue, line.destination)
+      : arrival.resolution?.entry ?? null;
+    if (entry) return [entry.serviceType ?? 1];
+    const candidates = arrival.alternatives?.length ? arrival.alternatives : [arrival];
+    return [...new Set(candidates.map(arrivalServiceType))].sort((a, b) => a - b);
+  };
+  // Freeze the collapsed records before applying a view filter. Otherwise filtering away one
+  // copied service can erase the evidence that made its remaining counterpart ambiguous, or
+  // merge a different subset into a row that cannot be followed.
+  const collapsedWithTime = collapseByTime(withTime);
+  const typesByArrival = new Map(collapsedWithTime.map(arrival => [arrival, serviceTypesFor(arrival)]));
+  const noPredictionTypes = arrivals.filter(arrival => arrival.gtfsNoPrediction).flatMap(serviceTypesFor);
+  const types = [...new Set([
+    ...[...typesByArrival.values()].flat(),
+    ...noPredictionTypes,
+  ])].sort((a, b) => a - b);
   const activeVariant = variant !== null && types.includes(variant) ? variant : null;
   const journeyName = (type: number) => {
     const resolution = withTime.find(arrival => arrival.resolution?.siblings.some(entry => entry.serviceType === type))?.resolution;
@@ -388,16 +409,18 @@ export function StopLineRow({
     const siblings = catalogue ? entriesOfBound(catalogue, entry) : resolution!.siblings;
     return catalogueJourneyName(entry, siblings, lang);
   };
-  // Filter first, then cap: capping first hid a special bus that sat beyond the fourth
-  // departure, so asking for the special variant could show fewer buses than exist.
+  // Filter the stable, collapsed list before capping it: capping first hid a special bus that
+  // sat beyond the fifth departure, while filtering first without freezing copies could change
+  // whether a row still carried enough evidence to follow.
   const matching =
     activeVariant === null
-      ? withTime
-      : withTime.filter((a) => (a.alternatives ?? [a]).some(candidate => arrivalServiceType(candidate) === activeVariant));
+      ? collapsedWithTime
+      : collapsedWithTime.filter((arrival) => typesByArrival.get(arrival)?.includes(activeVariant));
   const listed = matching.slice(0, MAX_LISTED_DEPARTURES);
   const hidden = matching.length - listed.length;
-  const shown = collapseByTime(listed);
-  // A live ETA is not required: any valid timestamp, including a scheduled-only time, can anchor following.
+  const shown = listed;
+  // A filter controls visibility only: following still resolves this unchanged, pre-collapsed
+  // record, never a service type chosen from the filter. Live and scheduled timestamps are valid.
   const canTraceDeparture = (arrival: StopBoardArrival) => departureTimeForFollowing(arrival) !== null && (
     catalogue
       ? entryForDeparture(arrival, catalogue, line.destination) !== null
@@ -707,7 +730,7 @@ function DepartureRow({
   const display = etaDisplay(arrival, now, lang);
   const tone = toneClasses(display.tone);
   const ordinal = ordinalOf(index, t, lang);
-  const remark = remarkTag(arrival, lang);
+  const remark = marks.some(mark => mark.reason === "departure") ? null : remarkTag(arrival, lang);
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.

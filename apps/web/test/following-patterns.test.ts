@@ -18,12 +18,19 @@ const sample=(name:string)=>samples.find((s:{case:string})=>s.case===name).paylo
 const names=(en:string)=>({en,tc:en,sc:null});
 const now=Date.parse('2026-11-10T09:38:40+08:00');
 const board=(arrivals:Arrival[],routes=catalogue)=>markArrivalOnly(buildLines({departures:arrivals}),undefined,routes);
+function gtfsCopyAtOrigin(etaIso:string):Arrival{
+ const standard:Arrival={service:{kind:'kmb',operator:'KMB',route:'84M',direction:'O',serviceType:1},
+  stop:{operator:'KMB',stopId:'36D7B643B6B5680A'},seq:1,etaSeq:1,etaIso,destination:names('LOK FU'),remark:null,
+  state:'live',dataTimestamp:null};
+ const circular:Arrival={...standard,service:{...standard.service,serviceType:2},destination:names('LOK FU, KWONG YUEN & CHEVALIER GARDEN')};
+ return {...standard,alternatives:[standard,circular],journeyAmbiguous:true};
+}
 afterEach(()=>{vi.unstubAllGlobals();localStorage.clear();});
-function render(line:LineGroup,routes=catalogue,lang='en'){
+function render(line:LineGroup,routes=catalogue,lang='en',renderNow=now){
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);localStorage.setItem('hkbus.lang',lang);
  document.body.innerHTML='<div id="root"></div>';const root=createRoot(document.getElementById('root')!);const follow=vi.fn();
  act(()=>root.render(createElement(LanguageProvider,null,createElement(StopLineRow,{
-  line,catalogue:routes,stopOperator:line.operator,now,expanded:true,pinned:false,alternate:null,onToggle:()=>{},onPin:()=>{},onTraceDeparture:follow,
+  line,catalogue:routes,stopOperator:line.operator,now:renderNow,expanded:true,pinned:false,alternate:null,onToggle:()=>{},onPin:()=>{},onTraceDeparture:follow,
  }))));
  return {follow,close:()=>act(()=>root.unmount())};
 }
@@ -65,6 +72,12 @@ it.each(['en','tc'])('does not offer a manual choice for ambiguous copied KMB pr
  const ui=render(line,catalogue,lang);
  try{
   expectNoPatternChooser();
+  const group=document.querySelector<HTMLElement>('[role="group"][aria-label="Service option"], [role="group"][aria-label="班次選項"]');
+  expect(group).not.toBeNull();
+  const filter=[...group!.querySelectorAll<HTMLButtonElement>('button')]
+   .find(button=>!['All','全部'].includes(button.textContent?.trim()??''));
+  expect(filter).toBeDefined();
+  act(()=>filter!.click());
   expect(followButtons()).toHaveLength(0);
   expect(entryForDeparture(line.arrivals[0]!,catalogue,null)).toBeNull();
   expect(ui.follow).not.toHaveBeenCalled();
@@ -102,6 +115,68 @@ it('offers following for a scheduled-only clock time as well as live ETA departu
   expect(selected.state).toBe('scheduled');
   expect(selected.etaIso).toBe(etaIso);
   expect(departureTimeForFollowing(selected)).toBe(Date.parse(etaIso));
+ }finally{ui.close();}
+});
+
+it('hides the service filter when schedule evidence already identifies the departure pattern',()=>{
+ const etaIso='2026-11-02T19:45:00+08:00';
+ const line=board([gtfsCopyAtOrigin(etaIso)])[0]!;
+ const arrival=line.arrivals[0]!;
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:2}});
+ const ui=render(line,catalogue,'en',Date.parse('2026-11-02T19:40:00+08:00'));
+ try{
+  expect(entryForDeparture(arrival,catalogue,null)?.serviceType).toBe(2);
+  expect(document.querySelector('[role="group"][aria-label="Service option"]')).toBeNull();
+  expect(followButtons()).toHaveLength(1);
+ }finally{ui.close();}
+});
+
+it('filters only the displayed service and keeps a resolved departure followable',()=>{
+ const special=gtfsCopyAtOrigin('2026-11-02T19:45:00+08:00');
+ const standard:Arrival={...special,service:{kind:'kmb',operator:'KMB',route:'84M',direction:'O',serviceType:1},
+  alternatives:undefined,journeyAmbiguous:false,etaIso:'2026-11-02T08:00:00+08:00',destination:names('LOK FU')};
+ const line=board([special,standard])[0]!;
+ expect(line.arrivals.map(arrival=>entryForDeparture(arrival,catalogue,null)?.serviceType)).toEqual([1,2]);
+ const ui=render(line,catalogue,'en',Date.parse('2026-11-02T07:50:00+08:00'));
+ try{
+  const group=document.querySelector<HTMLElement>('[role="group"][aria-label="Service option"]')!;
+  expect(group).not.toBeNull();
+  const specialFilter=[...group.querySelectorAll<HTMLButtonElement>('button')]
+   .find(button=>button.textContent?.includes('Special trip'));
+  expect(specialFilter).toBeDefined();
+  act(()=>specialFilter!.click());
+  const buttons=followButtons();
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]!.getAttribute('aria-label')).toContain('19:45');
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(entryForDeparture(selected,catalogue,null)?.serviceType).toBe(2);
+ }finally{ui.close();}
+});
+
+it('does not let a service filter resolve copied departures by hiding their other candidate',()=>{
+ const entries:RouteEntry[]=[
+  {operator:'KMB',code:'FILTER',direction:'O',origin:names('START'),destination:names('END'),serviceType:1,stops:['A','P','B']},
+  {operator:'KMB',code:'FILTER',direction:'O',origin:names('START'),destination:names('END'),serviceType:2,stops:['A','P','B']},
+ ];
+ const etaIso='2026-11-10T09:50:00+08:00';
+ const make=(serviceType:1|2):Arrival=>({service:{kind:'kmb',operator:'KMB',route:'FILTER',direction:'O',serviceType},
+  stop:{operator:'KMB',stopId:'P'},seq:2,etaSeq:1,etaIso,destination:names('END'),remark:null,state:'live',dataTimestamp:null});
+ const standard=make(1), special=make(2);
+ expect(entryForDeparture(standard,entries,null)).toBe(entries[0]);
+ expect(entryForDeparture(special,entries,null)).toBe(entries[1]);
+ const base=board([standard],entries)[0]!;
+ const line={...base,arrivals:[standard,special]};
+ const ui=render(line,entries);
+ try{
+  const group=document.querySelector<HTMLElement>('[role="group"][aria-label="Service option"]')!;
+  expect(group).not.toBeNull();
+  const specialFilter=[...group.querySelectorAll<HTMLButtonElement>('button')]
+   .find(button=>!['All','全部'].includes(button.textContent?.trim()??''));
+  expect(specialFilter).toBeDefined();
+  act(()=>specialFilter!.click());
+  expect(followButtons()).toHaveLength(0);
+  expect(ui.follow).not.toHaveBeenCalled();
  }finally{ui.close();}
 });
 
