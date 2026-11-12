@@ -34,6 +34,7 @@ import {
 import {markArrivalOnly, type LineGroup} from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
 import {
+  departureAnchorStopKey,
   departureForFollowing,
   departurePredictionWindow,
   departureTimeForFollowing,
@@ -259,7 +260,7 @@ export default function App() {
         kind: "route",
         entry,
         anchor: {
-          stopKey: `${selected.stop.operator}:${selected.stop.stopId}`,
+          stopKey: departureAnchorStopKey(entry, selected),
           seq: selected.seq,
           atMs,
           ordinal,
