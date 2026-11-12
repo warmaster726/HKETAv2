@@ -70,6 +70,22 @@ describe('operator remarks on stop rows', () => {
     expect(rows[1]).not.toContain('Moving slowly');
     expect(rows[0]).not.toContain('bg-special-soft text-special');
   });
+
+  it('does not repeat a remark already carried by a violet tag in either row layout', () => {
+    const noted = withRemark(bus('KMB', '02'), 'Departs from Exchange Square');
+    const expanded = render(true, {...line, arrivals:[noted]});
+    const rows = expanded.match(/<li><button\b[\s\S]*?<\/button><\/li>/g) ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain('Departs from Exchange Square');
+    expect(rows[0]).toContain('bg-special-soft text-special');
+    expect(rows[0]).not.toContain('Operator remark:');
+    expect(rows[0]!.match(/Departs from Exchange Square/g)).toHaveLength(1);
+
+    const collapsed = render(false, {...line, arrivals:[noted]});
+    expect(collapsed).toContain('Departs from Exchange Square');
+    expect(collapsed).not.toContain('Operator remark:');
+    expect(collapsed.match(/Departs from Exchange Square/g)).toHaveLength(1);
+  });
 });
 
 

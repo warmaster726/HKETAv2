@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {expect,it,vi} from 'vitest';
+import {countryName} from '@hkbus/core';
 import worker from '../../../workers/api/src/index.js';
 
 function request(path:string,country?:string,host='hketa.example',headers?:HeadersInit):Request {
@@ -33,10 +34,10 @@ it.each(['US','GB','CN','MO','XX','T1',undefined])('blocks app pages outside HK 
   expect(html).toContain('Buses and minibuses are still running');
   expect(html).toContain('Build index-8rt2f7Rv.js.');
   expect(html).not.toContain('HKETA is available only from Hong Kong networks');
-  if(country==='US'){
-    expect(html).toContain('United States');
-    expect(html).not.toContain('美國');
-  }else if(country===undefined || country==='XX' || country==='T1'){
+  const displayCountry=country===undefined || country==='XX' || country==='T1' ? 'XX' : country;
+  expect(html).toContain(countryName(displayCountry,'en'));
+  expect(html).toContain(countryName(displayCountry,'tc'));
+  if(displayCountry==='XX'){
     expect(html).toContain('unknown location');
     expect(html).toContain('未知地區');
   }else{
