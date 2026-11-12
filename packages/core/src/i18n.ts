@@ -46,7 +46,7 @@ export const MESSAGES = {
     en: "Data from DATA.GOV.HK (KMB, LWB, Citybus, New Lantao Bus, Green Minibus). This is an unofficial app; arrival times are estimates, so check the operator's display when needed.",
     tc: "資料來自 DATA.GOV.HK（九巴、龍運、城巴、新大嶼山巴士、綠色專線小巴）。非官方應用程式 — 到站時間僅供參考，請以營運商本身的顯示為準。",
   },
-  "app.jsBuild": { en: "JS build number: {build}", tc: "JS 版本編號：{build}" },
+  "app.build": { en: "Build {version}", tc: "版本 {version}" },
   "app.loading": { en: "Loading…", tc: "載入中…" },
 
   /* --------------------------------------------------------------- settings -- */
