@@ -72,12 +72,9 @@ it.each(['en','tc'])('does not offer a manual choice for ambiguous copied KMB pr
  const ui=render(line,catalogue,lang);
  try{
   expectNoPatternChooser();
-  const group=document.querySelector<HTMLElement>('[role="group"][aria-label="Service option"], [role="group"][aria-label="班次選項"]');
-  expect(group).not.toBeNull();
-  const filter=[...group!.querySelectorAll<HTMLButtonElement>('button')]
-   .find(button=>!['All','全部'].includes(button.textContent?.trim()??''));
-  expect(filter).toBeDefined();
-  act(()=>filter!.click());
+  // Candidate service types alone are not enough: without a positively identified special
+  // departure there is no useful filter to show, and the ambiguous bus remains unfollowable.
+  expect(document.querySelector('[role="group"][aria-label="Service option"], [role="group"][aria-label="班次選項"]')).toBeNull();
   expect(followButtons()).toHaveLength(0);
   expect(entryForDeparture(line.arrivals[0]!,catalogue,null)).toBeNull();
   expect(ui.follow).not.toHaveBeenCalled();
@@ -237,10 +234,19 @@ it('the whole shipped catalogue preserves violet for every non-standard journey'
  }
 });
 
-it('automatically resolves only the native pattern whose published call matches the numbered stop',()=>{
+it('follows a unique stop when the ETA sequence is offset, but keeps shared patterns ambiguous',()=>{
  const entry:RouteEntry={operator:'CTB',code:'SYNTHETIC',direction:'O',origin:names('A'),destination:names('B'),stops:['A','P','B'],variant:1};
  const arrival:Arrival={service:{kind:'ctb',operator:'CTB',route:'SYNTHETIC',direction:'O'},stop:{operator:'CTB',stopId:'P'},seq:1,etaSeq:1,
   etaIso:'2026-11-10T09:50:00+08:00',destination:names('B'),remark:null,state:'live',dataTimestamp:null};
- expect(entryForDeparture(arrival,[entry],null)).toBeNull();
- expect(entryForDeparture({...arrival,seq:2},[entry],null)).toBe(entry);
+ expect(entryForDeparture(arrival,[entry],null)).toBe(entry);
+ const line=board([arrival],[entry])[0]!;
+ const ui=render(line,[entry]);
+ try{
+  const buttons=followButtons();expect(buttons).toHaveLength(1);
+  act(()=>buttons[0]!.click());
+  expect(ui.follow).toHaveBeenCalledOnce();
+ }finally{ui.close();}
+
+ const other:RouteEntry={...entry,variant:2,stops:['A','Q','P','B']};
+ expect(entryForDeparture(arrival,[entry,other],null)).toBeNull();
 });
