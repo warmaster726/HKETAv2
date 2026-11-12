@@ -627,19 +627,16 @@ export function StopLineRow({
                       catalogue ? entriesOfBound(catalogue, entry) : resolution.siblings,
                       lang,
                     );
-                    const recommended = resolution.gtfsEvidence?.recommended ?? null;
                     const isStandardKmb = (entry: RouteEntry) =>
                       (entry.operator === "KMB" || entry.operator === "LWB") && (entry.serviceType ?? 1) === 1;
                     const candidates=resolution.candidates.filter(entry=>activeVariant===null ||
                       (entry.operator!=="KMB"&&entry.operator!=="LWB") || (entry.serviceType??1)===activeVariant)
-                      .filter(entry=>Boolean(nameOf(entry)) || (isStandardKmb(entry) && entryKey(entry) === (recommended ? entryKey(recommended) : "")))
-                      .sort((a,b)=>Number(entryKey(b)=== (recommended ? entryKey(recommended) : ""))-Number(entryKey(a)=== (recommended ? entryKey(recommended) : "")));
+                      .filter(entry=>Boolean(nameOf(entry)) || isStandardKmb(entry));
                     if(!candidates.length)return null;
                     return <div className="my-1 ml-[4.5rem] flex flex-wrap gap-1.5" role="group" aria-label={t("stop.choosePattern")}>
                       <p className="w-full text-[11px] text-muted">{t("stop.choosePattern")}</p>
                       {candidates.map(entry=>{
                         const standard=isStandardKmb(entry);
-                        const suggested=Boolean(recommended && entryKey(entry)===entryKey(recommended));
                         const label=nameOf(entry) || (standard ? t("stop.standard") : "");
                         return <button key={entryKey(entry)} type="button"
                           className={standard
@@ -648,7 +645,6 @@ export function StopLineRow({
                           onClick={()=>onTraceDeparture(line,arrival,ordinalOf(i,t,lang),entry)}>
                           {!standard && <span aria-hidden="true">✦ </span>}
                           {label}
-                          {suggested && <span className="ml-1 rounded bg-raised px-1 py-0.5 text-[9px] font-medium text-muted">{t("stop.gtfsRecommended")}</span>}
                         </button>;
                       })}
                     </div>;
@@ -732,12 +728,6 @@ function DepartureRow({
   const tone = toneClasses(display.tone);
   const ordinal = ordinalOf(index, t, lang);
   const scheduled = arrival.state === "scheduled";
-  const gtfsEvidence = arrival.resolution?.gtfsEvidence;
-  const gtfsNotice = gtfsEvidence?.status === "unique-fit"
-    ? t(gtfsEvidence.basis === "route-envelope" ? "stop.gtfsEnvelopeFit" : "stop.gtfsSupportsPattern")
-    : gtfsEvidence?.status === "outside-window"
-      ? t(gtfsEvidence.basis === "route-envelope" ? "stop.gtfsOutsideEnvelope" : "stop.gtfsOutsideWindow")
-      : null;
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
   const runner = runnerOf(arrival);
@@ -760,7 +750,6 @@ function DepartureRow({
         {/* This bus's own labels — 「走線 · 中環交易廣場開出」, 「備註 · 只限星期一至五」 — on the row
             of the bus they describe, each naming the attribute that makes it different. */}
         <MarkPills marks={marks} />
-        {gtfsNotice && <span title={t("stop.gtfsCaveat")} className="rounded bg-raised px-1 py-0.5 text-[10px] font-medium text-muted">{gtfsNotice}</span>}
         {showRunner && <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />}
         {arrival.arrivalOnly && <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>}
       </span>
