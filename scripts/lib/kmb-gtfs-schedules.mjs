@@ -2,10 +2,11 @@
  * Transport Department GTFS → KMB/LWB `service_type` crosswalks.
  *
  * GTFS route IDs do not equal KMB ETA service types. A route-number match is therefore not
- * enough: every KMB route-stop call must align, in order, to one GTFS trip pattern with a
- * unique alignment, <=220 m per call and <=80 m mean distance. Only GTFS-only no-pickup calls
- * may be skipped. Ambiguous and unmatched patterns stay without schedule evidence rather than
- * being guessed.
+ * enough: every KMB route-stop call must align in order with <=220 m per call and <=80 m mean.
+ * Only GTFS-only no-pickup calls may be skipped. A profile is attached for a single unique
+ * alignment, or when one unambiguous candidate Pareto-dominates every alternative on skips, name
+ * matches, maximum distance and mean distance. Ties and trade-offs remain unmapped. Candidate
+ * route/direction pairs are not globally exclusive: sibling KMB service types can share a pattern.
  */
 export const KMB_FAMILY_GTFS_AGENCIES = new Set(["KMB", "LWB", "KMB+CTB", "LWB+CTB"]);
 const MAX_CALL_DISTANCE_M = 220;
@@ -253,6 +254,39 @@ export function matchKmbGtfsCalls(kmbCalls, gtfsCalls, kmbStops, gtfsStops) {
   };
 }
 
+/**
+ * A KMB service type can legitimately share a GTFS route/direction with a sibling (sometimes
+ * even with an identical stop list), so do not impose a family-wide one-to-one constraint.
+ * When one native pattern has several candidate GTFS sequences, accept a contextual choice only
+ * if one non-ambiguous alignment Pareto-dominates every competitor on independent stop evidence:
+ * skipped optional calls, matched names, maximum distance, and mean distance. Ties and trade-offs
+ * remain ambiguous rather than being broken by an arbitrary weighted score.
+ */
+function dominatesAlignment(a, b) {
+  const epsilon = 0.001;
+  const noWorse = a.skippedGtfsCalls <= b.skippedGtfsCalls &&
+    a.nameMatchedCalls >= b.nameMatchedCalls &&
+    a.maxDistanceM <= b.maxDistanceM + epsilon &&
+    a.averageDistanceM <= b.averageDistanceM + epsilon;
+  const strictlyBetter = a.skippedGtfsCalls < b.skippedGtfsCalls ||
+    a.nameMatchedCalls > b.nameMatchedCalls ||
+    a.maxDistanceM < b.maxDistanceM - epsilon ||
+    a.averageDistanceM < b.averageDistanceM - epsilon;
+  return noWorse && strictlyBetter;
+}
+
+function selectGtfsCandidate(candidates) {
+  if (candidates.length === 1 && !candidates[0].alignment.ambiguousAlignment) {
+    return {candidate: candidates[0], resolution: "unique-sequence"};
+  }
+  if (candidates.length < 2 || candidates.some(({alignment}) => alignment.ambiguousAlignment)) return null;
+  const dominant = candidates.filter((candidate) => candidates.every((other) =>
+    candidate === other || dominatesAlignment(candidate.alignment, other.alignment)));
+  return dominant.length === 1
+    ? {candidate: dominant[0], resolution: "dominant-candidate"}
+    : null;
+}
+
 function buildGtfsPatternGroups(routes, trips, stopTimes) {
   const routeById = new Map(routes
     .filter((route) => KMB_FAMILY_GTFS_AGENCIES.has(route.agency_id))
@@ -289,7 +323,7 @@ function buildGtfsPatternGroups(routes, trips, stopTimes) {
   return [...groups.values()];
 }
 
-/** Discover unique KMB service_type → GTFS route/trip-pattern mappings by ordered stop geometry. */
+/** Discover unique or conservatively dominant KMB service_type → GTFS pattern mappings by ordered stop geometry. */
 export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, kmbStops, gtfsStops, kmbCallsByKey}) {
   const routeRowsByCode = new Map();
   for (const route of routes) {
@@ -305,7 +339,15 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
   }
 
   const mappings = [];
-  const statuses = {mapped: 0, noGtfsRoute: 0, noRouteStops: 0, noSequenceMatch: 0, ambiguous: 0};
+  const statuses = {
+    mapped: 0,
+    uniqueSequence: 0,
+    dominantCandidate: 0,
+    noGtfsRoute: 0,
+    noRouteStops: 0,
+    noSequenceMatch: 0,
+    ambiguous: 0,
+  };
   const examples = {noGtfsRoute: [], noRouteStops: [], noSequenceMatch: [], ambiguous: []};
   const kmbEntries = catalogue.filter((row) => row.o === "KMB");
 
@@ -333,8 +375,9 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
       const alignment = matchKmbGtfsCalls(kmbCalls, pattern.rows, kmbStops, gtfsStops);
       if (alignment) candidates.push({pattern, alignment});
     }
-    if (candidates.length === 1 && !candidates[0].alignment.ambiguousAlignment) {
-      const {pattern, alignment} = candidates[0];
+    const selected = selectGtfsCandidate(candidates);
+    if (selected) {
+      const {pattern, alignment} = selected.candidate;
       const sortedCalls = [...kmbCalls].sort((a, b) => Number(a.sequence ?? a.seq) - Number(b.sequence ?? b.seq))
         .map((call) => ({sequence: Number(call.sequence ?? call.seq), stopId: String(call.stopId ?? call.stop)}));
       mappings.push({
@@ -353,6 +396,22 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
         })),
         kmbCalls: sortedCalls,
         crosswalkEvidence: {
+          resolutionBasis: selected.resolution,
+          candidateCount: candidates.length,
+          ...(selected.resolution === "dominant-candidate" ? {
+            competingCandidates: candidates.filter((candidate) => candidate !== selected.candidate)
+              .map(({pattern: other, alignment: otherAlignment}) => ({
+                gtfsRouteId: other.routeId,
+                directionId: other.directionId,
+                routeLongName: other.route.route_long_name,
+                gtfsStopCount: other.rows.length,
+                nameMatchedCalls: otherAlignment.nameMatchedCalls,
+                skippedGtfsCalls: otherAlignment.skippedGtfsCalls,
+                averageDistanceM: Math.round(otherAlignment.averageDistanceM * 10) / 10,
+                maxDistanceM: Math.round(otherAlignment.maxDistanceM * 10) / 10,
+              }))
+              .sort((a, b) => `${a.gtfsRouteId}/${a.directionId}`.localeCompare(`${b.gtfsRouteId}/${b.directionId}`)),
+          } : {}),
           kmbStopCount: sortedCalls.length,
           gtfsTripId: pattern.tripIds[0],
           gtfsStopCount: pattern.rows.length,
@@ -364,6 +423,8 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
         },
       });
       statuses.mapped += 1;
+      if (selected.resolution === "unique-sequence") statuses.uniqueSequence += 1;
+      else statuses.dominantCandidate += 1;
     } else if (candidates.length) {
       statuses.ambiguous += 1;
       if (examples.ambiguous.length < 40) examples.ambiguous.push(key);
@@ -385,7 +446,7 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
   };
 }
 
-/** Build compact schedule profiles for every uniquely mapped pattern. */
+/** Build compact schedule profiles for every verified or conservatively disambiguated pattern. */
 export function buildKmbGtfsSchedules({
   routes,
   trips,
@@ -552,7 +613,7 @@ export function buildKmbGtfsSchedules({
     source: "Transport Department Headway Information of Public Transport Services (English GTFS)",
     sourceUrl: "https://static.data.gov.hk/td/pt-headway-en/gtfs.zip",
     revisionDate,
-    mappingNote: "Exact route short names only select GTFS candidates; a profile is attached only for one unique complete ordered-call alignment to a KMB route-stop pattern, with each matched call within 220 m and mean distance at most 80 m. Only GTFS-only calls explicitly marked pickup_type=1 may be skipped. Ambiguous and unmatched patterns receive no schedule evidence. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Intermediate ETAs use a conservative whole-trip envelope when stop_times contains no intermediate times.",
+    mappingNote: "Exact route short names only select GTFS candidates; every KMB call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or, when multiple candidates fit, only if one unambiguous candidate Pareto-dominates all alternatives on optional calls skipped, stop-name matches, maximum distance and mean distance; ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Candidate GTFS route/directions are not globally exclusive because sibling KMB service types can share a pattern. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Intermediate ETAs use a conservative whole-trip envelope when stop_times contains no intermediate times.",
     coverage: {...coverage, mappedSchedules: Object.keys(patterns).length, noUsableSchedule},
     verifiedMappings,
     patterns,

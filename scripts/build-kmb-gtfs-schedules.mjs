@@ -182,7 +182,8 @@ await Promise.all([
   writeFile(ROUTES_FILE, `${JSON.stringify({...routeIndex, routes: attachedRoutes})}\n`),
 ]);
 console.log(`GTFS KMB/LWB crosswalk: ${built.coverage.mappedSchedules}/${built.coverage.cataloguePatterns} ` +
-  `patterns received a usable schedule profile; ${built.coverage.ambiguous} ambiguous, ` +
+  `patterns received a usable schedule profile (${built.coverage.uniqueSequence} unique sequence, ` +
+  `${built.coverage.dominantCandidate} dominant candidate); ${built.coverage.ambiguous} ambiguous, ` +
   `${built.coverage.noSequenceMatch} failed sequence matching, ${built.coverage.noGtfsRoute} have no exact GTFS route code, ` +
   `${built.coverage.noUsableSchedule} matched stops but had no usable schedule times.`);
 console.log(`Attached ${attachedKeys.size} profiles; wrote ${Object.keys(built.patterns).length} schedules from revision ${revisionDate} to ${OUT}`);
