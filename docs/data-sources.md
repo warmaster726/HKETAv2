@@ -1,7 +1,7 @@
 # Data sources and maintenance
 
 This guide describes the current builders and committed data at implementation baseline
-`2105c28`. It is a maintenance guide, not an assertion that every operator endpoint has been
+`5ae7bb0`. It is a maintenance guide, not an assertion that every operator endpoint has been
 re-fetched for this documentation update.
 
 The browser uses generated directories, catalogues, fares and patterns, but fetches arrival
@@ -19,8 +19,9 @@ minibus native identities/catalogue correspondence, fare coverage and Citybus la
 | File | Contents and source | Rebuild |
 |---|---|---|
 | `data/stops.index.json` | 14,459 native stop records; Citybus stop→route relations and base catalogue; GMB native variants; NLB journey/stop mappings; optional pole evidence. Uses KMB's native stop API, TD `JSON_GMB.json`, Citybus route/route-stop/stop APIs and NLB APIs. TD's bus GeoJSON is **not** the Citybus ETA stop-ID namespace. | `npm run refresh:data` for all operators; `npm run index:stops -- --gmb-only` for GMB only; `npm run data:nlb` for NLB only. |
-| `data/routes.index.json` | 3,757 searchable direction/variant rows, fare books and pattern metadata, assembled from the directory, operator catalogues and the fare/variant inputs below. Verified GTFS schedule profiles are attached to matching KMB patterns. | `npm run data:routes` (the `--routes-only` build path); full and targeted directory refreshes also rebuild the relevant catalogue data. |
-| `data/kmb-gtfs-schedules.json` | Official TD English GTFS frequency windows and calendar exceptions for the verified 84M crosswalk. GTFS route IDs map to KMB `service_type` only after stop-sequence comparison; currently covers 84M types 1, 2 and 3. | `npm run gtfs:schedules`; route catalogue refreshes attach the profiles. `npm run data:refresh` does both in sequence. |
+| `data/routes.index.json` | 3,756 searchable direction/variant rows, fare books and pattern metadata, assembled from the directory, operator catalogues and the fare/variant inputs below. Verified GTFS schedule profiles are attached only to matching KMB/LWB or Citybus native patterns. | `npm run data:routes` (the `--routes-only` build path); full and targeted directory refreshes also rebuild the relevant catalogue data. |
+| `data/kmb-gtfs-schedules.json` | Official TD English GTFS frequency windows, fixed-time trips and calendars for stop-sequence-verified KMB/LWB patterns. Route IDs map to KMB `service_type` only after ordered native-stop comparison; the separate window/fixed-trip records remain distinguishable. | `npm run gtfs:schedules`; route catalogue refreshes attach the profiles. |
+| `data/ctb-gtfs-schedules.json` | Official TD English GTFS frequency windows, fixed-time trips and calendars for 742 stop-sequence-verified Citybus patterns (720 unique and 22 dominant-candidate matches). CTB, `KMB+CTB` and `LWB+CTB` route records are candidates only; each still has to match the Citybus catalogue stop sequence. | `npm run gtfs:ctb-schedules`; route catalogue refreshes attach the profiles. |
 | `data/ctb-fares.json` | Current Citybus fare-list input from `https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json`, with operator-page checks. Retired desktop prices are not accepted as current fare figures. | `npm run fares:ctb`; pass `-- --refresh` to ignore its cached copy. |
 | `data/fares.json` | KMB/LWB and Citybus route-level fares and service-pattern metadata; reads KMB's published route pages and `data/ctb-fares.json`, with Citybus pages used for patterns. | `npm run fares:index`; operator-only and refresh options are documented in the builder. |
 | `data/fare-stops.json` | Published per-stop boarding fares, ordered native stop IDs and Citybus pattern stop tables. Uses operator stop/fare pages, joined by native IDs. | `npm run fares:stops`; rebuild after source fare/stop changes. |
@@ -32,7 +33,8 @@ Counts above describe the committed snapshot, not distinct route numbers or curr
 buses. Snapshot inventory: KMB/LWB 6,773 stops / 1,605 route rows; Citybus 2,594 / 925;
 GMB 4,760 / 1,161; NLB 332 / 66. Stop counts precede canonical grouping.
 
-The schedule-evidence scope, verified 84M crosswalk and non-authoritative use are documented in
+The schedule-evidence scope, verified KMB/LWB and Citybus crosswalks, and non-authoritative use
+are documented in [gtfs-schedule-coverage.md](gtfs-schedule-coverage.md) and
 [gtfs-pattern-evidence.md](gtfs-pattern-evidence.md).
 
 ## Routine refresh: the actual command chain
@@ -44,16 +46,17 @@ The schedule-evidence scope, verified 84M crosswalk and non-authoritative use ar
 | 1 | `npm run variants:build` | Build Citybus journeys from an existing mobile census cache. |
 | 2 | `npm run fares:ctb` | Update the Citybus fare-list artefact. |
 | 3 | `npm run fares:index` | Rebuild route fares and service-pattern metadata. |
-| 4 | `npm run fares:stops` | Rebuild operator-native stop fare tables. |
+| 4 | `npm run fares:stops` | Rebuild operator-native stop fare tables and Citybus pattern sequences. |
 | 5 | `npm run fares:gmb` | Rebuild minibus fare classifications against the directory. |
-| 6 | `npm run gtfs:schedules` | Refresh the TD GTFS frequency windows/calendars and verified 84M crosswalk. |
-| 7 | `npm run data:routes` | Rebuild the searchable catalogue and attach the GTFS profiles, without a full stop crawl. |
-| 8 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
-| 9 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
-| 10 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
-| 11 | `npm run data:check` | Check generated data/provenance/identity integrity. |
-| 12 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
-| 13 | `npm test` | Run script, core, domain and web regression tests. |
+| 6 | `npm run data:routes` | Rebuild the searchable catalogue from refreshed operator inputs, without a full stop crawl. |
+| 7 | `npm run gtfs:schedules` | Refresh the TD GTFS windows/calendars and verified KMB/LWB crosswalk; attach KMB profiles. |
+| 8 | `npm run gtfs:ctb-schedules` | Validate Citybus catalogue stop sequences against CTB/shared-agency GTFS candidates and attach CTB profiles. |
+| 9 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
+| 10 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
+| 11 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
+| 12 | `npm run data:check` | Check generated data/provenance/identity integrity. |
+| 13 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
+| 14 | `npm test` | Run script, core, domain and web regression tests. |
 
 ### Before running it
 

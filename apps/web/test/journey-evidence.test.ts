@@ -63,13 +63,17 @@ describe('official-response journey and call evidence',()=>{
       expect(entryForDeparture(test,routes,null)?.variant).toBe(variant);
     }
   });
-  it('12A resolves the final occurrence at call 12, while its shared starting call stays ambiguous',()=>{
+  it('12A resolves the final occurrence natively and uses only a unique origin schedule fit at its shared start',()=>{
     const parsed=ctb('CTB12A repeated','001157','12A');const lines=board(parsed);
     const final=lines.flatMap(l=>l.arrivals).find(a=>a.seq===12)!;
     expect(final.arrivalOnly).toBe(true);expect(final.resolution?.entry?.variant).toBe(2);
     expect(patternSeqIndex(routes)({operator:'CTB',route:'12A',direction:'O'},'001157',12)?.entry.variant).toBe(2);
     expect(entryForDeparture(final,routes,null)?.variant).toBe(2);
-    expect(resolveDeparture(parsed.find(a=>a.seq===1)!,routes).status).toBe('ambiguous');
+    const start=resolveDeparture(parsed.find(a=>a.seq===1)!,routes);
+    expect(start.status).toBe('resolved');expect(start.resolutionSource).toBe('td-gtfs');
+    expect(start.candidates.map(entry=>entry.variant)).toEqual([undefined,1,2]);
+    expect(start.entry?.variant).toBeUndefined();
+    expect(start.gtfsEvidence).toMatchObject({status:'unique-fit',basis:'origin-window',candidateCount:3,evaluatedCount:3});
   });
   it('103 equal timestamps do not collapse consecutive poles or cross the selected-call window',()=>{
     const a=ctb('CTB103 call1','001115','103').filter(a=>a.service.kind==='ctb'&&a.service.direction==='O');

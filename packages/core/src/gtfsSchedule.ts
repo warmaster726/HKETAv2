@@ -100,8 +100,8 @@ export function evaluateGtfsSchedule(
   if (!schedule || !observation.etaIso || observation.seq == null || !schedule.services.length) {
     return "not-applicable";
   }
-  // KMB and LWB use the same native stop-ID namespace and route-stop feed. GTFS may name
-  // the agency LWB while the ETA observation and reviewed call are both keyed as KMB, or vice versa.
+  // KMB and LWB use the same native stop-ID namespace, so a reviewed profile can be used from
+  // either side. Citybus has its own namespace and must match CTB exactly.
   const sameStopNamespace = observation.stop.operator === schedule.origin.operator ||
     ((observation.stop.operator === "KMB" || observation.stop.operator === "LWB") &&
       (schedule.origin.operator === "KMB" || schedule.origin.operator === "LWB"));
