@@ -48,7 +48,7 @@ function tripTimes(tripId, start, end, {extra = false} = {}) {
   }));
 }
 
-function simpleDiscovery({extraRoute = false, farAway = false, ambiguousAlignment = false} = {}) {
+function simpleDiscovery({extraRoute = false, extraOptionalRoute = false, farAway = false, ambiguousAlignment = false} = {}) {
   const baseStops = new Map(gtfsStops);
   if (farAway) {
     baseStops.set('gtfs-a', {stop_lat: '22.3100', stop_lon: '114.1800', stop_name: 'Far Away'});
@@ -75,10 +75,17 @@ function simpleDiscovery({extraRoute = false, farAway = false, ambiguousAlignmen
   }
   const routes = [{route_id: '101', agency_id: 'KMB', route_short_name: 'R', route_long_name: 'R - ALPHA TO BETA'}];
   const trips = [{route_id: '101', service_id: '287', trip_id: '101-1-287-0600'}];
-  if (extraRoute) {
+  if (extraRoute || extraOptionalRoute) {
     routes.push({route_id: '102', agency_id: 'LWB', route_short_name: 'R', route_long_name: 'R - ALPHA TO BETA'});
     trips.push({route_id: '102', service_id: '288', trip_id: '102-1-288-0600'});
-    rows.push(...rows.map(row => ({...row, trip_id: '102-1-288-0600'})));
+    const extraRows = rows.map(row => ({...row, trip_id: '102-1-288-0600'}));
+    if (extraOptionalRoute) {
+      extraRows.push({
+        trip_id: '102-1-288-0600', arrival_time: '06:30:00', departure_time: '06:30:00',
+        stop_sequence: String(extraRows.length + 1), stop_id: 'gtfs-extra', pickup_type: '1', drop_off_type: '0',
+      });
+    }
+    rows.push(...extraRows);
   }
   return discoverKmbGtfsMappings({
     catalogue: [routeRow],
@@ -108,6 +115,31 @@ test('published schedule profiles are attached only to verified KMB catalogue ke
     row.crosswalkEvidence.maxDistanceM <= 220));
   assert.ok(Object.values(source.patterns).flatMap(pattern => pattern.services)
     .some(service => service.scheduledTrips?.length), 'fixed-time GTFS trips should be represented');
+});
+
+test('the five sibling-pattern ambiguities attach only with a dominant ordered-call candidate', () => {
+  const expected = new Map([
+    ['KMB:5C:I:2', ['8551', '1']],
+    ['KMB:11:I:2', ['1000707', '1']],
+    ['KMB:272A:O:1', ['8134', '1']],
+    ['KMB:272A:O:4', ['1000575', '1']],
+    ['KMB:285A:I:2', ['1000421', '1']],
+  ]);
+  const verified = new Map(source.verifiedMappings.map(row => [row.key, row]));
+  assert.equal(source.coverage.uniqueSequence, 1458);
+  assert.equal(source.coverage.dominantCandidate, 5);
+  assert.equal(source.coverage.ambiguous, 0);
+  for (const [key, [routeId, directionId]] of expected) {
+    const row = verified.get(key);
+    assert.ok(row, `missing verified mapping for ${key}`);
+    assert.equal(row.gtfsRouteId, routeId);
+    assert.equal(row.directionId, directionId);
+    assert.equal(row.crosswalkEvidence.resolutionBasis, 'dominant-candidate');
+    assert.equal(row.crosswalkEvidence.candidateCount, 2);
+    assert.equal(row.crosswalkEvidence.competingCandidates.length, 1);
+    assert.notEqual(row.crosswalkEvidence.competingCandidates[0].gtfsRouteId, routeId);
+    assert.ok(source.patterns[key], `missing generated GTFS profile for ${key}`);
+  }
 });
 
 test('CSV parsing preserves quoted commas and escaped quotes', () => {
@@ -173,6 +205,19 @@ test('a route-number match alone is insufficient; two matching GTFS routes stay 
   const far = simpleDiscovery({farAway: true});
   assert.equal(far.mappings.length, 0);
   assert.equal(far.coverage.noSequenceMatch, 1);
+});
+
+test('a single Pareto-dominant ordered-call candidate resolves without a family-wide exclusivity rule', () => {
+  const discovered = simpleDiscovery({extraOptionalRoute: true});
+  assert.equal(discovered.mappings.length, 1);
+  assert.equal(discovered.mappings[0].routeId, '101');
+  assert.equal(discovered.mappings[0].crosswalkEvidence.resolutionBasis, 'dominant-candidate');
+  assert.equal(discovered.mappings[0].crosswalkEvidence.candidateCount, 2);
+  assert.equal(discovered.mappings[0].crosswalkEvidence.skippedGtfsCalls, 0);
+  assert.equal(discovered.coverage.mapped, 1);
+  assert.equal(discovered.coverage.uniqueSequence, 0);
+  assert.equal(discovered.coverage.dominantCandidate, 1);
+  assert.equal(discovered.coverage.ambiguous, 0);
 });
 
 test('multiple valid stop alignments remain ambiguous even when one is geometrically nearer', () => {

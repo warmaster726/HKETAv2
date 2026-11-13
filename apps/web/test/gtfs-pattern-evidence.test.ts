@@ -105,10 +105,31 @@ function duplicateAcrossDifferentSequences(
   ];
 }
 
-function reconcile(arrivals: Arrival[]) {
+function reconcile(arrivals: Arrival[], routes: typeof catalogue = catalogue) {
   const stop = arrivals[0]!.stop;
   const fetched = buildLines({departures: arrivals});
-  return scopedStopLines([{pole: stop, own: true, jointKeys: []}], [fetched], undefined, catalogue);
+  return scopedStopLines([{pole: stop, own: true, jointKeys: []}], [fetched], undefined, routes);
+}
+
+function duplicatedKmbOrigin(code: string, direction: 'O' | 'I', serviceTypes: number[], etaIso: string): Arrival[] {
+  const entries = serviceTypes.map(serviceType => catalogue.find(row =>
+    row.operator === 'KMB' && row.code === code && row.direction === direction && row.serviceType === serviceType)!);
+  if (entries.some(entry => !entry?.gtfsSchedule?.origin)) throw new Error(`Missing contextual GTFS profile for ${code}`);
+  const originId = entries[0]!.gtfsSchedule!.origin.stopId;
+  if (entries.some(entry => entry.gtfsSchedule!.origin.stopId !== originId)) {
+    throw new Error(`KMB sibling origins differ for ${code}`);
+  }
+  return entries.map(entry => ({
+    service: {kind: 'kmb', operator: 'KMB', route: code, direction, serviceType: entry.serviceType ?? 1},
+    stop: {operator: 'KMB', stopId: originId},
+    etaSeq: 1,
+    etaIso,
+    destination: entry.destination,
+    remark: null,
+    state: 'live',
+    seq: 1,
+    dataTimestamp: '2026-11-02T06:00:00+08:00',
+  }));
 }
 
 describe('GTFS pattern evidence presentation', () => {
@@ -160,6 +181,46 @@ describe('GTFS pattern evidence presentation', () => {
       .some(mark => mark.reason === 'pattern' && !mark.special)).toBe(false);
     expect(html).not.toContain('Standard');
   });
+
+  it.each([
+    ['5C', 'I', [1, 2], '2026-11-02T06:30:00+08:00', 2],
+    ['5C', 'I', [1, 2], '2026-11-02T10:00:00+08:00', 1],
+    ['11', 'I', [1, 2], '2026-11-02T06:30:00+08:00', 2],
+    ['11', 'I', [1, 2], '2026-11-02T10:30:00+08:00', 1],
+    ['272A', 'O', [1, 4], '2026-11-02T06:30:00+08:00', 1],
+    ['272A', 'O', [1, 4], '2026-11-02T12:00:00+08:00', 4],
+    ['285A', 'I', [1, 2], '2026-11-02T15:25:00+08:00', 2],
+    ['285A', 'I', [1, 2], '2026-11-02T17:50:00+08:00', 1],
+  ] as const)(
+    'uses contextual GTFS mapping to keep %s %s %s followable at %s (type %i)',
+    (code, direction, serviceTypes, etaIso, expectedType) => {
+      const lines = reconcile(duplicatedKmbOrigin(code, direction, [...serviceTypes], etaIso));
+      const resolvedLine = lines.find(line => line.arrivals.some(arrival =>
+        arrival.etaIso === etaIso && arrival.resolution?.resolutionSource === 'td-gtfs'))!;
+      const arrival = resolvedLine?.arrivals.find(row => row.etaIso === etaIso)!;
+      expect(arrival).toBeDefined();
+      expect(arrival.resolution).toMatchObject({
+        status: 'resolved', resolutionSource: 'td-gtfs', entry: {serviceType: expectedType},
+      });
+      expect(departureForFollowing(arrival, catalogue, resolvedLine.destination)?.entry.serviceType)
+        .toBe(expectedType);
+      const html = renderToStaticMarkup(createElement(LanguageProvider, null, createElement(StopLineRow, {
+        line: resolvedLine,
+        catalogue,
+        stopOperator: 'KMB',
+        now: Date.parse(etaIso) - 60_000,
+        expanded: true,
+        onToggle: () => {},
+        pinned: false,
+        alternate: null,
+        patternAt: () => null,
+        onPin: () => {},
+        onTraceDeparture: () => {},
+      })));
+      expect(html).toContain('Follow this departure down the route');
+      expect(html).not.toContain('Choose a service to follow');
+    },
+  );
 
   it('does not offer manual pattern choices when timetable evidence is still ambiguous', () => {
     const html = renderDeparture('2026-11-02T18:45:00+08:00');
