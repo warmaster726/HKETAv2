@@ -197,9 +197,38 @@ it('does not let a service filter resolve copied departures by hiding their othe
  }finally{ui.close();}
 });
 
-it('does not offer a manual choice for a shared Citybus call with no automatic resolution',()=>{
- const line=board(parseCtbStopEta(sample('CTB12A repeated'),'001157','12A')).find(l=>l.arrivals.some(a=>a.seq===1))!;
+it('follows a shared Citybus call when validated origin schedules leave one supported pattern',()=>{
+ const parsed=parseCtbStopEta(sample('CTB12A repeated'),'001157','12A');
+ const line=board(parsed).find(l=>l.arrivals.some(a=>a.seq===1))!;
  const arrival=line.arrivals.find(a=>a.seq===1)!;
+ // GTFS recommends the schedule-compatible candidate; the native ETA and full candidate set remain intact.
+ expect(arrival.state).toBe('live');
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{operator:'CTB',code:'12A'}});
+ expect(arrival.resolution?.entry?.variant).toBeUndefined();
+ expect(arrival.resolution?.candidates.map(entry=>entry.variant)).toEqual([undefined,1,2]);
+ expect(arrival.resolution?.gtfsEvidence).toMatchObject({status:'unique-fit',basis:'origin-window',candidateCount:3,evaluatedCount:3});
+ expect(arrival.resolution?.gtfsEvidence?.supported.map(entry=>entry.variant)).toEqual([undefined]);
+ expect(arrival.resolution?.gtfsEvidence?.outsideWindow.map(entry=>entry.variant)).toEqual([1,2]);
+ const ui=render(line);
+ try{
+  expectNoPatternChooser();
+  const buttons=followButtons();
+  expect(buttons).toHaveLength(1);
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(entryForDeparture(selected,catalogue,null)?.variant).toBeUndefined();
+  expect(ui.follow).toHaveBeenCalledOnce();
+ }finally{ui.close();}
+});
+
+it('keeps a shared Citybus call unfollowable when origin schedule windows overlap',()=>{
+ const parsed=parseCtbStopEta(sample('CTB12A repeated'),'001157','12A')
+  .map(arrival=>arrival.seq===1?{...arrival,etaIso:'2026-11-10T07:00:00+08:00'}:arrival);
+ const line=board(parsed).find(l=>l.arrivals.some(a=>a.seq===1))!;
+ const arrival=line.arrivals.find(a=>a.seq===1)!;
+ expect(arrival.resolution).toMatchObject({status:'ambiguous',gtfsEvidence:{status:'mixed',recommended:null}});
+ expect(arrival.resolution?.gtfsEvidence?.supported).toHaveLength(2);
+ expect(arrival.resolution?.gtfsEvidence?.outsideWindow).toHaveLength(1);
  const ui=render(line);
  try{
   expectNoPatternChooser();

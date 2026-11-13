@@ -55,13 +55,12 @@ test("every script the commands point at is on disk", () => {
 });
 
 test("the refresh chain runs in order", () => {
-  // Each step reads the artefact written before it. Out of order, step 3 rebuilds yesterday's
-  // prices into today's catalogue and nothing complains.
+  // Each step reads the artefact written before it. The catalogue must be rebuilt from refreshed
+  // operator stop/fare data before either GTFS crosswalk validates its native stop lists.
   const chain = pkg.scripts["data:refresh"] ?? "";
-  // The catalogue rebuild is last among the writers now, and it is the fast one: the chain used
-  // to re-enumerate every Citybus stop, which only changes when the operator moves a stop.
-  // `npm run refresh:data` is that slow path, run deliberately.
-  const order = ["fares:ctb", "fares:index", "fares:stops", "data:routes"].map((name) =>
+  // The two GTFS builders refresh and attach profiles after the searchable catalogue rebuild.
+  // The full Citybus stop crawl remains the deliberately separate `npm run refresh:data` slow path.
+  const order = ["fares:ctb", "fares:index", "fares:stops", "data:routes", "gtfs:schedules", "gtfs:ctb-schedules"].map((name) =>
     chain.indexOf(`npm run ${name}`),
   );
   for (const check of ["data:check", "audit:routes"]) {

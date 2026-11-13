@@ -64,6 +64,7 @@ const OUT_FILE = join(ROOT, "data", "stops.index.json");
  */
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 const KMB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "kmb-gtfs-schedules.json");
+const CTB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "ctb-gtfs-schedules.json");
 
 const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
 /** When TD's minibus routes-and-fares file was last read, for the catalogue's provenance. */
@@ -1459,21 +1460,37 @@ async function boardingEndpoints(routes) {
     return [...(payload.data ?? [])].sort((a, b) => Number(a.seq) - Number(b.seq)).map(call => String(call.stop));
   });
 
-  // Attach only the explicit, stop-sequence-verified GTFS → KMB mappings. A route number match
-  // alone is never enough to assign one feed's schedule to a KMB service_type.
-  if (!existsSync(KMB_GTFS_SCHEDULES_FILE)) return withEndpoints;
-  const schedules = JSON.parse(readFileSync(KMB_GTFS_SCHEDULES_FILE, "utf8"));
-  const matched = new Set();
-  const enriched = withEndpoints.map(row => {
-    if (row.o !== "KMB") return row;
-    const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
-    const gtfs = schedules.patterns?.[key];
-    if (!gtfs) return row;
-    matched.add(key);
-    return { ...row, gtfs };
-  });
-  const missing = Object.keys(schedules.patterns ?? {}).filter(key => !matched.has(key));
-  if (missing.length) console.warn(`GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+  // A short-name match only selects candidates. Both operators' profiles have already passed
+  // an ordered, coordinate-checked native-stop crosswalk in their respective GTFS builders.
+  let enriched = withEndpoints;
+  if (existsSync(KMB_GTFS_SCHEDULES_FILE)) {
+    const schedules = JSON.parse(readFileSync(KMB_GTFS_SCHEDULES_FILE, "utf8"));
+    const matched = new Set();
+    enriched = enriched.map(row => {
+      if (row.o !== "KMB") return row;
+      const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
+      const gtfs = schedules.patterns?.[key];
+      if (!gtfs) return row;
+      matched.add(key);
+      return { ...row, gtfs };
+    });
+    const missing = Object.keys(schedules.patterns ?? {}).filter(key => !matched.has(key));
+    if (missing.length) console.warn(`KMB GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+  }
+  if (existsSync(CTB_GTFS_SCHEDULES_FILE)) {
+    const schedules = JSON.parse(readFileSync(CTB_GTFS_SCHEDULES_FILE, "utf8"));
+    const matched = new Set();
+    enriched = enriched.map(row => {
+      if (row.o !== "CTB") return row;
+      const key = `CTB:${row.code}:${row.dir}:${row.v ?? 0}`;
+      const gtfs = schedules.patterns?.[key];
+      if (!gtfs) return row;
+      matched.add(key);
+      return { ...row, gtfs };
+    });
+    const missing = Object.keys(schedules.patterns ?? {}).filter(key => !matched.has(key));
+    if (missing.length) console.warn(`Citybus GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+  }
   return enriched;
 }
 
