@@ -199,6 +199,8 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   }
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];
   const gtfsEvidence = gtfsEvidenceOf(all, observationsByEntry);
+  // A unique match from the operator's own calls is authoritative: GTFS may support a
+  // remaining tie, but must not veto or replace a pattern already identified natively.
   const nativeEntry = complete && all.length === 1 ? all[0]! : null;
   const gtfsEntry = complete && all.length > 1 ? gtfsEvidence?.recommended ?? null : null;
   const entry = nativeEntry ?? gtfsEntry;
