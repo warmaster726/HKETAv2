@@ -162,7 +162,7 @@ export interface GtfsServiceCalendar {
 }
 
 /**
- * A verified GTFS-to-KMB pattern mapping, attached only where the stop sequence was checked.
+ * A verified GTFS-to-native-pattern mapping, attached only where the ordered stop sequence was checked.
  *
  * `windows` are GTFS headway windows; `scheduledTrips` preserve exact non-frequency times.
  * The TD feed's stop_times commonly has times only at each trip's first and last calls, so
@@ -175,10 +175,10 @@ export interface GtfsPatternSchedule {
   routeId: string;
   /** The TD feed's direction token for this route's `trip_id`s. */
   directionId: string;
-  origin: { operator: "KMB" | "LWB"; stopId: string; sequence: number };
-  /** Reviewed KMB calls; GTFS stop ids are intentionally not equated with KMB ids. */
+  origin: { operator: "CTB" | "KMB" | "LWB"; stopId: string; sequence: number };
+  /** Reviewed native-operator calls; GTFS stop ids are intentionally kept separate. */
   calls?: Array<{ sequence: number; stopId: string }>;
-  /** Present only when the final GTFS timing call maps to the final KMB call. */
+  /** Present only when the final GTFS timing call maps to the final native operator call. */
   terminalSequence?: number;
   /** Small allowance for ETA drift around a published window edge. */
   toleranceSeconds?: number;

@@ -83,28 +83,49 @@ KMB ETA rows carry the native `service_type`, and KMB publishes a route-stop seq
 
 The generated catalogue now crosswalks both A31 outbound variants: `KMB:A31:O:1` to GTFS route `1473` (frequency-based) and `KMB:A31:O:3` to `1000088` (five fixed departures per service day). The shared-stop intermediate-time test shows why schedule evidence must not always decide: at 06:50 on a weekday both patterns fit the conservative whole-trip envelope, so `resolveDeparture` remains **ambiguous**. At the A31 origin at that time, the fixed-time trip is a unique fit and may distinguish the variant. The schedule evidence does not identify a live vehicle.
 
-## CTB, NLB, and GMB feasibility
+## Citybus result
 
-Route-name figures below are candidate coverage only. Route direction, the operator's stop sequence, variants, service calendar, and schedule still require a validated crosswalk.
+The Citybus catalogue key is `CTB:{route}:{bound}:{variant}`; the ordinary pattern uses `variant 0`, and numbered variants retain their own ordered `stops` list. A matching `route_short_name` only starts candidate discovery. Each candidate must align the Citybus catalogue calls against ordered GTFS `stop_times` using CTB stop coordinates and names; a KMB-side mapping is never inherited just because the GTFS agency or route number is shared. Candidate route records may have agency `CTB`, `KMB+CTB`, or `LWB+CTB`, but every accepted profile passes the same Citybus-side sequence test.
+
+Each native call must match in order within 220 m per call and 80 m mean. Only GTFS-only calls explicitly marked `pickup_type=1` may be skipped. A mapping is accepted for one unique alignment, or when one non-ambiguous candidate strictly Pareto-dominates all alternatives on skipped calls, name matches, maximum distance and mean distance. Ties, trade-offs and multiple valid alignments remain unmapped. The trip's `direction` token is read from `trip_id` only after its route and service tokens agree with the official columns.
+
+At GTFS revision `2026-11-10`, the builder checked all **925 Citybus catalogue patterns across 401 route codes**. The 604 exact-short-name candidate route records comprise 475 `CTB`, 126 `KMB+CTB` and 3 `LWB+CTB` records; their selected table slice contained 11,364 trips and 294,313 `stop_times` rows.
+
+| Outcome | Patterns | Notes |
+|---|---:|---|
+| Unique ordered-stop crosswalk with usable schedule | **720** | Attached to the exact Citybus code/direction/variant row |
+| Strictly dominant ordered-stop candidate | **22** | Attached with all competing candidates' alignment metrics retained |
+| Ambiguous after stop comparison | **1** | `CTB:11:O:1`; no schedule profile attached |
+| Exact route code exists, but no acceptable full-sequence match | 136 | No schedule evidence attached; this does not establish that a Citybus service is inactive |
+| No exact CTB/shared-CTB GTFS route short name | 46 | No schedule evidence attached; this does not establish inactivity |
+| Matched calls but no usable GTFS schedule times | 0 | Every accepted sequence match yielded a schedule profile |
+
+In total, **742/925 patterns (80.2%)** receive schedules; this is 84.4% of the 879 catalogue rows whose route code appears in the candidate GTFS records. Of the 742 profiles, 564 use CTB-agency records, 176 use `KMB+CTB`, and 2 use `LWB+CTB`. Joint-agency records are included only after matching the CTB row's own ordered stop list. `data/ctb-gtfs-schedules.json` retains 9,151 frequency windows and 1,189 deduplicated fixed-time entries, plus service calendars, date exceptions, direction IDs, call evidence and competitor evidence; the same verified profiles are attached to `data/routes.index.json`.
+
+The 22 dominant-candidate cases remain auditable in `verifiedMappings`. For example, `CTB:10:O:0` selects GTFS `1000296/2` over `1000295/1`: all 36 Citybus stops and names match, with 14.1 m mean / 53.0 m maximum distance; the competitor matches 34 names at 22.4 m mean / 183.8 m maximum. This is a stop-sequence decision, not a route-name-only or schedule-time-only selection.
+
+`CTB:11:O:1` is intentionally not mapped. Two GTFS route records (`8445/1` and `8446/1`) have the same ordered 18-stop sequence for the same route number; one is labelled a school-days additional departure. The sequence cannot decide which schedule belongs to the catalogue pattern, so the tie stays unresolved rather than assigning one by route long name or time. The generated artifact records both candidate IDs, names and stop-match metrics under `coverage.examples.ambiguousEvidence`. The other unmatched Citybus catalogue rows likewise remain in the catalogue without a GTFS schedule; no inactive-service inference is made from schedule coverage alone.
+
+The 32 route codes with no exact candidate route short name remain `101R`, `102R`, `104R`, `118R`, `20R`, `22R`, `347`, `388`, `389`, `38S`, `50R`, `61R`, `629M`, `73S`, `796R`, `88R`, `971R`, `A25S`, `B13S`, `H20`, `NB3`, `R11`, `R22`, `SP10`, `SP11`, `SP12`, `SP2`, `SP2A`, `SP5B`, `SP9`, `X1`, and `X797`.
+
+## NLB and GMB feasibility
+
+For NLB and GMB, route-name figures below remain candidate coverage only. Route direction, the operator's stop sequence, variants, service calendar, and schedule still require a validated crosswalk.
 
 | Operator | Catalogue route codes | Matching GTFS route names | GTFS schedule shape | Main crosswalk constraint / feasibility |
 |---|---:|---:|---|---|
-| **CTB** | 401 | 369 (92.0%); 32 catalogue codes absent | 666 route-direction groups; 7,374 trips (6,414 frequency, 960 fixed). 415 groups have frequency trips and 288 have fixed trips; groups can overlap. | Feasible, but the 608 GTFS route records include `KMB+CTB` and `LWB+CTB` shared-agency records. Match Citybus route-stop calls and bound to the right GTFS pattern; do not reuse the KMB-side pattern just because a joint route number matches. The missing CTB-only code list is in the prior audit notes; route-name presence alone is not evidence. |
 | **NLB** | 39 | 36 (92.3%); `34S`, `7S`, `NB2` absent | 94 route-direction groups; 1,212 trips (154 frequency, 1,058 fixed). 25 groups have frequency trips and 69 have fixed trips; groups can overlap. | Feasible, but the schedule is predominantly fixed-time. The 66 catalogue `rid` values did not directly match GTFS `route_id`; crosswalk via NLB's journey/route ID, direction and ordered stop list. Fixed-time generation is required before NLB can consume the existing generic evaluator support. |
 | **GMB** | 476 | 475 (99.8%); `301M` absent | 1,164 route-direction groups; 38,322 trips (38,191 frequency, 131 fixed). 1,122 groups have frequency trips and 58 have fixed trips; groups can overlap. | Very feasible by coverage and schedule format. The audit found direct route-ID matches for all 475 name-matched codes; still validate `routeSeq`/direction and the ordered GMB route-stop list, since a matching route code or numeric ID alone does not prove the specific journey. GMB has the largest trip volume, so process selected trip patterns rather than materializing the full stop-times table. |
 
-### Recommendation
+### Remaining operator work
 
-- **CTB:** proceed with a separate crosswalk builder using CTB route-stop lists and GTFS stop coordinates/names, including explicit handling of shared KMB/CTB agency records.
-- **NLB:** proceed after fixed-time profile generation is added; use NLB journey IDs and stop sequences rather than opaque GTFS IDs or route numbers.
-- **GMB:** proceed first or in parallel with CTB. Its route-name/ID coverage is strongest and its schedules are mostly frequency-based, but preserve route sequence distinctions and scale the stop-times extraction.
+- **NLB:** add fixed-time profile generation, then crosswalk through NLB's journey/route IDs, direction and ordered stop lists rather than opaque GTFS IDs or route numbers.
+- **GMB:** preserve `routeSeq`/direction and the ordered GMB route-stop list even though route-ID coverage is strong; process selected trip patterns rather than materializing the full stop-times table.
 
-CTB's 32 route codes absent from the CTB/shared-CTB GTFS short-name set are `101R`, `102R`, `104R`, `118R`, `20R`, `22R`, `347`, `388`, `389`, `38S`, `50R`, `61R`, `629M`, `73S`, `796R`, `88R`, `971R`, `A25S`, `B13S`, `H20`, `NB3`, `R11`, `R22`, `SP10`, `SP11`, `SP12`, `SP2`, `SP2A`, `SP5B`, `SP9`, `X1`, and `X797`.
-
-All three have the required official GTFS tables. The main remaining work is operator-specific crosswalk validation, not feed availability. None of these feasibility figures means a mapping has already been validated or attached for CTB, NLB, or GMB.
+NLB and GMB have the required official GTFS tables, but their operator-specific crosswalks have not been built here. Citybus now has a separate verified schedule artefact; rows without a profile remain unresolved rather than being treated as inactive.
 
 ## Source-date caveat
 
-The downloaded TD `DATA_LAST_UPDATED_DATE.csv` reported **2026-11-10**, and the latest generated schedule build is stamped **2026-11-13T05:17:48Z**. Both are later than Arena's local date for this work, **2026-11-01**. The generated profiles retain the feed's revision value; verify the source snapshot and build timestamps before treating this as a valid current release. The coverage counts describe the files returned by the source and do not assert that a future-dated revision is already in effect.
+The downloaded TD `DATA_LAST_UPDATED_DATE.csv` reported **2026-11-10**. The KMB/LWB schedule artifact is stamped **2026-11-13T05:17:48Z** and the Citybus artifact **2026-11-13T14:16:43Z**. These source/build dates are later than the local work date, **2026-11-01**, so the snapshot and build clock should be verified before treating the files as a current release. The generated profiles retain the feed's revision value, and the coverage counts describe only the files returned by the source.
 
-Sources: TD English Headway GTFS (`routes.txt`, `trips.txt`, `frequencies.txt`, `calendar.txt`, `calendar_dates.txt`, `stop_times.txt`, `stops.txt`, and `DATA_LAST_UPDATED_DATE.csv`); KMB route-stop API; the application route and stop catalogues.
+Sources: TD English Headway GTFS (`routes.txt`, `trips.txt`, `frequencies.txt`, `calendar.txt`, `calendar_dates.txt`, `stop_times.txt`, `stops.txt`, and `DATA_LAST_UPDATED_DATE.csv`); KMB route-stop API; Citybus route and mobile variant data; the application route and stop catalogues.

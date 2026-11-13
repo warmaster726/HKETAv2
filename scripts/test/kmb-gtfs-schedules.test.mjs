@@ -100,7 +100,7 @@ function simpleDiscovery({extraRoute = false, extraOptionalRoute = false, farAwa
 
 test('published schedule profiles are attached only to verified KMB catalogue keys', () => {
   const keys = Object.keys(source.patterns).sort();
-  const attached = routeIndex.routes.filter(row => row.gtfs)
+  const attached = routeIndex.routes.filter(row => row.o === 'KMB' && row.gtfs)
     .map(row => `KMB:${row.code}:${row.dir}:${row.st ?? 1}`).sort();
   assert.equal(source.version, 2);
   assert.ok(keys.length > 3, 'the GTFS build should extend beyond the original 84M profiles');
