@@ -6,7 +6,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,isStandardVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
-import {departureAnchorStopKey,departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
+import {departureAnchorStopKey,departureForFollowing,departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
 import {nlbJourneysAt,type StopIndex} from '../src/data/stopIndex.js';
 import {lineMarks,entryMarks} from '../src/lineLabels.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
@@ -84,18 +84,33 @@ it.each(['en','tc'])('follows a copied KMB prediction when verified GTFS evidenc
  }finally{ui.close();}
 });
 
-it('automatically follows a uniquely matched Citybus pattern without asking the rider to choose',()=>{
- const entry:RouteEntry={operator:'CTB',code:'SYNTHETIC',direction:'O',origin:names('START'),destination:names('END'),stops:['A','P','B']};
+it('follows the Citybus-native pattern when its exact call is decisive, even if GTFS says outside-window',()=>{
+ const schedule=(routeId:string,middleStop:string,departureSeconds:number)=>({
+  source:'td-pt-headway-gtfs' as const,revisionDate:'2026-11-10',routeId,directionId:'1',
+  origin:{operator:'CTB' as const,stopId:'A',sequence:1},
+  calls:[{sequence:1,stopId:'A'},{sequence:2,stopId:middleStop},{sequence:3,stopId:'B'}],
+  terminalSequence:3,toleranceSeconds:180,
+  services:[{serviceId:routeId,days:[2],startDate:'20261110',endDate:'20261110',windows:[],
+   scheduledTrips:[{departureSeconds,terminalSeconds:departureSeconds+1800}],maxJourneyDurationSeconds:1800}],
+ });
+ const entry:RouteEntry={operator:'CTB',code:'SYNTHETIC',direction:'O',origin:names('START'),destination:names('END'),
+  stops:['A','P','B'],gtfsSchedule:schedule('ctb-native','P',6*3600)};
+ const other:RouteEntry={...entry,variant:1,stops:['A','Q','B'],gtfsSchedule:schedule('ctb-alternate','Q',9*3600+40*60)};
+ const routes=[entry,other];
  const arrival:Arrival={service:{kind:'ctb',operator:'CTB',route:'SYNTHETIC',direction:'O'},stop:{operator:'CTB',stopId:'P'},seq:2,etaSeq:1,
   etaIso:'2026-11-10T09:50:00+08:00',destination:names('END'),remark:null,state:'live',dataTimestamp:null};
- const line=board([arrival],[entry])[0]!;
- const ui=render(line,[entry]);
+ const line=board([arrival],routes)[0]!;
+ const resolved=line.arrivals[0]!;
+ expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry,
+  candidates:[entry],gtfsEvidence:{status:'outside-window',candidateCount:1,evaluatedCount:1}});
+ const ui=render(line,routes);
  try{
   expectNoPatternChooser();
   const buttons=followButtons();expect(buttons).toHaveLength(1);
   act(()=>buttons[0]!.click());
   const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(entryForDeparture(selected,[entry],null)).toBe(entry);
+  expect(entryForDeparture(selected,routes,null)).toBe(entry);
+  expect(departureForFollowing(selected,routes,null)?.entry).toBe(entry);
  }finally{ui.close();}
 });
 
