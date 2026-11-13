@@ -8,6 +8,7 @@ const catalogue = raw.routes.map(expandRouteRow);
 const type1 = catalogue.find(row => row.operator === 'KMB' && row.code === '84M' && row.serviceType === 1)!;
 const type2 = catalogue.find(row => row.operator === 'KMB' && row.code === '84M' && row.serviceType === 2)!;
 const type3 = catalogue.find(row => row.operator === 'KMB' && row.code === '84M' && row.serviceType === 3)!;
+const ctb10Outbound = catalogue.find(row => row.operator === 'CTB' && row.code === '10' && row.direction === 'O' && row.variant === undefined)!;
 const a31Type1 = catalogue.find(row => row.operator === 'KMB' && row.code === 'A31' && row.direction === 'O' && row.serviceType === 1)!;
 const a31Type3 = catalogue.find(row => row.operator === 'KMB' && row.code === 'A31' && row.direction === 'O' && row.serviceType === 3)!;
 const names = (en: string) => ({en, tc: en, sc: null});
@@ -35,6 +36,69 @@ test('84M GTFS profiles are carried through the compact route catalogue with the
   assert.equal(type3.gtfsSchedule?.directionId, '2');
   assert.equal(type1.gtfsSchedule?.origin.stopId, '36D7B643B6B5680A');
   assert.equal(type3.gtfsSchedule?.origin.stopId, '8569ED53DDB3A570');
+});
+
+test('Citybus GTFS profiles retain the CTB stop namespace and expose the verified full call sequence', () => {
+  const schedule = ctb10Outbound.gtfsSchedule;
+  assert.ok(schedule, 'CTB:10 outbound should have a verified GTFS profile');
+  assert.equal(schedule.origin.operator, 'CTB');
+  assert.equal(schedule.routeId, '1000296');
+  assert.equal(schedule.directionId, '2');
+  assert.deepEqual(schedule.calls, ctb10Outbound.stops?.map((stopId, index) => ({sequence: index + 1, stopId})));
+  const weekday = schedule.services.find(service => service.days.includes(1) && service.windows.length > 0)!;
+  assert.ok(weekday);
+  assert.equal(evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'CTB', stopId: schedule.origin.stopId},
+    seq: schedule.origin.sequence,
+    etaIso: `2026-11-02T${String(Math.floor(weekday.windows[0]!.startSeconds / 3600)).padStart(2, '0')}:${String(Math.floor(weekday.windows[0]!.startSeconds % 3600 / 60)).padStart(2, '0')}:${String(weekday.windows[0]!.startSeconds % 60).padStart(2, '0')}+08:00`,
+  }), 'supported');
+  assert.equal(evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: schedule.origin.stopId},
+    seq: schedule.origin.sequence,
+    etaIso: '2026-11-02T06:00:00+08:00',
+  }), 'not-applicable');
+});
+
+test('a Citybus GTFS fit can disambiguate same-stop ETA candidates without proving a live bus identity', () => {
+  const schedule = (routeId: string, startSeconds: number): GtfsPatternSchedule => ({
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-10', routeId, directionId: '1',
+    origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
+    calls: [
+      {sequence: 1, stopId: 'ctb-origin'},
+      {sequence: 2, stopId: routeId === 'A' ? 'ctb-middle-a' : 'ctb-middle-b'},
+      {sequence: 3, stopId: 'ctb-terminal'},
+    ],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900}],
+      maxJourneyDurationSeconds: 1800}],
+  });
+  const ctbEntry = (routeId: string, startSeconds: number) => ({
+    operator: 'CTB' as const, code: 'TEST', direction: 'O' as const,
+    origin: names('Origin'), destination: names('Terminal'), variant: routeId === 'A' ? undefined : 1,
+    stops: [
+      'ctb-origin',
+      routeId === 'A' ? 'ctb-middle-a' : 'ctb-middle-b',
+      'ctb-terminal',
+    ],
+    gtfsSchedule: schedule(routeId, startSeconds),
+  });
+  const a = ctbEntry('A', 6 * 3600);
+  const b = ctbEntry('B', 8 * 3600);
+  const observation: Arrival = {
+    service: {kind: 'ctb', operator: 'CTB', route: 'TEST', direction: 'O'},
+    stop: {operator: 'CTB', stopId: 'ctb-origin'}, etaSeq: 1,
+    etaIso: '2026-11-02T06:30:00+08:00', destination: names('Terminal'),
+    remark: null, state: 'live', seq: 1, dataTimestamp: null,
+  };
+  const result = resolveDeparture(observation, [a, b]);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry?.variant, undefined);
+  assert.deepEqual(result.candidates, [a, b]);
+  assert.equal(result.gtfsEvidence?.status, 'unique-fit');
+  assert.equal(result.gtfsEvidence?.supported[0], a);
+  assert.equal(result.gtfsEvidence?.outsideWindow[0], b);
 });
 
 test('a weekday peak candidate is supported at its origin while the circular pattern is outside its window', () => {

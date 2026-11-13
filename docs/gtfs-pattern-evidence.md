@@ -1,10 +1,12 @@
 # GTFS as supporting pattern evidence
 
-The official TD headway GTFS adds schedule evidence for KMB pattern recognition. A unique fit can
-resolve otherwise duplicated pattern candidates, but the source remains advisory: it does not
-prove a vehicle operated, and a lone ETA outside a published window is never discarded.
+The official TD headway GTFS adds schedule evidence for KMB/LWB and Citybus pattern recognition.
+A unique fit can resolve otherwise duplicated pattern candidates, but the source remains
+advisory: it does not prove a vehicle operated, and a lone ETA outside a published window is never
+discarded. The crosswalk scope and full operator counts are in
+[gtfs-schedule-coverage.md](gtfs-schedule-coverage.md).
 
-## Current coverage: KMB 84M
+## KMB example: 84M
 
 The generated file `data/kmb-gtfs-schedules.json` currently contains these reviewed crosswalks:
 
@@ -15,11 +17,10 @@ The generated file `data/kmb-gtfs-schedules.json` currently contains these revie
 | `1349` / `2` | 84M `service_type` 3, Lok Fu → Chevalier Garden | KMB stop `8569ED53DDB3A570`, sequence 1 |
 
 GTFS route IDs are **not** KMB ETA `service_type` numbers, and GTFS `stop_id`s are not KMB stop
-IDs. The mapping is explicit and limited to 84M until another route's ordered calls have been
-reviewed. The builder records the current KMB call IDs for each profile and checks them against
-the crosswalk's expected call count and origin. Representative GTFS `stop_times`, in order, were
-compared with the KMB `route-stop` sequences; names and coordinates corroborate the mapping but
-remain feed-specific:
+IDs. This table is the original 84M worked example, not the full current scope: the separate
+KMB/LWB artifact now contains 1,463 verified profiles, and Citybus has its own stop-sequence
+crosswalk. The KMB builder records current native call IDs and validates them against GTFS
+`stop_times`; names and coordinates corroborate the mapping but remain feed-specific:
 
 | KMB `service_type` | KMB ordered calls | GTFS representative trip | GTFS calls | Crosswalk notes |
 |---|---:|---|---:|---|
@@ -30,6 +31,24 @@ remain feed-specific:
 The type-3 call-2 name discrepancy was investigated rather than assumed away: the feed-specific
 names are co-located in the same position in the ordered route. Recheck the sequences after route
 reorganisation before retaining or expanding the mapping.
+
+## Citybus pattern crosswalk
+
+The Citybus artifact, `data/ctb-gtfs-schedules.json`, attaches 742 schedule profiles to exact
+`CTB:{route}:{bound}:{variant}` catalogue rows. It tests the Citybus row's own ordered stop list
+against GTFS calls using Citybus stop geometry and names; it does not borrow a KMB match merely
+because a GTFS record has agency `KMB+CTB` or `LWB+CTB`. Shared-agency records are eligible only
+after that same Citybus-side stop test. Of the 925 catalogue patterns, 720 have unique sequence
+matches and 22 have a strictly dominant candidate; one tie (`CTB:11:O:1`) is left unmapped. The
+other no-route/no-sequence cases carry no schedule profile and are not classified as inactive.
+
+Citybus profiles share the existing generic evaluator: frequency windows remain headway windows,
+trips without `frequencies.txt` remain exact origin/terminal entries, date exceptions are retained,
+and untimed intermediate calls use a conservative whole-trip envelope. The evaluator requires the
+CTB stop namespace plus an exact reviewed stop ID and sequence. This is pattern/schedule evidence,
+not a real-time vehicle identity claim. See
+[the coverage report](gtfs-schedule-coverage.md) for the full matching method, counts, competing
+candidate records and the feed-date caveat.
 
 ## What the GTFS actually times
 
@@ -122,10 +141,13 @@ truthfully break every tie.
 
 ## Refresh
 
-`npm run gtfs:schedules` reads the official English GTFS tables, the selected frequency trips'
-`stop_times`, and the corresponding KMB route-stop calls. It writes a compact schedule snapshot;
-`npm run data:routes` attaches the reviewed profiles to catalogue rows, and `npm run data:refresh`
-runs both in order. The official dataset is described at
+`npm run gtfs:schedules` reads the official English GTFS tables, selected trip `stop_times`, and
+KMB route-stop calls; `npm run gtfs:ctb-schedules` compares the same feed with the Citybus
+catalogue's ordered native stop lists. Each builder writes its schedule snapshot and attaches its
+verified profiles to exact catalogue keys. `npm run data:routes` also attaches any existing
+profiles while rebuilding the catalogue. In the `npm run data:refresh` chain, the route catalogue
+is refreshed first, then the KMB/LWB and Citybus builders revalidate and attach their profiles.
+The official dataset is described at
 [DATA.GOV.HK](https://data.gov.hk/en-data/dataset/hk-td-tis_11-pt-headway-en); the feed's
 [GTFS data specification](https://static.data.gov.hk/td/pt-headway-en/dataspec/ptheadway_dataspec.pdf)
 describes the origin/destination times, frequency windows and calendar exceptions.
