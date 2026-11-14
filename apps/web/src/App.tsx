@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
@@ -23,6 +23,7 @@ import { lineMarks } from "./lineLabels.js";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, SettingsBar, TopProgress } from "./components.js";
+import { Sidebar } from "./Sidebar.js";
 import {
   clearStopIndexCache,
   loadRouteIndex,
@@ -62,6 +63,15 @@ const DEFAULT_LOCATION = {
 };
 const SEARCH_RADIUS_M = 500;
 const MAX_STOPS = 8;
+const SIDEBAR_PREF_KEY = "hkbus.sidebar.expanded";
+
+function readSidebarExpanded(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_PREF_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
 
 type View =
   | { kind: "stops" }
@@ -93,6 +103,19 @@ export default function App() {
   const [query, setQuery] = useState("");
   /** Whether the results panel is showing. The typed text outlives it, on purpose. */
   const [searchOpen, setSearchOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(readSidebarExpanded);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const sidebarTriggerRef = useRef<HTMLButtonElement>(null);
+  const toggleSidebar = useCallback(() => setSidebarExpanded((expanded) => !expanded), []);
+  const closeSidebar = useCallback(() => setMobileSidebarOpen(false), []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_PREF_KEY, String(sidebarExpanded));
+    } catch {
+      /* storage blocked */
+    }
+  }, [sidebarExpanded]);
 
   /*
    * Is this page still the build the server is serving?
@@ -421,6 +444,11 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, [home]);
 
+  const focusSearchFromSidebar = useCallback(() => {
+    closeSidebar();
+    window.setTimeout(() => document.getElementById("stop-search")?.focus(), 60);
+  }, [closeSidebar]);
+
   const swipe = useSwipeBack(canGoBack || searchOpen, goBack);
 
   // Coming back to the list with a search still in the box puts the results back in front of
@@ -454,18 +482,47 @@ export default function App() {
   /* -------------------------------------------------------------------- render -- */
 
   return (
-    <div
-      className={`mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6 ${
-        swipe.settling ? "transition-transform duration-200 ease-out" : ""
-      }`}
-      style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
-    >
+    <div className="min-h-dvh">
+      <Sidebar
+        expanded={sidebarExpanded}
+        mobileOpen={mobileSidebarOpen}
+        currentPage={view.kind === "route" ? null : "nearby"}
+        triggerRef={sidebarTriggerRef}
+        onToggleExpanded={toggleSidebar}
+        onCloseMobile={closeSidebar}
+        onOpenNearby={goHome}
+        onOpenSearch={focusSearchFromSidebar}
+      />
+      <main
+        className={`min-h-dvh min-w-0 transition-[margin-left] duration-200 ${
+          sidebarExpanded ? "md:ml-64" : "md:ml-[4.5rem]"
+        }`}
+      >
+        <div
+          className={`mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6 ${
+            swipe.settling ? "transition-transform duration-200 ease-out" : ""
+          }`}
+          style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
+        >
       {/*
         The header is a wrapping row: the title keeps a readable width, and the settings —
         language and appearance, never separated — move to their own line rather than
         squeezing the name of the app into two characters at a time.
       */}
       <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <button
+          ref={sidebarTriggerRef}
+          type="button"
+          onClick={() => setMobileSidebarOpen(true)}
+          aria-label={t("sidebar.open")}
+          aria-expanded={mobileSidebarOpen}
+          aria-controls={mobileSidebarOpen ? "mobile-navigation" : undefined}
+          className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-sunken hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent md:hidden"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
         {/* The title is the way home: tap it to drop every screen and the search text. */}
         <button
           type="button"
@@ -599,6 +656,8 @@ export default function App() {
           <p className="text-[10px] text-faint">{t("app.build", { version: buildVersion })}</p>
         )}
       </footer>
+        </div>
+      </main>
     </div>
   );
 }

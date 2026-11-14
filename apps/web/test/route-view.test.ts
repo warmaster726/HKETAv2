@@ -39,6 +39,8 @@ it.each(['KMB','CTB'] as const)('omits the running-now sentence and its polling 
   expect(standardPill).not.toBe("");
   expect(standardPill).not.toContain("bg-special-soft");
   expect(variantGroup).toContain("Test alternate");
+  expect(variantGroup).toContain("break-words");
+  expect(variantGroup).not.toContain("truncate");
   expect(vi.mocked(useQuery).mock.calls.some(([options]) => options.queryKey[0] === 'route-running')).toBe(false);
 });
 
@@ -48,9 +50,10 @@ function followingHtml({
   upstream = [minute(1)], anchorWindow = [minute(5)], downstream = [minute(9)],
   now = referenceNow, updatedAt = now, failed = false, anchorKey = 'KMB:b', anchorSeq = 2 as number|null,
   loading = false, fetching = false, duplicate = false, selectedWindow = undefined as number[]|undefined,
+  stopNames = ['a','b','c'],
 } = {}) {
   const rows = ['a','b',duplicate ? 'b' : 'c'].map((id,i) => ({seq:i+1,distanceM:0,
-    stop:{operator:'KMB',stopId:id,name:{en:id,tc:id,sc:null},lat:22.3,lng:114.17}}));
+    stop:{operator:'KMB',stopId:id,name:{en:stopNames[i]!,tc:stopNames[i]!,sc:null},lat:22.3,lng:114.17}}));
   const byCall = new Map([['KMB:a:1',upstream],['KMB:b:2',anchorWindow],[duplicate ? 'KMB:b:3' : 'KMB:c:3',downstream]]);
   vi.mocked(useQuery).mockImplementation(((options: {queryKey: unknown[]}) =>
     options.queryKey[0] === 'route-stops'
@@ -72,6 +75,13 @@ it('shows valid native-call matches while the selected anchor remains current',(
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
   expect(html).not.toContain('There are not enough current arrival times');
+});
+
+it('shows full stop names in the detailed route stop list',()=>{
+  const longName='Kowloon Bay (Zero Carbon Building and nearby interchange)';
+  const html=followingHtml({stopNames:['Origin',longName,'Terminus']});
+  expect(html).toContain(`class="break-words text-[14px] font-semibold leading-tight">${longName}</p>`);
+  expect(html).not.toContain('class="truncate text-[14px] font-semibold leading-tight"');
 });
 
 it('anchors a unique native stop when the ETA and route-list sequence numbers differ',()=>{
