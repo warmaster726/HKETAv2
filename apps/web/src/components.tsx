@@ -186,12 +186,12 @@ export function BackBar({ label, onBack }: { label: string; onBack: () => void }
         type="button"
         onClick={onBack}
         aria-label={`${t("app.home")} — ${label}`}
-        className="-ml-1 flex items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] font-semibold text-accent hover:bg-sunken"
+        className="-ml-1 flex min-w-0 max-w-full items-start gap-1 rounded-lg px-1.5 py-1 text-left text-[13px] font-semibold text-accent hover:bg-sunken"
       >
         <svg
           viewBox="0 0 20 20"
           aria-hidden="true"
-          className="h-4 w-4"
+          className="mt-0.5 h-4 w-4 shrink-0"
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
@@ -200,7 +200,7 @@ export function BackBar({ label, onBack }: { label: string; onBack: () => void }
         >
           <path d="M12.5 4.5 7 10l5.5 5.5" />
         </svg>
-        <span className="max-w-[9.5rem] truncate">{label}</span>
+        <span className="min-w-0 break-words">{label}</span>
       </button>
     </div>
   );

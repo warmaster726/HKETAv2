@@ -129,7 +129,7 @@ const textOf = (html: string, selector: string): string[] =>
     (node) => node.textContent?.trim() ?? "",
   );
 const captionOf = (html: string): string => {
-  const caption = boxOf(html).querySelector('[role="option"] p.line-clamp-2');
+  const caption = boxOf(html).querySelector('[role="option"] p:nth-of-type(2)');
   caption?.querySelector("span.bg-special-soft.text-special")?.remove();
   return caption?.textContent?.trim() ?? "";
 };
@@ -171,6 +171,19 @@ describe("search results", () => {
     expect(html).not.toContain("font-semibold text-special");
     // The words are not printed a second time in the grey caption.
     expect(captionOf(html)).not.toContain("Sundays");
+  });
+
+  it("keeps long destinations and route notes visible in the open result list", () => {
+    const destination = "Kai Tak Cruise Terminal (Public Transport Interchange East)";
+    const note = "This service operates via Kowloon Bay and additional stops on selected days";
+    const html = searchHtml(ordinary({
+      destination: names(destination),
+      description: names(note),
+    }));
+    const option = boxOf(html).querySelector('[role="option"]');
+    expect(option?.textContent).toContain(destination);
+    expect(option?.textContent).toContain(note);
+    expect(option?.querySelector(".truncate, .line-clamp-2")).toBeNull();
   });
 
   it("keeps the ordinary journey unnamed and leaves route notes grey", () => {

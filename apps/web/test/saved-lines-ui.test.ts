@@ -5,6 +5,27 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {StopsView,type PinRow} from '../src/views/StopsView.js';
 import {LanguageProvider} from '../src/i18n.js';
 afterEach(()=>vi.unstubAllGlobals());
+it('shows complete saved-line destination and stop names when a row is expanded',()=>{
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);localStorage.setItem('hkbus.lang','en');
+ document.body.innerHTML='<div id="root"></div>';const root=createRoot(document.getElementById('root')!);const noop=()=>{};
+ const destination='Kowloon Bay (Zero Carbon Building and nearby interchange)';
+ const stopName='Two International Finance Centre, Man Yiu Street';
+ const service={kind:'kmb',operator:'KMB',route:'TEST',direction:'O',serviceType:1} as const;
+ const line={service,operator:'KMB',operators:['KMB'],stop:{operator:'KMB',stopId:'A'},destination:{en:destination,tc:destination,sc:null},description:null,arrivals:[]} as NonNullable<PinRow['line']>;
+ const row:PinRow={pinId:'long-name',line,stopName,marks:{row:[],departures:[]},fare:null,loading:false};
+ try {
+  act(()=>root.render(createElement(LanguageProvider,null,createElement(StopsView,{
+   clusters:[],loading:false,error:null,position:{label:'Here',source:'default'},locationStatus:'ready',onTrack:noop,onUseDefault:noop,locateError:null,
+   pinRows:[row],savedCount:1,onMovePin:noop,onRemovePin:noop,onSelect:noop,onRetry:noop,onClearCache:noop,now:0,
+  }))));
+  act(()=>document.querySelector<HTMLButtonElement>('button[aria-controls="saved-line-long-name"]')!.click());
+  const panel=document.getElementById('saved-line-long-name');
+  expect(panel?.textContent).toContain(destination);
+  expect(panel?.textContent).toContain(stopName);
+  expect(panel?.querySelector('.truncate, .line-clamp-2')).toBeNull();
+ } finally {act(()=>root.unmount());}
+});
+
 it.each(['en','tc'] as const)('shows dependency waiting, failed loading and genuine no prediction distinctly in %s',lang=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);localStorage.setItem('hkbus.lang',lang);
  document.body.innerHTML='<div id="root"></div>';const root=createRoot(document.getElementById('root')!);const noop=()=>{};
