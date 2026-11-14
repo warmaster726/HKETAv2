@@ -454,8 +454,8 @@ function RouteRow({
         operators={operators}
       />
       <div className="min-w-0 flex-1">
-        <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
-          <span className="min-w-0 truncate">
+        <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-[14px] font-semibold leading-tight">
+          <span className="min-w-0 break-words">
             {displayName(pickName(entry.destination, lang))}
           </span>
         </p>
@@ -465,16 +465,15 @@ function RouteRow({
           Estate — so the destination alone can appear twice and the origin is the only
           thing telling the two journeys apart.
         */}
-        {/* The label sits under the name, not beside it: at 390 px a pill on the title
-            line is what pushes "Kai Tak Cruise Terminal" into "Kai Tak Cruis…", and the
-            destination is the one thing a rider is reading the row for. */}
-        <p className={`mt-0.5 text-[11px] text-faint ${tags.length > 0 ? "" : "line-clamp-2"}`}>
+        {/* Keep route metadata below the destination so both can wrap to their full text
+            instead of forcing the name into an ellipsis on narrow screens. */}
+        <p className="mt-0.5 break-words text-[11px] text-faint">
           {subtitle}
           {/*
             The violet pill says which journey this is, in the operator's own words where it
             published them and the variant's own label where it did not. The ordinary journey
             has no pill: naming the unremarkable case is the tag this app removed. The pill is
-            allowed to wrap — a long description truncated to "not vi…" says nothing a rider
+            allowed to wrap — a long description clipped to "not vi…" says nothing a rider
             can act on, and this is the one place those words are printed.
           */}
           {tags.length > 0 && (
@@ -519,7 +518,7 @@ function StopRow({
       }`}
     >
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[14px] font-semibold leading-tight">
+        <p className="break-words text-[14px] font-semibold leading-tight">
           {clusterTitle(cluster, ambiguous, lang)}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-1.5">

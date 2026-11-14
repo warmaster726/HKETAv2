@@ -267,7 +267,7 @@ export function StopsView({
               )}
               {locating ? t("location.finding") : heading}
             </p>
-            <p className="mt-0.5 truncate text-[15px] font-semibold">
+            <p className="mt-0.5 break-words text-[15px] font-semibold">
               {locating && usingFallback ? t("location.asking") : position.label}
             </p>
           </div>
@@ -416,7 +416,7 @@ export function StopsView({
                     {board.arranging ? (
                       /* Editing the order: the row is a handle, not a link. Opening a panel
                          mid-drag would move the row out from under the pointer. */
-                      <div className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-2 pr-4">
+                      <div className="flex min-w-0 flex-1 items-start gap-3 py-2.5 pl-2 pr-4">
                         {line ? (
                           <RouteBadge
                             label={routeLabel(line.service)}
@@ -427,10 +427,10 @@ export function StopsView({
                           <span className="w-16 shrink-0" />
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-[14px] font-semibold">{destination}</p>
-                          <p className="flex items-baseline gap-1.5 text-xs text-faint">
+                          <p className="break-words text-[14px] font-semibold">{destination}</p>
+                          <p className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs text-faint">
                             <FareLabel fare={fare} arrivalOnly={nextArrivalOnly} />
-                            <span className="min-w-0 truncate">{displayName(stopName)}</span>
+                            <span className="min-w-0 break-words">{displayName(stopName)}</span>
                           </p>
                         </div>
                         <span className="flex shrink-0 items-center gap-0.5">

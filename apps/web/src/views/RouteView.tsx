@@ -93,7 +93,7 @@ function TogglePill({
       aria-pressed={active}
       disabled={disabled}
       onClick={onClick}
-      className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-left text-[11px] font-semibold transition-colors ${
+      className={`flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-full px-2.5 py-1 text-left text-[11px] font-semibold transition-colors ${
         active
           ? mark
             ? "bg-special-soft text-special"
@@ -105,7 +105,7 @@ function TogglePill({
               : "text-muted hover:bg-sunken"
       }`}
     >
-      {mark ? <MarkContents mark={mark} compact /> : children}
+      {mark ? <MarkContents mark={mark} /> : children}
     </button>
   );
 }
@@ -434,7 +434,7 @@ export function RouteView({
             */}
             {marks.length > 0 && (
               <span className="normal-case tracking-normal">
-                <MarkPills marks={marks} compact />
+                <MarkPills marks={marks} />
               </span>
             )}
             {fullFare !== null && (
@@ -724,7 +724,7 @@ export function RouteView({
               >
                 <span className="num w-6 shrink-0 text-right text-[11px] text-faint">{row.seq}</span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[14px] font-semibold leading-tight">
+                  <p className="break-words text-[14px] font-semibold leading-tight">
                     {stopLabel(row.stop.name, { lang })}
                   </p>
                   {entry.optionalStops?.includes(row.stop.stopId) && (

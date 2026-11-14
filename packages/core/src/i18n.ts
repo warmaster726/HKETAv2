@@ -49,6 +49,20 @@ export const MESSAGES = {
   "app.build": { en: "Build {version}", tc: "版本 {version}" },
   "app.loading": { en: "Loading…", tc: "載入中…" },
 
+  /* ------------------------------------------------------------- navigation -- */
+  "sidebar.navigation": { en: "Navigation", tc: "導覽" },
+  "sidebar.pages": { en: "App pages", tc: "應用程式頁面" },
+  "sidebar.expand": { en: "Expand sidebar", tc: "展開側邊欄" },
+  "sidebar.collapse": { en: "Collapse sidebar", tc: "收起側邊欄" },
+  "sidebar.open": { en: "Open navigation", tc: "開啟導覽" },
+  "sidebar.close": { en: "Close navigation", tc: "關閉導覽" },
+  "sidebar.explore": { en: "Explore", tc: "瀏覽" },
+  "sidebar.nearby": { en: "Nearby stops", tc: "附近車站" },
+  "sidebar.search": { en: "Search routes or stops", tc: "搜尋路線或車站" },
+  "sidebar.upNext": { en: "Coming up", tc: "即將推出" },
+  "sidebar.feature2": { en: "Second feature", tc: "第二項功能" },
+  "sidebar.comingSoon": { en: "In preparation", tc: "籌備中" },
+
   /* --------------------------------------------------------------- settings -- */
   "settings.appearance": { en: "Appearance", tc: "外觀" },
   "settings.language": { en: "Language", tc: "語言" },
