@@ -45,6 +45,22 @@ describe('joint stop-row operator tags',()=>{
   });
 });
 
+describe('expanded stop-row text', () => {
+  it('shows the full destination in the details panel below the compact summary', () => {
+    const destination='Kowloon Bay (Zero Carbon Building and nearby interchange)';
+    const row={...line,destination:{en:destination,tc:destination,sc:null}};
+    const html=render(true,row);
+    expect(html).toContain(`class="break-words text-[13px] font-semibold leading-snug text-text">${destination}</p>`);
+  });
+
+  it('shows long departure remarks in full in the expanded list', () => {
+    const note='Traffic is heavy along the route, so journey times may be longer than usual near Central and the interchange today';
+    const arrival=withRemark(bus('KMB','02'),note);
+    const html=render(true,{...line,arrivals:[arrival]});
+    expect(html).toContain(`class="basis-full min-w-0 break-words text-[11px] font-normal leading-snug text-muted">${note}</span>`);
+  });
+});
+
 describe('operator remarks on stop rows', () => {
   it('uses only the next departure’s remark in the collapsed row', () => {
     const next = withRemark(bus('KMB', '02'), 'Moving slowly');
