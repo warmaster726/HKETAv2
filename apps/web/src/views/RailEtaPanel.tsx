@@ -18,17 +18,17 @@ import {
   type RailScheduleSnapshot,
 } from "../data/rail.js";
 
-const MTR_LINE_MESSAGES: Record<string, MessageKey> = {
-  AEL: "rail.line.ael",
-  DRL: "rail.line.drl",
-  EAL: "rail.line.eal",
-  ISL: "rail.line.isl",
-  KTL: "rail.line.ktl",
-  SIL: "rail.line.sil",
-  TCL: "rail.line.tcl",
-  TKL: "rail.line.tkl",
-  TML: "rail.line.tml",
-  TWL: "rail.line.twl",
+const MTR_LINE_PRESENTATION: Record<string, { message: MessageKey; color: string }> = {
+  AEL: { message: "rail.line.ael", color: "#00888A" },
+  DRL: { message: "rail.line.drl", color: "#F550A6" },
+  EAL: { message: "rail.line.eal", color: "#5EB6E4" },
+  ISL: { message: "rail.line.isl", color: "#0072CE" },
+  KTL: { message: "rail.line.ktl", color: "#00A94F" },
+  SIL: { message: "rail.line.sil", color: "#B5BD00" },
+  TCL: { message: "rail.line.tcl", color: "#F7943E" },
+  TKL: { message: "rail.line.tkl", color: "#7B2D8E" },
+  TML: { message: "rail.line.tml", color: "#923011" },
+  TWL: { message: "rail.line.twl", color: "#ED1B2F" },
 };
 
 export function RailEtaPanel({
@@ -189,7 +189,7 @@ function MtrStationSection({
   const t = useT();
   return (
     <details className="group" open={defaultOpen}>
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-sunken [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-2 hover:bg-sunken [&::-webkit-details-marker]:hidden">
         <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent">
           {t("rail.mtr")}
         </span>
@@ -207,21 +207,31 @@ function MtrStationSection({
           const arrivals = result?.response
             ? mtrArrivalsFor(result.response, lineCode, station.stationCode)
             : [];
+          const lineInfo = MTR_LINE_PRESENTATION[lineCode];
           return (
-            <section key={lineCode} className="border-b border-border px-4 py-3 last:border-b-0">
-              <h3 className="text-xs font-semibold text-text">
-                {MTR_LINE_MESSAGES[lineCode]
-                  ? t(MTR_LINE_MESSAGES[lineCode]!)
-                  : t("rail.lineUnknown", { code: lineCode })}
+            <section key={lineCode} className="border-b border-border px-4 py-2 last:border-b-0">
+              <h3 className="flex items-center gap-1.5 text-xs font-semibold leading-4 text-text">
+                {lineInfo && (
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-1 shrink-0 rounded-full"
+                    style={{ backgroundColor: lineInfo.color }}
+                  />
+                )}
+                <span>
+                  {lineInfo
+                    ? t(lineInfo.message)
+                    : t("rail.lineUnknown", { code: lineCode })}
+                </span>
               </h3>
               {loading && !result ? (
-                <p className="mt-2 text-xs text-muted">{t("rail.loading")}</p>
+                <p className="mt-1 text-[11px] text-muted">{t("rail.loading")}</p>
               ) : result?.failed ? (
-                <p className="mt-2 text-xs text-warn">{t("rail.scheduleError")}</p>
+                <p className="mt-1 text-[11px] text-warn">{t("rail.scheduleError")}</p>
               ) : arrivals.length === 0 ? (
-                <p className="mt-2 text-xs text-faint">{t("rail.noArrivals")}</p>
+                <p className="mt-1 text-[11px] text-faint">{t("rail.noArrivals")}</p>
               ) : (
-                <ul className="mt-1 divide-y divide-border">
+                <ul className="mt-0.5 divide-y divide-border">
                   {arrivals.map((arrival) => (
                     <MtrArrivalRow
                       key={`${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}-${arrival.platform}`}
@@ -253,14 +263,14 @@ function MtrArrivalRow({
       ? t("eta.due")
       : t("eta.minutes", { n: arrival.etaMinutes });
   return (
-    <li className="flex items-center gap-2 py-2">
-      <span className="shrink-0 rounded-md bg-sunken px-2 py-1 text-[10px] font-medium text-muted">
+    <li className="flex items-center gap-1.5 py-1">
+      <span className="shrink-0 rounded bg-sunken px-1.5 py-0.5 text-[9px] font-medium text-muted">
         {t("rail.platform", { number: arrival.platform || "—" })}
       </span>
-      <span className="min-w-0 flex-1 truncate text-xs text-muted">
+      <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
         {t("rail.to", { destination })}
       </span>
-      <span className="num shrink-0 font-mono text-sm font-semibold text-live">{eta}</span>
+      <span className="num shrink-0 font-mono text-xs font-semibold text-live">{eta}</span>
     </li>
   );
 }
