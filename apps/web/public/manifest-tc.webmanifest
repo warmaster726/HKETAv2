@@ -2,7 +2,7 @@
   "name": "HKETA",
   "short_name": "HKETA",
   "lang": "zh-Hant-HK",
-  "description": "查閱附近車站的香港巴士及綠色專線小巴實時到站時間。",
+  "description": "查閱附近香港巴士、專線小巴、港鐵及輕鐵的實時到站時間。",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

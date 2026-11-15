@@ -18,6 +18,7 @@
     "review:app": "npm test && npm run typecheck && npm run data:check && npm run audit:routes && npm run build",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "index:stops": "node scripts/build-stop-index.mjs",
+    "index:rail": "python3 scripts/build-rail-index.py",
     "fares:ctb": "node scripts/build-ctb-fares.mjs",
     "fares:index": "node scripts/build-fares.mjs",
     "fares:stops": "node scripts/build-fare-stops.mjs",
