@@ -1,10 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  groupMtrArrivalsByDestination,
   groupMtrArrivalsByDirection,
   lightRailArrivals,
-  matchMtrTraceArrival,
-  mtrTracePath,
   lightRailNextTrainUrl,
   mtrArrivalsFor,
   mtrNextTrainUrl,
@@ -20,7 +19,7 @@ const name = (en: string, tc = en) => ({ en, tc });
 
 function testIndex(): RailStationIndex {
   return {
-    schemaVersion: 2,
+    schemaVersion: 1,
     sources: {},
     mtrStations: [
       { stationCode: "A", name: name("Nearest interchange"), lat: 22.3002, lng: 114.1, lines: ["TWL", "ISL"] },
@@ -28,7 +27,6 @@ function testIndex(): RailStationIndex {
       { stationCode: "C", name: name("New line"), lat: 22.301, lng: 114.1, lines: ["TML"] },
       { stationCode: "D", name: name("Outside radius"), lat: 22.3, lng: 114.11, lines: ["TKL"] },
     ],
-    mtrLinePaths: [],
     lightRailStops: [
       { stationId: "1", name: name("Nearest"), lat: 22.3002, lng: 114.1, routes: ["505", "507"] },
       { stationId: "2", name: name("Same routes"), lat: 22.3003, lng: 114.1, routes: ["505", "507"] },
@@ -42,9 +40,7 @@ function testIndex(): RailStationIndex {
 
 describe("official rail coordinate index", () => {
   it("contains unique, in-Hong-Kong coordinates for every current ETA identifier", () => {
-    expect(officialIndex.schemaVersion).toBe(2);
     expect(officialIndex.mtrStations).toHaveLength(97);
-    expect(officialIndex.mtrLinePaths).toHaveLength(24);
     expect(officialIndex.lightRailStops).toHaveLength(68);
     expect(new Set(officialIndex.mtrStations.map((station) => station.stationCode)).size).toBe(97);
     expect(new Set(officialIndex.lightRailStops.map((stop) => stop.stationId)).size).toBe(68);
@@ -68,46 +64,6 @@ describe("official rail coordinate index", () => {
       name: { en: "Hoi Wong Road", tc: "海皇路" },
       routes: ["507", "614", "614P"],
     });
-  });
-});
-
-describe("approximate MTR train tracing", () => {
-  it("uses the official ordered route and resolves East Rail's Lo Wu and Lok Ma Chau branches", () => {
-    expect(mtrTracePath(officialIndex, "EAL", "ADM", "LOW")).toEqual([
-      "ADM", "EXC", "HUH", "MKK", "KOT", "TAW", "SHT", "FOT", "UNI", "TAP", "TWO", "FAN", "SHS", "LOW",
-    ]);
-    expect(mtrTracePath(officialIndex, "EAL", "ADM", "LMC")).toEqual([
-      "ADM", "EXC", "HUH", "MKK", "KOT", "TAW", "SHT", "FOT", "UNI", "TAP", "TWO", "FAN", "SHS", "LMC",
-    ]);
-  });
-
-  it("keeps a short-turn at Sheung Shui and follows the Tseung Kwan O branch", () => {
-    expect(mtrTracePath(officialIndex, "EAL", "ADM", "SHS")).toEqual([
-      "ADM", "EXC", "HUH", "MKK", "KOT", "TAW", "SHT", "FOT", "UNI", "TAP", "TWO", "FAN", "SHS",
-    ]);
-    expect(mtrTracePath(officialIndex, "TKL", "TKO", "LHP")).toEqual(["TKO", "LHP"]);
-    expect(mtrTracePath(officialIndex, "TKL", "TKO", "TIK")).toEqual(["TKO", "TIK"]);
-    expect(mtrTracePath(officialIndex, "TKL", "TKO", "UNKNOWN")).toBeNull();
-  });
-
-  it("matches only the same API direction and destination, advancing by ETA and sequence order", () => {
-    const arrivals = [
-      { direction: "UP", sequence: 1, destinationCode: "TSW", platform: "2", etaMinutes: 3, time: "10:03" },
-      { direction: "UP", sequence: 2, destinationCode: "TSW", platform: "2", etaMinutes: 7, time: "10:07" },
-      { direction: "UP", sequence: 3, destinationCode: "TSW", platform: "2", etaMinutes: 7, time: "10:07" },
-      { direction: "DOWN", sequence: 1, destinationCode: "TSW", platform: "1", etaMinutes: 8, time: "10:08" },
-      { direction: "UP", sequence: 1, destinationCode: "CEN", platform: "2", etaMinutes: 9, time: "10:09" },
-    ] as const;
-    expect(matchMtrTraceArrival(arrivals, { direction: "UP", destinationCode: "TSW" }, 5)).toMatchObject({
-      direction: "UP",
-      sequence: 2,
-      etaMinutes: 7,
-    });
-    expect(matchMtrTraceArrival(arrivals, { direction: "DOWN", destinationCode: "TSW" }, 4)).toMatchObject({
-      direction: "DOWN",
-      sequence: 1,
-    });
-    expect(matchMtrTraceArrival(arrivals, { direction: "UP", destinationCode: "TSW" }, 9)).toBeNull();
   });
 });
 
@@ -163,7 +119,7 @@ describe("official rail ETA API adapters", () => {
     expect(mtrArrivalsFor({ status: 0, data: {} }, "TWL", "TSW")).toEqual([]);
   });
 
-  it("groups MTR arrivals by direction while keeping different destinations in the same group", () => {
+  it("separates API directions without dropping mixed branch destinations", () => {
     const groups = groupMtrArrivalsByDirection([
       { direction: "DOWN", sequence: 1, destinationCode: "CEN", platform: "1", etaMinutes: 3, time: "10:03" },
       { direction: "UP", sequence: 1, destinationCode: "LOW", platform: "2", etaMinutes: 2, time: "10:02" },
@@ -175,6 +131,22 @@ describe("official rail ETA API adapters", () => {
     }))).toEqual([
       { direction: "UP", destinations: ["LOW", "LMC"] },
       { direction: "DOWN", destinations: ["CEN"] },
+    ]);
+  });
+
+  it("groups same-destination trains for expansion without combining EAL branches", () => {
+    const groups = groupMtrArrivalsByDestination([
+      { direction: "UP", sequence: 1, destinationCode: "LOW", platform: "2", etaMinutes: 2, time: "10:02" },
+      { direction: "UP", sequence: 2, destinationCode: "LMC", platform: "2", etaMinutes: 4, time: "10:04" },
+      { direction: "UP", sequence: 3, destinationCode: "LOW", platform: "2", etaMinutes: 7, time: "10:07" },
+      { direction: "UP", sequence: 4, destinationCode: "LMC", platform: "2", etaMinutes: 9, time: "10:09" },
+    ]);
+    expect(groups.map(({ destinationCode, arrivals }) => ({
+      destinationCode,
+      sequences: arrivals.map((arrival) => arrival.sequence),
+    }))).toEqual([
+      { destinationCode: "LOW", sequences: [1, 3] },
+      { destinationCode: "LMC", sequences: [2, 4] },
     ]);
   });
 
