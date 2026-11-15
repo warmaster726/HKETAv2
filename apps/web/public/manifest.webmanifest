@@ -2,7 +2,7 @@
   "name": "HKETA",
   "short_name": "HKETA",
   "lang": "en-HK",
-  "description": "Real-time arrivals for Hong Kong buses and green minibuses at the stops near you.",
+  "description": "Real-time arrivals for nearby Hong Kong buses, minibuses, MTR and Light Rail.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

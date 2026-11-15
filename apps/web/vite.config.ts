@@ -14,7 +14,7 @@ import {
   relayTarget,
 } from "../../packages/core/src/relay.js";
 // The data tags are shared with the test config, which needs the same globals defined.
-import { INDEX_TAG, ROUTES_TAG } from "./tags.js";
+import { INDEX_TAG, ROUTES_TAG, RAIL_TAG } from "./tags.js";
 
 /**
  * Serve `data/stops.index.json` from the repo root in dev, and emit it into the
@@ -29,6 +29,8 @@ const DATA_URL = "/data/stops.index.json";
 /** Route catalogue — searched by bus number, loaded in the background. */
 const ROUTES_FILE = fileURLToPath(new URL("../../data/routes.index.json", import.meta.url));
 const ROUTES_URL = "/data/routes.index.json";
+const RAIL_FILE = fileURLToPath(new URL("../../data/rail-stations.index.json", import.meta.url));
+const RAIL_URL = "/data/rail-stations.index.json";
 
 function stopIndexPlugin(): Plugin {
   const serve = (file: string, missing: string) => {
@@ -53,6 +55,7 @@ function stopIndexPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use(DATA_URL, serve(DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
       server.middlewares.use(ROUTES_URL, serve(ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));
+      server.middlewares.use(RAIL_URL, serve(RAIL_FILE, "rail-stations.index.json missing — run `npm run index:rail`"));
     },
     generateBundle() {
       if (!existsSync(DATA_FILE)) {
@@ -70,6 +73,15 @@ function stopIndexPlugin(): Plugin {
           fileName: "data/routes.index.json",
           source: readFileSync(ROUTES_FILE),
         });
+      }
+      if (existsSync(RAIL_FILE)) {
+        this.emitFile({
+          type: "asset",
+          fileName: "data/rail-stations.index.json",
+          source: readFileSync(RAIL_FILE),
+        });
+      } else {
+        this.warn("data/rail-stations.index.json missing — run `npm run index:rail` before building.");
       }
     },
   };
@@ -200,6 +212,7 @@ export default defineConfig({
   define: {
     __INDEX_TAG__: JSON.stringify(INDEX_TAG),
     __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
+    __RAIL_TAG__: JSON.stringify(RAIL_TAG),
   },
   server: {
     // Bind all interfaces so the sandbox preview proxy can reach the dev server.

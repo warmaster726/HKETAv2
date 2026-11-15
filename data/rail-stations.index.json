@@ -1,0 +1,2163 @@
+{
+  "schemaVersion": 1,
+  "sources": {
+    "coordinates": {
+      "publisher": "Lands Department, Government of the Hong Kong Special Administrative Region",
+      "dataset": "GeoCommunity Database (iGeoCom)",
+      "page": "https://data.gov.hk/en-data/dataset/hk-landsd-openmap-development-hkms-digital-geocom",
+      "download": "https://open.hkmapservice.gov.hk/OpenData/directDownload?productName=iGeoCom&sheetName=iGeoCom&productFormat=GEOJSON"
+    },
+    "stationAndRouteIds": {
+      "publisher": "MTR Corporation Limited",
+      "dataset": "MTR routes, fares and barrier-free facilities",
+      "page": "https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities",
+      "mtrStationsCsv": "https://opendata.mtr.com.hk/data/mtr_lines_and_stations.csv",
+      "lightRailRoutesAndStopsCsv": "https://opendata.mtr.com.hk/data/light_rail_routes_and_stops.csv"
+    },
+    "attribution": "Location coordinates © Lands Department, Government of the Hong Kong Special Administrative Region, via DATA.GOV.HK. Station and route identifiers/names © MTR Corporation Limited, via DATA.GOV.HK."
+  },
+  "mtrStations": [
+    {
+      "stationCode": "ADM",
+      "name": {
+        "en": "Admiralty",
+        "tc": "金鐘"
+      },
+      "lat": 22.27942,
+      "lng": 114.16435,
+      "lines": [
+        "EAL",
+        "ISL",
+        "SIL",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "AIR",
+      "name": {
+        "en": "Airport",
+        "tc": "機場"
+      },
+      "lat": 22.31592,
+      "lng": 113.93648,
+      "lines": [
+        "AEL"
+      ]
+    },
+    {
+      "stationCode": "AWE",
+      "name": {
+        "en": "AsiaWorld-Expo",
+        "tc": "博覽館"
+      },
+      "lat": 22.32175,
+      "lng": 113.94124,
+      "lines": [
+        "AEL"
+      ]
+    },
+    {
+      "stationCode": "AUS",
+      "name": {
+        "en": "Austin",
+        "tc": "柯士甸"
+      },
+      "lat": 22.30491,
+      "lng": 114.16632,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "CAB",
+      "name": {
+        "en": "Causeway Bay",
+        "tc": "銅鑼灣"
+      },
+      "lat": 22.28019,
+      "lng": 114.18424,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "CEN",
+      "name": {
+        "en": "Central",
+        "tc": "中環"
+      },
+      "lat": 22.28215,
+      "lng": 114.15768,
+      "lines": [
+        "ISL",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "CHW",
+      "name": {
+        "en": "Chai Wan",
+        "tc": "柴灣"
+      },
+      "lat": 22.26458,
+      "lng": 114.23711,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "CKT",
+      "name": {
+        "en": "Che Kung Temple",
+        "tc": "車公廟"
+      },
+      "lat": 22.37477,
+      "lng": 114.18589,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "CSW",
+      "name": {
+        "en": "Cheung Sha Wan",
+        "tc": "長沙灣"
+      },
+      "lat": 22.33555,
+      "lng": 114.15605,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "CHH",
+      "name": {
+        "en": "Choi Hung",
+        "tc": "彩虹"
+      },
+      "lat": 22.33497,
+      "lng": 114.20904,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "CIO",
+      "name": {
+        "en": "City One",
+        "tc": "第一城"
+      },
+      "lat": 22.38296,
+      "lng": 114.20363,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "DIH",
+      "name": {
+        "en": "Diamond Hill",
+        "tc": "鑽石山"
+      },
+      "lat": 22.34003,
+      "lng": 114.20165,
+      "lines": [
+        "KTL",
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "DIS",
+      "name": {
+        "en": "Disneyland Resort",
+        "tc": "迪士尼"
+      },
+      "lat": 22.31549,
+      "lng": 114.04485,
+      "lines": [
+        "DRL"
+      ]
+    },
+    {
+      "stationCode": "ETS",
+      "name": {
+        "en": "East Tsim Sha Tsui",
+        "tc": "尖東"
+      },
+      "lat": 22.29531,
+      "lng": 114.17465,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "EXC",
+      "name": {
+        "en": "Exhibition Centre",
+        "tc": "會展"
+      },
+      "lat": 22.28166,
+      "lng": 114.17532,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "FAN",
+      "name": {
+        "en": "Fanling",
+        "tc": "粉嶺"
+      },
+      "lat": 22.4921,
+      "lng": 114.13867,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "FOT",
+      "name": {
+        "en": "Fo Tan",
+        "tc": "火炭"
+      },
+      "lat": 22.39582,
+      "lng": 114.1985,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "FOH",
+      "name": {
+        "en": "Fortress Hill",
+        "tc": "炮台山"
+      },
+      "lat": 22.28791,
+      "lng": 114.19359,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "HAH",
+      "name": {
+        "en": "Hang Hau",
+        "tc": "坑口"
+      },
+      "lat": 22.31574,
+      "lng": 114.26431,
+      "lines": [
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "HFC",
+      "name": {
+        "en": "Heng Fa Chuen",
+        "tc": "杏花邨"
+      },
+      "lat": 22.27664,
+      "lng": 114.23971,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "HEO",
+      "name": {
+        "en": "Heng On",
+        "tc": "恆安"
+      },
+      "lat": 22.41786,
+      "lng": 114.22588,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "HIK",
+      "name": {
+        "en": "Hin Keng",
+        "tc": "顯徑"
+      },
+      "lat": 22.36373,
+      "lng": 114.17074,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "HKU",
+      "name": {
+        "en": "HKU",
+        "tc": "香港大學"
+      },
+      "lat": 22.28405,
+      "lng": 114.13556,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "HOM",
+      "name": {
+        "en": "Ho Man Tin",
+        "tc": "何文田"
+      },
+      "lat": 22.30939,
+      "lng": 114.18259,
+      "lines": [
+        "KTL",
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "HOK",
+      "name": {
+        "en": "Hong Kong",
+        "tc": "香港"
+      },
+      "lat": 22.28467,
+      "lng": 114.15822,
+      "lines": [
+        "AEL",
+        "TCL"
+      ]
+    },
+    {
+      "stationCode": "HUH",
+      "name": {
+        "en": "Hung Hom",
+        "tc": "紅磡"
+      },
+      "lat": 22.30299,
+      "lng": 114.18219,
+      "lines": [
+        "EAL",
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "JOR",
+      "name": {
+        "en": "Jordan",
+        "tc": "佐敦"
+      },
+      "lat": 22.30481,
+      "lng": 114.17165,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "KAT",
+      "name": {
+        "en": "Kai Tak",
+        "tc": "啟德"
+      },
+      "lat": 22.33042,
+      "lng": 114.19935,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "KSR",
+      "name": {
+        "en": "Kam Sheung Road",
+        "tc": "錦上路"
+      },
+      "lat": 22.43513,
+      "lng": 114.06318,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "KET",
+      "name": {
+        "en": "Kennedy Town",
+        "tc": "堅尼地城"
+      },
+      "lat": 22.28121,
+      "lng": 114.1284,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "KOW",
+      "name": {
+        "en": "Kowloon",
+        "tc": "九龍"
+      },
+      "lat": 22.30426,
+      "lng": 114.16144,
+      "lines": [
+        "AEL",
+        "TCL"
+      ]
+    },
+    {
+      "stationCode": "KOB",
+      "name": {
+        "en": "Kowloon Bay",
+        "tc": "九龍灣"
+      },
+      "lat": 22.32346,
+      "lng": 114.214,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "KOT",
+      "name": {
+        "en": "Kowloon Tong",
+        "tc": "九龍塘"
+      },
+      "lat": 22.33712,
+      "lng": 114.17578,
+      "lines": [
+        "EAL",
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "KWF",
+      "name": {
+        "en": "Kwai Fong",
+        "tc": "葵芳"
+      },
+      "lat": 22.3568,
+      "lng": 114.12779,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "KWH",
+      "name": {
+        "en": "Kwai Hing",
+        "tc": "葵興"
+      },
+      "lat": 22.36307,
+      "lng": 114.13122,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "KWT",
+      "name": {
+        "en": "Kwun Tong",
+        "tc": "觀塘"
+      },
+      "lat": 22.31209,
+      "lng": 114.2265,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "LCK",
+      "name": {
+        "en": "Lai Chi Kok",
+        "tc": "茘枝角"
+      },
+      "lat": 22.33725,
+      "lng": 114.14796,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "LAK",
+      "name": {
+        "en": "Lai King",
+        "tc": "茘景"
+      },
+      "lat": 22.34834,
+      "lng": 114.12619,
+      "lines": [
+        "TCL",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "LAT",
+      "name": {
+        "en": "Lam Tin",
+        "tc": "藍田"
+      },
+      "lat": 22.30683,
+      "lng": 114.23274,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "LET",
+      "name": {
+        "en": "Lei Tung",
+        "tc": "利東"
+      },
+      "lat": 22.24185,
+      "lng": 114.156,
+      "lines": [
+        "SIL"
+      ]
+    },
+    {
+      "stationCode": "LOW",
+      "name": {
+        "en": "Lo Wu",
+        "tc": "羅湖"
+      },
+      "lat": 22.52764,
+      "lng": 114.11323,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "LHP",
+      "name": {
+        "en": "LOHAS Park",
+        "tc": "康城"
+      },
+      "lat": 22.29559,
+      "lng": 114.26873,
+      "lines": [
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "LOF",
+      "name": {
+        "en": "Lok Fu",
+        "tc": "樂富"
+      },
+      "lat": 22.33801,
+      "lng": 114.18703,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "LMC",
+      "name": {
+        "en": "Lok Ma Chau",
+        "tc": "落馬洲"
+      },
+      "lat": 22.51447,
+      "lng": 114.06569,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "LOP",
+      "name": {
+        "en": "Long Ping",
+        "tc": "朗屏"
+      },
+      "lat": 22.44763,
+      "lng": 114.02545,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "MOS",
+      "name": {
+        "en": "Ma On Shan",
+        "tc": "馬鞍山"
+      },
+      "lat": 22.42491,
+      "lng": 114.23198,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "MEF",
+      "name": {
+        "en": "Mei Foo",
+        "tc": "美孚"
+      },
+      "lat": 22.33793,
+      "lng": 114.13639,
+      "lines": [
+        "TML",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "MOK",
+      "name": {
+        "en": "Mong Kok",
+        "tc": "旺角"
+      },
+      "lat": 22.3193,
+      "lng": 114.16935,
+      "lines": [
+        "KTL",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "MKK",
+      "name": {
+        "en": "Mong Kok East",
+        "tc": "旺角東"
+      },
+      "lat": 22.32202,
+      "lng": 114.17259,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "NAC",
+      "name": {
+        "en": "Nam Cheong",
+        "tc": "南昌"
+      },
+      "lat": 22.32688,
+      "lng": 114.1535,
+      "lines": [
+        "TCL",
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "NTK",
+      "name": {
+        "en": "Ngau Tau Kok",
+        "tc": "牛頭角"
+      },
+      "lat": 22.3155,
+      "lng": 114.21898,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "NOP",
+      "name": {
+        "en": "North Point",
+        "tc": "北角"
+      },
+      "lat": 22.29118,
+      "lng": 114.20039,
+      "lines": [
+        "ISL",
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "OCP",
+      "name": {
+        "en": "Ocean Park",
+        "tc": "海洋公園"
+      },
+      "lat": 22.24871,
+      "lng": 114.17432,
+      "lines": [
+        "SIL"
+      ]
+    },
+    {
+      "stationCode": "OLY",
+      "name": {
+        "en": "Olympic",
+        "tc": "奧運"
+      },
+      "lat": 22.31779,
+      "lng": 114.16025,
+      "lines": [
+        "TCL"
+      ]
+    },
+    {
+      "stationCode": "POA",
+      "name": {
+        "en": "Po Lam",
+        "tc": "寶琳"
+      },
+      "lat": 22.32256,
+      "lng": 114.25787,
+      "lines": [
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "PRE",
+      "name": {
+        "en": "Prince Edward",
+        "tc": "太子"
+      },
+      "lat": 22.32441,
+      "lng": 114.16828,
+      "lines": [
+        "KTL",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "QUB",
+      "name": {
+        "en": "Quarry Bay",
+        "tc": "鰂魚涌"
+      },
+      "lat": 22.28857,
+      "lng": 114.2087,
+      "lines": [
+        "ISL",
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "SWH",
+      "name": {
+        "en": "Sai Wan Ho",
+        "tc": "西灣河"
+      },
+      "lat": 22.28218,
+      "lng": 114.22182,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "SYP",
+      "name": {
+        "en": "Sai Ying Pun",
+        "tc": "西營盤"
+      },
+      "lat": 22.28551,
+      "lng": 114.1427,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "SHT",
+      "name": {
+        "en": "Sha Tin",
+        "tc": "沙田"
+      },
+      "lat": 22.38213,
+      "lng": 114.18691,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "STW",
+      "name": {
+        "en": "Sha Tin Wai",
+        "tc": "沙田圍"
+      },
+      "lat": 22.37691,
+      "lng": 114.19481,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "SSP",
+      "name": {
+        "en": "Sham Shui Po",
+        "tc": "深水埗"
+      },
+      "lat": 22.33089,
+      "lng": 114.16212,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "SKW",
+      "name": {
+        "en": "Shau Kei Wan",
+        "tc": "筲箕灣"
+      },
+      "lat": 22.27923,
+      "lng": 114.22895,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "SKM",
+      "name": {
+        "en": "Shek Kip Mei",
+        "tc": "石硤尾"
+      },
+      "lat": 22.33179,
+      "lng": 114.16882,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "SHM",
+      "name": {
+        "en": "Shek Mun",
+        "tc": "石門"
+      },
+      "lat": 22.38788,
+      "lng": 114.20852,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "SHS",
+      "name": {
+        "en": "Sheung Shui",
+        "tc": "上水"
+      },
+      "lat": 22.50162,
+      "lng": 114.12753,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "SHW",
+      "name": {
+        "en": "Sheung Wan",
+        "tc": "上環"
+      },
+      "lat": 22.2866,
+      "lng": 114.15201,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "SIH",
+      "name": {
+        "en": "Siu Hong",
+        "tc": "兆康"
+      },
+      "lat": 22.41153,
+      "lng": 113.9788,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "SOH",
+      "name": {
+        "en": "South Horizons",
+        "tc": "海怡半島"
+      },
+      "lat": 22.24285,
+      "lng": 114.14885,
+      "lines": [
+        "SIL"
+      ]
+    },
+    {
+      "stationCode": "SUW",
+      "name": {
+        "en": "Sung Wong Toi",
+        "tc": "宋皇臺"
+      },
+      "lat": 22.32563,
+      "lng": 114.19062,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "SUN",
+      "name": {
+        "en": "Sunny Bay",
+        "tc": "欣澳"
+      },
+      "lat": 22.33211,
+      "lng": 114.02904,
+      "lines": [
+        "DRL",
+        "TCL"
+      ]
+    },
+    {
+      "stationCode": "TAK",
+      "name": {
+        "en": "Tai Koo",
+        "tc": "太古"
+      },
+      "lat": 22.28465,
+      "lng": 114.21648,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "TAP",
+      "name": {
+        "en": "Tai Po Market",
+        "tc": "大埔墟"
+      },
+      "lat": 22.44458,
+      "lng": 114.17039,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "TSH",
+      "name": {
+        "en": "Tai Shui Hang",
+        "tc": "大水坑"
+      },
+      "lat": 22.40819,
+      "lng": 114.2226,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "TAW",
+      "name": {
+        "en": "Tai Wai",
+        "tc": "大圍"
+      },
+      "lat": 22.37276,
+      "lng": 114.17869,
+      "lines": [
+        "EAL",
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "TWO",
+      "name": {
+        "en": "Tai Wo",
+        "tc": "太和"
+      },
+      "lat": 22.45107,
+      "lng": 114.16118,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "TWH",
+      "name": {
+        "en": "Tai Wo Hau",
+        "tc": "大窩口"
+      },
+      "lat": 22.37076,
+      "lng": 114.12501,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "TIH",
+      "name": {
+        "en": "Tin Hau",
+        "tc": "天后"
+      },
+      "lat": 22.28224,
+      "lng": 114.19185,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "TIS",
+      "name": {
+        "en": "Tin Shui Wai",
+        "tc": "天水圍"
+      },
+      "lat": 22.44788,
+      "lng": 114.00447,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "TIK",
+      "name": {
+        "en": "Tiu Keng Leng",
+        "tc": "調景嶺"
+      },
+      "lat": 22.30426,
+      "lng": 114.25264,
+      "lines": [
+        "KTL",
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "TKW",
+      "name": {
+        "en": "To Kwa Wan",
+        "tc": "土瓜灣"
+      },
+      "lat": 22.31792,
+      "lng": 114.18762,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "TKO",
+      "name": {
+        "en": "Tseung Kwan O",
+        "tc": "將軍澳"
+      },
+      "lat": 22.30744,
+      "lng": 114.26001,
+      "lines": [
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "TST",
+      "name": {
+        "en": "Tsim Sha Tsui",
+        "tc": "尖沙咀"
+      },
+      "lat": 22.2977,
+      "lng": 114.17218,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "TSY",
+      "name": {
+        "en": "Tsing Yi",
+        "tc": "青衣"
+      },
+      "lat": 22.3584,
+      "lng": 114.10728,
+      "lines": [
+        "AEL",
+        "TCL"
+      ]
+    },
+    {
+      "stationCode": "TSW",
+      "name": {
+        "en": "Tsuen Wan",
+        "tc": "荃灣"
+      },
+      "lat": 22.37352,
+      "lng": 114.11808,
+      "lines": [
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "TWW",
+      "name": {
+        "en": "Tsuen Wan West",
+        "tc": "荃灣西"
+      },
+      "lat": 22.36839,
+      "lng": 114.10966,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "TUM",
+      "name": {
+        "en": "Tuen Mun",
+        "tc": "屯門"
+      },
+      "lat": 22.39511,
+      "lng": 113.97319,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "TUC",
+      "name": {
+        "en": "Tung Chung",
+        "tc": "東涌"
+      },
+      "lat": 22.28918,
+      "lng": 113.94127,
+      "lines": [
+        "TCL"
+      ]
+    },
+    {
+      "stationCode": "UNI",
+      "name": {
+        "en": "University",
+        "tc": "大學"
+      },
+      "lat": 22.41366,
+      "lng": 114.21004,
+      "lines": [
+        "EAL"
+      ]
+    },
+    {
+      "stationCode": "WAC",
+      "name": {
+        "en": "Wan Chai",
+        "tc": "灣仔"
+      },
+      "lat": 22.27755,
+      "lng": 114.17263,
+      "lines": [
+        "ISL"
+      ]
+    },
+    {
+      "stationCode": "WHA",
+      "name": {
+        "en": "Whampoa",
+        "tc": "黃埔"
+      },
+      "lat": 22.30481,
+      "lng": 114.18983,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "WCH",
+      "name": {
+        "en": "Wong Chuk Hang",
+        "tc": "黃竹坑"
+      },
+      "lat": 22.24798,
+      "lng": 114.168,
+      "lines": [
+        "SIL"
+      ]
+    },
+    {
+      "stationCode": "WTS",
+      "name": {
+        "en": "Wong Tai Sin",
+        "tc": "黃大仙"
+      },
+      "lat": 22.34168,
+      "lng": 114.19387,
+      "lines": [
+        "KTL"
+      ]
+    },
+    {
+      "stationCode": "WKS",
+      "name": {
+        "en": "Wu Kai Sha",
+        "tc": "烏溪沙"
+      },
+      "lat": 22.42915,
+      "lng": 114.24385,
+      "lines": [
+        "TML"
+      ]
+    },
+    {
+      "stationCode": "YMT",
+      "name": {
+        "en": "Yau Ma Tei",
+        "tc": "油麻地"
+      },
+      "lat": 22.31283,
+      "lng": 114.17066,
+      "lines": [
+        "KTL",
+        "TWL"
+      ]
+    },
+    {
+      "stationCode": "YAT",
+      "name": {
+        "en": "Yau Tong",
+        "tc": "油塘"
+      },
+      "lat": 22.298,
+      "lng": 114.237,
+      "lines": [
+        "KTL",
+        "TKL"
+      ]
+    },
+    {
+      "stationCode": "YUL",
+      "name": {
+        "en": "Yuen Long",
+        "tc": "元朗"
+      },
+      "lat": 22.44607,
+      "lng": 114.03517,
+      "lines": [
+        "TML"
+      ]
+    }
+  ],
+  "lightRailStops": [
+    {
+      "stationId": "1",
+      "name": {
+        "en": "Tuen Mun Ferry Pier",
+        "tc": "屯門碼頭"
+      },
+      "lat": 22.37272,
+      "lng": 113.96712,
+      "routes": [
+        "507",
+        "610",
+        "614",
+        "614P",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "10",
+      "name": {
+        "en": "Melody Garden",
+        "tc": "美樂"
+      },
+      "lat": 22.37505,
+      "lng": 113.96111,
+      "routes": [
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "15",
+      "name": {
+        "en": "Butterfly",
+        "tc": "蝴蝶"
+      },
+      "lat": 22.37817,
+      "lng": 113.96166,
+      "routes": [
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "20",
+      "name": {
+        "en": "Light Rail Depot",
+        "tc": "輕鐵車廠"
+      },
+      "lat": 22.38181,
+      "lng": 113.96342,
+      "routes": [
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "30",
+      "name": {
+        "en": "Lung Mun",
+        "tc": "龍門"
+      },
+      "lat": 22.38526,
+      "lng": 113.96498,
+      "routes": [
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "40",
+      "name": {
+        "en": "Tsing Shan Tsuen",
+        "tc": "青山村"
+      },
+      "lat": 22.3904,
+      "lng": 113.96696,
+      "routes": [
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "50",
+      "name": {
+        "en": "Tsing Wun",
+        "tc": "青雲"
+      },
+      "lat": 22.39434,
+      "lng": 113.9674,
+      "routes": [
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "60",
+      "name": {
+        "en": "Kin On",
+        "tc": "建安"
+      },
+      "lat": 22.39513,
+      "lng": 113.9689,
+      "routes": [
+        "505"
+      ]
+    },
+    {
+      "stationId": "70",
+      "name": {
+        "en": "Ho Tin",
+        "tc": "河田"
+      },
+      "lat": 22.39738,
+      "lng": 113.97313,
+      "routes": [
+        "507",
+        "751"
+      ]
+    },
+    {
+      "stationId": "75",
+      "name": {
+        "en": "Choy Yee Bridge",
+        "tc": "蔡意橋"
+      },
+      "lat": 22.39993,
+      "lng": 113.97417,
+      "routes": [
+        "507",
+        "751"
+      ]
+    },
+    {
+      "stationId": "80",
+      "name": {
+        "en": "Affluence",
+        "tc": "澤豐"
+      },
+      "lat": 22.40349,
+      "lng": 113.97589,
+      "routes": [
+        "610",
+        "751"
+      ]
+    },
+    {
+      "stationId": "90",
+      "name": {
+        "en": "Tuen Mun Hospital",
+        "tc": "屯門醫院"
+      },
+      "lat": 22.40777,
+      "lng": 113.97715,
+      "routes": [
+        "610",
+        "751"
+      ]
+    },
+    {
+      "stationId": "100",
+      "name": {
+        "en": "Siu Hong",
+        "tc": "兆康"
+      },
+      "lat": 22.4119,
+      "lng": 113.97822,
+      "routes": [
+        "505",
+        "610",
+        "614",
+        "614P",
+        "615",
+        "615P",
+        "751"
+      ]
+    },
+    {
+      "stationId": "110",
+      "name": {
+        "en": "Kei Lun",
+        "tc": "麒麟"
+      },
+      "lat": 22.41097,
+      "lng": 113.97634,
+      "routes": [
+        "505",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "120",
+      "name": {
+        "en": "Ching Chung",
+        "tc": "青松"
+      },
+      "lat": 22.40729,
+      "lng": 113.97252,
+      "routes": [
+        "505",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "130",
+      "name": {
+        "en": "Kin Sang",
+        "tc": "建生"
+      },
+      "lat": 22.40673,
+      "lng": 113.96918,
+      "routes": [
+        "505",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "140",
+      "name": {
+        "en": "Tin King",
+        "tc": "田景"
+      },
+      "lat": 22.40771,
+      "lng": 113.96643,
+      "routes": [
+        "505",
+        "507",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "150",
+      "name": {
+        "en": "Leung King",
+        "tc": "良景"
+      },
+      "lat": 22.40669,
+      "lng": 113.96363,
+      "routes": [
+        "505",
+        "507",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "160",
+      "name": {
+        "en": "San Wai",
+        "tc": "新圍"
+      },
+      "lat": 22.40529,
+      "lng": 113.96442,
+      "routes": [
+        "505",
+        "507",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "170",
+      "name": {
+        "en": "Shek Pai",
+        "tc": "石排"
+      },
+      "lat": 22.40138,
+      "lng": 113.96769,
+      "routes": [
+        "505",
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "180",
+      "name": {
+        "en": "Shan King (North)",
+        "tc": "山景(北)"
+      },
+      "lat": 22.39851,
+      "lng": 113.96662,
+      "routes": [
+        "505"
+      ]
+    },
+    {
+      "stationId": "190",
+      "name": {
+        "en": "Shan King (South)",
+        "tc": "山景(南)"
+      },
+      "lat": 22.39662,
+      "lng": 113.96598,
+      "routes": [
+        "505"
+      ]
+    },
+    {
+      "stationId": "200",
+      "name": {
+        "en": "Ming Kum",
+        "tc": "鳴琴"
+      },
+      "lat": 22.39706,
+      "lng": 113.96734,
+      "routes": [
+        "505",
+        "610",
+        "615",
+        "615P"
+      ]
+    },
+    {
+      "stationId": "212",
+      "name": {
+        "en": "Tai Hing (North)",
+        "tc": "大興(北)"
+      },
+      "lat": 22.4046,
+      "lng": 113.96998,
+      "routes": [
+        "507",
+        "610"
+      ]
+    },
+    {
+      "stationId": "220",
+      "name": {
+        "en": "Tai Hing (South)",
+        "tc": "大興(南)"
+      },
+      "lat": 22.40267,
+      "lng": 113.97197,
+      "routes": [
+        "507",
+        "610"
+      ]
+    },
+    {
+      "stationId": "230",
+      "name": {
+        "en": "Ngan Wai",
+        "tc": "銀圍"
+      },
+      "lat": 22.40239,
+      "lng": 113.97484,
+      "routes": [
+        "507",
+        "610"
+      ]
+    },
+    {
+      "stationId": "240",
+      "name": {
+        "en": "Siu Hei",
+        "tc": "兆禧"
+      },
+      "lat": 22.37524,
+      "lng": 113.9669,
+      "routes": [
+        "507",
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "250",
+      "name": {
+        "en": "Hoi Wong Road",
+        "tc": "海皇路"
+      },
+      "lat": 22.38116,
+      "lng": 113.97041,
+      "routes": [
+        "507",
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "260",
+      "name": {
+        "en": "Goodview Garden",
+        "tc": "豐景園"
+      },
+      "lat": 22.38327,
+      "lng": 113.97299,
+      "routes": [
+        "507",
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "265",
+      "name": {
+        "en": "Siu Lun",
+        "tc": "兆麟"
+      },
+      "lat": 22.38456,
+      "lng": 113.97509,
+      "routes": [
+        "505",
+        "507",
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "270",
+      "name": {
+        "en": "On Ting",
+        "tc": "安定"
+      },
+      "lat": 22.38764,
+      "lng": 113.97507,
+      "routes": [
+        "505",
+        "507",
+        "614",
+        "614P",
+        "751"
+      ]
+    },
+    {
+      "stationId": "275",
+      "name": {
+        "en": "Yau Oi",
+        "tc": "友愛"
+      },
+      "lat": 22.38672,
+      "lng": 113.97352,
+      "routes": [
+        "751"
+      ]
+    },
+    {
+      "stationId": "280",
+      "name": {
+        "en": "Town Centre",
+        "tc": "市中心"
+      },
+      "lat": 22.39136,
+      "lng": 113.97489,
+      "routes": [
+        "505",
+        "507",
+        "614",
+        "614P",
+        "751"
+      ]
+    },
+    {
+      "stationId": "295",
+      "name": {
+        "en": "Tuen Mun",
+        "tc": "屯門"
+      },
+      "lat": 22.39372,
+      "lng": 113.97331,
+      "routes": [
+        "505",
+        "507",
+        "751"
+      ]
+    },
+    {
+      "stationId": "300",
+      "name": {
+        "en": "Pui To",
+        "tc": "杯渡"
+      },
+      "lat": 22.39461,
+      "lng": 113.9768,
+      "routes": [
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "310",
+      "name": {
+        "en": "Hoh Fuk Tong",
+        "tc": "何福堂"
+      },
+      "lat": 22.39737,
+      "lng": 113.9774,
+      "routes": [
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "320",
+      "name": {
+        "en": "San Hui",
+        "tc": "新墟"
+      },
+      "lat": 22.40022,
+      "lng": 113.97804,
+      "routes": [
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "330",
+      "name": {
+        "en": "Prime View",
+        "tc": "景峰"
+      },
+      "lat": 22.40313,
+      "lng": 113.9795,
+      "routes": [
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "340",
+      "name": {
+        "en": "Fung Tei",
+        "tc": "鳳地"
+      },
+      "lat": 22.40674,
+      "lng": 113.97874,
+      "routes": [
+        "614",
+        "614P"
+      ]
+    },
+    {
+      "stationId": "350",
+      "name": {
+        "en": "Lam Tei",
+        "tc": "藍地"
+      },
+      "lat": 22.4185,
+      "lng": 113.98163,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "751"
+      ]
+    },
+    {
+      "stationId": "360",
+      "name": {
+        "en": "Nai Wai",
+        "tc": "泥圍"
+      },
+      "lat": 22.42365,
+      "lng": 113.98632,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "751"
+      ]
+    },
+    {
+      "stationId": "370",
+      "name": {
+        "en": "Chung Uk Tsuen",
+        "tc": "鍾屋村"
+      },
+      "lat": 22.42966,
+      "lng": 113.99223,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "751"
+      ]
+    },
+    {
+      "stationId": "380",
+      "name": {
+        "en": "Hung Shui Kiu",
+        "tc": "洪水橋"
+      },
+      "lat": 22.43364,
+      "lng": 113.99736,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "751"
+      ]
+    },
+    {
+      "stationId": "390",
+      "name": {
+        "en": "Tong Fong Tsuen",
+        "tc": "塘坊村"
+      },
+      "lat": 22.44011,
+      "lng": 114.00704,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "400",
+      "name": {
+        "en": "Ping Shan",
+        "tc": "屏山"
+      },
+      "lat": 22.44282,
+      "lng": 114.01176,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "425",
+      "name": {
+        "en": "Hang Mei Tsuen",
+        "tc": "坑尾村"
+      },
+      "lat": 22.44509,
+      "lng": 114.00553,
+      "routes": [
+        "751",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "430",
+      "name": {
+        "en": "Tin Shui Wai",
+        "tc": "天水圍"
+      },
+      "lat": 22.44945,
+      "lng": 114.00596,
+      "routes": [
+        "705",
+        "706",
+        "751"
+      ]
+    },
+    {
+      "stationId": "435",
+      "name": {
+        "en": "Tin Tsz",
+        "tc": "天慈"
+      },
+      "lat": 22.4527,
+      "lng": 114.00602,
+      "routes": [
+        "705",
+        "706",
+        "751"
+      ]
+    },
+    {
+      "stationId": "445",
+      "name": {
+        "en": "Tin Yiu",
+        "tc": "天耀"
+      },
+      "lat": 22.45038,
+      "lng": 114.00267,
+      "routes": [
+        "705",
+        "706",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "448",
+      "name": {
+        "en": "Locwood",
+        "tc": "樂湖"
+      },
+      "lat": 22.45304,
+      "lng": 114.00108,
+      "routes": [
+        "705",
+        "706",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "450",
+      "name": {
+        "en": "Tin Wu",
+        "tc": "天湖"
+      },
+      "lat": 22.45499,
+      "lng": 114.00577,
+      "routes": [
+        "705",
+        "706",
+        "751"
+      ]
+    },
+    {
+      "stationId": "455",
+      "name": {
+        "en": "Ginza",
+        "tc": "銀座"
+      },
+      "lat": 22.45756,
+      "lng": 114.00489,
+      "routes": [
+        "705",
+        "706",
+        "751"
+      ]
+    },
+    {
+      "stationId": "460",
+      "name": {
+        "en": "Tin Shui",
+        "tc": "天瑞"
+      },
+      "lat": 22.45592,
+      "lng": 113.99943,
+      "routes": [
+        "705",
+        "706",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "468",
+      "name": {
+        "en": "Chung Fu",
+        "tc": "頌富"
+      },
+      "lat": 22.46203,
+      "lng": 113.99696,
+      "routes": [
+        "705",
+        "706",
+        "751",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "480",
+      "name": {
+        "en": "Tin Fu",
+        "tc": "天富"
+      },
+      "lat": 22.46454,
+      "lng": 113.9977,
+      "routes": [
+        "705",
+        "706",
+        "751",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "490",
+      "name": {
+        "en": "Chestwood",
+        "tc": "翠湖"
+      },
+      "lat": 22.45972,
+      "lng": 113.99953,
+      "routes": [
+        "751"
+      ]
+    },
+    {
+      "stationId": "500",
+      "name": {
+        "en": "Tin Wing",
+        "tc": "天榮"
+      },
+      "lat": 22.45953,
+      "lng": 114.0026,
+      "routes": [
+        "705",
+        "706",
+        "751"
+      ]
+    },
+    {
+      "stationId": "510",
+      "name": {
+        "en": "Tin Yuet",
+        "tc": "天悅"
+      },
+      "lat": 22.46282,
+      "lng": 114.00156,
+      "routes": [
+        "705",
+        "706"
+      ]
+    },
+    {
+      "stationId": "520",
+      "name": {
+        "en": "Tin Sau",
+        "tc": "天秀"
+      },
+      "lat": 22.46555,
+      "lng": 114.00297,
+      "routes": [
+        "705",
+        "706"
+      ]
+    },
+    {
+      "stationId": "530",
+      "name": {
+        "en": "Wetland Park",
+        "tc": "濕地公園"
+      },
+      "lat": 22.4696,
+      "lng": 114.00246,
+      "routes": [
+        "705",
+        "706"
+      ]
+    },
+    {
+      "stationId": "540",
+      "name": {
+        "en": "Tin Heng",
+        "tc": "天恒"
+      },
+      "lat": 22.46966,
+      "lng": 114.00076,
+      "routes": [
+        "705",
+        "706"
+      ]
+    },
+    {
+      "stationId": "550",
+      "name": {
+        "en": "Tin Yat",
+        "tc": "天逸"
+      },
+      "lat": 22.46697,
+      "lng": 113.99883,
+      "routes": [
+        "705",
+        "706",
+        "751",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "560",
+      "name": {
+        "en": "Shui Pin Wai",
+        "tc": "水邊圍"
+      },
+      "lat": 22.44446,
+      "lng": 114.02045,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "570",
+      "name": {
+        "en": "Fung Nin Road",
+        "tc": "豐年路"
+      },
+      "lat": 22.44447,
+      "lng": 114.0239,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "580",
+      "name": {
+        "en": "Hong Lok Road",
+        "tc": "康樂路"
+      },
+      "lat": 22.44455,
+      "lng": 114.02661,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "590",
+      "name": {
+        "en": "Tai Tong Road",
+        "tc": "大棠路"
+      },
+      "lat": 22.44452,
+      "lng": 114.02897,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "600",
+      "name": {
+        "en": "Yuen Long",
+        "tc": "元朗"
+      },
+      "lat": 22.44572,
+      "lng": 114.03437,
+      "routes": [
+        "610",
+        "614",
+        "615",
+        "761P"
+      ]
+    },
+    {
+      "stationId": "920",
+      "name": {
+        "en": "Sam Shing",
+        "tc": "三聖"
+      },
+      "lat": 22.3829,
+      "lng": 113.97686,
+      "routes": [
+        "505"
+      ]
+    }
+  ]
+}

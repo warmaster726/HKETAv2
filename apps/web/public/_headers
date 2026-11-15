@@ -4,8 +4,8 @@
 # CONTENT changes on every rebuild. Caching it for a day under that stable name is what
 # once let a v2 file outlive a v3 build and show "the stop directory is version 2".
 # The app now requests each file as `data/<file>.json?v=<sha256 of that file>`, so a new
-# rebuild is a new URL and the response can safely be cached forever. The two files carry
-# separate hashes: rebuilding the route catalogue must not invalidate 3 MB of stops.
+# rebuild is a new URL and the response can safely be cached forever. Each index has its
+# own hash: rebuilding one catalogue must not invalidate the unrelated data files.
 
 /data/*
   Cache-Control: public, max-age=31536000, immutable
