@@ -240,9 +240,9 @@ function MtrStationSection({
                         <span aria-hidden="true" className="h-px w-2 bg-border" />
                         {t(direction === "UP" ? "rail.direction.up" : "rail.direction.down")}
                       </h4>
-                      <ul className="divide-y divide-border">
+                      <ul className="grid grid-cols-2 gap-1.5">
                         {directionalArrivals.map((arrival) => (
-                          <MtrArrivalRow
+                          <MtrArrivalCard
                             key={`${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}-${arrival.platform}`}
                             arrival={arrival}
                             destination={destinationNames.get(arrival.destinationCode)?.[lang] || arrival.destinationCode || t("rail.destinationUnknown")}
@@ -261,7 +261,7 @@ function MtrStationSection({
   );
 }
 
-function MtrArrivalRow({
+function MtrArrivalCard({
   arrival,
   destination,
 }: {
@@ -275,14 +275,16 @@ function MtrArrivalRow({
       ? t("eta.due")
       : t("eta.minutes", { n: arrival.etaMinutes });
   return (
-    <li className="flex items-center gap-1.5 py-1">
-      <span className="shrink-0 rounded bg-sunken px-1.5 py-0.5 text-[9px] font-medium text-muted">
-        {t("rail.platform", { number: arrival.platform || "—" })}
-      </span>
-      <span className="min-w-0 flex-1 truncate text-[11px] text-muted">
+    <li className="min-w-0 rounded-lg border border-border bg-sunken px-2 py-1.5">
+      <div className="flex min-w-0 items-center justify-between gap-1">
+        <span className="min-w-0 truncate rounded bg-raised px-1 py-0.5 text-[9px] font-medium text-muted">
+          {t("rail.platform", { number: arrival.platform || "—" })}
+        </span>
+        <span className="num min-w-0 text-right font-mono text-xs font-semibold text-live">{eta}</span>
+      </div>
+      <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted">
         {t("rail.to", { destination })}
       </span>
-      <span className="num shrink-0 font-mono text-xs font-semibold text-live">{eta}</span>
     </li>
   );
 }
