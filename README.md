@@ -204,7 +204,6 @@ development server does not apply this edge restriction. See the
 - Unpublished fares stay unknown; a route without an ETA or fare is not automatically invalid.
 - NLB shared-stop predictions cannot always identify a same-destination special journey.
 - Citybus network crawls can be rate-limited; successful cached results do not prove freshness.
-- The production bundle still emits Vite's existing >500 kB chunk warning.
 - The web-app manifest is present, but offline-shell/service-worker support, a floating window,
   background push and native widget shells remain future work, not shipped features.
 
