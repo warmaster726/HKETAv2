@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  groupMtrArrivalsByDirection,
   lightRailArrivals,
   lightRailNextTrainUrl,
   mtrArrivalsFor,
@@ -115,6 +116,21 @@ describe("official rail ETA API adapters", () => {
     expect(arrivals[0]).toMatchObject({ direction: "UP", destinationCode: "CEN", etaMinutes: 0 });
     expect(arrivals[1]).toMatchObject({ direction: "DOWN", destinationCode: "TSW", etaMinutes: 4 });
     expect(mtrArrivalsFor({ status: 0, data: {} }, "TWL", "TSW")).toEqual([]);
+  });
+
+  it("groups MTR arrivals by direction while keeping different destinations in the same group", () => {
+    const groups = groupMtrArrivalsByDirection([
+      { direction: "DOWN", sequence: 1, destinationCode: "CEN", platform: "1", etaMinutes: 3, time: "10:03" },
+      { direction: "UP", sequence: 1, destinationCode: "LOW", platform: "2", etaMinutes: 2, time: "10:02" },
+      { direction: "UP", sequence: 2, destinationCode: "LMC", platform: "2", etaMinutes: 4, time: "10:04" },
+    ]);
+    expect(groups.map(({ direction, arrivals }) => ({
+      direction,
+      destinations: arrivals.map((arrival) => arrival.destinationCode),
+    }))).toEqual([
+      { direction: "UP", destinations: ["LOW", "LMC"] },
+      { direction: "DOWN", destinations: ["CEN"] },
+    ]);
   });
 
   it("retains Light Rail platform, route, times, and special-service annotations", () => {
