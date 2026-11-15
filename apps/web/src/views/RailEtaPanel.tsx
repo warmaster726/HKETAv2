@@ -6,6 +6,7 @@ import { distanceLabel } from "../ui.js";
 import type { Position } from "../data/location.js";
 import {
   fetchRailScheduleSnapshot,
+  groupMtrArrivalsByDirection,
   lightRailArrivals,
   loadRailStationIndex,
   mtrArrivalsFor,
@@ -207,6 +208,7 @@ function MtrStationSection({
           const arrivals = result?.response
             ? mtrArrivalsFor(result.response, lineCode, station.stationCode)
             : [];
+          const arrivalsByDirection = groupMtrArrivalsByDirection(arrivals);
           const lineInfo = MTR_LINE_PRESENTATION[lineCode];
           return (
             <section key={lineCode} className="border-b border-border px-4 py-2 last:border-b-0">
@@ -214,7 +216,7 @@ function MtrStationSection({
                 {lineInfo && (
                   <span
                     aria-hidden="true"
-                    className="h-3 w-1 shrink-0 rounded-full"
+                    className="h-4 w-2 shrink-0 rounded-full"
                     style={{ backgroundColor: lineInfo.color }}
                   />
                 )}
@@ -231,15 +233,25 @@ function MtrStationSection({
               ) : arrivals.length === 0 ? (
                 <p className="mt-1 text-[11px] text-faint">{t("rail.noArrivals")}</p>
               ) : (
-                <ul className="mt-0.5 divide-y divide-border">
-                  {arrivals.map((arrival) => (
-                    <MtrArrivalRow
-                      key={`${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}-${arrival.platform}`}
-                      arrival={arrival}
-                      destination={destinationNames.get(arrival.destinationCode)?.[lang] || arrival.destinationCode || t("rail.destinationUnknown")}
-                    />
+                <div className="mt-1.5 space-y-1.5">
+                  {arrivalsByDirection.map(({ direction, arrivals: directionalArrivals }) => (
+                    <section key={direction}>
+                      <h4 className="flex items-center gap-1.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-faint">
+                        <span aria-hidden="true" className="h-px w-2 bg-border" />
+                        {t(direction === "UP" ? "rail.direction.up" : "rail.direction.down")}
+                      </h4>
+                      <ul className="divide-y divide-border">
+                        {directionalArrivals.map((arrival) => (
+                          <MtrArrivalRow
+                            key={`${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}-${arrival.platform}`}
+                            arrival={arrival}
+                            destination={destinationNames.get(arrival.destinationCode)?.[lang] || arrival.destinationCode || t("rail.destinationUnknown")}
+                          />
+                        ))}
+                      </ul>
+                    </section>
                   ))}
-                </ul>
+                </div>
               )}
             </section>
           );

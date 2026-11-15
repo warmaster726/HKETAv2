@@ -148,6 +148,8 @@ export const MESSAGES = {
   "rail.partial": { en: "Some arrival feeds could not be refreshed.", tc: "部分到站資料未能更新。" },
   "rail.noNearby": { en: "No MTR station or Light Rail stop is within 1 km.", tc: "1 公里內沒有港鐵站或輕鐵站。" },
   "rail.noArrivals": { en: "No upcoming trains are listed right now.", tc: "暫時沒有即將到站的列車。" },
+  "rail.direction.up": { en: "Up direction", tc: "上行方向" },
+  "rail.direction.down": { en: "Down direction", tc: "下行方向" },
   "rail.routesAtStop": { en: "Routes at this stop", tc: "本站路線" },
   "rail.platform": { en: "Platform {number}", tc: "{number} 號月台" },
   "rail.to": { en: "to {destination}", tc: "往 {destination}" },

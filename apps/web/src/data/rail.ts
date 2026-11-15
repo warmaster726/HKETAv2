@@ -240,6 +240,16 @@ function integerOrNull(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/** Keep direction groups distinct even if trains in the same direction have different destinations. */
+export function groupMtrArrivalsByDirection(arrivals: readonly MtrTrainArrival[]) {
+  const grouped: Record<MtrTrainArrival["direction"], MtrTrainArrival[]> = { UP: [], DOWN: [] };
+  for (const arrival of arrivals) grouped[arrival.direction].push(arrival);
+
+  return (["UP", "DOWN"] as const).flatMap((direction) =>
+    grouped[direction].length > 0 ? [{ direction, arrivals: grouped[direction] }] : [],
+  );
+}
+
 /** Normalize one MTR line/station response while retaining both directions and all trains. */
 export function mtrArrivalsFor(
   response: MtrScheduleResponse | null | undefined,
