@@ -9,6 +9,7 @@ import {
 } from "@hkbus/core";
 import type { LocationSource, LocationStatus } from "../data/location.js";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
+import { RailEtaPanel } from "./RailEtaPanel.js";
 import {
   displayName,
   distanceLabel,
@@ -220,7 +221,7 @@ export function StopsView({
   clusters: StopCluster[];
   loading: boolean;
   error: unknown | null;
-  position: { label: string; source: LocationSource; accuracyM?: number };
+  position: { lat: number; lng: number; label: string; source: LocationSource; accuracyM?: number };
   locationStatus: LocationStatus;
   /** Start following the device again — the way back from the default stop. */
   onTrack: () => void;
@@ -313,6 +314,8 @@ export function StopsView({
           <Stat label={t("board.savedCount")} value={String(savedCount)} />
         </dl>
       </Card>
+
+      {position.source !== "default" && <RailEtaPanel position={position} />}
 
       {board.rows.length > 0 && (
         <Card>

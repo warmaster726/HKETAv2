@@ -20,6 +20,7 @@ minibus native identities/catalogue correspondence, fare coverage and Citybus la
 |---|---|---|
 | `data/stops.index.json` | 14,459 native stop records; Citybus stop→route relations and base catalogue; GMB native variants; NLB journey/stop mappings; optional pole evidence. Uses KMB's native stop API, TD `JSON_GMB.json`, Citybus route/route-stop/stop APIs and NLB APIs. TD's bus GeoJSON is **not** the Citybus ETA stop-ID namespace. | `npm run refresh:data` for all operators; `npm run index:stops -- --gmb-only` for GMB only; `npm run data:nlb` for NLB only. |
 | `data/routes.index.json` | 3,756 searchable direction/variant rows, fare books and pattern metadata, assembled from the directory, operator catalogues and the fare/variant inputs below. Verified GTFS schedule profiles are attached only to matching KMB/LWB or Citybus native patterns. | `npm run data:routes` (the `--routes-only` build path); full and targeted directory refreshes also rebuild the relevant catalogue data. |
+| `data/rail-stations.index.json` | Official coordinate index for 97 MTR ETA station codes and all 68 Light Rail ETA stop IDs. Point coordinates come from Lands Department iGeoCom via DATA.GOV.HK; bilingual names and service IDs/routes come from MTR's official CSVs. The builder joins by English names, checks Chinese names, and fails closed on incomplete coverage. OpenStreetMap is not used. | `npm run index:rail` downloads the iGeoCom GeoJSON and MTR station/Light Rail CSVs, validates the joins, and rebuilds the file. |
 | `data/kmb-gtfs-schedules.json` | Official TD English GTFS frequency windows, fixed-time trips and calendars for stop-sequence-verified KMB/LWB patterns. Route IDs map to KMB `service_type` only after ordered native-stop comparison; the separate window/fixed-trip records remain distinguishable. | `npm run gtfs:schedules`; route catalogue refreshes attach the profiles. |
 | `data/ctb-gtfs-schedules.json` | Official TD English GTFS frequency windows, fixed-time trips and calendars for 742 stop-sequence-verified Citybus patterns (720 unique and 22 dominant-candidate matches). CTB, `KMB+CTB` and `LWB+CTB` route records are candidates only; each still has to match the Citybus catalogue stop sequence. | `npm run gtfs:ctb-schedules`; route catalogue refreshes attach the profiles. |
 | `data/ctb-fares.json` | Current Citybus fare-list input from `https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json`, with operator-page checks. Retired desktop prices are not accepted as current fare figures. | `npm run fares:ctb`; pass `-- --refresh` to ignore its cached copy. |
@@ -169,6 +170,6 @@ session; they are not a durable arrival-history dataset. Normal boards poll at 3
 the selected-departure timeline polls at 25 seconds. Exact native journey/call identities remain
 part of the query/cache scope.
 
-The build copies the two shipped indexes into the web assets and assigns independent content
-hashes/cache tags. Build and deploy after accepting data changes. Do not overwrite deployed
+The build copies the shipped stop, route and rail indexes into the web assets and assigns
+independent content hashes/cache tags. Build and deploy after accepting data changes. Do not overwrite deployed
 bytes under an old immutable URL or assume an existing on-device cache has seen a new source file.

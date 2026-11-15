@@ -1,0 +1,391 @@
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Card, SectionHeader } from "../components.js";
+import { useLanguage, useT, type MessageKey } from "../i18n.js";
+import { distanceLabel } from "../ui.js";
+import type { Position } from "../data/location.js";
+import {
+  fetchRailScheduleSnapshot,
+  lightRailArrivals,
+  loadRailStationIndex,
+  mtrArrivalsFor,
+  selectNearbyRailLocations,
+  type LightRailTrainArrival,
+  type MtrTrainArrival,
+  type NearbyLightRailStop,
+  type NearbyMtrStation,
+  type RailName,
+  type RailScheduleSnapshot,
+} from "../data/rail.js";
+
+const MTR_LINE_MESSAGES: Record<string, MessageKey> = {
+  AEL: "rail.line.ael",
+  DRL: "rail.line.drl",
+  EAL: "rail.line.eal",
+  ISL: "rail.line.isl",
+  KTL: "rail.line.ktl",
+  SIL: "rail.line.sil",
+  TCL: "rail.line.tcl",
+  TKL: "rail.line.tkl",
+  TML: "rail.line.tml",
+  TWL: "rail.line.twl",
+};
+
+export function RailEtaPanel({
+  position,
+}: {
+  position: Pick<Position, "lat" | "lng">;
+}) {
+  const { lang } = useLanguage();
+  const t = useT();
+  const indexQuery = useQuery({
+    queryKey: ["rail-station-index"],
+    queryFn: ({ signal }) => loadRailStationIndex(signal),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: 1,
+    refetchOnWindowFocus: false,
+  });
+  const index = indexQuery.data;
+  const nearby = useMemo(
+    () => (index ? selectNearbyRailLocations(index, position) : { mtr: [], lightRail: [] }),
+    [index, position.lat, position.lng],
+  );
+  const requestKey = useMemo(
+    () => [
+      ...nearby.mtr.flatMap((station) => station.lines.map((line) => `mtr:${station.stationCode}:${line}`)),
+      ...nearby.lightRail.map((stop) => `lrt:${stop.stationId}`),
+    ].join("|"),
+    [nearby],
+  );
+  const hasNearby = nearby.mtr.length > 0 || nearby.lightRail.length > 0;
+  const scheduleQuery = useQuery({
+    queryKey: ["rail-arrivals", requestKey, lang],
+    queryFn: ({ signal }) => fetchRailScheduleSnapshot(nearby, lang, signal),
+    enabled: Boolean(index && hasNearby),
+    staleTime: 10_000,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+
+  const stationNames = useMemo(
+    () => new Map((index?.mtrStations ?? []).map((station) => [station.stationCode, station.name])),
+    [index],
+  );
+  const snapshot = scheduleQuery.data;
+
+  return (
+    <Card>
+      <SectionHeader title={t("rail.title")} hint={t("rail.within")} />
+
+      {indexQuery.isPending && (
+        <p className="px-4 py-4 text-sm text-muted">{t("rail.loadingLocations")}</p>
+      )}
+      {indexQuery.isError && (
+        <div className="px-4 py-4">
+          <p className="text-sm text-danger">{t("rail.dataError")}</p>
+          <button
+            type="button"
+            onClick={() => void indexQuery.refetch()}
+            className="mt-2 rounded-lg border border-border bg-raised px-3 py-1.5 text-xs font-semibold text-accent hover:bg-sunken"
+          >
+            {t("rail.retry")}
+          </button>
+        </div>
+      )}
+
+      {index && !hasNearby && (
+        <p className="px-4 py-4 text-sm text-muted">{t("rail.noNearby")}</p>
+      )}
+
+      {index && hasNearby && (
+        <>
+          {scheduleQuery.isPending && (
+            <p className="px-4 py-3 text-xs text-muted">{t("rail.loading")}</p>
+          )}
+          {snapshot && snapshot.failedRequests > 0 && snapshot.failedRequests < snapshot.requested && (
+            <p className="border-b border-border bg-warn-soft px-4 py-2 text-xs text-warn">
+              {t("rail.partial")}
+            </p>
+          )}
+          {scheduleQuery.isError && (
+            <div className="border-b border-border px-4 py-3">
+              <p className="text-xs text-danger">{t("rail.scheduleError")}</p>
+              <button
+                type="button"
+                onClick={() => void scheduleQuery.refetch()}
+                className="mt-2 rounded-lg border border-border bg-raised px-3 py-1.5 text-xs font-semibold text-accent hover:bg-sunken"
+              >
+                {t("rail.retry")}
+              </button>
+            </div>
+          )}
+          <div className="divide-y divide-border">
+            {nearby.mtr.map((station) => (
+              <MtrStationSection
+                key={station.stationCode}
+                station={station}
+                snapshot={snapshot}
+                loading={scheduleQuery.isPending}
+                defaultOpen
+                destinationNames={stationNames}
+                lang={lang}
+              />
+            ))}
+            {nearby.lightRail.map((stop) => (
+              <LightRailStopSection
+                key={stop.stationId}
+                stop={stop}
+                snapshot={snapshot}
+                loading={scheduleQuery.isPending}
+                defaultOpen
+                lang={lang}
+              />
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="border-t border-border px-4 py-2.5 text-[10px] leading-relaxed text-faint">
+        <p>{t("rail.attribution")}</p>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+          <a
+            href="https://data.gov.hk/en-data/dataset/hk-landsd-openmap-development-hkms-digital-geocom"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-muted"
+          >
+            {t("rail.coordinateSource")}
+          </a>
+          <a
+            href="https://data.gov.hk/en-data/dataset/mtr-data-routes-fares-barrier-free-facilities"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-muted"
+          >
+            {t("rail.mtrSource")}
+          </a>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function MtrStationSection({
+  station,
+  snapshot,
+  loading,
+  defaultOpen,
+  destinationNames,
+  lang,
+}: {
+  station: NearbyMtrStation;
+  snapshot?: RailScheduleSnapshot;
+  loading: boolean;
+  defaultOpen: boolean;
+  destinationNames: Map<string, RailName>;
+  lang: "en" | "tc";
+}) {
+  const t = useT();
+  return (
+    <details className="group" open={defaultOpen}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-sunken [&::-webkit-details-marker]:hidden">
+        <span className="shrink-0 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold text-accent">
+          {t("rail.mtr")}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{station.name[lang]}</span>
+        <span className="num shrink-0 text-[11px] text-faint">{distanceLabel(station.distanceM)}</span>
+        <span aria-hidden="true" className="shrink-0 text-xs text-faint transition-transform group-open:rotate-180">
+          ⌄
+        </span>
+      </summary>
+      <div className="border-t border-border">
+        {station.lines.map((lineCode) => {
+          const result = snapshot?.mtr.find(
+            (item) => item.stationCode === station.stationCode && item.lineCode === lineCode,
+          );
+          const arrivals = result?.response
+            ? mtrArrivalsFor(result.response, lineCode, station.stationCode)
+            : [];
+          return (
+            <section key={lineCode} className="border-b border-border px-4 py-3 last:border-b-0">
+              <h3 className="text-xs font-semibold text-text">
+                {MTR_LINE_MESSAGES[lineCode]
+                  ? t(MTR_LINE_MESSAGES[lineCode]!)
+                  : t("rail.lineUnknown", { code: lineCode })}
+              </h3>
+              {loading && !result ? (
+                <p className="mt-2 text-xs text-muted">{t("rail.loading")}</p>
+              ) : result?.failed ? (
+                <p className="mt-2 text-xs text-warn">{t("rail.scheduleError")}</p>
+              ) : arrivals.length === 0 ? (
+                <p className="mt-2 text-xs text-faint">{t("rail.noArrivals")}</p>
+              ) : (
+                <ul className="mt-1 divide-y divide-border">
+                  {arrivals.map((arrival) => (
+                    <MtrArrivalRow
+                      key={`${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}-${arrival.platform}`}
+                      arrival={arrival}
+                      destination={destinationNames.get(arrival.destinationCode)?.[lang] || arrival.destinationCode || t("rail.destinationUnknown")}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+function MtrArrivalRow({
+  arrival,
+  destination,
+}: {
+  arrival: MtrTrainArrival;
+  destination: string;
+}) {
+  const t = useT();
+  const eta = arrival.etaMinutes === null
+    ? arrival.time.match(/\b\d{2}:\d{2}\b/)?.[0] ?? t("rail.timeUnavailable")
+    : arrival.etaMinutes <= 0
+      ? t("eta.due")
+      : t("eta.minutes", { n: arrival.etaMinutes });
+  return (
+    <li className="flex items-center gap-2 py-2">
+      <span className="shrink-0 rounded-md bg-sunken px-2 py-1 text-[10px] font-medium text-muted">
+        {t("rail.platform", { number: arrival.platform || "—" })}
+      </span>
+      <span className="min-w-0 flex-1 truncate text-xs text-muted">
+        {t("rail.to", { destination })}
+      </span>
+      <span className="num shrink-0 font-mono text-sm font-semibold text-live">{eta}</span>
+    </li>
+  );
+}
+
+function LightRailStopSection({
+  stop,
+  snapshot,
+  loading,
+  defaultOpen,
+  lang,
+}: {
+  stop: NearbyLightRailStop;
+  snapshot?: RailScheduleSnapshot;
+  loading: boolean;
+  defaultOpen: boolean;
+  lang: "en" | "tc";
+}) {
+  const t = useT();
+  const result = snapshot?.lightRail.find((item) => item.stationId === stop.stationId);
+  const arrivals = result?.response ? lightRailArrivals(result.response) : [];
+  const platforms = new Map<string, LightRailTrainArrival[]>();
+  for (const arrival of arrivals) {
+    const key = arrival.platformId || "—";
+    const list = platforms.get(key) ?? [];
+    list.push(arrival);
+    platforms.set(key, list);
+  }
+
+  return (
+    <details className="group" open={defaultOpen}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 hover:bg-sunken [&::-webkit-details-marker]:hidden">
+        <span className="shrink-0 rounded-md bg-live-soft px-1.5 py-0.5 text-[10px] font-semibold text-live">
+          {t("rail.lightRail")}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold">{stop.name[lang]}</span>
+        <span className="num shrink-0 text-[11px] text-faint">{distanceLabel(stop.distanceM)}</span>
+        <span aria-hidden="true" className="shrink-0 text-xs text-faint transition-transform group-open:rotate-180">
+          ⌄
+        </span>
+      </summary>
+      <div className="border-t border-border">
+        <div className="px-4 pb-2 pt-3">
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-faint">
+            {t("rail.routesAtStop")}
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1">
+            {stop.routes.map((route) => (
+              <span
+                key={route}
+                className="rounded-md bg-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted"
+              >
+                {route}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {loading && !result ? (
+          <p className="px-4 pb-3 text-xs text-muted">{t("rail.loading")}</p>
+        ) : result?.failed ? (
+          <p className="px-4 pb-3 text-xs text-warn">{t("rail.scheduleError")}</p>
+        ) : platforms.size === 0 ? (
+          <p className="px-4 pb-3 text-xs text-faint">{t("rail.noArrivals")}</p>
+        ) : (
+          [...platforms.entries()].map(([platformId, platformArrivals]) => (
+            <section key={platformId} className="border-t border-border px-4 py-3">
+              <h3 className="text-xs font-semibold text-text">
+                {t("rail.platform", { number: platformId })}
+              </h3>
+              <ul className="mt-1 divide-y divide-border">
+                {platformArrivals.map((arrival, index) => (
+                  <LightRailArrivalRow
+                    key={`${arrival.routeNo}-${arrival.destinationEn}-${arrival.timeEn}-${index}`}
+                    arrival={arrival}
+                    lang={lang}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
+      </div>
+    </details>
+  );
+}
+
+function LightRailArrivalRow({
+  arrival,
+  lang,
+}: {
+  arrival: LightRailTrainArrival;
+  lang: "en" | "tc";
+}) {
+  const t = useT();
+  const destination = lang === "tc" ? arrival.destinationTc : arrival.destinationEn;
+  const rawTime = lang === "tc" ? arrival.timeTc : arrival.timeEn;
+  const time = !rawTime || rawTime === "-" ? t("rail.timeUnavailable") : rawTime;
+  const movement = arrival.arrivalDeparture === "A"
+    ? t("rail.arriving")
+    : arrival.arrivalDeparture === "D"
+      ? t("rail.departing")
+      : "";
+  const remark = lang === "tc" ? arrival.remarkTc : arrival.remarkEn;
+  return (
+    <li className="flex items-start gap-2 py-2">
+      <span className="shrink-0 rounded-md bg-accent-soft px-2 py-1 font-mono text-[11px] font-bold text-accent">
+        {arrival.routeNo}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-text">
+          {destination ? t("rail.to", { destination }) : t("rail.destinationUnknown")}
+        </p>
+        {(movement || remark || arrival.special) && (
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            {movement && <span className="text-[10px] text-muted">{movement}</span>}
+            {arrival.special && (
+              <span className="rounded bg-special-soft px-1 py-0.5 text-[9px] font-semibold text-special">
+                {t("rail.special")}
+              </span>
+            )}
+            {remark && <span className="text-[10px] text-muted">{remark}</span>}
+          </div>
+        )}
+      </div>
+      <span className="num shrink-0 font-mono text-xs font-semibold text-live">{time}</span>
+    </li>
+  );
+}
