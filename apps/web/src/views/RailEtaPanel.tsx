@@ -1,18 +1,16 @@
 import { useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
-import { Card, SectionHeader } from "../components.js";
-import { useLanguage, useT, type MessageKey } from "../i18n.js";
-import { distanceLabel } from "../ui.js";
+import { useQuery } from "@tanstack/react-query";
+import { Card, Chevron, SectionHeader } from "../components.js";
+import { useLanguage, useT, type Lang, type MessageKey, type Translate } from "../i18n.js";
+import { distanceLabel, englishOrdinal } from "../ui.js";
 import type { Position } from "../data/location.js";
 import {
-  fetchMtrStationSchedule,
   fetchRailScheduleSnapshot,
+  groupMtrArrivalsByDestination,
   groupMtrArrivalsByDirection,
   lightRailArrivals,
   loadRailStationIndex,
-  matchMtrTraceArrival,
   mtrArrivalsFor,
-  mtrTracePath,
   selectNearbyRailLocations,
   type LightRailTrainArrival,
   type MtrTrainArrival,
@@ -20,7 +18,6 @@ import {
   type NearbyMtrStation,
   type RailName,
   type RailScheduleSnapshot,
-  type RailStationIndex,
 } from "../data/rail.js";
 
 const MTR_LINE_PRESENTATION: Record<string, { message: MessageKey; color: string }> = {
@@ -133,7 +130,6 @@ export function RailEtaPanel({
                 snapshot={snapshot}
                 loading={scheduleQuery.isPending}
                 defaultOpen
-                index={index}
                 destinationNames={stationNames}
                 lang={lang}
               />
@@ -177,8 +173,13 @@ export function RailEtaPanel({
   );
 }
 
-function mtrTracePanelId(lineCode: string, stationCode: string, arrival: MtrTrainArrival): string {
-  return `mtr-trace-${lineCode}-${stationCode}-${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}`;
+function mtrDeparturesPanelId(
+  lineCode: string,
+  stationCode: string,
+  direction: MtrTrainArrival["direction"],
+  destinationCode: string,
+): string {
+  return `mtr-departures-${stationCode}-${lineCode}-${direction}-${encodeURIComponent(destinationCode || "unknown")}`;
 }
 
 function MtrStationSection({
@@ -186,7 +187,6 @@ function MtrStationSection({
   snapshot,
   loading,
   defaultOpen,
-  index,
   destinationNames,
   lang,
 }: {
@@ -194,13 +194,20 @@ function MtrStationSection({
   snapshot?: RailScheduleSnapshot;
   loading: boolean;
   defaultOpen: boolean;
-  index: RailStationIndex;
   destinationNames: Map<string, RailName>;
   lang: "en" | "tc";
 }) {
   const t = useT();
   const [sectionOpen, setSectionOpen] = useState(defaultOpen);
-  const [expandedTraceId, setExpandedTraceId] = useState<string | null>(null);
+  const [expandedDepartureIds, setExpandedDepartureIds] = useState<Set<string>>(() => new Set());
+  const toggleDepartureGroup = (id: string) => {
+    setExpandedDepartureIds((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  };
+
   return (
     <details
       className="group"
@@ -252,47 +259,35 @@ function MtrStationSection({
                   <p className="mt-1 text-[11px] text-faint">{t("rail.noArrivals")}</p>
                 ) : (
                   <div className="mt-1.5 space-y-1.5">
-                    {arrivalsByDirection.map(({ direction, arrivals: directionalArrivals }) => {
-                      const expandedArrival = directionalArrivals.find(
-                        (arrival) => mtrTracePanelId(lineCode, station.stationCode, arrival) === expandedTraceId,
-                      );
-                      const expandedId = expandedArrival
-                        ? mtrTracePanelId(lineCode, station.stationCode, expandedArrival)
-                        : null;
-                      return (
-                        <section key={direction}>
-                          <h4 className="flex items-center gap-1.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-faint">
-                            <span aria-hidden="true" className="h-px w-2 bg-border" />
-                            {t(direction === "UP" ? "rail.direction.up" : "rail.direction.down")}
-                          </h4>
-                          <ul className="grid grid-cols-2 items-start gap-1.5">
-                            {directionalArrivals.map((arrival) => {
-                              const panelId = mtrTracePanelId(lineCode, station.stationCode, arrival);
-                              return (
-                                <MtrArrivalCard
-                                  key={`${arrival.direction}-${arrival.sequence}-${arrival.destinationCode}-${arrival.platform}`}
-                                  arrival={arrival}
-                                  destination={destinationNames.get(arrival.destinationCode)?.[lang] || arrival.destinationCode || t("rail.destinationUnknown")}
-                                  expanded={expandedTraceId === panelId}
-                                  panelId={panelId}
-                                  onToggle={() => setExpandedTraceId((current) => current === panelId ? null : panelId)}
-                                />
-                              );
-                            })}
-                          </ul>
-                          {expandedArrival && expandedId && (
-                            <MtrTrainTrace
-                              id={expandedId}
-                              index={index}
-                              lineCode={lineCode}
-                              selected={expandedArrival}
-                              origin={station}
-                              lang={lang}
-                            />
-                          )}
-                        </section>
-                      );
-                    })}
+                    {arrivalsByDirection.map(({ direction, arrivals: directionalArrivals }) => (
+                      <section key={direction}>
+                        <h4 className="flex items-center gap-1.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-faint">
+                          <span aria-hidden="true" className="h-px w-2 bg-border" />
+                          {t(direction === "UP" ? "rail.direction.up" : "rail.direction.down")}
+                        </h4>
+                        <ul className="mt-1.5 space-y-1.5">
+                          {groupMtrArrivalsByDestination(directionalArrivals).map(({ destinationCode, arrivals: destinationArrivals }) => {
+                            const groupId = mtrDeparturesPanelId(
+                              lineCode,
+                              station.stationCode,
+                              direction,
+                              destinationCode,
+                            );
+                            return (
+                              <MtrDepartureGroup
+                                key={destinationCode || "unknown"}
+                                id={groupId}
+                                arrivals={destinationArrivals}
+                                destination={destinationNames.get(destinationCode)?.[lang] || destinationCode || t("rail.destinationUnknown")}
+                                expanded={expandedDepartureIds.has(groupId)}
+                                lang={lang}
+                                onToggle={() => toggleDepartureGroup(groupId)}
+                              />
+                            );
+                          })}
+                        </ul>
+                      </section>
+                    ))}
                   </div>
                 )}
               </section>
@@ -304,193 +299,101 @@ function MtrStationSection({
   );
 }
 
-function MtrArrivalCard({
-  arrival,
+function MtrDepartureGroup({
+  id,
+  arrivals,
   destination,
   expanded,
-  panelId,
+  lang,
   onToggle,
 }: {
-  arrival: MtrTrainArrival;
+  id: string;
+  arrivals: readonly MtrTrainArrival[];
   destination: string;
   expanded: boolean;
-  panelId: string;
+  lang: "en" | "tc";
   onToggle: () => void;
 }) {
   const t = useT();
-  const eta = arrival.etaMinutes === null
-    ? arrival.time.match(/\b\d{2}:\d{2}\b/)?.[0] ?? t("rail.timeUnavailable")
-    : arrival.etaMinutes <= 0
-      ? t("eta.due")
-      : t("eta.minutes", { n: arrival.etaMinutes });
+  const first = arrivals[0];
+  if (!first) return null;
 
+  const later = arrivals.slice(1);
   return (
-    <li className="min-w-0 overflow-hidden rounded-lg border border-border bg-sunken">
+    <li className="overflow-hidden rounded-lg border border-border bg-sunken">
       <button
         type="button"
         aria-expanded={expanded}
-        aria-controls={expanded ? panelId : undefined}
-        aria-label={t(expanded ? "rail.trace.hide" : "rail.trace.show", { destination })}
+        aria-controls={expanded ? id : undefined}
+        aria-label={t(expanded ? "rail.departures.hide" : "rail.departures.show", { destination })}
         onClick={onToggle}
-        className="block w-full px-2 py-1.5 text-left transition-colors hover:bg-raised"
+        className="flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left transition-colors hover:bg-raised"
       >
-        <span className="flex min-w-0 items-center justify-between gap-1">
-          <span className="min-w-0 truncate rounded bg-raised px-1 py-0.5 text-[9px] font-medium text-muted">
-            {t("rail.platform", { number: arrival.platform || "—" })}
-          </span>
-          <span className="num min-w-0 text-right font-mono text-xs font-semibold text-live">{eta}</span>
+        <span className="shrink-0 rounded bg-raised px-1.5 py-0.5 text-[9px] font-medium text-muted">
+          {t("rail.platform", { number: first.platform || "—" })}
         </span>
-        <span className="mt-0.5 flex min-w-0 items-center justify-between gap-1 text-[11px] leading-4 text-muted">
-          <span className="min-w-0 truncate">{t("rail.to", { destination })}</span>
-          <span
-            aria-hidden="true"
-            className={`shrink-0 text-[10px] text-faint transition-transform ${expanded ? "rotate-180" : ""}`}
-          >
-            ⌄
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[12px] font-medium text-text">
+            {t("rail.to", { destination })}
           </span>
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function MtrTrainTrace({
-  id,
-  index,
-  lineCode,
-  selected,
-  origin,
-  lang,
-}: {
-  id: string;
-  index: RailStationIndex;
-  lineCode: string;
-  selected: MtrTrainArrival;
-  origin: NearbyMtrStation;
-  lang: "en" | "tc";
-}) {
-  const t = useT();
-  const pathStationCodes = useMemo(
-    () => mtrTracePath(index, lineCode, origin.stationCode, selected.destinationCode),
-    [index, lineCode, origin.stationCode, selected.destinationCode],
-  );
-  const stationNames = useMemo(
-    () => new Map(index.mtrStations.map((station) => [station.stationCode, station.name])),
-    [index],
-  );
-  const intermediateCodes = pathStationCodes?.slice(1, -1) ?? [];
-  const queries = useQueries({
-    queries: intermediateCodes.map((stationCode) => ({
-      queryKey: ["mtr-trace-station", lineCode, stationCode, lang],
-      queryFn: ({ signal }: { signal: AbortSignal }) =>
-        fetchMtrStationSchedule(lineCode, stationCode, lang, signal),
-      staleTime: 20_000,
-      refetchInterval: 30_000,
-      refetchIntervalInBackground: false,
-      retry: false,
-    })),
-  });
-  let previousEta = selected.etaMinutes;
-
-  const etaLabel = (arrival: MtrTrainArrival | null | undefined) => {
-    if (!arrival) return "";
-    if (arrival.etaMinutes === null) {
-      return arrival.time.match(/\b\d{2}:\d{2}\b/)?.[0] ?? t("rail.timeUnavailable");
-    }
-    return arrival.etaMinutes <= 0
-      ? t("eta.due")
-      : t("eta.minutes", { n: arrival.etaMinutes });
-  };
-
-  return (
-    <div id={id} className="mt-2 rounded-lg border border-border bg-raised px-2.5 py-2.5">
-      <div className="rounded-lg border border-warn/30 bg-warn-soft px-2.5 py-2">
-        <p className="text-[10px] font-bold uppercase tracking-wide text-warn">
-          {t("rail.trace.approximate")}
-        </p>
-        <p className="mt-0.5 text-[10px] leading-snug text-muted">
-          {t("rail.trace.note")}
-        </p>
-      </div>
-
-      {!pathStationCodes ? (
-        <p className="mt-2 text-[11px] leading-snug text-muted">{t("rail.trace.noPath")}</p>
-      ) : (
-        <ol className="mt-2 space-y-0.5">
-          <MtrTraceStationRow
-            name={origin.name[lang]}
-            note={t("rail.trace.selected")}
-            eta={etaLabel(selected)}
-            terminal={false}
-          />
-          {intermediateCodes.map((stationCode, stationIndex) => {
-            const query = queries[stationIndex];
-            let match: MtrTrainArrival | null = null;
-            if (query?.data && !query.isError && Date.now() - query.dataUpdatedAt <= 60_000) {
-              match = matchMtrTraceArrival(
-                mtrArrivalsFor(query.data, lineCode, stationCode),
-                selected,
-                previousEta,
-              );
-              if (match?.etaMinutes !== null && match?.etaMinutes !== undefined) {
-                previousEta = match.etaMinutes;
-              }
-            }
-            const note = query?.isError
-              ? t("rail.trace.unavailable")
-              : match
-                ? ""
-                : query?.data && Date.now() - query.dataUpdatedAt <= 60_000
-                  ? t("rail.trace.noMatch")
-                  : t("rail.loading");
-            return (
-              <MtrTraceStationRow
-                key={`${stationCode}-${stationIndex}`}
-                name={stationNames.get(stationCode)?.[lang] ?? stationCode}
-                note={note}
-                eta={etaLabel(match)}
-                terminal={false}
-              />
-            );
-          })}
-          {pathStationCodes.length > 1 && (
-            <MtrTraceStationRow
-              name={stationNames.get(pathStationCodes[pathStationCodes.length - 1]!)?.[lang] ?? pathStationCodes[pathStationCodes.length - 1]!}
-              note={t("rail.trace.destination")}
-              eta=""
-              terminal
-            />
+          {later.length > 0 && (
+            <span className="mt-0.5 block truncate text-[10px] text-faint">
+              {t("eta.then")} {later.map((arrival) => mtrEtaLabel(arrival, t)).join(" · ")}
+            </span>
           )}
-        </ol>
+        </span>
+        <span className="num shrink-0 text-right font-mono text-[13px] font-semibold text-live">
+          {mtrEtaLabel(first, t)}
+        </span>
+        <Chevron open={expanded} />
+      </button>
+      {expanded && (
+        <div id={id} className="border-t border-border bg-raised px-3 py-2.5">
+          <p className="text-[11px] font-medium text-text">{t("rail.to", { destination })}</p>
+          <ul className="mt-1 divide-y divide-border">
+            {arrivals.map((arrival, index) => {
+              const clockTime = arrival.time.match(/\b\d{2}:\d{2}\b/)?.[0];
+              return (
+                <li
+                  key={`${arrival.sequence}-${arrival.platform}-${index}`}
+                  className="flex items-baseline justify-between gap-3 py-2 text-[12px]"
+                >
+                  <span className="flex min-w-0 items-baseline gap-2">
+                    <span className="shrink-0 text-faint">{mtrArrivalOrdinal(index, lang, t)}</span>
+                    <span className="min-w-0 truncate text-muted">
+                      {t("rail.platform", { number: arrival.platform || "—" })}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    <span className="num font-semibold text-live">{mtrEtaLabel(arrival, t)}</span>
+                    {clockTime && arrival.etaMinutes !== null && (
+                      <span className="num ml-1.5 text-[10px] text-faint">{clockTime}</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
-    </div>
+    </li>
   );
 }
 
-function MtrTraceStationRow({
-  name,
-  note,
-  eta,
-  terminal,
-}: {
-  name: string;
-  note: string;
-  eta: string;
-  terminal: boolean;
-}) {
-  return (
-    <li className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1">
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full border ${terminal ? "border-accent bg-accent" : "border-border bg-raised"}`}
-      />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[11px] font-medium text-text">{name}</span>
-        {note && <span className="block truncate text-[9px] text-faint">{note}</span>}
-      </span>
-      {eta && <span className="num shrink-0 text-right text-[10px] font-semibold text-live">{eta}</span>}
-    </li>
-  );
+function mtrEtaLabel(arrival: MtrTrainArrival, t: Translate): string {
+  if (arrival.etaMinutes === null) {
+    return arrival.time.match(/\b\d{2}:\d{2}\b/)?.[0] ?? t("rail.timeUnavailable");
+  }
+  return arrival.etaMinutes <= 0
+    ? t("eta.due")
+    : t("eta.minutes", { n: arrival.etaMinutes });
+}
+
+function mtrArrivalOrdinal(index: number, lang: Lang, t: Translate): string {
+  if (index === 0) return t("eta.next");
+  if (index === 1) return t("eta.then");
+  const number = index + 1;
+  return t("eta.ordinal", { ordinal: lang === "tc" ? String(number) : englishOrdinal(number) });
 }
 
 function LightRailStopSection({

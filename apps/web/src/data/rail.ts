@@ -24,14 +24,6 @@ export interface MtrRailStation {
   lines: string[];
 }
 
-export interface MtrLinePath {
-  lineCode: string;
-  /** Official MTR CSV direction label, e.g. DT, UT, LMC-DT or TKS-UT. */
-  directionCode: string;
-  /** Station codes in the exact order published by MTR. Branches have separate paths. */
-  stationCodes: string[];
-}
-
 export interface LightRailStop {
   stationId: string;
   name: RailName;
@@ -42,10 +34,9 @@ export interface LightRailStop {
 }
 
 export interface RailStationIndex {
-  schemaVersion: 2;
+  schemaVersion: 1;
   sources: Record<string, unknown>;
   mtrStations: MtrRailStation[];
-  mtrLinePaths: MtrLinePath[];
   lightRailStops: LightRailStop[];
 }
 
@@ -132,18 +123,6 @@ function isMtrStation(value: unknown): value is MtrRailStation {
   );
 }
 
-function isMtrLinePath(value: unknown): value is MtrLinePath {
-  return (
-    isRecord(value) &&
-    typeof value.lineCode === "string" &&
-    typeof value.directionCode === "string" &&
-    value.directionCode.length > 0 &&
-    Array.isArray(value.stationCodes) &&
-    value.stationCodes.length >= 2 &&
-    value.stationCodes.every((stationCode) => typeof stationCode === "string")
-  );
-}
-
 function isLightRailStop(value: unknown): value is LightRailStop {
   return (
     isRecord(value) &&
@@ -158,25 +137,16 @@ function isLightRailStop(value: unknown): value is LightRailStop {
 }
 
 function isRailStationIndex(value: unknown): value is RailStationIndex {
-  if (
-    !isRecord(value) ||
-    value.schemaVersion !== 2 ||
-    !isRecord(value.sources) ||
-    !Array.isArray(value.mtrStations) ||
-    value.mtrStations.length !== 97 ||
-    !value.mtrStations.every(isMtrStation) ||
-    !Array.isArray(value.mtrLinePaths) ||
-    value.mtrLinePaths.length === 0 ||
-    !value.mtrLinePaths.every(isMtrLinePath) ||
-    !Array.isArray(value.lightRailStops) ||
-    value.lightRailStops.length !== 68 ||
-    !value.lightRailStops.every(isLightRailStop)
-  ) return false;
-
-  const stationCodes = new Set(value.mtrStations.map((station) => station.stationCode));
-  const lineCodes = new Set(value.mtrStations.flatMap((station) => station.lines));
-  return value.mtrLinePaths.every(
-    (path) => lineCodes.has(path.lineCode) && path.stationCodes.every((stationCode) => stationCodes.has(stationCode)),
+  return (
+    isRecord(value) &&
+    value.schemaVersion === 1 &&
+    isRecord(value.sources) &&
+    Array.isArray(value.mtrStations) &&
+    value.mtrStations.length === 97 &&
+    value.mtrStations.every(isMtrStation) &&
+    Array.isArray(value.lightRailStops) &&
+    value.lightRailStops.length === 68 &&
+    value.lightRailStops.every(isLightRailStop)
   );
 }
 
@@ -263,15 +233,6 @@ export function lightRailNextTrainUrl(stationId: string): string {
   return `${LIGHT_RAIL_NEXT_TRAIN_BASE}?${query.toString()}`;
 }
 
-export function fetchMtrStationSchedule(
-  lineCode: string,
-  stationCode: string,
-  lang: Lang,
-  signal?: AbortSignal,
-): Promise<MtrScheduleResponse> {
-  return getJson<MtrScheduleResponse>(mtrNextTrainUrl(lineCode, stationCode, lang), signal);
-}
-
 function integerOrNull(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) return Math.trunc(value);
   if (typeof value !== "string" || !/^-?\d+$/.test(value.trim())) return null;
@@ -289,66 +250,18 @@ export function groupMtrArrivalsByDirection(arrivals: readonly MtrTrainArrival[]
   );
 }
 
-/**
- * Resolve the official ordered station segment from a selected station to the train's
- * published destination. MTR direction arrays are not the direction labels in its CSV, so
- * branch selection uses the destination code and the official path instead of guessing a
- * UP/DOWN-to-DT/UT mapping.
- */
-export function mtrTracePath(
-  index: RailStationIndex,
-  lineCode: string,
-  originStationCode: string,
-  destinationCode: string,
-): string[] | null {
-  const candidates = index.mtrLinePaths.flatMap((path) => {
-    if (path.lineCode !== lineCode) return [];
-    const originIndex = path.stationCodes.indexOf(originStationCode);
-    if (originIndex < 0) return [];
-    const destinationIndex = path.stationCodes.indexOf(destinationCode, originIndex + 1);
-    if (destinationIndex <= originIndex) return [];
-    return [{
-      stations: path.stationCodes.slice(originIndex, destinationIndex + 1),
-      endsAtPublishedTerminus: destinationIndex === path.stationCodes.length - 1,
-    }];
-  });
-  if (candidates.length === 0) return null;
-
-  // A branch-specific endpoint is stronger evidence than a longer shared trunk path. If the
-  // destination is a short-turn station inside a path, all candidate segments must agree.
-  const exactTerminal = candidates.filter((candidate) => candidate.endsAtPublishedTerminus);
-  const preferred = exactTerminal.length > 0 ? exactTerminal : candidates;
-  const segments = new Map(preferred.map((candidate) => [candidate.stations.join("/"), candidate.stations]));
-  return segments.size === 1 ? [...segments.values()][0]! : null;
-}
-
-/**
- * Best-effort train matching at the next station. The official feed has no train identifier,
- * so require the same API direction and destination, then advance in schedule order using the
- * earliest ETA that has not already passed the previous station's prediction. `seq` breaks
- * ties and orders responses that have no ETA. A gap is preferable to showing a backwards ETA.
- */
-export function matchMtrTraceArrival(
-  arrivals: readonly MtrTrainArrival[],
-  selected: Pick<MtrTrainArrival, "direction" | "destinationCode">,
-  previousEtaMinutes: number | null,
-): MtrTrainArrival | null {
-  const matching = arrivals.filter(
-    (arrival) => arrival.direction === selected.direction && arrival.destinationCode === selected.destinationCode,
-  );
-  const notEarlier = previousEtaMinutes === null
-    ? matching
-    : matching.filter(
-        (arrival) => arrival.etaMinutes !== null && arrival.etaMinutes >= previousEtaMinutes,
-      );
-  return [...notEarlier].sort((a, b) => {
-    if (a.etaMinutes !== null && b.etaMinutes !== null && a.etaMinutes !== b.etaMinutes) {
-      return a.etaMinutes - b.etaMinutes;
-    }
-    if (a.etaMinutes !== null && b.etaMinutes === null) return -1;
-    if (a.etaMinutes === null && b.etaMinutes !== null) return 1;
-    return a.sequence - b.sequence;
-  })[0] ?? null;
+/** Group trains going to the same destination without combining distinct branch termini. */
+export function groupMtrArrivalsByDestination(arrivals: readonly MtrTrainArrival[]) {
+  const grouped = new Map<string, MtrTrainArrival[]>();
+  for (const arrival of arrivals) {
+    const trains = grouped.get(arrival.destinationCode) ?? [];
+    trains.push(arrival);
+    grouped.set(arrival.destinationCode, trains);
+  }
+  return [...grouped].map(([destinationCode, trains]) => ({
+    destinationCode,
+    arrivals: trains,
+  }));
 }
 
 /** Normalize one MTR line/station response while retaining both directions and all trains. */
@@ -428,7 +341,10 @@ export async function fetchRailScheduleSnapshot(
   const mtr = await Promise.all(
     mtrRequests.map(async ({ stationCode, lineCode }): Promise<MtrScheduleResult> => {
       try {
-        const response = await fetchMtrStationSchedule(lineCode, stationCode, lang, signal);
+        const response = await getJson<MtrScheduleResponse>(
+          mtrNextTrainUrl(lineCode, stationCode, lang),
+          signal,
+        );
         return { stationCode, lineCode, response, failed: false };
       } catch (error) {
         if (signal?.aborted) throw error;
