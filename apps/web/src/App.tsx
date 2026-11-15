@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
@@ -43,14 +43,21 @@ import {
 import { useJointLine } from "./data/jointLineQuery.js";
 import { makePin, usePins } from "./data/pins.js";
 import { StopsView, type PinRow } from "./views/StopsView.js";
-import { StopDetailView } from "./views/StopDetailView.js";
-import { RouteView, type DepartureAnchor } from "./views/RouteView.js";
 import { SearchBox } from "./views/StopSearch.js";
+import type { DepartureAnchor } from "./views/RouteView.js";
 import { positionLabel, stopLabel } from "./ui.js";
 import { pickName, useLanguage, useT } from "./i18n.js";
 import { useNavigationStack } from "./navigation.js";
 import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
+
+// These are deeper navigation screens; keep their code out of the initial nearby-list chunk.
+const StopDetailView = lazy(() =>
+  import("./views/StopDetailView.js").then(({ StopDetailView: component }) => ({ default: component })),
+);
+const RouteView = lazy(() =>
+  import("./views/RouteView.js").then(({ RouteView: component }) => ({ default: component })),
+);
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
 const EMPTY_ROUTES: RouteEntry[] = [];
@@ -567,43 +574,47 @@ export default function App() {
       )}
 
       {view.kind === "route" && index ? (
-        <RouteView
-          entry={view.entry}
-          now={now}
-          index={index}
-          origin={position}
-          variants={routeVariantList}
-          // One page per number, not one per company: a joint route is painted, named and
-          // listed as the single line the rider searched for.
-          operators={jointOperatorsOf(view.entry.operator, view.entry.code)}
-          directions={routeDirections}
-          joint={jointLine}
-          backLabel={backLabel}
-          onBack={goBack}
-          /*
-           * Switching direction or variant drops the traced departure: the bus the rider
-           * tapped runs one way on one service, and reusing its time on another direction
-           * would trace a bus that does not exist.
-           */
-          onSwitchDirection={(next) => replace({ kind: "route", entry: next })}
-          onSwitchVariant={(next) => replace({ kind: "route", entry: next })}
-          onOpenStop={openStopAt}
-          anchor={view.anchor ?? null}
-          onClearAnchor={() => replace({ kind: "route", entry: view.entry, anchor: null })}
-        />
+        <Suspense fallback={<TopProgress label={t("app.loading")} />}>
+          <RouteView
+            entry={view.entry}
+            now={now}
+            index={index}
+            origin={position}
+            variants={routeVariantList}
+            // One page per number, not one per company: a joint route is painted, named and
+            // listed as the single line the rider searched for.
+            operators={jointOperatorsOf(view.entry.operator, view.entry.code)}
+            directions={routeDirections}
+            joint={jointLine}
+            backLabel={backLabel}
+            onBack={goBack}
+            /*
+             * Switching direction or variant drops the traced departure: the bus the rider
+             * tapped runs one way on one service, and reusing its time on another direction
+             * would trace a bus that does not exist.
+             */
+            onSwitchDirection={(next) => replace({ kind: "route", entry: next })}
+            onSwitchVariant={(next) => replace({ kind: "route", entry: next })}
+            onOpenStop={openStopAt}
+            anchor={view.anchor ?? null}
+            onClearAnchor={() => replace({ kind: "route", entry: view.entry, anchor: null })}
+          />
+        </Suspense>
       ) : view.kind === "stop" && index ? (
-        <StopDetailView
-          cluster={view.cluster}
-          index={index}
-          routes={routeCatalogue}
-          now={now}
-          backLabel={backLabel}
-          onBack={goBack}
-          hasPin={(id) => hasPin(id)}
-          pinIdFor={(line) => pinIdFor(line, view.cluster)}
-          onTogglePin={(line) => void togglePin(line, view.cluster)}
-          onTraceDeparture={traceDeparture}
-        />
+        <Suspense fallback={<TopProgress label={t("app.loading")} />}>
+          <StopDetailView
+            cluster={view.cluster}
+            index={index}
+            routes={routeCatalogue}
+            now={now}
+            backLabel={backLabel}
+            onBack={goBack}
+            hasPin={(id) => hasPin(id)}
+            pinIdFor={(line) => pinIdFor(line, view.cluster)}
+            onTogglePin={(line) => void togglePin(line, view.cluster)}
+            onTraceDeparture={traceDeparture}
+          />
+        </Suspense>
       ) : (
         <StopsView
           clusters={nearby}

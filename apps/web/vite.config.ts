@@ -214,6 +214,15 @@ export default defineConfig({
     __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
     __RAIL_TAG__: JSON.stringify(RAIL_TAG),
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/")) return "vendor";
+        },
+      },
+    },
+  },
   server: {
     // Bind all interfaces so the sandbox preview proxy can reach the dev server.
     host: "0.0.0.0",

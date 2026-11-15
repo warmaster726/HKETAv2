@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sources": {
     "coordinates": {
       "publisher": "Lands Department, Government of the Hong Kong Special Administrative Region",
@@ -1202,6 +1202,422 @@
       "lng": 114.03517,
       "lines": [
         "TML"
+      ]
+    }
+  ],
+  "mtrLinePaths": [
+    {
+      "lineCode": "AEL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "AWE",
+        "AIR",
+        "TSY",
+        "KOW",
+        "HOK"
+      ]
+    },
+    {
+      "lineCode": "AEL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "HOK",
+        "KOW",
+        "TSY",
+        "AIR",
+        "AWE"
+      ]
+    },
+    {
+      "lineCode": "DRL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "SUN",
+        "DIS"
+      ]
+    },
+    {
+      "lineCode": "DRL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "DIS",
+        "SUN"
+      ]
+    },
+    {
+      "lineCode": "EAL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "LOW",
+        "SHS",
+        "FAN",
+        "TWO",
+        "TAP",
+        "UNI",
+        "FOT",
+        "SHT",
+        "TAW",
+        "KOT",
+        "MKK",
+        "HUH",
+        "EXC",
+        "ADM"
+      ]
+    },
+    {
+      "lineCode": "EAL",
+      "directionCode": "LMC-DT",
+      "stationCodes": [
+        "LMC",
+        "SHS",
+        "FAN",
+        "TWO",
+        "TAP",
+        "UNI",
+        "FOT",
+        "SHT",
+        "TAW",
+        "KOT",
+        "MKK",
+        "HUH",
+        "EXC",
+        "ADM"
+      ]
+    },
+    {
+      "lineCode": "EAL",
+      "directionCode": "LMC-UT",
+      "stationCodes": [
+        "ADM",
+        "EXC",
+        "HUH",
+        "MKK",
+        "KOT",
+        "TAW",
+        "SHT",
+        "FOT",
+        "UNI",
+        "TAP",
+        "TWO",
+        "FAN",
+        "SHS",
+        "LMC"
+      ]
+    },
+    {
+      "lineCode": "EAL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "ADM",
+        "EXC",
+        "HUH",
+        "MKK",
+        "KOT",
+        "TAW",
+        "SHT",
+        "FOT",
+        "UNI",
+        "TAP",
+        "TWO",
+        "FAN",
+        "SHS",
+        "LOW"
+      ]
+    },
+    {
+      "lineCode": "ISL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "CHW",
+        "HFC",
+        "SKW",
+        "SWH",
+        "TAK",
+        "QUB",
+        "NOP",
+        "FOH",
+        "TIH",
+        "CAB",
+        "WAC",
+        "ADM",
+        "CEN",
+        "SHW",
+        "SYP",
+        "HKU",
+        "KET"
+      ]
+    },
+    {
+      "lineCode": "ISL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "KET",
+        "HKU",
+        "SYP",
+        "SHW",
+        "CEN",
+        "ADM",
+        "WAC",
+        "CAB",
+        "TIH",
+        "FOH",
+        "NOP",
+        "QUB",
+        "TAK",
+        "SWH",
+        "SKW",
+        "HFC",
+        "CHW"
+      ]
+    },
+    {
+      "lineCode": "KTL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "TIK",
+        "YAT",
+        "LAT",
+        "KWT",
+        "NTK",
+        "KOB",
+        "CHH",
+        "DIH",
+        "WTS",
+        "LOF",
+        "KOT",
+        "SKM",
+        "PRE",
+        "MOK",
+        "YMT",
+        "HOM",
+        "WHA"
+      ]
+    },
+    {
+      "lineCode": "KTL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "WHA",
+        "HOM",
+        "YMT",
+        "MOK",
+        "PRE",
+        "SKM",
+        "KOT",
+        "LOF",
+        "WTS",
+        "DIH",
+        "CHH",
+        "KOB",
+        "NTK",
+        "KWT",
+        "LAT",
+        "YAT",
+        "TIK"
+      ]
+    },
+    {
+      "lineCode": "SIL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "SOH",
+        "LET",
+        "WCH",
+        "OCP",
+        "ADM"
+      ]
+    },
+    {
+      "lineCode": "SIL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "ADM",
+        "OCP",
+        "WCH",
+        "LET",
+        "SOH"
+      ]
+    },
+    {
+      "lineCode": "TCL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "TUC",
+        "SUN",
+        "TSY",
+        "LAK",
+        "NAC",
+        "OLY",
+        "KOW",
+        "HOK"
+      ]
+    },
+    {
+      "lineCode": "TCL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "HOK",
+        "KOW",
+        "OLY",
+        "NAC",
+        "LAK",
+        "TSY",
+        "SUN",
+        "TUC"
+      ]
+    },
+    {
+      "lineCode": "TKL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "POA",
+        "HAH",
+        "TKO",
+        "TIK",
+        "YAT",
+        "QUB",
+        "NOP"
+      ]
+    },
+    {
+      "lineCode": "TKL",
+      "directionCode": "TKS-DT",
+      "stationCodes": [
+        "LHP",
+        "TKO",
+        "TIK"
+      ]
+    },
+    {
+      "lineCode": "TKL",
+      "directionCode": "TKS-UT",
+      "stationCodes": [
+        "TIK",
+        "TKO",
+        "LHP"
+      ]
+    },
+    {
+      "lineCode": "TKL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "NOP",
+        "QUB",
+        "YAT",
+        "TIK",
+        "TKO",
+        "HAH",
+        "POA"
+      ]
+    },
+    {
+      "lineCode": "TML",
+      "directionCode": "DT",
+      "stationCodes": [
+        "TUM",
+        "SIH",
+        "TIS",
+        "LOP",
+        "YUL",
+        "KSR",
+        "TWW",
+        "MEF",
+        "NAC",
+        "AUS",
+        "ETS",
+        "HUH",
+        "HOM",
+        "TKW",
+        "SUW",
+        "KAT",
+        "DIH",
+        "HIK",
+        "TAW",
+        "CKT",
+        "STW",
+        "CIO",
+        "SHM",
+        "TSH",
+        "HEO",
+        "MOS",
+        "WKS"
+      ]
+    },
+    {
+      "lineCode": "TML",
+      "directionCode": "UT",
+      "stationCodes": [
+        "WKS",
+        "MOS",
+        "HEO",
+        "TSH",
+        "SHM",
+        "CIO",
+        "STW",
+        "CKT",
+        "TAW",
+        "HIK",
+        "DIH",
+        "KAT",
+        "SUW",
+        "TKW",
+        "HOM",
+        "HUH",
+        "ETS",
+        "AUS",
+        "NAC",
+        "MEF",
+        "TWW",
+        "KSR",
+        "YUL",
+        "LOP",
+        "TIS",
+        "SIH",
+        "TUM"
+      ]
+    },
+    {
+      "lineCode": "TWL",
+      "directionCode": "DT",
+      "stationCodes": [
+        "TSW",
+        "TWH",
+        "KWH",
+        "KWF",
+        "LAK",
+        "MEF",
+        "LCK",
+        "CSW",
+        "SSP",
+        "PRE",
+        "MOK",
+        "YMT",
+        "JOR",
+        "TST",
+        "ADM",
+        "CEN"
+      ]
+    },
+    {
+      "lineCode": "TWL",
+      "directionCode": "UT",
+      "stationCodes": [
+        "CEN",
+        "ADM",
+        "TST",
+        "JOR",
+        "YMT",
+        "MOK",
+        "PRE",
+        "SSP",
+        "CSW",
+        "LCK",
+        "MEF",
+        "LAK",
+        "KWF",
+        "KWH",
+        "TWH",
+        "TSW"
       ]
     }
   ],
