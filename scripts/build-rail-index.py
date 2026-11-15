@@ -60,48 +60,6 @@ def csv_rows(url: str) -> list[dict[str, str]]:
     return list(csv.DictReader(io.StringIO(text)))
 
 
-def build_mtr_line_paths(
-    rows: list[dict[str, str]], known_station_codes: set[str]
-) -> list[dict]:
-    """Retain MTR's official station order for each line/direction, including branches."""
-    grouped: dict[tuple[str, str], list[tuple[int, str]]] = {}
-    for row in rows:
-        line = (row.get("Line Code") or "").strip()
-        direction = (row.get("Direction") or "").strip()
-        station_code = (row.get("Station Code") or "").strip()
-        raw_sequence = (row.get("Sequence") or "").strip()
-        if not line and not direction and not station_code and not raw_sequence:
-            continue  # MTR's CSV has a few wholly blank footer rows.
-        if not line or not direction or not station_code or not raw_sequence:
-            raise RuntimeError(f"Incomplete MTR line-path row: {row}")
-        if station_code not in known_station_codes:
-            raise RuntimeError(f"Line path references unknown MTR station {station_code}")
-        try:
-            sequence_number = float(raw_sequence)
-        except ValueError as error:
-            raise RuntimeError(f"Invalid station sequence {raw_sequence!r}") from error
-        sequence = int(sequence_number)
-        if sequence < 1 or sequence_number != sequence:
-            raise RuntimeError(f"Invalid station sequence {raw_sequence!r}")
-        if not direction.endswith(("UT", "DT")):
-            raise RuntimeError(f"Unrecognized MTR line direction code {direction!r}")
-        grouped.setdefault((line, direction), []).append((sequence, station_code))
-
-    paths: list[dict] = []
-    for (line, direction), rows_for_path in sorted(grouped.items()):
-        ordered = sorted(rows_for_path)
-        sequence_numbers = [sequence for sequence, _ in ordered]
-        if sequence_numbers != list(range(1, len(ordered) + 1)):
-            raise RuntimeError(f"MTR {line}/{direction} has a gap or duplicate in station sequence")
-        station_codes = [station_code for _, station_code in ordered]
-        if len(set(station_codes)) != len(station_codes):
-            raise RuntimeError(f"MTR {line}/{direction} repeats a station code")
-        paths.append({"lineCode": line, "directionCode": direction, "stationCodes": station_codes})
-    if not paths:
-        raise RuntimeError("MTR line-direction station sequences are missing")
-    return paths
-
-
 def english_key(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", value.casefold())
 
@@ -242,7 +200,6 @@ def main() -> None:
         coordinate_row(stop_id, entry, lrt_features, "LRA")
         for stop_id, entry in sorted(light_rail.items(), key=lambda item: int(item[0]))
     ]
-    mtr_line_paths = build_mtr_line_paths(mtr_rows, set(mtr))
 
     if len(mtr_stations) != 97 or len(light_rail_stops) != 68:
         raise RuntimeError(
@@ -253,16 +210,9 @@ def main() -> None:
         raise RuntimeError("At least one MTR station has no line code")
     if any(not stop["routes"] for stop in light_rail_stops):
         raise RuntimeError("At least one Light Rail stop has no route number")
-    known_lines = {line for station in mtr_stations for line in station["lines"]}
-    path_lines = {path["lineCode"] for path in mtr_line_paths}
-    if path_lines != known_lines:
-        raise RuntimeError(
-            f"MTR line-path coverage differs from station CSV: "
-            f"missing={sorted(known_lines - path_lines)}, extra={sorted(path_lines - known_lines)}"
-        )
 
     payload = {
-        "schemaVersion": 2,
+        "schemaVersion": 1,
         "sources": {
             "coordinates": {
                 "publisher": "Lands Department, Government of the Hong Kong Special Administrative Region",
@@ -283,7 +233,6 @@ def main() -> None:
             ),
         },
         "mtrStations": mtr_stations,
-        "mtrLinePaths": mtr_line_paths,
         "lightRailStops": light_rail_stops,
     }
     OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
