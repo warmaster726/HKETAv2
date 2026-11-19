@@ -25,7 +25,10 @@ export interface GtfsDepartureEvidence {
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /** A unique schedule-supported candidate; native observations remain in `candidates`. */
+  /**
+   * Candidate favored by the schedule; native observations remain in `candidates`. At an
+   * intermediate call, a route-envelope recommendation is not vehicle-identity evidence.
+   */
   recommended: RouteEntry | null;
   candidateCount: number;
   evaluatedCount: number;
@@ -36,7 +39,11 @@ export interface DepartureResolution {
   candidates: RouteEntry[];
   /** Same-number native journeys, for consistent pattern labels. */
   siblings: RouteEntry[];
-  /** A unique published journey, resolved natively or by a unique GTFS schedule fit. */
+  /**
+   * A unique published journey, resolved natively or by precise origin/terminal timetable
+   * evidence. A broad intermediate route-envelope fit is compatibility evidence, not vehicle
+   * identity, and therefore never selects this entry by itself.
+   */
   entry: RouteEntry | null;
   /** Distinguishes the feed's own unique match from a schedule-based disambiguation. */
   resolutionSource?: 'native' | 'td-gtfs';
@@ -202,7 +209,12 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // A unique match from the operator's own calls is authoritative: GTFS may support a
   // remaining tie, but must not veto or replace a pattern already identified natively.
   const nativeEntry = complete && all.length === 1 ? all[0]! : null;
-  const gtfsEntry = complete && all.length > 1 ? gtfsEvidence?.recommended ?? null : null;
+  // An intermediate route envelope can say a timetable is plausible for one candidate, but it
+  // cannot prove which vehicle generated a copied ETA. Only the precise origin/terminal window
+  // may break a native tie; broad route-envelope support stays ambiguous for following/marks.
+  const gtfsEntry = complete && all.length > 1 && gtfsEvidence?.basis !== 'route-envelope'
+    ? gtfsEvidence?.recommended ?? null
+    : null;
   const entry = nativeEntry ?? gtfsEntry;
   return {
     siblings,
