@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {expandRouteRow, evaluateGtfsSchedule, resolveDeparture, type Arrival, type GtfsPatternSchedule, type RawRouteRow, type RouteEntry} from '../src/index.js';
+import {expandRouteRow, evaluateGtfsSchedule, resolveDeparture, type Arrival, type GtfsPatternSchedule, type RawRouteRow} from '../src/index.js';
 
 const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json', import.meta.url), 'utf8')) as {routes: RawRouteRow[]};
 const catalogue = raw.routes.map(expandRouteRow);
@@ -377,45 +377,7 @@ test('intermediate envelope edges stay broad and extend overnight by the maximum
   assert.equal(fit('2026-11-03', '00:46:00'), 'outside-window');
 });
 
-test('a unique intermediate-envelope fit does not identify a shared Citybus pattern', () => {
-  const schedule = (routeId: string, startSeconds: number): GtfsPatternSchedule => ({
-    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-10', routeId, directionId: '1',
-    origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
-    calls: [
-      {sequence: 1, stopId: 'ctb-origin'},
-      {sequence: 2, stopId: 'ctb-shared-middle'},
-      {sequence: 3, stopId: 'ctb-terminal'},
-    ],
-    terminalSequence: 3, toleranceSeconds: 180,
-    services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
-      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900}],
-      maxJourneyDurationSeconds: 1800}],
-  });
-  const ordinary: RouteEntry = {
-    operator: 'CTB', code: 'TEST', direction: 'O', origin: names('Origin'), destination: names('Terminal'),
-    stops: ['ctb-origin', 'ctb-shared-middle', 'ctb-terminal'],
-    gtfsSchedule: schedule('ctb-ordinary', 6 * 3600),
-  };
-  const alternate: RouteEntry = {
-    ...ordinary, variant: 1, gtfsSchedule: schedule('ctb-alternate', 8 * 3600),
-  };
-  const observation: Arrival = {
-    service: {kind: 'ctb', operator: 'CTB', route: 'TEST', direction: 'O'},
-    stop: {operator: 'CTB', stopId: 'ctb-shared-middle'}, seq: 2, etaSeq: 1,
-    etaIso: '2026-11-02T06:30:00+08:00', destination: names('Terminal'),
-    remark: null, state: 'live', dataTimestamp: null,
-  };
-  const result = resolveDeparture(observation, [ordinary, alternate]);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.entry, null);
-  assert.equal(result.resolutionSource, undefined);
-  assert.deepEqual(result.candidates, [ordinary, alternate]);
-  assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
-  assert.equal(result.gtfsEvidence?.status, 'unique-fit');
-  assert.equal(result.gtfsEvidence?.recommended, ordinary);
-});
-
-test('a unique intermediate-envelope fit does not identify the vehicle at a shared 84M call', () => {
+test('a unique intermediate-envelope fit resolves the shared 84M call without losing alternatives', () => {
   const type1Call2 = type1.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const type2Call2 = type2.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const first = {
@@ -427,9 +389,9 @@ test('a unique intermediate-envelope fit does not identify the vehicle at a shar
     stop: {operator: 'KMB' as const, stopId: type2Call2.stopId},
   };
   const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, catalogue);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.resolutionSource, undefined);
-  assert.equal(result.entry, null);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry?.serviceType, 1);
   assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
   assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
   assert.equal(result.gtfsEvidence?.status, 'unique-fit');
