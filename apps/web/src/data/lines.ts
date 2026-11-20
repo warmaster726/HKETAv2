@@ -300,13 +300,11 @@ function kmbDuplicateKey(arrival: Arrival): string | null {
 
 /**
  * When KMB/LWB republishes the same physical stop/time record under different service types,
- * only a precise origin/terminal-window fit may identify which copy belongs to which pattern.
- * An intermediate route-envelope fit is deliberately insufficient to identify a vehicle, even
- * when it supports one candidate and excludes another. Native sequence and ETA-order numbers
- * need not match across patterns; each is checked independently against its own reviewed stop
- * list. Only a matched duplicate is collapsed; a lone ETA outside a published window is retained
- * as a possible extra operation. The unsupported copy becomes a no-time placeholder so its
- * pattern reads as "No prediction".
+ * a unique TD-GTFS fit may identify which copy belongs to which pattern. Native sequence and
+ * ETA-order numbers need not match across patterns; each is checked independently against its
+ * own reviewed stop list. Only a matched duplicate is collapsed; a lone ETA outside a published
+ * window is retained as a possible extra operation. The unsupported copy becomes a no-time
+ * placeholder so its pattern reads as "No prediction".
  */
 function resolveGtfsDuplicatePatterns(
   lines: readonly LineGroup[],
@@ -335,10 +333,6 @@ function resolveGtfsDuplicatePatterns(
 
   const suppressed = new Set<StopBoardArrival>();
   const gtfsResolution = new Map<StopBoardArrival, ReturnType<typeof resolveDeparture>>();
-  const ambiguousResolution = new Map<StopBoardArrival, {
-    alternatives: StopBoardArrival[];
-    resolution: ReturnType<typeof resolveDeparture>;
-  }>();
   const suppressedRefs: KmbDuplicateObservation[] = [];
   for (const refs of groups.values()) {
     const byPattern = new Map<string, KmbDuplicateObservation[]>();
@@ -364,31 +358,20 @@ function resolveGtfsDuplicatePatterns(
         : null;
       return {ref, fit};
     });
-    const alternatives = scored.map(row => row.ref.observation);
-    const representative = scored[0]?.ref.observation;
-    if (!representative) continue;
-    const groupResolution = resolveDeparture({
-      ...representative,
-      alternatives,
-      journeyAmbiguous: true,
-      resolution: undefined,
-    }, routes);
-
-    // Keep copied native rows linked as one unresolved observation unless precise evidence can
-    // actually select a pattern. Without this annotation the individual service_type rows would
-    // each look natively unique and accidentally become followable on their own.
-    if (groupResolution.resolutionSource !== "td-gtfs" || !groupResolution.entry) {
-      const group = {alternatives, resolution: groupResolution};
-      for (const row of scored) ambiguousResolution.set(row.ref.observation, group);
-    }
-
     if (scored.some(row => row.fit === null)) continue;
     const supported = scored.filter(row => row.fit === "supported");
     const unsupported = scored.filter(row => row.fit === "outside-window");
     if (supported.length !== 1 || unsupported.length === 0) continue;
 
     const winner = supported[0]?.ref;
-    if (!winner || groupResolution.resolutionSource !== "td-gtfs" || !groupResolution.entry) continue;
+    if (!winner) continue;
+    const groupResolution = resolveDeparture({
+      ...winner.observation,
+      alternatives: scored.map(row => row.ref.observation),
+      journeyAmbiguous: true,
+      resolution: undefined,
+    }, routes);
+    if (groupResolution.resolutionSource !== "td-gtfs" || !groupResolution.entry) continue;
 
     gtfsResolution.set(winner.observation, groupResolution);
     for (const row of unsupported) {
@@ -397,7 +380,7 @@ function resolveGtfsDuplicatePatterns(
     }
   }
 
-  if (!suppressed.size && !ambiguousResolution.size) return [...lines];
+  if (!suppressed.size) return [...lines];
   const output = lines.map(line => {
     const arrivals: StopBoardArrival[] = [];
     for (const parent of line.arrivals) {
@@ -410,11 +393,6 @@ function resolveGtfsDuplicatePatterns(
         : [parent];
       const remaining = observations.filter(observation => !suppressed.has(observation));
       if (remaining.length === observations.length) {
-        const ambiguous = observations.map(observation => ambiguousResolution.get(observation)).find(Boolean);
-        if (ambiguous) {
-          arrivals.push({...parent, alternatives: ambiguous.alternatives, resolution: ambiguous.resolution, journeyAmbiguous: true});
-          continue;
-        }
         const preserved = observations.length === 1 ? gtfsResolution.get(observations[0]!) : undefined;
         arrivals.push(preserved
           ? {...parent, resolution: preserved, journeyAmbiguous: false}
@@ -429,13 +407,7 @@ function resolveGtfsDuplicatePatterns(
           journeyAmbiguous: resolution?.resolutionSource === "td-gtfs" ? false : observation.journeyAmbiguous,
         });
       } else if (remaining.length > 1) {
-        const ambiguous = remaining.map(observation => ambiguousResolution.get(observation)).find(Boolean);
-        arrivals.push({
-          ...parent,
-          alternatives: ambiguous?.alternatives ?? remaining,
-          resolution: ambiguous?.resolution,
-          journeyAmbiguous: true,
-        });
+        arrivals.push({...parent, alternatives: remaining, resolution: undefined, journeyAmbiguous: true});
       }
     }
     return {...line, arrivals, state: arrivals.length ? line.state : "no-signal" as const};
