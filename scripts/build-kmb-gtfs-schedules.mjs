@@ -50,7 +50,9 @@ async function getKmbCalls(row) {
       const calls = payload.data.map((call) => ({sequence: Number(call.seq), stopId: String(call.stop)}))
         .filter((call) => Number.isInteger(call.sequence) && call.sequence > 0 && call.stopId !== "undefined")
         .sort((a, b) => a.sequence - b.sequence);
-      if (!calls.length) throw new Error("empty route-stop list");
+      // A valid empty list is a catalogue pattern without an available native stop sequence,
+      // not a transient HTTP failure. Let crosswalk discovery leave it unmapped and clear any
+      // stale GTFS profile rather than retrying or attaching a prior sequence.
       return {key: mappingKey(row), calls, error: null};
     } catch (error) {
       lastError = error instanceof Error ? error.message : String(error);
@@ -185,5 +187,7 @@ console.log(`GTFS KMB/LWB crosswalk: ${built.coverage.mappedSchedules}/${built.c
   `patterns received a usable schedule profile (${built.coverage.uniqueSequence} unique sequence, ` +
   `${built.coverage.dominantCandidate} dominant candidate); ${built.coverage.ambiguous} ambiguous, ` +
   `${built.coverage.noSequenceMatch} failed sequence matching, ${built.coverage.noGtfsRoute} have no exact GTFS route code, ` +
-  `${built.coverage.noUsableSchedule} matched stops but had no usable schedule times.`);
+  `${built.coverage.noUsableSchedule} matched stops but had no usable schedule times. ` +
+  `${built.coverage.patternsWithTimedIntermediateCalls} patterns expose complete timed intermediate calls ` +
+  `across ${built.coverage.timedIntermediateServiceWindows} service/call windows.`);
 console.log(`Attached ${attachedKeys.size} profiles; wrote ${Object.keys(built.patterns).length} schedules from revision ${revisionDate} to ${OUT}`);

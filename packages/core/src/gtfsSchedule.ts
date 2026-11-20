@@ -2,6 +2,13 @@ import type { GtfsPatternSchedule, GtfsServiceCalendar } from "./types.js";
 
 export type GtfsScheduleFit = "supported" | "outside-window" | "not-applicable";
 
+export type GtfsScheduleEvidenceBasis = "origin-window" | "terminal-window" | "stop-window" | "route-envelope";
+
+export interface GtfsScheduleEvaluation {
+  fit: GtfsScheduleFit;
+  basis: GtfsScheduleEvidenceBasis;
+}
+
 export interface GtfsScheduleObservation {
   stop: { operator: string; stopId: string };
   seq: number | null;
@@ -72,7 +79,17 @@ function scheduleEndForObservation(
   service: GtfsServiceCalendar,
   atOrigin: boolean,
   atTerminal: boolean,
+  sequence?: number,
 ): number {
+  if (!atOrigin && !atTerminal && sequence !== undefined) {
+    const stopWindow = service.stopTimeWindows?.find((row) => row.sequence === sequence && row.complete);
+    if (stopWindow) {
+      const stopEnd = Math.max(0,
+        ...(stopWindow.windows ?? []).map((window) => window.endSeconds),
+        ...(stopWindow.scheduledTimes ?? []).map((trip) => trip.departureSeconds));
+      if (stopEnd > 0) return stopEnd;
+    }
+  }
   const frequencyEnd = Math.max(0, ...service.windows.map((window) => {
     if (atOrigin) return window.endSeconds;
     const duration = atTerminal
@@ -89,61 +106,69 @@ function scheduleEndForObservation(
  * Compare a native ETA with the official service profile at a reviewed route call.
  *
  * GTFS frequencies provide headway windows; trips without a frequency row provide exact
- * origin/terminal times. When `stop_times` has no intermediate times, an intermediate call is
- * checked against a conservative whole-trip envelope, never against an invented stop time.
- * The result is schedule evidence, not vehicle identity or proof of operation.
+ * origin/terminal times. At an intermediate call, complete raw stop_times windows are used only
+ * when every trip in the active service has a usable timepoint at that mapped call. Otherwise
+ * that service keeps the conservative whole-trip envelope. The result is schedule evidence, not
+ * vehicle identity or proof of operation.
  */
-export function evaluateGtfsSchedule(
+export function evaluateGtfsScheduleEvidence(
   schedule: GtfsPatternSchedule | undefined,
   observation: GtfsScheduleObservation,
-): GtfsScheduleFit {
+): GtfsScheduleEvaluation {
   if (!schedule || !observation.etaIso || observation.seq == null || !schedule.services.length) {
-    return "not-applicable";
+    return {fit: "not-applicable", basis: "route-envelope"};
   }
   // KMB and LWB use the same native stop-ID namespace, so a reviewed profile can be used from
   // either side. Citybus has its own namespace and must match CTB exactly.
   const sameStopNamespace = observation.stop.operator === schedule.origin.operator ||
     ((observation.stop.operator === "KMB" || observation.stop.operator === "LWB") &&
       (schedule.origin.operator === "KMB" || schedule.origin.operator === "LWB"));
-  if (!sameStopNamespace) return "not-applicable";
+  if (!sameStopNamespace) return {fit: "not-applicable", basis: "route-envelope"};
 
   const atOrigin = observation.stop.stopId === schedule.origin.stopId &&
     observation.seq === schedule.origin.sequence;
   const mappedCall = schedule.calls?.find((call) => call.sequence === observation.seq);
   if (schedule.calls) {
-    if (!mappedCall || mappedCall.stopId !== observation.stop.stopId) return "not-applicable";
+    if (!mappedCall || mappedCall.stopId !== observation.stop.stopId) {
+      return {fit: "not-applicable", basis: "route-envelope"};
+    }
   } else if (!atOrigin) {
     // Older/manual profiles can still be checked at their explicit origin, but never projected
     // to a call whose native stop identity was not verified.
-    return "not-applicable";
+    return {fit: "not-applicable", basis: "route-envelope"};
   }
 
   const atTerminal = !atOrigin && schedule.terminalSequence === observation.seq;
   const atIntermediate = !atOrigin && !atTerminal;
+  const positionBasis: GtfsScheduleEvidenceBasis = atOrigin ? "origin-window"
+    : atTerminal ? "terminal-window" : "route-envelope";
   if ((atIntermediate || atTerminal) && schedule.services.some((service) =>
     (!service.windows.length && !service.scheduledTrips?.length) ||
     !Number.isFinite(service.maxJourneyDurationSeconds) || service.maxJourneyDurationSeconds! <= 0)) {
     // A missing duration makes the profile incomplete: do not call another pattern outside a
     // feasible range simply because this service has no usable origin-to-terminal evidence.
-    return "not-applicable";
+    return {fit: "not-applicable", basis: positionBasis};
   }
 
   const clock = clockInHongKong(observation.etaIso);
-  if (!clock) return "not-applicable";
+  if (!clock) return {fit: "not-applicable", basis: positionBasis};
   const tolerance = Math.max(0, schedule.toleranceSeconds ?? 0);
+  const sequence = atIntermediate ? observation.seq : undefined;
   const latestEnd = Math.max(0, ...schedule.services.map((service) =>
-    scheduleEndForObservation(service, atOrigin, atTerminal)));
+    scheduleEndForObservation(service, atOrigin, atTerminal, sequence)));
   // GTFS permits service times past midnight (for example 25:10). Try the event's calendar
   // date and preceding service date, plus any further day the profile's trip duration requires.
   const lookbackDays = Math.min(3, Math.max(1, Math.ceil(latestEnd / SECONDS_PER_DAY)));
   let covered = false;
   let activeWindow = false;
+  let usedStopTimeWindow = false;
+  let usedRouteEnvelope = false;
 
   for (let back = 0; back <= lookbackDays; back += 1) {
     const serviceDate = shiftDate(clock.date, -back);
     const eventSeconds = clock.seconds + back * SECONDS_PER_DAY;
     for (const service of schedule.services) {
-      const serviceLatestEnd = scheduleEndForObservation(service, atOrigin, atTerminal);
+      const serviceLatestEnd = scheduleEndForObservation(service, atOrigin, atTerminal, sequence);
       // A previous service date only covers a post-midnight ETA if its schedule could reach this
       // call by that clock time. A calendar from yesterday must not cover today's unrelated time.
       if (back > 0 && eventSeconds > serviceLatestEnd + tolerance) continue;
@@ -151,6 +176,27 @@ export function evaluateGtfsSchedule(
       const exception = service.exceptions?.find((row) => row.date === serviceDate);
       if ((service.days.length > 0 && hasCalendarRange) || exception) covered = true;
       if (serviceRunsOn(service, serviceDate) !== true) continue;
+
+      const stopTimeWindow = atIntermediate
+        ? service.stopTimeWindows?.find((row) => row.sequence === observation.seq && row.complete)
+        : undefined;
+      const hasCompleteStopTimeWindow = Boolean(stopTimeWindow &&
+        ((stopTimeWindow.windows?.length ?? 0) > 0 || (stopTimeWindow.scheduledTimes?.length ?? 0) > 0));
+      if (atIntermediate && hasCompleteStopTimeWindow) {
+        usedStopTimeWindow = true;
+        for (const window of stopTimeWindow!.windows ?? []) {
+          if (eventSeconds >= window.startSeconds - tolerance &&
+              eventSeconds < window.endSeconds + tolerance) activeWindow = true;
+        }
+        for (const trip of stopTimeWindow!.scheduledTimes ?? []) {
+          if (eventSeconds >= trip.arrivalSeconds - tolerance &&
+              eventSeconds <= trip.departureSeconds + tolerance) activeWindow = true;
+        }
+        // This service has complete per-stop timing, so do not broaden its evidence back out to
+        // its origin-to-terminal envelope at this call.
+        continue;
+      }
+      if (atIntermediate) usedRouteEnvelope = true;
 
       for (const window of service.windows) {
         const duration = atOrigin ? 0
@@ -178,6 +224,17 @@ export function evaluateGtfsSchedule(
     }
   }
 
-  if (activeWindow) return "supported";
-  return covered ? "outside-window" : "not-applicable";
+  const basis: GtfsScheduleEvidenceBasis = atOrigin ? "origin-window"
+    : atTerminal ? "terminal-window"
+    : usedStopTimeWindow && !usedRouteEnvelope ? "stop-window" : "route-envelope";
+  const fit: GtfsScheduleFit = activeWindow ? "supported"
+    : covered ? "outside-window" : "not-applicable";
+  return {fit, basis};
+}
+
+export function evaluateGtfsSchedule(
+  schedule: GtfsPatternSchedule | undefined,
+  observation: GtfsScheduleObservation,
+): GtfsScheduleFit {
+  return evaluateGtfsScheduleEvidence(schedule, observation).fit;
 }
