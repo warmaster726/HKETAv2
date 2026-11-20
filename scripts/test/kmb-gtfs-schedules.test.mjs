@@ -30,7 +30,7 @@ const gtfsStops = new Map([
   ['gtfs-c', {stop_lat: '22.3020', stop_lon: '114.1700', stop_name: 'Beta Terminal'}],
 ]);
 
-function tripTimes(tripId, start, end, {extra = false} = {}) {
+function tripTimes(tripId, start, end, {extra = false, timedIntermediate = false} = {}) {
   const rows = [
     {stop_id: 'gtfs-a', pickup_type: '0', drop_off_type: '0'},
     {stop_id: 'gtfs-b', pickup_type: '0', drop_off_type: '0'},
@@ -39,13 +39,21 @@ function tripTimes(tripId, start, end, {extra = false} = {}) {
   if (extra) rows.splice(2, 0, {
     stop_id: 'gtfs-extra', pickup_type: '1', drop_off_type: '0',
   });
-  return rows.map((row, index) => ({
-    trip_id: tripId,
-    arrival_time: index === 0 ? start : index === rows.length - 1 ? end : '',
-    departure_time: index === 0 ? start : index === rows.length - 1 ? end : '',
-    stop_sequence: String(index + 1),
-    ...row,
-  }));
+  const toSeconds = value => value.split(':').reduce((total, part) => total * 60 + Number(part), 0);
+  const fromSeconds = value => [Math.floor(value / 3600), Math.floor(value % 3600 / 60), value % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+  const intermediate = fromSeconds(Math.round((toSeconds(start) + toSeconds(end)) / 2));
+  return rows.map((row, index) => {
+    const time = index === 0 ? start : index === rows.length - 1 ? end
+      : timedIntermediate ? intermediate : '';
+    return {
+      trip_id: tripId,
+      arrival_time: time,
+      departure_time: time,
+      stop_sequence: String(index + 1),
+      ...row,
+    };
+  });
 }
 
 function simpleDiscovery({extraRoute = false, extraOptionalRoute = false, farAway = false, ambiguousAlignment = false} = {}) {
@@ -115,6 +123,13 @@ test('published schedule profiles are attached only to verified KMB catalogue ke
     row.crosswalkEvidence.maxDistanceM <= 220));
   assert.ok(Object.values(source.patterns).flatMap(pattern => pattern.services)
     .some(service => service.scheduledTrips?.length), 'fixed-time GTFS trips should be represented');
+  const profilesWithStopTimes = Object.values(source.patterns).filter(pattern =>
+    pattern.services.some(service => service.stopTimeWindows?.length));
+  const stopTimeWindows = Object.values(source.patterns).flatMap(pattern => pattern.services)
+    .flatMap(service => service.stopTimeWindows ?? []);
+  assert.equal(source.coverage.patternsWithTimedIntermediateCalls, profilesWithStopTimes.length);
+  assert.equal(source.coverage.timedIntermediateServiceWindows, stopTimeWindows.length);
+  assert.ok(stopTimeWindows.every(window => window.complete === true));
 });
 
 test('the five sibling-pattern ambiguities attach only with a dominant ordered-call candidate', () => {
@@ -126,7 +141,7 @@ test('the five sibling-pattern ambiguities attach only with a dominant ordered-c
     ['KMB:285A:I:2', ['1000421', '1']],
   ]);
   const verified = new Map(source.verifiedMappings.map(row => [row.key, row]));
-  assert.equal(source.coverage.uniqueSequence, 1458);
+  assert.equal(source.coverage.uniqueSequence, 1440);
   assert.equal(source.coverage.dominantCandidate, 5);
   assert.equal(source.coverage.ambiguous, 0);
   for (const [key, [routeId, directionId]] of expected) {
@@ -166,8 +181,11 @@ test('sequence crosswalk accepts one unique ordered geometry match and records s
     {stop_sequence: '3', stop_id: 'gtfs-extra', pickup_type: '1'},
     {stop_sequence: '4', stop_id: 'gtfs-c', pickup_type: '0'},
   ];
-  assert.equal(matchKmbGtfsCalls(kmb, gtfs, kmbStops, gtfsStops)?.skippedGtfsCalls, 1);
+  const alignment = matchKmbGtfsCalls(kmb, gtfs, kmbStops, gtfsStops);
+  assert.equal(alignment?.skippedGtfsCalls, 1);
+  assert.deepEqual(alignment?.gtfsCallIndices, [0, 1, 3]);
   const discovered = simpleDiscovery();
+  assert.deepEqual(discovered.mappings[0].gtfsCallIndices, [0, 1, 2]);
   assert.equal(discovered.mappings.length, 1);
   assert.equal(discovered.mappings[0].key, key);
   assert.equal(discovered.mappings[0].routeId, '101');
@@ -245,8 +263,8 @@ test('builder retains frequency windows and exact fixed trips using official ser
     {route_id: '101', service_id: '288', trip_id: '101-1-288-0900'},
   ];
   const stopTimes = [
-    ...tripTimes('101-1-287-0600', '06:00:00', '06:40:00'),
-    ...tripTimes('101-1-288-0900', '09:00:00', '09:45:00'),
+    ...tripTimes('101-1-287-0600', '06:00:00', '06:40:00', {timedIntermediate: true}),
+    ...tripTimes('101-1-288-0900', '09:00:00', '09:45:00', {timedIntermediate: true}),
   ];
   const gtfsCalls = stopTimes.slice(0, 3).map(row => ({
     stop_id: row.stop_id, pickup_type: row.pickup_type, drop_off_type: row.drop_off_type,
@@ -254,7 +272,7 @@ test('builder retains frequency windows and exact fixed trips using official ser
   const mappings = [{
     key, routeId: '101', directionId: '1', agencyId: 'KMB', routeLongName: route.route_long_name,
     tripIds: trips.map(row => row.trip_id), sampleTripId: trips[0].trip_id, gtfsCallCount: 3,
-    gtfsCalls, kmbCalls: catalogueCalls,
+    gtfsCallIndices: [0, 1, 2], gtfsCalls, kmbCalls: catalogueCalls,
     crosswalkEvidence: {kmbStopCount: 3, matchedBoardingCalls: 3, skippedGtfsCalls: 0},
   }];
   const built = buildKmbGtfsSchedules({
@@ -272,11 +290,62 @@ test('builder retains frequency windows and exact fixed trips using official ser
   assert.equal(profile.routeId, '101');
   assert.equal(profile.terminalSequence, 3);
   assert.equal(profile.services.find(service => service.serviceId === '287').windows[0].journeyDurationSeconds, 2400);
+  assert.deepEqual(profile.services.find(service => service.serviceId === '287').stopTimeWindows, [{
+    sequence: 2, complete: true, windows: [{startSeconds: 22_800, endSeconds: 24_600}],
+  }]);
   assert.deepEqual(profile.services.find(service => service.serviceId === '288').scheduledTrips, [
     {departureSeconds: 32_400, terminalSeconds: 35_100},
   ]);
   assert.equal(profile.services.find(service => service.serviceId === '288').maxJourneyDurationSeconds, 2700);
+  assert.deepEqual(profile.services.find(service => service.serviceId === '288').stopTimeWindows, [{
+    sequence: 2, complete: true, scheduledTimes: [{arrivalSeconds: 33_750, departureSeconds: 33_750}],
+  }]);
+  assert.equal(built.coverage.patternsWithTimedIntermediateCalls, 1);
+  assert.equal(built.coverage.timedIntermediateServiceWindows, 2);
   assert.equal(built.verifiedMappings[0].agencyId, 'KMB');
+});
+
+test('verified final-call alignment preserves a terminal when an optional GTFS call was skipped', () => {
+  const route = {route_id: '101', agency_id: 'KMB', route_short_name: 'R', route_long_name: 'R'};
+  const trip = {route_id: '101', service_id: '287', trip_id: '101-1-287-0600'};
+  const stopTimes = tripTimes(trip.trip_id, '06:00:00', '06:30:00', {extra: true, timedIntermediate: true});
+  const gtfsCalls = stopTimes.map(row => ({
+    stop_id: row.stop_id, pickup_type: row.pickup_type, drop_off_type: row.drop_off_type,
+  }));
+  const built = buildKmbGtfsSchedules({
+    routes: [route], trips: [trip], frequencies: [],
+    calendar: [{service_id: '287', monday: '1', tuesday: '1', wednesday: '1', thursday: '1', friday: '1', saturday: '0', sunday: '0', start_date: '20200101', end_date: '20991231'}],
+    calendarDates: [], stopTimes,
+    mappings: [{key, routeId: '101', directionId: '1', agencyId: 'KMB', routeLongName: 'R',
+      tripIds: [trip.trip_id], sampleTripId: trip.trip_id, gtfsCallCount: 4, gtfsCallIndices: [0, 1, 3],
+      gtfsCalls, kmbCalls: catalogueCalls, crosswalkEvidence: {skippedGtfsCalls: 1}}],
+    coverage: {}, revisionDate: '2026-11-18',
+  });
+  const profile = built.patterns[key];
+  assert.equal(profile.terminalSequence, 3);
+  assert.deepEqual(profile.services[0].stopTimeWindows, [{
+    sequence: 2, complete: true, scheduledTimes: [{arrivalSeconds: 22_500, departureSeconds: 22_500}],
+  }]);
+});
+
+test('builder leaves approximate timepoint=0 calls on the conservative envelope', () => {
+  const route = {route_id: '101', agency_id: 'KMB', route_short_name: 'R', route_long_name: 'R'};
+  const trip = {route_id: '101', service_id: '287', trip_id: '101-1-287-0600'};
+  const stopTimes = tripTimes(trip.trip_id, '06:00:00', '06:40:00', {timedIntermediate: true})
+    .map(row => row.stop_sequence === '2' ? {...row, timepoint: '0'} : row);
+  const built = buildKmbGtfsSchedules({
+    routes: [route], trips: [trip], frequencies: [],
+    calendar: [{service_id: '287', monday: '1', tuesday: '1', wednesday: '1', thursday: '1', friday: '1', saturday: '0', sunday: '0', start_date: '20200101', end_date: '20991231'}],
+    calendarDates: [], stopTimes,
+    mappings: [{key, routeId: '101', directionId: '1', agencyId: 'KMB', routeLongName: 'R',
+      tripIds: [trip.trip_id], sampleTripId: trip.trip_id, gtfsCallCount: 3, gtfsCallIndices: [0, 1, 2],
+      gtfsCalls: stopTimes.map(row => ({stop_id: row.stop_id, pickup_type: row.pickup_type, drop_off_type: row.drop_off_type})),
+      kmbCalls: catalogueCalls, crosswalkEvidence: {skippedGtfsCalls: 0}}],
+    coverage: {}, revisionDate: '2026-11-18',
+  });
+  assert.equal(built.patterns[key].services[0].stopTimeWindows, undefined);
+  assert.equal(built.coverage.patternsWithTimedIntermediateCalls, 0);
+  assert.equal(built.coverage.timedIntermediateServiceWindows, 0);
 });
 
 test('builder rejects trip IDs when route or service tokens disagree with official GTFS columns', () => {

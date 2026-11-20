@@ -1,9 +1,11 @@
 # GTFS as supporting pattern evidence
 
 The official TD headway GTFS adds schedule evidence for KMB/LWB and Citybus pattern recognition.
-A unique fit can resolve otherwise duplicated pattern candidates, but the source remains
-advisory: it does not prove a vehicle operated, and a lone ETA outside a published window is never
-discarded. The crosswalk scope and full operator counts are in
+A precise origin/terminal-window fit, or a complete raw `stop_times`-based window at a reviewed
+intermediate call, can resolve otherwise duplicated pattern candidates. A broad intermediate
+route-envelope fit is only compatibility evidence: even if it supports one candidate and excludes
+another, it does not establish which vehicle generated a copied ETA. The source remains advisory,
+and a lone ETA outside a published window is never discarded. The crosswalk scope and full operator counts are in
 [gtfs-schedule-coverage.md](gtfs-schedule-coverage.md).
 
 ## KMB example: 84M
@@ -18,7 +20,7 @@ The generated file `data/kmb-gtfs-schedules.json` currently contains these revie
 
 GTFS route IDs are **not** KMB ETA `service_type` numbers, and GTFS `stop_id`s are not KMB stop
 IDs. This table is the original 84M worked example, not the full current scope: the separate
-KMB/LWB artifact now contains 1,463 verified profiles, and Citybus has its own stop-sequence
+KMB/LWB artifact now contains 1,445 verified profiles, and Citybus has its own stop-sequence
 crosswalk. The KMB builder records current native call IDs and validates them against GTFS
 `stop_times`; names and coordinates corroborate the mapping but remain feed-specific:
 
@@ -42,19 +44,33 @@ after that same Citybus-side stop test. Of the 925 catalogue patterns, 720 have 
 matches and 22 have a strictly dominant candidate; one tie (`CTB:11:O:1`) is left unmapped. The
 other no-route/no-sequence cases carry no schedule profile and are not classified as inactive.
 
-Citybus profiles share the existing generic evaluator: frequency windows remain headway windows,
-trips without `frequencies.txt` remain exact origin/terminal entries, date exceptions are retained,
-and untimed intermediate calls use a conservative whole-trip envelope. The evaluator requires the
-CTB stop namespace plus an exact reviewed stop ID and sequence. This is pattern/schedule evidence,
-not a real-time vehicle identity claim. See
+Citybus profiles share the generic evaluator: frequency windows remain headway windows, trips
+without `frequencies.txt` retain exact origin/terminal entries, and date exceptions are retained.
+Complete exact intermediate `stop_times` can produce per-call windows; otherwise the call uses a
+conservative whole-trip envelope. The current `2026-11-18` feed yields no complete Citybus
+intermediate windows. The evaluator requires the CTB stop namespace plus an exact reviewed stop ID
+and sequence. This is pattern/schedule evidence, not a real-time vehicle identity claim. See
 [the coverage report](gtfs-schedule-coverage.md) for the full matching method, counts, competing
 candidate records and the feed-date caveat.
 
 ## What the GTFS actually times
 
-For these headway trips, `frequencies.txt` describes origin departure windows. The TD data
-specification says `stop_times.txt` carries the origin departure and destination arrival for these
-trips; the intermediate 84M rows have no times. Therefore:
+For these headway trips, `frequencies.txt` describes origin departure windows. In 84M, the
+intermediate `stop_times` are blank; the same is true of every currently mapped KMB/LWB and Citybus
+pattern in the raw feed revision `2026-11-18`. A direct audit of all 1,379,794 `stop_times.txt`
+data rows found only eight timed calls strictly between a trip's first and last stop: two Peak Tram
+trips (`route_id=5001`, agency `PTRAM`), all marked `timepoint=0` (approximate). None is a usable
+bus intermediate call. The full audit and generated counts are in
+[gtfs-schedule-coverage.md](gtfs-schedule-coverage.md).
+
+The builder now derives intermediate windows only from raw, nonblank stop-time rows mapped through
+the verified ordered-call crosswalk. It ignores approximate `timepoint=0` calls and emits a
+service/call window only when every selected trip in that service has a usable exact time there.
+For frequency templates, the window is translated by that trip's exact stop-time offset from the
+origin departure; for fixed trips, the call's exact arrival/departure range is retained. In the
+current snapshot no KMB/LWB or Citybus service/call qualifies, so those profiles still use the
+conservative route envelope described below. A later refresh will discover and emit windows if the
+raw feed's usable coverage changes.
 
 - At a reviewed origin, the ETA is checked against each half-open frequency window `[start, end)`.
   The check is window membership, not alignment to an individual headway departure. A profile's
@@ -64,11 +80,12 @@ trips; the intermediate 84M rows have no times. Therefore:
   trip. The builder keeps this duration per window; the service-wide maximum is only a fallback
   for older profiles and remains the intermediate-envelope bound. This is a schedule range, not a
   measured duration of the live bus.
-- At a reviewed intermediate KMB call, there is no per-stop offset to use. The app uses a broad
-  route-time envelope: from the origin-window start through the latest origin-window departure
-  plus the longest GTFS origin-to-terminal duration. It can reject a time beyond that envelope,
-  but it cannot verify a particular intermediate arrival time. The lower edge does not add a
-  minimum time to reach that stop.
+- At a reviewed intermediate call with a complete exact stop-time window, the ETA is checked against
+  that per-call interval and the evidence basis is `stop-window`. If exact per-stop coverage is
+  missing or incomplete, the app uses a broad route-time envelope: from the origin-window start
+  through the latest origin-window departure plus the longest origin-to-terminal duration. The
+  envelope can reject times beyond the feasible route interval, but a fit cannot identify which
+  copied ETA belongs to that pattern.
 - If the ETA lacks a usable sequence, its stop ID is not in the reviewed KMB call list, or the
   profile lacks duration evidence, GTFS returns no evidence rather than guessing.
 
@@ -111,12 +128,12 @@ results are unchanged; the retained per-window values protect later feed revisio
 
 ## Resolving duplicate stop-board data
 
-A unique TD-GTFS fit now resolves an otherwise ambiguous candidate: the chosen `entry` is the
-schedule-supported pattern and the resolution records `resolutionSource: "td-gtfs"`. The complete
-native candidate list and GTFS evidence remain attached for audit. A unique fit shows its
-schedule basis; when evidence does not choose one pattern, the native choices remain available
-without a generic ambiguity-status label. At intermediate calls the UI describes a feasible
-travel-time range, not an exact timetable match.
+A unique TD-GTFS fit resolves an otherwise ambiguous candidate at a reviewed origin or terminal,
+where the exact frequency/terminal window applies, or at an intermediate call with complete exact
+raw stop-time windows for the active services. The chosen `entry` then records
+`resolutionSource: "td-gtfs"`; the complete native candidate list and GTFS evidence remain attached
+for audit. At an intermediate call with only a route envelope, a unique fit is not enough to identify
+a vehicle: the resolution stays ambiguous and cannot supply a special-trip mark or a follow route.
 
 For 84M copies published under different KMB service types, the board groups reports with the
 same operator/route/direction, physical KMB stop, exact ETA, state, remark and data snapshot. It
@@ -127,17 +144,26 @@ each candidate's own sequence is checked independently against that pattern's re
 and TD-GTFS schedule.
 
 If (and only if) a grouped report has one observation per pattern, every candidate has applicable
-GTFS evidence, and exactly one pattern fits, the board keeps the prediction under that pattern and
-replaces the unsupported copy with a **no-time / No prediction** entry. This prevents one feed
-record being presented as two pattern-specific buses without treating a lone out-of-window ETA as
-invalid. Multiple observations within one pattern, partial GTFS evidence, overlapping feasible
-envelopes, or two supported patterns are left intact; they do not imply that service did or did
-not operate.
+GTFS evidence, exactly one pattern fits, and the evidence is a precise origin, terminal, or complete
+stop-time window, the board keeps the prediction under that pattern and replaces the unsupported
+copy with a **no-time / No prediction** entry. This prevents one feed record being presented as two pattern-specific buses
+without treating a lone out-of-window ETA as invalid. A unique intermediate route-envelope fit is
+not enough: retain and link the native alternatives, keep the departure ambiguous, and do not enable
+following or a candidate-specific special mark. Multiple observations within one pattern, partial
+GTFS evidence, overlapping feasible envelopes, or two supported patterns are likewise left intact.
 
-When schedule evidence cannot uniquely resolve the candidates, the native pattern choices remain
-available and no single pattern is attached to the prediction. That is intentional: the TD feed
-has no intermediate stop times for a more precise comparison, and a wide envelope cannot
-truthfully break every tie.
+For example, KMB 80 can return the same 09:56:15 departure at World Wide Gardens as type 1 / call
+13 and type 2 / call 7, after the type-2 timetable window ends at 08:50. The intermediate envelope
+supports type 1 and excludes type 2, but that broad timetable fit alone does not prove which feed
+copy is the bus. Keep it ambiguous. If only a native type-2 observation is present, the feed's own
+pattern identity is decisive: show **Special trip** and allow following, even when GTFS does not
+show a scheduled trip in that window.
+
+This is intentional: the audited `2026-11-18` TD feed supplies no usable exact intermediate bus
+stop times, and a wide envelope cannot truthfully break every tie. If a later raw feed supplies
+complete timed calls, the verified-crosswalk builder and evaluator can use those per-stop windows;
+otherwise the native alternatives are retained in the evidence, not offered as a manual service
+chooser.
 
 ## Refresh
 
