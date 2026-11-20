@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {expandRouteRow, evaluateGtfsSchedule, resolveDeparture, type Arrival, type GtfsPatternSchedule, type RawRouteRow} from '../src/index.js';
+import {expandRouteRow, evaluateGtfsSchedule, evaluateGtfsScheduleEvidence, resolveDeparture, type Arrival, type GtfsPatternSchedule, type RawRouteRow, type RouteEntry} from '../src/index.js';
 
 const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json', import.meta.url), 'utf8')) as {routes: RawRouteRow[]};
 const catalogue = raw.routes.map(expandRouteRow);
@@ -176,6 +176,67 @@ test('fixed-time trips support exact origin and terminal ETAs plus conservative 
   assert.equal(fit(2, 'middle', '06:15:00'), 'supported');
   assert.equal(fit(2, 'middle', '07:00:00'), 'outside-window');
   assert.equal(fit(1, 'middle', '06:15:00'), 'not-applicable');
+});
+
+test('complete raw intermediate stop_times narrow a frequency window to the mapped stop', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId: 'timed-middle', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'middle'}, {sequence: 3, stopId: 'terminal'}],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: 'weekday', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds: 21_600, endSeconds: 25_200, headwaySeconds: 900, journeyDurationSeconds: 3_600}],
+      maxJourneyDurationSeconds: 3_600,
+      stopTimeWindows: [{sequence: 2, complete: true,
+        windows: [{startSeconds: 22_200, endSeconds: 24_000}]}]}],
+  };
+  const fit = (time: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'middle'}, seq: 2, etaIso: `2026-11-02T${time}+08:00`,
+  });
+  assert.equal(fit('06:20:00'), 'supported');
+  assert.equal(fit('06:42:59'), 'supported');
+  // The whole-trip envelope would still be active at 07:00, but complete stop_times exclude it.
+  assert.equal(fit('07:00:00'), 'outside-window');
+  assert.deepEqual(evaluateGtfsScheduleEvidence(schedule, {
+    stop: {operator: 'KMB', stopId: 'middle'}, seq: 2, etaIso: '2026-11-02T06:20:00+08:00',
+  }), {fit: 'supported', basis: 'stop-window'});
+});
+
+test('incomplete intermediate stop_times keep the conservative whole-trip envelope', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId: 'partial-middle', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'middle'}, {sequence: 3, stopId: 'terminal'}],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: 'weekday', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds: 21_600, endSeconds: 25_200, headwaySeconds: 900, journeyDurationSeconds: 3_600}],
+      maxJourneyDurationSeconds: 3_600,
+      stopTimeWindows: [{sequence: 2, complete: false,
+        windows: [{startSeconds: 22_200, endSeconds: 24_000}]}]}],
+  };
+  const evaluation = evaluateGtfsScheduleEvidence(schedule, {
+    stop: {operator: 'KMB', stopId: 'middle'}, seq: 2, etaIso: '2026-11-02T07:00:00+08:00',
+  });
+  assert.deepEqual(evaluation, {fit: 'supported', basis: 'route-envelope'});
+});
+
+test('fixed-trip intermediate stop_times use the exact arrival/departure window', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId: 'fixed-middle', directionId: '1',
+    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'middle'}, {sequence: 3, stopId: 'terminal'}],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: 'weekday', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [], scheduledTrips: [{departureSeconds: 21_600, terminalSeconds: 25_200}],
+      maxJourneyDurationSeconds: 3_600,
+      stopTimeWindows: [{sequence: 2, complete: true,
+        scheduledTimes: [{arrivalSeconds: 22_800, departureSeconds: 22_920}]}]}],
+  };
+  const fit = (time: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'KMB', stopId: 'middle'}, seq: 2, etaIso: `2026-11-02T${time}+08:00`,
+  });
+  assert.equal(fit('06:20:00'), 'supported');
+  assert.equal(fit('06:35:00'), 'outside-window');
 });
 
 test('fixed trips may arrive after midnight on the previous GTFS service date', () => {
@@ -377,7 +438,86 @@ test('intermediate envelope edges stay broad and extend overnight by the maximum
   assert.equal(fit('2026-11-03', '00:46:00'), 'outside-window');
 });
 
-test('a unique intermediate-envelope fit resolves the shared 84M call without losing alternatives', () => {
+test('a unique intermediate-envelope fit does not identify a shared Citybus pattern', () => {
+  const schedule = (routeId: string, startSeconds: number): GtfsPatternSchedule => ({
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-10', routeId, directionId: '1',
+    origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
+    calls: [
+      {sequence: 1, stopId: 'ctb-origin'},
+      {sequence: 2, stopId: 'ctb-shared-middle'},
+      {sequence: 3, stopId: 'ctb-terminal'},
+    ],
+    terminalSequence: 3, toleranceSeconds: 180,
+    services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900}],
+      maxJourneyDurationSeconds: 1800}],
+  });
+  const ordinary: RouteEntry = {
+    operator: 'CTB', code: 'TEST', direction: 'O', origin: names('Origin'), destination: names('Terminal'),
+    stops: ['ctb-origin', 'ctb-shared-middle', 'ctb-terminal'],
+    gtfsSchedule: schedule('ctb-ordinary', 6 * 3600),
+  };
+  const alternate: RouteEntry = {
+    ...ordinary, variant: 1, gtfsSchedule: schedule('ctb-alternate', 8 * 3600),
+  };
+  const observation: Arrival = {
+    service: {kind: 'ctb', operator: 'CTB', route: 'TEST', direction: 'O'},
+    stop: {operator: 'CTB', stopId: 'ctb-shared-middle'}, seq: 2, etaSeq: 1,
+    etaIso: '2026-11-02T06:30:00+08:00', destination: names('Terminal'),
+    remark: null, state: 'live', dataTimestamp: null,
+  };
+  const result = resolveDeparture(observation, [ordinary, alternate]);
+  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.entry, null);
+  assert.equal(result.resolutionSource, undefined);
+  assert.deepEqual(result.candidates, [ordinary, alternate]);
+  assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
+  assert.equal(result.gtfsEvidence?.status, 'unique-fit');
+  assert.equal(result.gtfsEvidence?.recommended, ordinary);
+});
+
+test('complete intermediate stop_times can disambiguate a shared native pattern', () => {
+  const schedule = (routeId: string, startSeconds: number, callStart: number): GtfsPatternSchedule => ({
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId, directionId: '1',
+    origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
+    calls: [
+      {sequence: 1, stopId: 'ctb-origin'},
+      {sequence: 2, stopId: 'ctb-shared-middle'},
+      {sequence: 3, stopId: 'ctb-terminal'},
+    ],
+    terminalSequence: 3, toleranceSeconds: 60,
+    services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds, endSeconds: startSeconds + 1800, headwaySeconds: 900}],
+      maxJourneyDurationSeconds: 7200,
+      stopTimeWindows: [{sequence: 2, complete: true,
+        windows: [{startSeconds: callStart, endSeconds: callStart + 1200}]}]}],
+  });
+  const ordinary: RouteEntry = {
+    operator: 'CTB', code: 'TIMED', direction: 'O', origin: names('Origin'), destination: names('Terminal'),
+    stops: ['ctb-origin', 'ctb-shared-middle', 'ctb-terminal'],
+    gtfsSchedule: schedule('timed-ordinary', 6 * 3600, 6 * 3600 + 600),
+  };
+  const alternate: RouteEntry = {
+    ...ordinary, variant: 1,
+    gtfsSchedule: schedule('timed-alternate', 8 * 3600, 8 * 3600 + 600),
+  };
+  const observation: Arrival = {
+    service: {kind: 'ctb', operator: 'CTB', route: 'TIMED', direction: 'O'},
+    stop: {operator: 'CTB', stopId: 'ctb-shared-middle'}, seq: 2, etaSeq: 1,
+    etaIso: '2026-11-02T06:15:00+08:00', destination: names('Terminal'),
+    remark: null, state: 'live', dataTimestamp: null,
+  };
+  const result = resolveDeparture(observation, [ordinary, alternate]);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry, ordinary);
+  assert.deepEqual(result.candidates, [ordinary, alternate]);
+  assert.equal(result.gtfsEvidence?.basis, 'stop-window');
+  assert.equal(result.gtfsEvidence?.supported[0], ordinary);
+  assert.equal(result.gtfsEvidence?.outsideWindow[0], alternate);
+});
+
+test('a unique intermediate-envelope fit does not identify the vehicle at a shared 84M call', () => {
   const type1Call2 = type1.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const type2Call2 = type2.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const first = {
@@ -389,9 +529,9 @@ test('a unique intermediate-envelope fit resolves the shared 84M call without lo
     stop: {operator: 'KMB' as const, stopId: type2Call2.stopId},
   };
   const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, catalogue);
-  assert.equal(result.status, 'resolved');
-  assert.equal(result.resolutionSource, 'td-gtfs');
-  assert.equal(result.entry?.serviceType, 1);
+  assert.equal(result.status, 'ambiguous');
+  assert.equal(result.resolutionSource, undefined);
+  assert.equal(result.entry, null);
   assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
   assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
   assert.equal(result.gtfsEvidence?.status, 'unique-fit');

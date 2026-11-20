@@ -174,6 +174,7 @@ function distanceMeters(a, b) {
   return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(aValue)));
 }
 
+
 function optionalGtfsCall(row) {
   // A GTFS-only call may be skipped only when the trip explicitly says it cannot pick up
   // passengers. Other calls must align to the operator's route-stop list.
@@ -203,7 +204,7 @@ export function matchOperatorGtfsCalls(nativeCalls, gtfsCalls, nativeStops, gtfs
   if (!calls.length || !gtfs.length || gtfs.length < calls.length) return null;
 
   const table = Array.from({length: calls.length + 1}, () => Array(gtfs.length + 1).fill(null));
-  table[0][0] = {cost: 0, maxDistanceM: 0, skipped: 0, ways: 1, distances: [], nameMatches: 0};
+  table[0][0] = {cost: 0, maxDistanceM: 0, skipped: 0, ways: 1, distances: [], nameMatches: 0, gtfsCallIndices: []};
 
   for (let i = 0; i <= calls.length; i += 1) {
     for (let j = 0; j <= gtfs.length; j += 1) {
@@ -233,6 +234,7 @@ export function matchOperatorGtfsCalls(nativeCalls, gtfsCalls, nativeStops, gtfs
         ways: current.ways,
         distances: [...current.distances, distance],
         nameMatches: current.nameMatches + (sameName ? 1 : 0),
+        gtfsCallIndices: [...current.gtfsCallIndices, j],
       });
     }
   }
@@ -251,6 +253,7 @@ export function matchOperatorGtfsCalls(nativeCalls, gtfsCalls, nativeStops, gtfs
     skippedGtfsCalls: best.skipped,
     nativeCallCount: calls.length,
     gtfsCallCount: gtfs.length,
+    gtfsCallIndices: best.gtfsCallIndices,
     ambiguousAlignment: best.ways > 1,
   };
 }
@@ -398,6 +401,7 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
         tripIds: [...pattern.tripIds].sort(),
         sampleTripId: pattern.tripIds[0],
         gtfsCallCount: pattern.rows.length,
+        gtfsCallIndices: alignment.gtfsCallIndices,
         gtfsCalls: pattern.rows.map((row) => ({
           stop_id: row.stop_id,
           pickup_type: row.pickup_type ?? "0",
@@ -528,6 +532,7 @@ export function discoverCtbGtfsMappings({catalogue, routes, trips, stopTimes, ct
         tripIds: [...pattern.tripIds].sort(),
         sampleTripId: pattern.tripIds[0],
         gtfsCallCount: pattern.rows.length,
+        gtfsCallIndices: alignment.gtfsCallIndices,
         gtfsCalls: pattern.rows.map((row) => ({
           stop_id: row.stop_id,
           pickup_type: row.pickup_type ?? "0",
@@ -611,7 +616,7 @@ export function buildKmbGtfsSchedules(options) {
     operator: "KMB",
     allowedAgencies: KMB_FAMILY_GTFS_AGENCIES,
     nativeCallsField: "kmbCalls",
-    mappingNote: "Exact route short names only select GTFS candidates; every KMB call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or, when multiple candidates fit, only if one unambiguous candidate Pareto-dominates all alternatives on optional calls skipped, stop-name matches, maximum distance and mean distance; ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Candidate GTFS route/directions are not globally exclusive because sibling KMB service types can share a pattern. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Intermediate ETAs use a conservative whole-trip envelope when stop_times contains no intermediate times.",
+    mappingNote: "Exact route short names only select GTFS candidates; every KMB call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or, when multiple candidates fit, only if one unambiguous candidate Pareto-dominates all alternatives on optional calls skipped, stop-name matches, maximum distance and mean distance; ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Candidate GTFS route/directions are not globally exclusive because sibling KMB service types can share a pattern. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope.",
   });
 }
 
@@ -622,8 +627,21 @@ export function buildCtbGtfsSchedules(options) {
     operator: "CTB",
     allowedAgencies: CTB_GTFS_AGENCIES,
     nativeCallsField: "ctbCalls",
-    mappingNote: "Exact route short names only select Citybus GTFS candidates, including CTB, KMB+CTB and LWB+CTB agency records; every Citybus catalogue stop call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or only when one unambiguous candidate Pareto-dominates every alternative on optional calls skipped, stop-name matches, maximum distance and mean distance. Ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Intermediate ETAs use a conservative whole-trip envelope when stop_times contains no intermediate times. GTFS schedule evidence is advisory and does not identify a live bus.",
+    mappingNote: "Exact route short names only select Citybus GTFS candidates, including CTB, KMB+CTB and LWB+CTB agency records; every Citybus catalogue stop call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or only when one unambiguous candidate Pareto-dominates every alternative on optional calls skipped, stop-name matches, maximum distance and mean distance. Ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope. GTFS schedule evidence is advisory and does not identify a live bus.",
   });
+}
+
+function timedStopTime(row) {
+  // GTFS timepoint=0 marks an approximate/interpolated time. Keep those calls on the
+  // conservative whole-trip envelope; a blank timepoint defaults to an exact timepoint.
+  if (String(row?.timepoint ?? "") === "0") return null;
+  const arrivalSeconds = row?.arrival_time ? gtfsTimeSeconds(row.arrival_time) : null;
+  const departureSeconds = row?.departure_time ? gtfsTimeSeconds(row.departure_time) : null;
+  if (arrivalSeconds === null && departureSeconds === null) return null;
+  const arrival = arrivalSeconds ?? departureSeconds;
+  const departure = departureSeconds ?? arrivalSeconds;
+  if (departure < arrival) return null;
+  return {arrivalSeconds: arrival, departureSeconds: departure};
 }
 
 function buildOperatorGtfsSchedules({
@@ -661,6 +679,8 @@ function buildOperatorGtfsSchedules({
   }
 
   let noUsableSchedule = 0;
+  let patternsWithTimedIntermediateCalls = 0;
+  let timedIntermediateServiceWindows = 0;
   for (const mapping of mappings) {
     const route = routeById.get(mapping.routeId);
     if (!route || normalizedCode(route.route_short_name) !== normalizedCode(mapping.key.split(":")[1]) ||
@@ -677,6 +697,27 @@ function buildOperatorGtfsSchedules({
         stopTimesSignature(sampleRows) !== stopTimesSignature(mapping.gtfsCalls ?? sampleRows)) {
       throw new Error(`GTFS sample stop sequence changed for ${mapping.key}`);
     }
+    const calls = mapping[nativeCallsField];
+    if (!Array.isArray(calls) || calls.length === 0) {
+      throw new Error(`Native stop calls are missing for ${mapping.key}`);
+    }
+    let gtfsCallIndices = Array.isArray(mapping.gtfsCallIndices) ? mapping.gtfsCallIndices : null;
+    if (!gtfsCallIndices && mapping.crosswalkEvidence?.skippedGtfsCalls === 0 &&
+        sampleRows.length === calls.length) {
+      // Compatibility for reviewed, one-to-one fixture/manual mappings. Fresh crosswalk builds
+      // always retain the alignment indices, including when optional GTFS-only calls were skipped.
+      gtfsCallIndices = calls.map((_, index) => index);
+    }
+    if (gtfsCallIndices && (gtfsCallIndices.length !== calls.length ||
+        gtfsCallIndices.some((index, position) => !Number.isInteger(index) || index < 0 ||
+          index >= sampleRows.length || (position > 0 && index <= gtfsCallIndices[position - 1])))) {
+      throw new Error(`Invalid native-to-GTFS call alignment for ${mapping.key}`);
+    }
+    const hasVerifiedTerminal = gtfsCallIndices
+      ? gtfsCallIndices.at(-1) === sampleRows.length - 1
+      : mapping.crosswalkEvidence?.skippedGtfsCalls === 0 && calls.length === sampleRows.length;
+    const intermediateCalls = calls.filter((call) => call.sequence !== calls[0].sequence &&
+      (!hasVerifiedTerminal || call.sequence !== calls.at(-1).sequence));
 
     const selectedTrips = mapping.tripIds.map((tripId) => {
       const trip = tripById.get(tripId);
@@ -699,14 +740,19 @@ function buildOperatorGtfsSchedules({
     for (const [serviceId, tripIds] of [...tripsByService].sort(([a], [b]) => a.localeCompare(b))) {
       const windows = [];
       const scheduledTrips = [];
+      const stopTimeAccumulator = new Map(intermediateCalls.map((call) => [call.sequence, {
+        timedTrips: 0,
+        windows: [],
+        scheduledTimes: [],
+      }]));
       let maxJourneyDurationSeconds = 0;
       for (const tripId of tripIds) {
-        const calls = stopTimesByTrip.get(tripId) ?? [];
-        if (calls.length !== sampleRows.length || stopTimesSignature(calls) !== stopTimesSignature(sampleRows)) {
+        const tripCalls = stopTimesByTrip.get(tripId) ?? [];
+        if (tripCalls.length !== sampleRows.length || stopTimesSignature(tripCalls) !== stopTimesSignature(sampleRows)) {
           throw new Error(`GTFS trip ${tripId} no longer matches the reviewed calls for ${mapping.key}`);
         }
-        const originTime = calls[0]?.departure_time || calls[0]?.arrival_time;
-        const terminalTime = calls.at(-1)?.arrival_time || calls.at(-1)?.departure_time;
+        const originTime = tripCalls[0]?.departure_time || tripCalls[0]?.arrival_time;
+        const terminalTime = tripCalls.at(-1)?.arrival_time || tripCalls.at(-1)?.departure_time;
         if (!originTime || !terminalTime) {
           throw new Error(`GTFS trip ${tripId} has no timed origin/terminal calls for ${mapping.key}`);
         }
@@ -719,17 +765,39 @@ function buildOperatorGtfsSchedules({
         maxJourneyDurationSeconds = Math.max(maxJourneyDurationSeconds, duration);
 
         const frequencyRows = frequenciesByTrip.get(tripId) ?? [];
-        if (frequencyRows.length) {
-          for (const row of frequencyRows) {
-            windows.push({
-              startSeconds: gtfsTimeSeconds(row.start_time),
-              endSeconds: gtfsTimeSeconds(row.end_time),
-              headwaySeconds: Number(row.headway_secs),
-              journeyDurationSeconds: duration,
-            });
+        const tripFrequencyWindows = frequencyRows.map((row) => ({
+          startSeconds: gtfsTimeSeconds(row.start_time),
+          endSeconds: gtfsTimeSeconds(row.end_time),
+          headwaySeconds: Number(row.headway_secs),
+          journeyDurationSeconds: duration,
+        }));
+        if (tripFrequencyWindows.length) windows.push(...tripFrequencyWindows);
+        else scheduledTrips.push({departureSeconds, terminalSeconds});
+
+        if (!gtfsCallIndices) continue;
+        for (const nativeCall of intermediateCalls) {
+          const nativeIndex = calls.indexOf(nativeCall);
+          const gtfsIndex = gtfsCallIndices[nativeIndex];
+          const stopTime = timedStopTime(tripCalls[gtfsIndex]);
+          if (!stopTime || stopTime.arrivalSeconds < departureSeconds ||
+              stopTime.departureSeconds > terminalSeconds) continue;
+
+          const accumulator = stopTimeAccumulator.get(nativeCall.sequence);
+          if (!accumulator) continue;
+          if (tripFrequencyWindows.length) {
+            const arrivalOffset = stopTime.arrivalSeconds - departureSeconds;
+            const departureOffset = stopTime.departureSeconds - departureSeconds;
+            const callWindows = tripFrequencyWindows.map((window) => ({
+              startSeconds: window.startSeconds + arrivalOffset,
+              endSeconds: window.endSeconds + departureOffset,
+            }));
+            if (callWindows.some((window) => window.endSeconds <= window.startSeconds)) continue;
+            accumulator.timedTrips += 1;
+            accumulator.windows.push(...callWindows);
+          } else {
+            accumulator.timedTrips += 1;
+            accumulator.scheduledTimes.push(stopTime);
           }
-        } else {
-          scheduledTrips.push({departureSeconds, terminalSeconds});
         }
       }
       windows.sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds);
@@ -741,6 +809,23 @@ function buildOperatorGtfsSchedules({
           window.endSeconds <= window.startSeconds)) {
         throw new Error(`Invalid GTFS frequency rows for ${mapping.key}, service ${serviceId}`);
       }
+
+      const stopTimeWindows = [...stopTimeAccumulator].flatMap(([sequence, value]) => {
+        // Never turn a sample timed call into a service-wide negative fit if another trip in the
+        // same service lacks that stop_time. Keep the whole-trip envelope in that case.
+        if (value.timedTrips !== tripIds.length) return [];
+        const uniqueWindows = [...new Map(value.windows
+          .sort((a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds)
+          .map((window) => [`${window.startSeconds}:${window.endSeconds}`, window])).values()];
+        const uniqueScheduledTimes = [...new Map(value.scheduledTimes.map((time) =>
+          [`${time.arrivalSeconds}:${time.departureSeconds}`, time])).values()];
+        return [{
+          sequence,
+          complete: true,
+          ...(uniqueWindows.length ? {windows: uniqueWindows} : {}),
+          ...(uniqueScheduledTimes.length ? {scheduledTimes: uniqueScheduledTimes} : {}),
+        }];
+      });
 
       const exceptionRows = calendarDates.filter((row) => String(row.service_id) === serviceId);
       const exceptions = exceptionRows
@@ -756,6 +841,7 @@ function buildOperatorGtfsSchedules({
         exceptions,
         windows,
         ...(uniqueScheduled.length ? {scheduledTrips: uniqueScheduled} : {}),
+        ...(stopTimeWindows.length ? {stopTimeWindows} : {}),
         maxJourneyDurationSeconds,
       });
     }
@@ -764,10 +850,6 @@ function buildOperatorGtfsSchedules({
       noUsableSchedule += 1;
       continue;
     }
-    const calls = mapping[nativeCallsField];
-    if (!Array.isArray(calls) || calls.length === 0) {
-      throw new Error(`Native stop calls are missing for ${mapping.key}`);
-    }
     const profile = {
       source: "td-pt-headway-gtfs",
       revisionDate,
@@ -775,12 +857,14 @@ function buildOperatorGtfsSchedules({
       directionId: mapping.directionId,
       origin: {operator, stopId: calls[0].stopId, sequence: calls[0].sequence},
       calls,
-      ...(mapping.crosswalkEvidence.skippedGtfsCalls === 0 && calls.length === mapping.gtfsCallCount
-        ? {terminalSequence: calls.at(-1).sequence}
-        : {}),
+      ...(hasVerifiedTerminal ? {terminalSequence: calls.at(-1).sequence} : {}),
       toleranceSeconds: 180,
       services,
     };
+    const profileStopWindowCount = services.reduce((count, service) =>
+      count + (service.stopTimeWindows?.length ?? 0), 0);
+    if (profileStopWindowCount) patternsWithTimedIntermediateCalls += 1;
+    timedIntermediateServiceWindows += profileStopWindowCount;
     patterns[mapping.key] = profile;
     verifiedMappings.push({
       key: mapping.key,
@@ -800,7 +884,13 @@ function buildOperatorGtfsSchedules({
     sourceUrl: "https://static.data.gov.hk/td/pt-headway-en/gtfs.zip",
     revisionDate,
     mappingNote,
-    coverage: {...coverage, mappedSchedules: Object.keys(patterns).length, noUsableSchedule},
+    coverage: {
+      ...coverage,
+      mappedSchedules: Object.keys(patterns).length,
+      noUsableSchedule,
+      patternsWithTimedIntermediateCalls,
+      timedIntermediateServiceWindows,
+    },
     verifiedMappings,
     patterns,
   };

@@ -1,5 +1,5 @@
 import {samePlace} from '@hkbus/domain';
-import {evaluateGtfsSchedule} from './gtfsSchedule.js';
+import {evaluateGtfsScheduleEvidence} from './gtfsSchedule.js';
 import type {Arrival, RouteEntry, ServiceRef} from './types.js';
 
 /** Resolve a native call against published order, including every occurrence of a stop ID. */
@@ -20,12 +20,15 @@ export interface GtfsDepartureEvidence {
   source: 'td-gtfs';
   status: 'unique-fit' | 'supported' | 'outside-window' | 'mixed';
   /** How precise the published time evidence is at this call. */
-  basis: 'origin-window' | 'terminal-window' | 'route-envelope';
-  /** Candidate patterns inside their exact origin/terminal window or feasible route envelope. */
+  basis: 'origin-window' | 'terminal-window' | 'stop-window' | 'route-envelope';
+  /** Candidate patterns inside an applicable origin, terminal, stop-time window or route envelope. */
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /** A unique schedule-supported candidate; native observations remain in `candidates`. */
+  /**
+   * Candidate favored by the schedule; native observations remain in `candidates`. At an
+   * intermediate call, a route-envelope recommendation is not vehicle-identity evidence.
+   */
   recommended: RouteEntry | null;
   candidateCount: number;
   evaluatedCount: number;
@@ -36,7 +39,11 @@ export interface DepartureResolution {
   candidates: RouteEntry[];
   /** Same-number native journeys, for consistent pattern labels. */
   siblings: RouteEntry[];
-  /** A unique published journey, resolved natively or by a unique GTFS schedule fit. */
+  /**
+   * A unique published journey, resolved natively or by precise origin, terminal, or complete
+   * intermediate stop-time evidence. A broad route-envelope fit is compatibility evidence, not
+   * vehicle identity, and therefore never selects this entry by itself.
+   */
   entry: RouteEntry | null;
   /** Distinguishes the feed's own unique match from a schedule-based disambiguation. */
   resolutionSource?: 'native' | 'td-gtfs';
@@ -119,11 +126,12 @@ function gtfsEvidenceOf(
 ): GtfsDepartureEvidence | undefined {
   const scored = candidates.map((entry) => {
     const rows = observations.get(entry) ?? [];
-    const fits = rows.map((observation) => evaluateGtfsSchedule(entry.gtfsSchedule, observation));
+    const evaluations = rows.map((observation) => evaluateGtfsScheduleEvidence(entry.gtfsSchedule, observation));
+    const fits = evaluations.map((evaluation) => evaluation.fit);
     const fit = fits.length > 0 && fits.every((value) => value === 'supported') ? 'supported'
       : fits.length > 0 && fits.every((value) => value === 'outside-window') ? 'outside-window'
       : 'not-applicable';
-    return {entry, fit};
+    return {entry, fit, evaluations};
   });
   if (!scored.some((row) => row.fit !== 'not-applicable')) return undefined;
 
@@ -137,16 +145,10 @@ function gtfsEvidenceOf(
     : scored.every((row) => row.fit === 'outside-window') ? 'outside-window'
     : scored.every((row) => row.fit === 'supported') ? 'supported'
     : 'mixed';
-  const observedAtIntermediate = scored.some(({entry}) =>
-    (observations.get(entry) ?? []).some(observation =>
-      observation.seq !== entry.gtfsSchedule?.origin.sequence &&
-      observation.seq !== entry.gtfsSchedule?.terminalSequence));
-  const observedAtTerminal = !observedAtIntermediate && scored.some(({entry}) =>
-    (observations.get(entry) ?? []).some(observation =>
-      observation.seq === entry.gtfsSchedule?.terminalSequence &&
-      observation.seq !== entry.gtfsSchedule?.origin.sequence));
-  const basis: GtfsDepartureEvidence['basis'] = observedAtIntermediate ? 'route-envelope'
-    : observedAtTerminal ? 'terminal-window' : 'origin-window';
+  const bases = scored.flatMap(row => row.evaluations.map(evaluation => evaluation.basis));
+  const basis: GtfsDepartureEvidence['basis'] = bases.includes('route-envelope') ? 'route-envelope'
+    : bases.includes('stop-window') ? 'stop-window'
+    : bases.includes('terminal-window') ? 'terminal-window' : 'origin-window';
 
   return {
     source: 'td-gtfs', status, basis, supported, outsideWindow, recommended,
@@ -202,7 +204,12 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // A unique match from the operator's own calls is authoritative: GTFS may support a
   // remaining tie, but must not veto or replace a pattern already identified natively.
   const nativeEntry = complete && all.length === 1 ? all[0]! : null;
-  const gtfsEntry = complete && all.length > 1 ? gtfsEvidence?.recommended ?? null : null;
+  // An intermediate route envelope can say a timetable is plausible for one candidate, but it
+  // cannot prove which vehicle generated a copied ETA. Only precise origin/terminal windows or
+  // complete, raw stop_times-based intermediate windows may break a native tie.
+  const gtfsEntry = complete && all.length > 1 && gtfsEvidence?.basis !== 'route-envelope'
+    ? gtfsEvidence?.recommended ?? null
+    : null;
   const entry = nativeEntry ?? gtfsEntry;
   return {
     siblings,
