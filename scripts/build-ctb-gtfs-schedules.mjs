@@ -138,5 +138,7 @@ console.log(`GTFS Citybus crosswalk: ${built.coverage.mappedSchedules}/${built.c
   `patterns received a usable schedule profile (${built.coverage.uniqueSequence} unique sequence, ` +
   `${built.coverage.dominantCandidate} dominant candidate); ${built.coverage.ambiguous} ambiguous, ` +
   `${built.coverage.noSequenceMatch} failed ordered-stop matching, ${built.coverage.noGtfsRoute} have no exact GTFS route code, ` +
-  `${built.coverage.noUsableSchedule} matched stops but had no usable schedule times.`);
+  `${built.coverage.noUsableSchedule} matched stops but had no usable schedule times. ` +
+  `${built.coverage.patternsWithTimedIntermediateCalls} patterns expose complete timed intermediate calls ` +
+  `across ${built.coverage.timedIntermediateServiceWindows} service/call windows.`);
 console.log(`Attached ${attachedKeys.size} profiles; wrote ${Object.keys(built.patterns).length} schedules to ${OUT}`);

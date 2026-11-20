@@ -137,6 +137,27 @@ export interface GtfsHeadwayWindow {
   journeyDurationSeconds?: number;
 }
 
+/** The time interval at which one fixed GTFS trip is scheduled to call at a stop. */
+export interface GtfsScheduledStopTime {
+  arrivalSeconds: number;
+  departureSeconds: number;
+}
+
+/** Raw GTFS stop_times-derived windows for one reviewed native call. */
+export interface GtfsStopTimeWindow {
+  /** Native operator sequence, after the verified GTFS-to-native call crosswalk. */
+  sequence: number;
+  /**
+   * Present only when every trip in this GTFS service has a usable time at this call.
+   * Partial stop_times cannot safely rule out another departure.
+   */
+  complete: boolean;
+  /** Frequency-template times translated by each trip's exact stop_time offset. */
+  windows?: Array<{ startSeconds: number; endSeconds: number }>;
+  /** Exact fixed-trip arrival/departure ranges at this call. */
+  scheduledTimes?: GtfsScheduledStopTime[];
+}
+
 /** One exact non-frequency GTFS trip from its first to final timed call. */
 export interface GtfsScheduledTrip {
   /** Exact GTFS origin departure, in seconds after the service day's midnight. */
@@ -157,17 +178,28 @@ export interface GtfsServiceCalendar {
   windows: GtfsHeadwayWindow[];
   /** Fixed trips from trips.txt/stop_times.txt when no frequencies row exists. */
   scheduledTrips?: GtfsScheduledTrip[];
+  /**
+   * Intermediate-stop windows derived only from timed stop_times rows that align to a reviewed
+   * native call. A service/call entry is complete only when every selected trip is timed there.
+   */
+  stopTimeWindows?: GtfsStopTimeWindow[];
   /** Longest origin-to-terminal time in this service's frequency or fixed trips. */
   maxJourneyDurationSeconds?: number;
+}
+
+/** One reviewed native call in a GTFS-mapped pattern. */
+export interface GtfsPatternCall {
+  sequence: number;
+  stopId: string;
 }
 
 /**
  * A verified GTFS-to-native-pattern mapping, attached only where the ordered stop sequence was checked.
  *
- * `windows` are GTFS headway windows; `scheduledTrips` preserve exact non-frequency times.
- * The TD feed's stop_times commonly has times only at each trip's first and last calls, so
- * intermediate ETA checks use a conservative whole-trip envelope, not invented per-stop offsets.
- * Calendars and envelopes are advisory; neither proves operation or live vehicle identity.
+ * `windows` are GTFS headway windows; `scheduledTrips` preserve exact origin/terminal times.
+ * Intermediate `stopTimeWindows` are populated only from nonblank raw GTFS stop_times that map
+ * to a reviewed native call; incomplete service/call timing remains a conservative route envelope.
+ * Broad route envelopes are never sufficient to resolve copied-pattern identity by themselves.
  */
 export interface GtfsPatternSchedule {
   source: "td-pt-headway-gtfs";
@@ -177,7 +209,7 @@ export interface GtfsPatternSchedule {
   directionId: string;
   origin: { operator: "CTB" | "KMB" | "LWB"; stopId: string; sequence: number };
   /** Reviewed native-operator calls; GTFS stop ids are intentionally kept separate. */
-  calls?: Array<{ sequence: number; stopId: string }>;
+  calls?: GtfsPatternCall[];
   /** Present only when the final GTFS timing call maps to the final native operator call. */
   terminalSequence?: number;
   /** Small allowance for ETA drift around a published window edge. */

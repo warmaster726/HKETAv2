@@ -84,6 +84,53 @@ it.each(['en','tc'])('follows a copied KMB prediction when verified GTFS evidenc
  }finally{ui.close();}
 });
 
+it.each(['en','tc'] as const)('does not turn a post-08:50 KMB 80 route-envelope fit into pattern identity in %s',lang=>{
+ const etaIso='2026-11-19T09:56:15+08:00';
+ const stopId='C7C1C12D89968698'; // World Wide Gardens: type 1 call 13, type 2 call 7.
+ const standard:Arrival={service:{kind:'kmb',operator:'KMB',route:'80',direction:'O',serviceType:1},
+  stop:{operator:'KMB',stopId},seq:13,etaSeq:1,etaIso,destination:names('KWUN TONG FERRY'),
+  remark:names('Scheduled Bus'),state:'live',dataTimestamp:'2026-11-19T09:33:31+08:00'};
+ const special:Arrival={...standard,service:{...standard.service,serviceType:2},seq:7};
+ const line=board([standard,special])[0]!;
+ const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
+ expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,
+  gtfsEvidence:{status:'unique-fit',basis:'route-envelope',recommended:{serviceType:1}}});
+ expect(entryForDeparture(arrival,catalogue,null)).toBeNull(); // A broad fit cannot identify the bus.
+ expect(lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
+  .some(candidate=>candidate.special)).toBe(false);
+
+ const ui=render(line,catalogue,lang,Date.parse('2026-11-19T09:50:00+08:00'));
+ try{
+  expectNoPatternChooser();
+  expect(followButtons()).toHaveLength(0);
+ }finally{ui.close();}
+});
+
+it.each(['en','tc'] as const)('shows the special mark and allows following for a native type-2-only downstream KMB 80 call in %s',lang=>{
+ const etaIso='2026-11-19T09:56:15+08:00';
+ const special:Arrival={service:{kind:'kmb',operator:'KMB',route:'80',direction:'O',serviceType:2},
+  stop:{operator:'KMB',stopId:'C7C1C12D89968698'},seq:7,etaSeq:1,etaIso,
+  destination:names('KWUN TONG FERRY'),remark:names('Scheduled Bus'),state:'live',
+  dataTimestamp:'2026-11-19T09:33:31+08:00'};
+ const line=board([special])[0]!;
+ const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry:{serviceType:2},
+  gtfsEvidence:{status:'outside-window',basis:'route-envelope'}});
+ const mark=lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
+  .find(candidate=>candidate.special);
+ expect(mark?.text).toBe(lang==='en'?'Special trip':'特別班次');
+
+ const ui=render(line,catalogue,lang,Date.parse('2026-11-19T09:50:00+08:00'));
+ try{
+  expectNoPatternChooser();
+  const buttons=followButtons();expect(buttons).toHaveLength(1);
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  const following=departureForFollowing(selected,catalogue,line.destination);
+  expect(following).toMatchObject({entry:{serviceType:2},arrival:{seq:7,service:{serviceType:2}}});
+ }finally{ui.close();}
+});
+
 it('follows the Citybus-native pattern when its exact call is decisive, even if GTFS says outside-window',()=>{
  const schedule=(routeId:string,middleStop:string,departureSeconds:number)=>({
   source:'td-pt-headway-gtfs' as const,revisionDate:'2026-11-10',routeId,directionId:'1',
