@@ -230,10 +230,6 @@ export const MESSAGES = {
     en: "Follow this departure down the route — {when}",
     tc: "沿路線追蹤此班次 — {when}",
   },
-  "stop.scheduleRangeFit": {
-    en: "Best timetable-range fit; the bus's actual pattern is unconfirmed.",
-    tc: "最符合班次時間範圍；巴士實際走線未能確認。",
-  },
   "stop.away": { en: "{distance} away", tc: "相距 {distance}" },
   "stop.updated": { en: "updated {time}", tc: "更新於 {time}" },
   "stop.updatedStale": {
