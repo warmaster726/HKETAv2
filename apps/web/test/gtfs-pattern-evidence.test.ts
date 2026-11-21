@@ -245,7 +245,7 @@ describe('GTFS pattern evidence presentation', () => {
     expect(html).not.toContain('Follow this departure down the route');
   });
 
-  it('keeps copied KMB 80 route-ETA rows ambiguous downstream after the special service window', () => {
+  it('selects the unique KMB 80 intermediate route-envelope fit for following, with its weaker basis preserved', () => {
     const etaIso = '2026-11-19T09:56:15+08:00';
     const standard: Arrival = {
       service: {kind: 'kmb', operator: 'KMB', route: '80', direction: 'O', serviceType: 1},
@@ -259,34 +259,40 @@ describe('GTFS pattern evidence presentation', () => {
     expect(lines).toHaveLength(1);
     const line = lines[0]!;
     const arrival = line.arrivals.find(row => row.etaIso === etaIso)!;
-    expect(arrival).toMatchObject({journeyAmbiguous: true,
-      resolution: {status: 'ambiguous', entry: null,
+    expect(arrival).toMatchObject({journeyAmbiguous: false,
+      resolution: {status: 'resolved', resolutionSource: 'td-gtfs', entry: {serviceType: 1},
+        candidates: [{serviceType: 1}, {serviceType: 2}],
         gtfsEvidence: {status: 'unique-fit', basis: 'route-envelope', recommended: {serviceType: 1}}}});
-    expect(arrival.alternatives?.map(candidate => candidate.service.kind === 'kmb' ? candidate.service.serviceType : -1)
-      .sort()).toEqual([1, 2]);
-    expect(entryForDeparture(arrival, catalogue, line.destination)).toBeNull();
-    expect(arrival.gtfsNoPrediction).not.toBe(true);
-    expect(lineMarks(line, {catalogue}).departures.flat().some(mark => mark.special)).toBe(false);
+    expect(entryForDeparture(arrival, catalogue, line.destination)?.serviceType).toBe(1);
+    expect(line.arrivals.find(row => row.service.kind === 'kmb' && row.service.serviceType === 2))
+      .toMatchObject({etaIso: null, gtfsNoPrediction: true});
+    const marks = lineMarks(line, {catalogue}).departures[line.arrivals.indexOf(arrival)]!;
+    expect(marks.some(mark => mark.special)).toBe(false);
   });
 
   it.each(['live', 'scheduled'] as const)(
-    'keeps %s copies ambiguous when only a broad intermediate route-envelope fit differs',
+    'enables %s following when one intermediate route envelope is the unique best fit',
     state => {
       const etaIso = '2026-11-02T10:30:00+08:00';
       const lines = reconcile(duplicateAtIntermediate(etaIso, state));
-      for (const serviceType of [1, 2]) {
-        const line = lines.find(row => row.service.kind === 'kmb' && row.service.serviceType === serviceType)!;
-        const copy = line.arrivals.find(arrival => arrival.etaIso === etaIso)!;
-        expect(copy).toMatchObject({
-          etaIso,
-          journeyAmbiguous: true,
-          resolution: {status: 'ambiguous', entry: null,
-            gtfsEvidence: {status: 'unique-fit', basis: 'route-envelope'}},
-        });
-        expect(copy.resolution?.candidates.map(entry => entry.serviceType)).toEqual([1, 2]);
-        expect(entryForDeparture(copy, catalogue, line.destination)).toBeNull();
-        expect(lineMarks(line, {catalogue}).departures.flat().some(mark => mark.special)).toBe(false);
-      }
+      const supportedLine = lines.find(row => row.service.kind === 'kmb' && row.service.serviceType === 2)!;
+      const supported = supportedLine.arrivals.find(arrival => arrival.etaIso === etaIso)!;
+      expect(supported).toMatchObject({
+        etaIso,
+        journeyAmbiguous: false,
+        resolution: {status: 'resolved', resolutionSource: 'td-gtfs', entry: {serviceType: 2},
+          candidates: [{serviceType: 1}, {serviceType: 2}],
+          gtfsEvidence: {status: 'unique-fit', basis: 'route-envelope'}},
+      });
+      expect(entryForDeparture(supported, catalogue, supportedLine.destination)?.serviceType).toBe(2);
+      const supportIndex = supportedLine.arrivals.indexOf(supported);
+      expect(lineMarks(supportedLine, {catalogue}).departures[supportIndex]?.some(mark => mark.special)).toBe(true);
+
+      const unsupportedLine = lines.find(row => row.service.kind === 'kmb' && row.service.serviceType === 1)!;
+      expect(unsupportedLine.arrivals).toHaveLength(1);
+      expect(unsupportedLine.arrivals[0]).toMatchObject({
+        etaIso: null, state: 'no-signal', gtfsNoPrediction: true,
+      });
     },
   );
 
@@ -303,25 +309,16 @@ describe('GTFS pattern evidence presentation', () => {
       const shortWorking = lines.find(line => line.service.kind === 'kmb' && line.service.serviceType === 3)!;
       const kept = circular.arrivals.find(arrival => arrival.etaIso)!;
       expect(kept.etaIso).toBe(etaIso);
-      if (basis === 'route-envelope') {
-        expect(kept.resolution).toMatchObject({
-          status: 'ambiguous', entry: null,
-          gtfsEvidence: {status: 'unique-fit', basis},
-        });
-        expect(entryForDeparture(kept, catalogue, circular.destination)).toBeNull();
-        expect(shortWorking.arrivals.some(arrival => arrival.etaIso === etaIso)).toBe(true);
-        expect(shortWorking.arrivals.some(arrival => arrival.gtfsNoPrediction)).toBe(false);
-      } else {
-        expect(kept.resolution).toMatchObject({
-          status: 'resolved', resolutionSource: 'td-gtfs',
-          gtfsEvidence: {status: 'unique-fit', basis},
-        });
-        expect(shortWorking.arrivals).toHaveLength(1);
-        expect(shortWorking.arrivals[0]).toMatchObject({
-          etaIso: null, state: 'no-signal', gtfsNoPrediction: true,
-        });
-        if (location === 'Chevalier Garden terminal') expect(shortWorking.arrivalOnly).toBe(true);
-      }
+      expect(kept.resolution).toMatchObject({
+        status: 'resolved', resolutionSource: 'td-gtfs', entry: {serviceType: 2},
+        gtfsEvidence: {status: 'unique-fit', basis},
+      });
+      expect(entryForDeparture(kept, catalogue, circular.destination)?.serviceType).toBe(2);
+      expect(shortWorking.arrivals).toHaveLength(1);
+      expect(shortWorking.arrivals[0]).toMatchObject({
+        etaIso: null, state: 'no-signal', gtfsNoPrediction: true,
+      });
+      if (location === 'Chevalier Garden terminal') expect(shortWorking.arrivalOnly).toBe(true);
     },
   );
 
@@ -358,19 +355,21 @@ describe('GTFS pattern evidence presentation', () => {
     expect(shortWorkingLine.arrivals.some(arrival => arrival.gtfsNoPrediction)).toBe(false);
   });
 
-  it('keeps both shared-destination copies when only a broad route-envelope fit differs', () => {
+  it('keeps only the best-fit copied prediction when one broad route envelope excludes the other', () => {
     const lines = reconcile(duplicateAtIntermediate('2026-11-02T10:30:00+08:00', 'live', true));
     expect(lines).toHaveLength(1);
     const arrivals = lines.flatMap(line => line.arrivals);
-    const observations = arrivals
-      .flatMap(arrival => arrival.alternatives?.length ? arrival.alternatives : [arrival])
-      .filter(arrival => arrival.etaIso === '2026-11-02T10:30:00+08:00');
-    expect([...new Set(observations.map(arrival => arrival.service.kind === 'kmb' ? arrival.service.serviceType : -1))].sort())
-      .toEqual([1, 2]);
-    expect(arrivals.some(arrival => arrival.gtfsNoPrediction)).toBe(false);
-    for (const arrival of arrivals.filter(row => row.etaIso)) {
-      expect(arrival.resolution?.status).toBe('ambiguous');
-      expect(entryForDeparture(arrival, catalogue, lines[0]!.destination)).toBeNull();
-    }
+    const kept = arrivals.find(arrival => arrival.etaIso === '2026-11-02T10:30:00+08:00')!;
+    expect(kept).toMatchObject({
+      journeyAmbiguous: false,
+      resolution: {status: 'resolved', resolutionSource: 'td-gtfs', entry: {serviceType: 2},
+        candidates: [{serviceType: 1}, {serviceType: 2}],
+        gtfsEvidence: {status: 'unique-fit', basis: 'route-envelope'}},
+    });
+    expect(entryForDeparture(kept, catalogue, lines[0]!.destination)?.serviceType).toBe(2);
+    expect(arrivals.some(arrival => arrival.service.kind === 'kmb' && arrival.service.serviceType === 1 &&
+      arrival.gtfsNoPrediction)).toBe(true);
+    expect(arrivals.filter(arrival => arrival.etaIso).map(arrival =>
+      arrival.service.kind === 'kmb' ? arrival.service.serviceType : -1)).toEqual([2]);
   });
 });

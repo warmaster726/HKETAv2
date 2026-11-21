@@ -438,7 +438,7 @@ test('intermediate envelope edges stay broad and extend overnight by the maximum
   assert.equal(fit('2026-11-03', '00:46:00'), 'outside-window');
 });
 
-test('a unique intermediate-envelope fit does not identify a shared Citybus pattern', () => {
+test('a unique intermediate-envelope fit enables best-fit selection for a shared Citybus pattern', () => {
   const schedule = (routeId: string, startSeconds: number): GtfsPatternSchedule => ({
     source: 'td-pt-headway-gtfs', revisionDate: '2026-11-10', routeId, directionId: '1',
     origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
@@ -467,9 +467,9 @@ test('a unique intermediate-envelope fit does not identify a shared Citybus patt
     remark: null, state: 'live', dataTimestamp: null,
   };
   const result = resolveDeparture(observation, [ordinary, alternate]);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.entry, null);
-  assert.equal(result.resolutionSource, undefined);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.entry, ordinary);
+  assert.equal(result.resolutionSource, 'td-gtfs');
   assert.deepEqual(result.candidates, [ordinary, alternate]);
   assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
   assert.equal(result.gtfsEvidence?.status, 'unique-fit');
@@ -517,7 +517,7 @@ test('complete intermediate stop_times can disambiguate a shared native pattern'
   assert.equal(result.gtfsEvidence?.outsideWindow[0], alternate);
 });
 
-test('a unique intermediate-envelope fit does not identify the vehicle at a shared 84M call', () => {
+test('a unique intermediate-envelope fit selects the best-matched pattern at a shared 84M call', () => {
   const type1Call2 = type1.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const type2Call2 = type2.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const first = {
@@ -529,10 +529,11 @@ test('a unique intermediate-envelope fit does not identify the vehicle at a shar
     stop: {operator: 'KMB' as const, stopId: type2Call2.stopId},
   };
   const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, catalogue);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.resolutionSource, undefined);
-  assert.equal(result.entry, null);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry?.serviceType, 1);
   assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
   assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
   assert.equal(result.gtfsEvidence?.status, 'unique-fit');
+  assert.equal(result.gtfsEvidence?.recommended?.serviceType, 1);
 });
