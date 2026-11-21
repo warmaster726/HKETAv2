@@ -85,7 +85,8 @@ it.each(['en','tc'] as const)('shows both companies on one stop search result an
     onSelectRoute:noop,onSelectStop:noop,onRetry:noop,onClearCache:noop,regionOf:()=>null}), lang);
   const nearby = render(createElement(StopsView, {clusters:[sharedStop],loading:false,error:null,
     position:{label:'Here',source:'default'},locationStatus:'idle',onTrack:noop,onUseDefault:noop,locateError:null,
-    pinRows:[],savedCount:0,onMovePin:noop,onRemovePin:noop,onSelect:noop,onRetry:noop,onClearCache:noop,now:0}), lang);
+    pinRows:[],savedCount:0,onMovePin:noop,onRemovePin:noop,onSelect:noop,onRetry:noop,onClearCache:noop,now:0,
+    routes:[],onTraceDeparture:noop}), lang);
   for (const html of [search,nearby]) {
     expect(html).toContain('bg-danger-soft text-danger');
     expect(html).toContain('bg-warn-soft text-warn');

@@ -4,15 +4,20 @@ import {
   stopKind,
   stopNameBase,
   upcomingOnly,
+  cycleOperator,
+  type Arrival,
   type LineFare,
+  type RouteEntry,
   type StopCluster,
 } from "@hkbus/core";
 import type { LocationSource, LocationStatus } from "../data/location.js";
 import { Card, Chevron, LoadErrorCard, SectionHeader, SkeletonRows, Stat } from "../components.js";
 import { RailEtaPanel } from "./RailEtaPanel.js";
 import {
+  clockOf,
   displayName,
   distanceLabel,
+  englishOrdinal,
   etaDescription,
   etaDisplay,
   LiveSignal,
@@ -28,7 +33,7 @@ import {
   toneClasses,
 } from "../ui.js";
 import type { LineGroup } from "../data/lines.js";
-import { cycleOperator } from "@hkbus/core";
+import { departureTimeForFollowing, entryForDeparture } from "../data/departure.js";
 import { onePerTime } from "@hkbus/domain";
 import { lineMarks, unclaimedMarks, type LineMark, type LineMarks } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
@@ -217,6 +222,8 @@ export function StopsView({
   onRetry,
   onClearCache,
   now,
+  routes,
+  onTraceDeparture,
 }: {
   clusters: StopCluster[];
   loading: boolean;
@@ -236,6 +243,9 @@ export function StopsView({
   onRetry: () => void;
   onClearCache: () => void;
   now: number;
+  /** Route catalogue evidence used to enable following only when a departure has a journey. */
+  routes: readonly RouteEntry[];
+  onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -596,11 +606,12 @@ export function StopsView({
                             // the clock would leave the one thing the remark is for — "school
                             // days only" — unreadable.
                             const busMarks = marksOf(arrival);
-                            return (
-                              <li
-                                key={`${arrival.etaIso ?? "none"}-${i}`}
-                                className="flex items-baseline justify-between gap-3 text-[13px]"
-                              >
+                            const ordinal = i === 0 ? t("eta.next") : i === 1 ? t("eta.then")
+                              : t("eta.ordinal", {ordinal: lang === "tc" ? String(i + 1) : englishOrdinal(i + 1)});
+                            const traceLine = line && departureTimeForFollowing(arrival) !== null &&
+                              entryForDeparture(arrival, routes, line.destination) !== null ? line : null;
+                            const content = (
+                              <>
                                 <span className="flex min-w-0 items-baseline gap-1.5">
                                   <span className="num shrink-0 whitespace-nowrap text-faint">
                                     {i === 0 ? t("eta.next") : i === 1 ? t("eta.then") : ""}
@@ -621,6 +632,25 @@ export function StopsView({
                                   <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>
                                     {when.secondary}
                                   </span>
+                                )}
+                              </>
+                            );
+                            return (
+                              <li key={`${arrival.etaIso ?? "none"}-${i}`}>
+                                {traceLine ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onTraceDeparture(traceLine, arrival, ordinal)}
+                                    aria-label={t("stop.follow", {when: `${ordinal}, ${clockOf(arrival.etaIso!)}`})}
+                                    className="-mx-1 flex w-full items-baseline justify-between gap-3 rounded-lg px-1 py-0.5 text-left text-[13px] transition-colors hover:bg-raised"
+                                  >
+                                    {content}
+                                    <span aria-hidden="true" className="shrink-0 text-[13px] text-faint">›</span>
+                                  </button>
+                                ) : (
+                                  <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                                    {content}
+                                  </div>
                                 )}
                               </li>
                             );
