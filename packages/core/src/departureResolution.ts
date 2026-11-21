@@ -26,8 +26,9 @@ export interface GtfsDepartureEvidence {
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
   /**
-   * Candidate favored by the schedule; native observations remain in `candidates`. At an
-   * intermediate call, a route-envelope recommendation is not vehicle-identity evidence.
+   * Candidate favored by the schedule; native observations remain in `candidates`. A unique
+   * route-envelope fit may enable best-fit following, but it is weaker than a precise window and
+   * does not prove which vehicle generated a copied ETA.
    */
   recommended: RouteEntry | null;
   candidateCount: number;
@@ -40,9 +41,9 @@ export interface DepartureResolution {
   /** Same-number native journeys, for consistent pattern labels. */
   siblings: RouteEntry[];
   /**
-   * A unique published journey, resolved natively or by precise origin, terminal, or complete
-   * intermediate stop-time evidence. A broad route-envelope fit is compatibility evidence, not
-   * vehicle identity, and therefore never selects this entry by itself.
+   * The selected journey: native identity, a precise schedule-window match, or a unique best-fit
+   * route envelope. The last case is weaker schedule evidence, not proof of vehicle identity;
+   * `gtfsEvidence.basis` and the complete native `candidates` preserve that distinction.
    */
   entry: RouteEntry | null;
   /** Distinguishes the feed's own unique match from a schedule-based disambiguation. */
@@ -204,10 +205,11 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // A unique match from the operator's own calls is authoritative: GTFS may support a
   // remaining tie, but must not veto or replace a pattern already identified natively.
   const nativeEntry = complete && all.length === 1 ? all[0]! : null;
-  // An intermediate route envelope can say a timetable is plausible for one candidate, but it
-  // cannot prove which vehicle generated a copied ETA. Only precise origin/terminal windows or
-  // complete, raw stop_times-based intermediate windows may break a native tie.
-  const gtfsEntry = complete && all.length > 1 && gtfsEvidence?.basis !== 'route-envelope'
+  // Any unique supported fit can select the best schedule-compatible pattern for following,
+  // including an intermediate route-envelope when it excludes every alternative. Keep the
+  // broad basis and all native candidates attached: this is a best fit, not proof of vehicle
+  // identity. Overlapping windows/envelopes still produce no recommendation.
+  const gtfsEntry = complete && all.length > 1
     ? gtfsEvidence?.recommended ?? null
     : null;
   const entry = nativeEntry ?? gtfsEntry;
