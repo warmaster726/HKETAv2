@@ -5,10 +5,9 @@ A precise origin/terminal-window fit or a complete raw `stop_times`-based window
 intermediate call provides stronger evidence. When those exact intermediate times are unavailable,
 a unique broad route-envelope fit can still select the best schedule-compatible pattern for line
 following. That is a best-fit recommendation, **not proof of which vehicle generated a copied ETA**;
-the app keeps the evidence basis and all native candidates and shows a warning for envelope-only
-selections. Overlapping fits stay ambiguous, and a lone ETA outside a published window is never
-discarded. The crosswalk scope and full operator counts are in
-[gtfs-schedule-coverage.md](gtfs-schedule-coverage.md).
+the app keeps the evidence basis and all native candidates for audit. Overlapping fits stay
+ambiguous, and a lone ETA outside a published window is never discarded. The crosswalk scope and
+full operator counts are in [gtfs-schedule-coverage.md](gtfs-schedule-coverage.md).
 
 ## KMB example: 84M
 
@@ -87,8 +86,9 @@ raw feed's usable coverage changes.
   missing or incomplete, the app uses a broad route-time envelope: from the origin-window start
   through the latest origin-window departure plus the longest origin-to-terminal duration. The
   envelope can reject times beyond the feasible route interval. If exactly one fully evaluated
-  pattern remains within range, it becomes the best-fit route for following; because the envelope
-  does not time this particular call, the app warns that the bus's actual pattern is unconfirmed.
+  pattern remains within range, it becomes the best-fit route for following. Because the envelope
+  does not time this particular call, this remains weaker than verified per-stop timing and does
+  not prove the bus's actual pattern.
 - If the ETA lacks a usable sequence, its stop ID is not in the reviewed KMB call list, or the
   profile lacks duration evidence, GTFS returns no evidence rather than guessing.
 
@@ -135,9 +135,9 @@ A unique TD-GTFS fit resolves an otherwise ambiguous candidate at a reviewed ori
 where the exact frequency/terminal window applies, at an intermediate call with complete exact raw
 stop-time windows, or as a best-fit recommendation from the broad route envelope. The chosen
 `entry` records `resolutionSource: "td-gtfs"`; the complete native candidate list and GTFS evidence
-remain attached for audit. When `basis` is `route-envelope`, line following is available but the
-app explicitly warns that the actual bus pattern is unconfirmed. If several candidates remain
-within range, the resolution stays ambiguous and no pattern-specific follow route is offered.
+remain attached for audit. When `basis` is `route-envelope`, line following uses the best schedule
+fit but does not confirm the actual bus pattern. If several candidates remain within range, the
+resolution stays ambiguous and no pattern-specific follow route is offered.
 
 For 84M copies published under different KMB service types, the board groups reports with the
 same operator/route/direction, physical KMB stop, exact ETA, state, remark and data snapshot. It
@@ -157,8 +157,8 @@ evidence, overlapping feasible envelopes, or two supported patterns remain linke
 For example, KMB 80 can return the same 09:56:15 departure at World Wide Gardens as type 1 / call
 13 and type 2 / call 7, after the type-2 timetable window ends at 08:50. The intermediate envelope
 supports type 1 and excludes type 2, so type 1 becomes the best-fit route and Follow is available;
-the row warns that the actual pattern is unconfirmed. If only a native type-2 observation is
-present, the feed's own pattern identity is decisive: show **Special trip** and allow following,
+this does not confirm the actual pattern. If only a native type-2 observation is present, the
+feed's own pattern identity is decisive: show **Special trip** and allow following,
 even when GTFS does not show a scheduled trip in that window.
 
 The audited `2026-11-18` TD feed supplies no usable exact intermediate bus stop times. Thus the

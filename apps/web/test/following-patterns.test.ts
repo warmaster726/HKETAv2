@@ -102,9 +102,6 @@ it.each(['en','tc'] as const)('offers best-fit following when only one KMB 80 in
  const ui=render(line,catalogue,lang,Date.parse('2026-11-19T09:50:00+08:00'));
  try{
   expectNoPatternChooser();
-  expect(document.body.textContent).toContain(lang==='en'
-   ? "Best timetable-range fit; the bus's actual pattern is unconfirmed."
-   : '最符合班次時間範圍；巴士實際走線未能確認。');
   const buttons=followButtons();expect(buttons).toHaveLength(1);
   act(()=>buttons[0]!.click());
   const selected=ui.follow.mock.calls[0]![1] as Arrival;
@@ -136,9 +133,6 @@ it.each(['en','tc'] as const)('allows CTB best-fit following from a unique inter
  const ui=render(line,routes,lang,Date.parse(etaIso)-60_000);
  try{
   expectNoPatternChooser();
-  expect(document.body.textContent).toContain(lang==='en'
-   ? "Best timetable-range fit; the bus's actual pattern is unconfirmed."
-   : '最符合班次時間範圍；巴士實際走線未能確認。');
   const buttons=followButtons();expect(buttons).toHaveLength(1);
   act(()=>buttons[0]!.click());
   const selected=ui.follow.mock.calls[0]![1] as Arrival;
