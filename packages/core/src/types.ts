@@ -199,7 +199,8 @@ export interface GtfsPatternCall {
  * `windows` are GTFS headway windows; `scheduledTrips` preserve exact origin/terminal times.
  * Intermediate `stopTimeWindows` are populated only from nonblank raw GTFS stop_times that map
  * to a reviewed native call; incomplete service/call timing remains a conservative route envelope.
- * Broad route envelopes are never sufficient to resolve copied-pattern identity by themselves.
+ * A unique broad-envelope fit can select a best-match route for following, but does not prove
+ * which vehicle generated a copied ETA; the evidence basis and alternatives remain attached.
  */
 export interface GtfsPatternSchedule {
   source: "td-pt-headway-gtfs";

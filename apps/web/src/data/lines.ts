@@ -300,13 +300,13 @@ function kmbDuplicateKey(arrival: Arrival): string | null {
 
 /**
  * When KMB/LWB republishes the same physical stop/time record under different service types,
- * only a precise origin/terminal-window fit may identify which copy belongs to which pattern.
- * An intermediate route-envelope fit is deliberately insufficient to identify a vehicle, even
- * when it supports one candidate and excludes another. Native sequence and ETA-order numbers
- * need not match across patterns; each is checked independently against its own reviewed stop
- * list. Only a matched duplicate is collapsed; a lone ETA outside a published window is retained
- * as a possible extra operation. The unsupported copy becomes a no-time placeholder so its
- * pattern reads as "No prediction".
+ * a unique schedule fit selects the best pattern for line following. A precise origin/terminal
+ * window is stronger evidence; a broad intermediate route-envelope is only a best fit and does
+ * not prove which vehicle generated the copy. Native sequence and ETA-order numbers need not
+ * match across patterns; each is checked independently against its own reviewed stop list. Only a
+ * matched duplicate is collapsed; a lone ETA outside a published window is retained as a possible
+ * extra operation. The unsupported copy becomes a no-time placeholder so its pattern reads as
+ * "No prediction".
  */
 function resolveGtfsDuplicatePatterns(
   lines: readonly LineGroup[],
