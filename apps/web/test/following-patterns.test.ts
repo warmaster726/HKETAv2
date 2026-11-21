@@ -84,7 +84,7 @@ it.each(['en','tc'])('follows a copied KMB prediction when verified GTFS evidenc
  }finally{ui.close();}
 });
 
-it.each(['en','tc'] as const)('does not turn a post-08:50 KMB 80 route-envelope fit into pattern identity in %s',lang=>{
+it.each(['en','tc'] as const)('offers best-fit following when only one KMB 80 intermediate route envelope matches in %s',lang=>{
  const etaIso='2026-11-19T09:56:15+08:00';
  const stopId='C7C1C12D89968698'; // World Wide Gardens: type 1 call 13, type 2 call 7.
  const standard:Arrival={service:{kind:'kmb',operator:'KMB',route:'80',direction:'O',serviceType:1},
@@ -93,16 +93,57 @@ it.each(['en','tc'] as const)('does not turn a post-08:50 KMB 80 route-envelope 
  const special:Arrival={...standard,service:{...standard.service,serviceType:2},seq:7};
  const line=board([standard,special])[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
- expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1},
   gtfsEvidence:{status:'unique-fit',basis:'route-envelope',recommended:{serviceType:1}}});
- expect(entryForDeparture(arrival,catalogue,null)).toBeNull(); // A broad fit cannot identify the bus.
+ expect(entryForDeparture(arrival,catalogue,null)?.serviceType).toBe(1);
  expect(lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
   .some(candidate=>candidate.special)).toBe(false);
 
  const ui=render(line,catalogue,lang,Date.parse('2026-11-19T09:50:00+08:00'));
  try{
   expectNoPatternChooser();
-  expect(followButtons()).toHaveLength(0);
+  expect(document.body.textContent).toContain(lang==='en'
+   ? "Best timetable-range fit; the bus's actual pattern is unconfirmed."
+   : '最符合班次時間範圍；巴士實際走線未能確認。');
+  const buttons=followButtons();expect(buttons).toHaveLength(1);
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(entryForDeparture(selected,catalogue,null)?.serviceType).toBe(1);
+  expect(ui.follow).toHaveBeenCalledOnce();
+ }finally{ui.close();}
+});
+
+it.each(['en','tc'] as const)('allows CTB best-fit following from a unique intermediate route range in %s',lang=>{
+ const makeSchedule=(routeId:string,start:number)=>({
+  source:'td-pt-headway-gtfs' as const,revisionDate:'2026-11-18',routeId,directionId:'1',
+  origin:{operator:'CTB' as const,stopId:'A',sequence:1},
+  calls:[{sequence:1,stopId:'A'},{sequence:2,stopId:'P'},{sequence:3,stopId:'B'}],
+  terminalSequence:3,toleranceSeconds:180,
+  services:[{serviceId:routeId,days:[1],startDate:'20260101',endDate:'20991231',
+   windows:[{startSeconds:start,endSeconds:start+3600,headwaySeconds:900}],maxJourneyDurationSeconds:1800}],
+ });
+ const ordinary:RouteEntry={operator:'CTB',code:'RANGE',direction:'O',origin:names('START'),destination:names('END'),
+  stops:['A','P','B'],gtfsSchedule:makeSchedule('range-ordinary',6*3600)};
+ const alternate:RouteEntry={...ordinary,variant:1,gtfsSchedule:makeSchedule('range-alternate',8*3600)};
+ const routes=[ordinary,alternate];
+ const etaIso='2026-11-02T06:30:00+08:00';
+ const arrival:Arrival={service:{kind:'ctb',operator:'CTB',route:'RANGE',direction:'O'},stop:{operator:'CTB',stopId:'P'},
+  seq:2,etaSeq:1,etaIso,destination:names('END'),remark:null,state:'live',dataTimestamp:null};
+ const line=board([arrival],routes)[0]!;
+ const resolved=line.arrivals[0]!;
+ expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:ordinary,
+  gtfsEvidence:{status:'unique-fit',basis:'route-envelope',recommended:ordinary}});
+ const ui=render(line,routes,lang,Date.parse(etaIso)-60_000);
+ try{
+  expectNoPatternChooser();
+  expect(document.body.textContent).toContain(lang==='en'
+   ? "Best timetable-range fit; the bus's actual pattern is unconfirmed."
+   : '最符合班次時間範圍；巴士實際走線未能確認。');
+  const buttons=followButtons();expect(buttons).toHaveLength(1);
+  act(()=>buttons[0]!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(entryForDeparture(selected,routes,null)).toBe(ordinary);
+  expect(ui.follow).toHaveBeenCalledOnce();
  }finally{ui.close();}
 });
 

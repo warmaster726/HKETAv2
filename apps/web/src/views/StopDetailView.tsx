@@ -737,6 +737,8 @@ function DepartureRow({
   // above it names two.
   const runner = runnerOf(arrival);
   const showRunner = lineOperator !== null;
+  const routeEnvelopeBestFit = arrival.resolution?.resolutionSource === "td-gtfs" &&
+    arrival.resolution.gtfsEvidence?.basis === "route-envelope";
 
   const body = (
     <>
@@ -754,6 +756,11 @@ function DepartureRow({
         <span className="sr-only">{etaDescription(display, lang)}</span>
         {/* Derived special-service and pattern labels belong to this bus and stay as marks. */}
         <MarkPills marks={marks} />
+        {routeEnvelopeBestFit && (
+          <span className="basis-full min-w-0 break-words text-[10px] font-normal leading-snug text-muted">
+            {t("stop.scheduleRangeFit")}
+          </span>
+        )}
         {remark && (
           <span className="basis-full min-w-0 break-words text-[11px] font-normal leading-snug text-muted">
             {remark}
