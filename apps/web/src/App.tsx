@@ -633,6 +633,8 @@ export default function App() {
           onRetry={retryIndex}
           onClearCache={clearAndRetry}
           now={now}
+          routes={routeCatalogue}
+          onTraceDeparture={traceDeparture}
         />
       )}
 
