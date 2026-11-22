@@ -9,7 +9,7 @@
     "workers/*"
   ],
   "engines": {
-    "node": ">=20.19"
+    "node": ">=22.0.0"
   },
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
@@ -50,6 +50,6 @@
   "devDependencies": {
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "wrangler": "^4.20.0"
+    "wrangler": "4.135.0"
   }
 }
