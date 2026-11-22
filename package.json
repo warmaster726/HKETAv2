@@ -9,7 +9,7 @@
     "workers/*"
   ],
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
@@ -48,8 +48,8 @@
     "data:poles": "tsx scripts/build-pole-evidence.mts"
   },
   "devDependencies": {
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2",
-    "wrangler": "4.135.0"
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "wrangler": "4.156.0"
   }
 }
