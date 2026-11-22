@@ -430,8 +430,12 @@ pattern fits the position at all (a sequence from somewhere else entirely) nothi
    is the label.
 3. **A copy is not a special.** When a variant publishes the same buses as the ordinary service
    — equal list length, every time within 60 s, spread within 15 s — it is the ordinary service
-   listed twice and is folded in. KMB does this for 60 of its 288 special variants. The survivor
-   is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
+   listed twice and is folded in. A single near-time pair is not enough evidence: with one sample,
+   the offset always has zero spread, so two different buses scheduled close together are
+   indistinguishable from a copied prediction. A one-item list is folded only when its timestamps
+   are exact; a non-zero offset needs a multi-arrival list to demonstrate the same drift. An
+   earlier live-feed audit observed this behavior for 60 of KMB's 288 special variants. The
+   survivor is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
    `lines.dropCopies`)
 4. **A service type that ends at the same place is one row.** Route 5C at TST Star Ferry lists
    service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts

@@ -15,6 +15,14 @@ test('matching time lists never reconcile neighbouring poles, opposite bounds, o
     assert.equal(dropCopies([base,other]).length,2);assert.equal(onePerTime([base,other]).length,2);
   }
 });
+test('one near-but-not-equal prediction is not enough evidence to fold a type-2 departure into type 1',()=>{
+  const standard=bus(1,0);
+  const eta=Date.parse(standard.etaIso!);
+  const nearby={...bus(2,0),etaIso:new Date(eta+30_000).toISOString()};
+  const exact={...nearby,etaIso:standard.etaIso};
+  assert.equal(dropCopies([standard,nearby]).length,2);
+  assert.equal(dropCopies([standard,exact]).length,1,'an exact single-time re-publication can still be folded');
+});
 test('different visits and final/boarding roles survive even if the ETA timestamp is identical',()=>{
   const first=bus(1,0);const final=bus(1,0,{seq:12,arrivalOnly:true});
   assert.equal(onePerTime([first,final]).length,2);
