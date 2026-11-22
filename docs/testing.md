@@ -1,7 +1,10 @@
 # Automatic testing
 
-What runs by itself, what each gate is allowed to claim, and the checks that no automatic gate
-replaces.
+**Role:** maintained guide to local validation, CI, and the limits of automated checks. The
+actual command list is defined by `package.json` and `.github/workflows/`; update this page when
+either changes. Use the [documentation index](README.md) to find adjacent behavior/data references.
+
+Requires Node.js **24 or newer** (see `package.json` and `.nvmrc`).
 
 ## The two levels
 

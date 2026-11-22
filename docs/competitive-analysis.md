@@ -1,5 +1,10 @@
 # HKETA competitive analysis — Hong Kong transit apps
 
+> **Type: dated, time-sensitive product analysis.** This page is not a product specification or
+> committed roadmap. Competitor features and cited availability can change; recheck the linked
+> official sources and current [README](../README.md) before using it for a present-day claim.
+> See the [documentation index](README.md) for how to interpret other snapshots.
+
 **Prepared:** 2026-11-01  
 **Product baseline:** repository at `c74b6dc` and its README/logic specification.  
 **Scope:** representative public-transport products, not an exhaustive market census or a hands-on ETA accuracy benchmark.
