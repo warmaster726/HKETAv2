@@ -150,7 +150,8 @@ it.each(['en','tc'] as const)('shows the special mark and allows following for a
  const line=board([special])[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
  expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry:{serviceType:2},
-  gtfsEvidence:{status:'outside-window',basis:'route-envelope'}});
+  candidates:[{serviceType:2}]});
+ expect(arrival.resolution?.gtfsEvidence).toBeUndefined();
  const mark=lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
   .find(candidate=>candidate.special);
  expect(mark?.text).toBe(lang==='en'?'Special trip':'特別班次');
@@ -218,8 +219,8 @@ it('follows the Citybus-native pattern when its exact call is decisive, even if 
   etaIso:'2026-11-10T09:50:00+08:00',destination:names('END'),remark:null,state:'live',dataTimestamp:null};
  const line=board([arrival],routes)[0]!;
  const resolved=line.arrivals[0]!;
- expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry,
-  candidates:[entry],gtfsEvidence:{status:'outside-window',candidateCount:1,evaluatedCount:1}});
+ expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry,candidates:[entry]});
+ expect(resolved.resolution?.gtfsEvidence).toBeUndefined();
  const ui=render(line,routes);
  try{
   expectNoPatternChooser();
