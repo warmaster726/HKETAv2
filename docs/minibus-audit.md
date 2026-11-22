@@ -1,8 +1,13 @@
-# Minibus catalogue audit — current state and limits
+# Minibus catalogue audit — source-isolation findings and limits
 
-Implementation/data baseline: **`2105c28`**. This page separates the completed source-isolation
-audit from the older full ETA-ID audit. Updating this documentation did not re-crawl every ETA
-route/direction endpoint.
+> **Type: historical audit snapshot.** The counts and source discrepancies below belong to the
+> named implementation/data baseline; updating this page did not re-crawl every ETA route or
+> direction. The source-ownership safeguard remains relevant and is enforced by current builders
+> and tests, but the inventory counts and older ETA-ID findings are not a fresh census. See
+> [data-sources.md](data-sources.md) for current refresh procedures and
+> [the documentation index](README.md) for authority/freshness rules.
+
+Audit baseline: **`2105c28`**.
 
 ## Completed: remove wrongly classified franchised routes
 

@@ -1,21 +1,24 @@
-# Citybus mobile API — current role and discovery notes
+# Citybus mobile API — build-time role and discovery notes
+
+**Role:** mixed document. The current build role and refresh path are maintained below; endpoint
+investigation, traffic measurements, sample counts, and design proposals are historical evidence.
+Do not use historical counts as current inventory. See the [documentation index](README.md) and
+[Data sources and maintenance](data-sources.md) for authority and freshness.
 
 ## Current project role
 
-The committed mobile census contains **381 numbers and 946 journeys**. It supplies published
-stop order, bilingual journey descriptions and fares to the build; the searchable catalogue
-currently contains **925 Citybus direction/variant rows**, including 232 variant rows.
-These are different counts for different layers, not missing buses. Baseline: `2105c28`.
+The committed Citybus mobile census supplies the operator's published stop order, bilingual
+journey descriptions, and per-stop fare inputs to the build. It is a build-time source: the
+browser does **not** perform this PHP journey crawl when a rider opens a line. Runtime boards use
+the built catalogue and the normal stop/ETA adapters. The Worker still sees asset/index requests;
+prebuilding avoids extra mobile-site requests, not every Worker invocation.
 
-Refresh with `npm run variants:ctb -- --all`, `npm run variants:names -- --all` and
+To refresh, run `npm run variants:ctb -- --all`, `npm run variants:names -- --all`, and
 `npm run variants:build`, then rebuild the catalogue with `npm run data:routes`. The routine
-`data:refresh` chain builds from the existing mobile census cache; it does not fetch that
-census itself. See [data-sources.md](data-sources.md) for the complete sequence and cautions.
-
-The browser does **not** perform this PHP journey crawl when a rider opens a line. It uses
-the built catalogue and the normal runtime stop/ETA adapters. The Worker
-still sees asset/index requests; prebuilding avoids extra mobile-site requests, not every
-Worker invocation.
+`data:refresh` chain builds from the existing mobile census cache; it does not fetch that census
+itself. Current record counts must be read from the committed input/output artifacts, not from
+the historical measurements below. See [data-sources.md](data-sources.md) for prerequisites and
+cautions.
 
 ## Historical API discovery and sizing notes
 

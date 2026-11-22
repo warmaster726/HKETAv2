@@ -1,14 +1,24 @@
 # The logic, written down
 
-This is the current rule book, reviewed against implementation/data baseline `2105c28`.
-It documents behaviour, not a proposal to restore earlier grouping or strict-only following.
-See [../README.md](../README.md) for the current feature/inventory summary and
-[data-sources.md](data-sources.md) for refresh procedures.
+**Role:** maintained behavior specification for contributors, reviewers, and coding agents. It describes intended user-visible rules; it is not a live inventory or generated-data report. Executable behavior is defined by the owning source code, tests, and configuration. If they disagree, investigate and update the relevant rule and test rather than silently relying on this page.
 
-Ownership is split deliberately: `packages/domain` holds pure shared identity, fare, time and
-row-building rules; `packages/core` owns adapters, search and prediction/stop matching;
-`scripts` owns source ingestion and generated evidence; `apps/web` handles query/session state
-and presentation. A rule has one owner, with tests alongside the responsible layer.
+See the [documentation index](README.md) for source authority and freshness, the [project overview](../README.md) for setup, and [data-sources.md](data-sources.md) for refresh procedures.
+
+Ownership is split deliberately: `packages/domain` holds pure shared identity, fare, time, and row-building rules; `packages/core` owns adapters, search, and prediction/stop matching; `scripts` owns source ingestion and generated evidence; `apps/web` handles query/session state and presentation. A rule has one owner, with tests alongside the responsible layer.
+
+## Navigate this specification
+
+- [Identity: number, line, pattern](#1-identity-number-line-pattern)
+- [Circular routes](#2-circular-routes)
+- [Boarding fares](#3-fares-what-you-pay-to-get-on-here)
+- [Jointly operated routes](#4-jointly-operated-routes)
+- [Copied departures](#4a-one-bus-is-one-row)
+- [Special journeys and labels](#5-special-departures-and-alternates--one-idea-three-attributes)
+- [Following and pattern resolution](#55b-following-a-selected-departure)
+- [Search and stop-board rows](#57-a-search-lists-what-it-found-not-what-won)
+- [Data and sources](#7-where-the-data-comes-from)
+- [Changing a rule](#8-changing-a-rule)
+- [Exact-number search and joint summaries](#9-exact-number-search-and-joint-departure-summaries)
 
 ---
 
@@ -499,6 +509,27 @@ Citybus's existing published stop-specific pattern selection is unchanged. Stop-
 include `routeId`, sequence, service type, variant and any baked stop list. Timeline cache keys
 also identify the complete rendered call list, never just the printed route number.
 
+#### Pattern resolution: operator-native first, GTFS fallback
+
+Resolve the operator's own route, direction, service type or variant, stop, sequence, and
+published destination evidence before consulting a schedule. If that native evidence uniquely
+identifies a matching pattern, keep it; GTFS must not veto or replace it.
+
+If native evidence leaves multiple candidate patterns on the same canonical line, GTFS schedule
+ranges may be used as fallback. This is allowed for a **single ETA observation** as well as for
+reconciled duplicate rows; duplicate ETA data is not a prerequisite. The candidates must be
+complete and comparable as one line. Known jointly operated KMB/LWB/Citybus bounds use their
+verified canonical joint key; unrelated routes, bounds, or operators must not be compared as
+pattern alternatives.
+
+Only a unique, fully evaluated schedule fit can select a pattern. Overlapping ranges, missing
+schedule/call evidence, or incomplete candidate evidence leave the result ambiguous or unknown.
+A route-envelope fit is weaker than a precise origin, terminal, or stop-time window, and no
+schedule fit proves which live vehicle generated an ETA. A lone ETA outside its schedule window
+is retained rather than discarded. The resolver and web reconciliation details are in
+[gtfs-pattern-evidence.md](gtfs-pattern-evidence.md); the primary implementation is
+`packages/core/src/departureResolution.ts` and `apps/web/src/data/lines.ts`.
+
 Predictions are keyed by operator, native stop ID **and call sequence**. Repeated visits are
 separate calls, queried once per pole where appropriate. KMB's route-level sequence is retained;
 other feeds must identify the visit before a pole's prediction is assigned to repeated calls.
@@ -928,7 +959,7 @@ both present wherever a label shows.
 
 ---
 
-## Changing a rule
+## 8. Changing a rule
 
 1. Change the relevant paragraph above, in the words a rider would use.
 2. Change the owning rule in domain, core, the builder or the app, without duplicating it.
