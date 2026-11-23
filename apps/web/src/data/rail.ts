@@ -57,6 +57,13 @@ export interface MtrTrainArrival {
   time: string;
 }
 
+/** Current-feed bound metadata with no usable ETA; never carries a train time. */
+export interface MtrUnavailableBound {
+  direction: "UP" | "DOWN";
+  destinationCode: string;
+  platform: string;
+}
+
 export interface MtrScheduleResponse {
   status?: number | string;
   data?: Record<string, unknown>;
@@ -264,17 +271,25 @@ export function groupMtrArrivalsByDestination(arrivals: readonly MtrTrainArrival
   }));
 }
 
+function mtrStationRecord(
+  response: MtrScheduleResponse | null | undefined,
+  lineCode: string,
+  stationCode: string,
+): Record<string, unknown> | null {
+  if (!response || (response.status !== undefined && String(response.status) !== "1")) return null;
+  const data = isRecord(response.data) ? response.data : null;
+  return data && isRecord(data[`${lineCode}-${stationCode}`])
+    ? (data[`${lineCode}-${stationCode}`] as Record<string, unknown>)
+    : null;
+}
+
 /** Normalize one MTR line/station response while retaining both directions and all trains. */
 export function mtrArrivalsFor(
   response: MtrScheduleResponse | null | undefined,
   lineCode: string,
   stationCode: string,
 ): MtrTrainArrival[] {
-  if (!response || (response.status !== undefined && String(response.status) !== "1")) return [];
-  const data = isRecord(response.data) ? response.data : null;
-  const station = data && isRecord(data[`${lineCode}-${stationCode}`])
-    ? (data[`${lineCode}-${stationCode}`] as Record<string, unknown>)
-    : null;
+  const station = mtrStationRecord(response, lineCode, stationCode);
   if (!station) return [];
 
   const arrivals: MtrTrainArrival[] = [];
@@ -294,6 +309,63 @@ export function mtrArrivalsFor(
     });
   }
   return arrivals;
+}
+
+/**
+ * Keep current-feed platform/destination metadata for a direction with no valid train ETA.
+ *
+ * The feed's data-absence and last-train examples may have empty/missing direction arrays. In
+ * that case the bound is still represented, but unknown platform/destination values stay blank
+ * so the UI can mark them unavailable rather than borrowing a previous train's details.
+ */
+export function mtrUnavailableBoundsFor(
+  response: MtrScheduleResponse | null | undefined,
+  lineCode: string,
+  stationCode: string,
+): MtrUnavailableBound[] | null {
+  const station = mtrStationRecord(response, lineCode, stationCode);
+  if (!station) return null;
+
+  const arrivals = mtrArrivalsFor(response, lineCode, stationCode);
+  const noStationTime = [station.curr_time, station.sys_time]
+    .some((value) => nonEmptyString(value) === "-");
+  const unavailable: MtrUnavailableBound[] = [];
+  for (const direction of ["UP", "DOWN"] as const) {
+    if (arrivals.some((arrival) => arrival.direction === direction)) continue;
+
+    const rows = station[direction];
+    if (!Array.isArray(rows)) {
+      // Missing direction arrays are not evidence of a bound at a normal live station (e.g. a
+      // line terminus). The documented data-absence payload is different: both station clocks
+      // are "-", so retain the unavailable directions even though the arrays are omitted.
+      if (noStationTime) unavailable.push({ direction, destinationCode: "", platform: "" });
+      continue;
+    }
+
+    const metadata = rows.flatMap((value): MtrUnavailableBound[] => {
+      if (!isRecord(value) || nonEmptyString(value.valid).toUpperCase() === "Y") return [];
+      const bound = {
+        direction,
+        destinationCode: nonEmptyString(value.dest),
+        platform: nonEmptyString(value.plat),
+      };
+      return bound.destinationCode || bound.platform ? [bound] : [];
+    });
+
+    if (metadata.length === 0) {
+      unavailable.push({ direction, destinationCode: "", platform: "" });
+      continue;
+    }
+
+    const seen = new Set<string>();
+    for (const bound of metadata) {
+      const key = `${bound.destinationCode}\u0000${bound.platform}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unavailable.push(bound);
+    }
+  }
+  return unavailable;
 }
 
 /** Flatten a Light Rail response into per-platform trains, keeping special-route flags. */
