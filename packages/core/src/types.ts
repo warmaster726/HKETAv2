@@ -237,7 +237,7 @@ export interface RouteEntry {
    * The published full fare for this journey, in HKD, when the operator publishes one.
    *
    * No feed carries a fare — not KMB's, not Citybus's — so these come from the operators'
-   * own pages (see `scripts/build-fares.mjs`). Absent means "not published where we can read
+   * own pages (see `scripts/build-fares.mts`). Absent means "not published where we can read
    * it", which for Citybus is most of its post-2023 route numbers; it never means free.
    */
   fare?: number;

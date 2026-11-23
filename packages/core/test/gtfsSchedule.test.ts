@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {expandRouteRow, evaluateGtfsSchedule, evaluateGtfsScheduleEvidence, resolveDeparture, type Arrival, type GtfsPatternSchedule, type RawRouteRow, type RouteEntry} from '../src/index.js';
+import {expandRouteRow, evaluateGtfsSchedule, evaluateGtfsScheduleEvidence, jointBoardingKey, resolveDeparture, type Arrival, type GtfsPatternSchedule, type RawRouteRow, type RouteEntry} from '../src/index.js';
 
 const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json', import.meta.url), 'utf8')) as {routes: RawRouteRow[]};
 const catalogue = raw.routes.map(expandRouteRow);
@@ -24,6 +24,23 @@ function bus(serviceType: number, etaIso: string, seq = 1): Arrival {
     state: 'live',
     seq,
     dataTimestamp: null,
+  };
+}
+
+function simpleSchedule(
+  operator: 'KMB' | 'LWB' | 'CTB',
+  routeId: string,
+  stops: string[],
+  startSeconds: number,
+): GtfsPatternSchedule {
+  return {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId, directionId: '1',
+    origin: {operator, stopId: stops[0]!, sequence: 1},
+    calls: stops.map((stopId, index) => ({sequence: index + 1, stopId})),
+    terminalSequence: stops.length, toleranceSeconds: 180,
+    services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds, endSeconds: startSeconds + 3_600, headwaySeconds: 900, journeyDurationSeconds: 1_800}],
+      maxJourneyDurationSeconds: 1_800}],
   };
 }
 
@@ -352,12 +369,142 @@ test('GTFS does not choose a pattern in the weekday evening gap but resolves at 
   assert.equal(atCircularStart.resolutionSource, 'td-gtfs');
 });
 
-test('an out-of-window single pattern is flagged but never reassigned to a different journey', () => {
+test('a unique operator pattern bypasses GTFS even when its own window does not match', () => {
   const result = resolveDeparture(bus(1, '2026-11-02T19:45:00+08:00'), catalogue);
   assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'native');
   assert.equal(result.entry?.serviceType, 1);
-  assert.equal(result.gtfsEvidence?.status, 'outside-window');
-  assert.equal(result.gtfsEvidence?.recommended, null);
+  assert.equal(result.gtfsEvidence, undefined);
+});
+
+test('operator-native unique matches outrank GTFS for KMB, LWB and CTB patterns', () => {
+  const makeEntry = (
+    operator: 'KMB' | 'LWB' | 'CTB',
+    code: string,
+    direction: 'O' | 'I',
+    pattern: number,
+    stops: string[],
+    windowStart: number,
+  ): RouteEntry => ({
+    operator, code, direction,
+    origin: names('Start'), destination: names('Terminal'), stops,
+    ...(operator === 'CTB'
+      ? pattern === 1 ? {} : {variant: pattern - 1}
+      : {serviceType: pattern}),
+    gtfsSchedule: simpleSchedule(operator, `${operator}-${code}-${pattern}`, stops, windowStart),
+  });
+  const kmb = makeEntry('KMB', '101', 'O', 1, ['K0', 'K-P', 'K2'], 8 * 3600);
+  const kmbAlternate = makeEntry('KMB', '101', 'O', 2, ['K0', 'K-Q', 'K2'], 6 * 3600);
+  const lwb = makeEntry('LWB', 'A31', 'O', 1, ['L0', 'L-P', 'L2'], 8 * 3600);
+  const lwbAlternate = makeEntry('LWB', 'A31', 'O', 3, ['L0', 'L-Q', 'L2'], 6 * 3600);
+  const ctb = makeEntry('CTB', '101', 'I', 1, ['C0', 'C-P', 'C2'], 8 * 3600);
+  const ctbAlternate = makeEntry('CTB', '101', 'I', 2, ['C0', 'C-Q', 'C-P', 'C2'], 6 * 3600);
+  const routes = [kmb, kmbAlternate, lwb, lwbAlternate, ctb, ctbAlternate];
+  const etaIso = '2026-11-02T06:30:00+08:00';
+  const observation = (
+    operator: 'KMB' | 'LWB' | 'CTB', code: string, direction: 'O' | 'I', pattern: number, stopId: string,
+  ): Arrival => ({
+    service: operator === 'CTB'
+      ? {kind: 'ctb', operator, route: code, direction}
+      : {kind: 'kmb', operator, route: code, direction, serviceType: pattern},
+    stop: {operator, stopId}, etaSeq: 1, etaIso, destination: names('Terminal'),
+    remark: null, state: 'live', seq: 2, dataTimestamp: null,
+  });
+  const cases: Array<{arrival: Arrival; expected: RouteEntry}> = [
+    {arrival: observation('KMB', '101', 'O', 1, 'K-P'), expected: kmb},
+    {arrival: observation('LWB', 'A31', 'O', 1, 'L-P'), expected: lwb},
+    {arrival: observation('CTB', '101', 'I', 1, 'C-P'), expected: ctb},
+  ];
+  assert.equal(jointBoardingKey({operator: 'KMB', kind: 'kmb', route: '101', direction: 'O'}), '101:O');
+  assert.equal(jointBoardingKey({operator: 'CTB', kind: 'ctb', route: '101', direction: 'I'}), '101:O');
+  for (const {arrival, expected} of cases) {
+    const result = resolveDeparture(arrival, routes);
+    assert.equal(result.status, 'resolved');
+    assert.equal(result.resolutionSource, 'native');
+    assert.equal(result.entry, expected);
+    assert.equal(result.gtfsEvidence, undefined);
+  }
+});
+
+test('a same-line joint KMB/CTB ambiguity may use GTFS across reversed native bounds', () => {
+  const kmb: RouteEntry = {
+    operator: 'KMB', code: '101', direction: 'O', serviceType: 1,
+    origin: names('Start'), destination: names('Terminal'), stops: ['K0', 'K-P', 'K2'],
+    gtfsSchedule: simpleSchedule('KMB', 'joint-kmb', ['K0', 'K-P', 'K2'], 8 * 3600),
+  };
+  const ctb: RouteEntry = {
+    operator: 'CTB', code: '101', direction: 'I',
+    origin: names('Start'), destination: names('Terminal'), stops: ['C0', 'C-P', 'C2'],
+    gtfsSchedule: simpleSchedule('CTB', 'joint-ctb', ['C0', 'C-P', 'C2'], 6 * 3600),
+  };
+  const etaIso = '2026-11-02T06:30:00+08:00';
+  const kmbArrival: Arrival = {
+    service: {kind: 'kmb', operator: 'KMB', route: '101', direction: 'O', serviceType: 1},
+    stop: {operator: 'KMB', stopId: 'K-P'}, etaSeq: 1, etaIso, destination: names('Terminal'),
+    remark: null, state: 'live', seq: 2, dataTimestamp: null,
+  };
+  const ctbArrival: Arrival = {
+    service: {kind: 'ctb', operator: 'CTB', route: '101', direction: 'I'},
+    stop: {operator: 'CTB', stopId: 'C-P'}, etaSeq: 1, etaIso, destination: names('Terminal'),
+    remark: null, state: 'live', seq: 2, dataTimestamp: null,
+  };
+  const resolution = resolveDeparture({
+    ...kmbArrival, alternatives: [kmbArrival, ctbArrival], journeyAmbiguous: true,
+  }, [kmb, ctb]);
+  assert.equal(resolution.status, 'resolved');
+  assert.equal(resolution.resolutionSource, 'td-gtfs');
+  assert.equal(resolution.entry, ctb);
+  assert.equal(resolution.gtfsEvidence?.status, 'unique-fit');
+});
+
+test('GTFS never compares ambiguities from different lines as if they were pattern alternatives', () => {
+  const kmb: RouteEntry = {
+    operator: 'KMB', code: '101', direction: 'O', serviceType: 1,
+    origin: names('Start'), destination: names('Terminal'), stops: ['K0', 'K-P', 'K2'],
+    gtfsSchedule: simpleSchedule('KMB', 'separate-kmb', ['K0', 'K-P', 'K2'], 8 * 3600),
+  };
+  const ctb: RouteEntry = {
+    operator: 'CTB', code: '100', direction: 'I',
+    origin: names('Start'), destination: names('Terminal'), stops: ['C0', 'C-P', 'C2'],
+    gtfsSchedule: simpleSchedule('CTB', 'separate-ctb', ['C0', 'C-P', 'C2'], 6 * 3600),
+  };
+  const etaIso = '2026-11-02T06:30:00+08:00';
+  const kmbArrival: Arrival = {
+    service: {kind: 'kmb', operator: 'KMB', route: '101', direction: 'O', serviceType: 1},
+    stop: {operator: 'KMB', stopId: 'K-P'}, etaSeq: 1, etaIso, destination: names('Terminal'),
+    remark: null, state: 'live', seq: 2, dataTimestamp: null,
+  };
+  const ctbArrival: Arrival = {
+    service: {kind: 'ctb', operator: 'CTB', route: '100', direction: 'I'},
+    stop: {operator: 'CTB', stopId: 'C-P'}, etaSeq: 1, etaIso, destination: names('Terminal'),
+    remark: null, state: 'live', seq: 2, dataTimestamp: null,
+  };
+  const resolution = resolveDeparture({
+    ...kmbArrival, alternatives: [kmbArrival, ctbArrival], journeyAmbiguous: true,
+  }, [kmb, ctb]);
+  assert.equal(resolution.status, 'ambiguous');
+  assert.equal(resolution.entry, null);
+  assert.equal(resolution.gtfsEvidence, undefined);
+});
+
+test('unrelated KMB and LWB observations cannot become one native pattern by catalogue normalization', () => {
+  const entry: RouteEntry = {
+    operator: 'KMB', code: 'SHARED-CODE', direction: 'O', serviceType: 1,
+    origin: names('Start'), destination: names('Terminal'), stops: ['A', 'P', 'B'],
+    gtfsSchedule: simpleSchedule('KMB', 'shared-code-kmb', ['A', 'P', 'B'], 6 * 3600),
+  };
+  const etaIso = '2026-11-02T06:30:00+08:00';
+  const make = (operator: 'KMB' | 'LWB'): Arrival => ({
+    service: {kind: 'kmb', operator, route: 'SHARED-CODE', direction: 'O', serviceType: 1},
+    stop: {operator, stopId: 'P'}, etaSeq: 1, etaIso, destination: names('Terminal'),
+    remark: null, state: 'live', seq: 2, dataTimestamp: null,
+  });
+  const kmb = make('KMB');
+  const lwb = make('LWB');
+  const resolution = resolveDeparture({...kmb, alternatives: [kmb, lwb], journeyAmbiguous: true}, [entry]);
+  assert.equal(resolution.status, 'ambiguous');
+  assert.equal(resolution.entry, null);
+  assert.equal(resolution.gtfsEvidence, undefined);
 });
 
 test('intermediate calls use a mapped whole-trip envelope; the terminal uses its exact GTFS offset', () => {

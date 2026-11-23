@@ -1,17 +1,16 @@
-# How many Citybus stop-table variants exist, and which ones the catalogue carries
+# Citybus pattern coverage — legacy desktop audit
 
-> **Historical desktop stop-table audit, not the current Citybus inventory.** The 48-row
-> measurement below predates the mobile journey census now used by the builder. The committed
-> catalogue has 925 Citybus rows, including 232 variant rows, and the mobile input contains
-> 381 numbers / 946 journeys (baseline `2105c28`). See [data-sources.md](data-sources.md) for
-> current refresh rules and [citybus-mobile-api.md](citybus-mobile-api.md) for the active source.
-> Re-running this legacy audit is not a complete current mobile-census verification.
+> **Type: historical audit snapshot.** The measurements on this page describe the legacy desktop
+> stop-table source and its recorded run; they are not the current Citybus inventory or the active
+> mobile-census build. For current inputs and refresh rules, see [data-sources.md](data-sources.md)
+> and [citybus-mobile-api.md](citybus-mobile-api.md). Re-running this legacy audit does not verify
+> the current mobile census.
 
-**48 extra rows, across 40 of the 864 Citybus number-directions, on 32 numbers.** This page is
-the accounting: what a variant is, how many the operator publishes, which ones become rows, and
-which ones are still refused — by name.
+**Snapshot result:** 48 extra rows across 40 of the 864 Citybus number-directions on 32 numbers.
+This report records what that legacy audit found, how it classified those tables, and which were
+refused. Treat every count on this page as belonging to that audit snapshot.
 
-Re-measure any of it with `npm run audit:ctb-patterns` (`scripts/audit-ctb-patterns.mjs`):
+Re-measure any of it with `npm run audit:ctb-patterns` (`scripts/audit-ctb-patterns.mts`):
 about ninety requests, a minute or two, writes nothing, exits 2 if the operator refused most of
 the pages. **Run it twice before believing a low number**: a throttled page renders empty, and
 an empty page is indistinguishable from a route with nothing to report. That is why the script
@@ -35,7 +34,7 @@ tables share a number and a direction but call at different kerbs — 6 outbound
 Stanley twice over, once around Stanley Gap Road and once skipping it. That is the only kind of
 difference that earns a row, and it is what `onlyStops` exists to describe.
 
-## 3. What the build used to refuse, and why it no longer does
+## 3. Direction handling in the legacy desktop builder
 
 Until this round the build asked one question of each stop table — *is 80% of it the feed's
 stop list for some direction?* — and used the answer for two different jobs: deciding which
@@ -44,18 +43,18 @@ tables that differ most, the express and peak-only ones a rider most needs told 
 ones discarded. Measured on the same 42 numbers: **50 tables were absent from the catalogue,
 across 31 numbers**, and 18 of those were refused silently by the gate.
 
-Now:
+In the legacy implementation recorded by this audit:
 
-- **Direction is settled first, by the page itself.** `attributeDirection()` compares the table's
+- **Direction was settled first, by the page itself.** `attributeDirection()` compares the table's
   heading with the number's terminals: heading matches the origin → that direction; heading
   matches the destination → the opposite. Failing that, the stops decide (≥50% of the table, or
   ≥25% with a clear lead). Otherwise the table is refused — blank beats a guess, and a variant
   filed under the wrong direction would swap termini, which is worse than no row.
-- **Every refusal is named at build time.** `buildCtb` prints
+- **Refusals were named at build time.** `buildCtb` printed
   `refused N stop tables that could not be placed in a direction: <code> "<heading>" (n), …`, so a
   drop is visible rather than inferred from a low count.
-- **The pages the operator advertises are the pages fetched.** `ctbPatternPages` reads
-  `routesearch.aspx` for the number and collects every `(routetype, company)` pair it lists,
+- **The pages advertised by the operator were fetched.** `ctbPatternPages` read
+  `routesearch.aspx` for the number and collected every `(routetype, company)` pair it listed,
   instead of guessing a handful. Guessing was the larger loss: 187 of 378 numbers had no
   `routetype` recorded at all, so a table under `M|7`/`P|7`/`S|7` was never requested.
 
@@ -73,7 +72,7 @@ Now:
 Both figures were measured with `npm run audit:ctb-patterns` against the same catalogue, not
 asserted.
 
-## 4. The 19 tables still absent
+## 4. The 19 tables absent from this legacy result
 
 - **11 overlap their direction by at least half.** These are readable tables the catalogue
   could still carry; the remaining work is in `ctbSectionsFromPage` (a table becomes a row only
@@ -87,7 +86,7 @@ asserted.
 Where a table cannot be placed, the app shows the number once — no alternate row, no invented
 termini.
 
-## 5. Working rules this round settled
+## 5. Rules recorded by this audit
 
 1. Direction by terminus and heading first; overlap never decides alone. A table that cannot be
    placed is reported, not filed.
@@ -98,14 +97,14 @@ termini.
 4. An unread page is not a zero. The audit counts refusals and exits non-zero when they
    dominate.
 
-## 6. How an alternate is marked, and where it is not
+## 6. Alternate marking in the implementation described by this audit
 
 A KMB number split by `service_type` is marked in three places: a violet sparkle tag on the
 search row, a violet variant pill on the line screen, and a violet message inside an opened
 departure row. A Citybus alternate gets the same treatment from the same predicate —
-`isSpecialVariant` in `packages/core/src/variants.ts` now answers "not the plain all-day
-journey" for a numbered `variant` row as well as for a `service_type` other than 1, because
-that is what the operator's second stop list means.
+`isSpecialVariant` in `packages/core/src/variants.ts` was updated to answer "not the plain
+all-day journey" for a numbered `variant` row as well as for a `service_type` other than 1,
+because that is what the operator's second stop list means.
 
 | Place | KMB special trip | Citybus alternate |
 |---|---|---|
@@ -113,9 +112,9 @@ that is what the operator's second stop list means.
 | Line screen, variant switch | violet pill with sparkle | violet pill with sparkle |
 | Line screen, pattern note | the operator's remark, violet | `This pattern: not via …, plus N more stops`, violet and wrapping rather than truncated |
 
-The note is **English only**, and it names as many of the differing stops as a note can hold
-— three — and then says how many it is not naming. Both halves of that were arrived at by
-trying the alternatives. Naming one stop and stopping was the original defect: 788's morning
+In that snapshot, the note was **English only** and named as many of the differing stops as a
+note could hold — three — then said how many it was not naming. Both halves of that were arrived
+at by trying the alternatives. Naming one stop and stopping was the original defect: 788's morning
 pattern skips Fullview Garden, Hiu Tsui Street *and* the International Organization for
 Mediation, and a rider bound for the third was told about the first. Naming all of them was
 the next attempt, and it produced thirty-eight-stop sentences for 104's second inbound
@@ -124,9 +123,9 @@ operator's own sentence for each journey, which says *when* the pattern runs as 
 is Chinese only; it was carried and shown for one round and is deliberately not shown, so the
 label a rider reads is in the language of the row it sits in.
 
-The one place the marking stops is the stop screen. KMB labels each departure with its
-`service_type`, so a bus at the pole can be shown as the special one; Citybus labels nothing,
-and the only per-departure field it publishes is the destination. Where two patterns end at the
-same place — 14 outbound has three of them — the destination does not identify the pattern, so
-marking a departure there would be a guess dressed as a badge. Rule 1 of round 19 stands:
-direction- and pattern-strict, and blank beats a guess.
+In the reported implementation, marking stopped at the stop screen. KMB labeled each departure
+with its `service_type`; Citybus did not, and the only per-departure field it published was the
+destination. Where two patterns ended at the same place — 14 outbound had three of them — the
+destination did not identify the pattern, so marking a departure would have been a guess dressed
+as a badge. The audit recorded Rule 1 of round 19: keep the decision direction- and pattern-strict;
+blank beats a guess.

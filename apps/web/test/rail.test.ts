@@ -7,6 +7,7 @@ import {
   lightRailNextTrainUrl,
   mtrArrivalsFor,
   mtrNextTrainUrl,
+  mtrUnavailableBoundsFor,
   selectNearbyRailLocations,
   type RailStationIndex,
 } from "../src/data/rail.js";
@@ -117,6 +118,74 @@ describe("official rail ETA API adapters", () => {
     expect(arrivals[0]).toMatchObject({ direction: "UP", destinationCode: "CEN", etaMinutes: 0 });
     expect(arrivals[1]).toMatchObject({ direction: "DOWN", destinationCode: "TSW", etaMinutes: 4 });
     expect(mtrArrivalsFor({ status: 0, data: {} }, "TWL", "TSW")).toEqual([]);
+  });
+
+  it("keeps current no-ETA bound metadata without treating its time as an arrival", () => {
+    const response = {
+      status: 1,
+      data: {
+        "TWL-TSW": {
+          UP: [
+            { seq: "1", dest: "CEN", plat: "2", ttnt: "0", time: "2026-01-01 10:06:00", valid: "N" },
+          ],
+          DOWN: [],
+        },
+      },
+    };
+
+    expect(mtrArrivalsFor(response, "TWL", "TSW")).toEqual([]);
+    expect(mtrUnavailableBoundsFor(response, "TWL", "TSW")).toEqual([
+      { direction: "UP", destinationCode: "CEN", platform: "2" },
+      { direction: "DOWN", destinationCode: "", platform: "" },
+    ]);
+  });
+
+  it("keeps an empty bound visible after the last train without inventing its platform or destination", () => {
+    const response = {
+      status: 1,
+      data: { "TWL-TSW": { UP: [], DOWN: [] } },
+    };
+    const emptyBounds = [
+      { direction: "UP", destinationCode: "", platform: "" },
+      { direction: "DOWN", destinationCode: "", platform: "" },
+    ];
+    expect(mtrUnavailableBoundsFor(response, "TWL", "TSW")).toEqual(emptyBounds);
+    expect(mtrUnavailableBoundsFor({
+      status: 1,
+      data: { "TWL-TSW": { curr_time: "-", sys_time: "-" } },
+    }, "TWL", "TSW")).toEqual(emptyBounds);
+    expect(mtrUnavailableBoundsFor({ status: 0, data: {} }, "TWL", "TSW")).toBeNull();
+  });
+
+  it("adds an unavailable row only for the direction without a valid train", () => {
+    const response = {
+      status: 1,
+      data: {
+        "TWL-TSW": {
+          UP: [{ seq: "1", dest: "CEN", plat: "2", ttnt: "3", time: "2026-01-01 10:03:00", valid: "Y" }],
+          DOWN: [],
+        },
+      },
+    };
+    expect(mtrUnavailableBoundsFor(response, "TWL", "TSW")).toEqual([
+      { direction: "DOWN", destinationCode: "", platform: "" },
+    ]);
+  });
+
+  it("does not invent a direction when a live station response omits its array", () => {
+    const response = {
+      status: 1,
+      data: {
+        "TWL-TSW": {
+          curr_time: "2026-01-01 10:00:00",
+          sys_time: "2026-01-01 10:00:05",
+          DOWN: [],
+        },
+      },
+    };
+    expect(mtrUnavailableBoundsFor(response, "TWL", "TSW")).toEqual([
+      { direction: "DOWN", destinationCode: "", platform: "" },
+    ]);
   });
 
   it("separates API directions without dropping mixed branch destinations", () => {

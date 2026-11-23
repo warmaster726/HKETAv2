@@ -3,7 +3,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe, expect, it} from 'vitest';
 import {buildLines} from '@hkbus/domain';
-import {expandRouteRow, type Arrival, type RawRouteRow} from '@hkbus/core';
+import {expandRouteRow, type Arrival, type GtfsPatternSchedule, type RawRouteRow, type RouteEntry} from '@hkbus/core';
 import {markArrivalOnly, scopedStopLines} from '../src/data/lines.js';
 import {departureForFollowing, departurePredictionWindow, entryForDeparture} from '../src/data/departure.js';
 import {lineMarks} from '../src/lineLabels.js';
@@ -371,5 +371,78 @@ describe('GTFS pattern evidence presentation', () => {
       arrival.gtfsNoPrediction)).toBe(true);
     expect(arrivals.filter(arrival => arrival.etaIso).map(arrival =>
       arrival.service.kind === 'kmb' ? arrival.service.serviceType : -1)).toEqual([2]);
+  });
+
+  it('uses GTFS only after native sequence matching finds duplicate CTB patterns on a joint route', () => {
+    const schedule = (routeId: string, stops: string[], startSeconds: number): GtfsPatternSchedule => ({
+      source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId, directionId: '1',
+      origin: {operator: 'CTB', stopId: stops[0]!, sequence: 1},
+      calls: stops.map((stopId, index) => ({sequence: index + 1, stopId})),
+      terminalSequence: stops.length, toleranceSeconds: 180,
+      services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
+        windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900,
+          journeyDurationSeconds: 1800}], maxJourneyDurationSeconds: 1800}],
+    });
+    const ordinary: RouteEntry = {
+      operator: 'CTB', code: '101', direction: 'I', origin: names('Start'), destination: names('Terminal'),
+      stops: ['A', 'P', 'B'], gtfsSchedule: schedule('joint-ctb-ordinary', ['A', 'P', 'B'], 6 * 3600),
+    };
+    const alternate: RouteEntry = {
+      ...ordinary, variant: 1, stops: ['A', 'Q', 'P', 'B'],
+      gtfsSchedule: schedule('joint-ctb-alternate', ['A', 'Q', 'P', 'B'], 8 * 3600),
+    };
+    const etaIso = '2026-11-02T06:30:00+08:00';
+    const make = (seq: number): Arrival => ({
+      service: {kind: 'ctb', operator: 'CTB', route: '101', direction: 'I'},
+      stop: {operator: 'CTB', stopId: 'P'}, seq, etaSeq: 1, etaIso,
+      destination: names('Terminal'), remark: null, state: 'live', dataTimestamp: '2026-11-02T06:00:00+08:00',
+    });
+    const lines = reconcile([make(2), make(3)], [ordinary, alternate]);
+    const line = lines[0]!;
+    const kept = line.arrivals.find(arrival => arrival.etaIso === etaIso)!;
+    expect(kept.resolution).toMatchObject({
+      status: 'resolved', resolutionSource: 'td-gtfs', entry: ordinary,
+      candidates: [ordinary, alternate], gtfsEvidence: {status: 'unique-fit'},
+    });
+    expect(entryForDeparture(kept, [ordinary, alternate], line.destination)).toBe(ordinary);
+    expect(line.arrivals.filter(arrival => arrival.gtfsNoPrediction)).toMatchObject([
+      {service: {kind: 'ctb', route: '101', direction: 'I'}, seq: 3, etaIso: null},
+    ]);
+  });
+
+  it('applies the same duplicate fallback to LWB service types', () => {
+    const schedule = (routeId: string, stops: string[], startSeconds: number): GtfsPatternSchedule => ({
+      source: 'td-pt-headway-gtfs', revisionDate: '2026-11-01', routeId, directionId: '1',
+      origin: {operator: 'LWB', stopId: stops[0]!, sequence: 1},
+      calls: stops.map((stopId, index) => ({sequence: index + 1, stopId})),
+      terminalSequence: stops.length, toleranceSeconds: 180,
+      services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
+        windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900,
+          journeyDurationSeconds: 1800}], maxJourneyDurationSeconds: 1800}],
+    });
+    const ordinary: RouteEntry = {
+      operator: 'LWB', code: 'A31', direction: 'O', serviceType: 1,
+      origin: names('Start'), destination: names('Terminal'), stops: ['A', 'P', 'B'],
+      gtfsSchedule: schedule('lwb-ordinary', ['A', 'P', 'B'], 6 * 3600),
+    };
+    const alternate: RouteEntry = {
+      ...ordinary, serviceType: 3, stops: ['A', 'Q', 'P', 'B'],
+      gtfsSchedule: schedule('lwb-alternate', ['A', 'Q', 'P', 'B'], 8 * 3600),
+    };
+    const etaIso = '2026-11-02T06:30:00+08:00';
+    const make = (serviceType: 1 | 3): Arrival => ({
+      service: {kind: 'kmb', operator: 'LWB', route: 'A31', direction: 'O', serviceType},
+      stop: {operator: 'LWB', stopId: 'P'}, seq: serviceType === 1 ? 2 : 3, etaSeq: 1, etaIso,
+      destination: names('Terminal'), remark: null, state: 'live', dataTimestamp: '2026-11-02T06:00:00+08:00',
+    });
+    const lines = reconcile([make(1), make(3)], [ordinary, alternate]);
+    const line = lines[0]!;
+    expect(line.arrivals.find(arrival => arrival.etaIso === etaIso)?.resolution).toMatchObject({
+      status: 'resolved', resolutionSource: 'td-gtfs', entry: ordinary,
+    });
+    expect(line.arrivals).toContainEqual(expect.objectContaining({
+      service: {kind: 'kmb', operator: 'LWB', route: 'A31', direction: 'O', serviceType: 3},
+      etaIso: null, gtfsNoPrediction: true,
+    }));
   });
 });

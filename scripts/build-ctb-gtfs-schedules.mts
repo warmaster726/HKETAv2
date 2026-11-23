@@ -2,13 +2,14 @@
 import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
+import type {RouteIndexFile, StopIndexFile} from "./lib/data-types.mts";
 import {
   buildCtbGtfsSchedules,
   CTB_GTFS_AGENCIES,
   discoverCtbGtfsMappings,
   parseCsv,
   parseTripStopTimes,
-} from "./lib/kmb-gtfs-schedules.mjs";
+} from "./lib/kmb-gtfs-schedules.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "data", "ctb-gtfs-schedules.json");
@@ -33,8 +34,8 @@ const [routeIndexText, stopIndexText] = await Promise.all([
   readFile(ROUTES_FILE, "utf8"),
   readFile(STOPS_FILE, "utf8"),
 ]);
-const routeIndex = JSON.parse(routeIndexText);
-const stopIndex = JSON.parse(stopIndexText);
+const routeIndex = JSON.parse(routeIndexText) as RouteIndexFile;
+const stopIndex = JSON.parse(stopIndexText) as StopIndexFile;
 if (!Array.isArray(routeIndex.routes) || !Array.isArray(stopIndex.stops)) {
   throw new Error("The route and stop indexes are required to verify Citybus GTFS call sequences");
 }
@@ -89,7 +90,7 @@ const discovered = discoverCtbGtfsMappings({
   ctbStops,
   gtfsStops,
 });
-const built = buildCtbGtfsSchedules({
+const built = { ...buildCtbGtfsSchedules({
   routes: candidateRoutes,
   trips: selectedTrips,
   frequencies,
@@ -106,9 +107,8 @@ const built = buildCtbGtfsSchedules({
     candidateRoutesByAgency: sharedAgencyRouteCounts,
   },
   revisionDate,
-});
-const generatedAt = new Date().toISOString();
-built.generatedAt = generatedAt;
+}), generatedAt: new Date().toISOString() };
+const generatedAt = built.generatedAt;
 
 // Attach only the verified crosswalk to the exact Citybus code/direction/variant row. Clear old
 // Citybus profiles first so a mapping removed by a later feed revision cannot remain in the app.

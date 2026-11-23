@@ -1,7 +1,10 @@
 # Automatic testing
 
-What runs by itself, what each gate is allowed to claim, and the checks that no automatic gate
-replaces.
+**Role:** maintained guide to local validation, CI, and the limits of automated checks. The
+actual command list is defined by `package.json` and `.github/workflows/`; update this page when
+either changes. Use the [documentation index](README.md) to find adjacent behavior/data references.
+
+Requires Node.js **24 or newer** (see `package.json` and `.nvmrc`).
 
 ## The two levels
 
@@ -33,7 +36,7 @@ Four suites, run in this order:
 
 | Suite | Command | Covers |
 |---|---|---|
-| Build scripts | `node --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints |
+| Build scripts | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints |
 | `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, and Hong Kong region decisions |
 | `@hkbus/domain` | `tsx --test test/*.test.ts` | identity, fares, rows, joint pairs, saved-board rules |
 | `@hkbus/web` | `vitest run` | React views, Worker access gate, query behaviour, i18n coverage |
@@ -44,8 +47,11 @@ recurring ambiguity shapes, not because those routes are special-cased at runtim
 
 ### 2. `npm run typecheck`
 
-`tsc --noEmit` in every workspace that declares the script. A type error fails the gate even when
-the runtime tests pass.
+Runs `tsc --noEmit` in every workspace that declares a typecheck script, then checks the production
+build, refresh, audit and library scripts with `tsc --noEmit -p scripts/tsconfig.json`. A type error
+fails the gate even when the runtime tests pass. The five Node test files stay `.mjs`; `tsx` is
+preloaded so they can continue importing the migrated TypeScript libraries through small `.mjs`
+compatibility entries.
 
 ### 3. `npm run data:check`
 

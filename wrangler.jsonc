@@ -26,6 +26,10 @@
     "run_worker_first": true
   },
 
+  // Workers Builds invokes `wrangler preview` for non-production branches. The block is
+  // required even when previews use the same top-level static assets and no other bindings.
+  "previews": {},
+
   "observability": {
     "enabled": true
   }

@@ -5,7 +5,7 @@ import {createRoot} from 'react-dom/client';
 import {afterEach,expect,it,vi} from 'vitest';
 import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,isStandardVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
-import {markArrivalOnly,type LineGroup} from '../src/data/lines.js';
+import {markArrivalOnly,scopedStopLines,type LineGroup} from '../src/data/lines.js';
 import {departureAnchorStopKey,departureForFollowing,departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
 import {nlbJourneysAt,type StopIndex} from '../src/data/stopIndex.js';
 import {lineMarks,entryMarks} from '../src/lineLabels.js';
@@ -150,7 +150,8 @@ it.each(['en','tc'] as const)('shows the special mark and allows following for a
  const line=board([special])[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
  expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry:{serviceType:2},
-  gtfsEvidence:{status:'outside-window',basis:'route-envelope'}});
+  candidates:[{serviceType:2}]});
+ expect(arrival.resolution?.gtfsEvidence).toBeUndefined();
  const mark=lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
   .find(candidate=>candidate.special);
  expect(mark?.text).toBe(lang==='en'?'Special trip':'特別班次');
@@ -163,6 +164,41 @@ it.each(['en','tc'] as const)('shows the special mark and allows following for a
   const selected=ui.follow.mock.calls[0]![1] as Arrival;
   const following=departureForFollowing(selected,catalogue,line.destination);
   expect(following).toMatchObject({entry:{serviceType:2},arrival:{seq:7,service:{serviceType:2}}});
+ }finally{ui.close();}
+});
+
+it.each(['en','tc'] as const)('does not merge a close but distinct route 92 type-2 arrival into type 1 in %s',lang=>{
+ const stop={operator:'KMB' as const,stopId:'E4C26E79F0D6DC5E'}; // shared call: type 1 seq 11, type 2 seq 4
+ const common={stop,etaSeq:1,destination:names('DIAMOND HILL STATION'),remark:names('Scheduled Bus'),
+  state:'live' as const,dataTimestamp:'2026-11-10T09:38:00+08:00'};
+ const standard:Arrival={...common,service:{kind:'kmb',operator:'KMB',route:'92',direction:'O',serviceType:1},
+  seq:11,etaIso:'2026-11-10T09:50:00+08:00'};
+ const special:Arrival={...common,service:{...standard.service,serviceType:2},
+  seq:4,etaIso:'2026-11-10T09:50:30+08:00'};
+ // The feed has no identical type-1 timestamp for this type-2 departure. A 30-second offset
+ // alone is not enough to identify two buses as one copied prediction.
+ const fetched=buildLines({departures:[standard,special]});
+ const line=scopedStopLines([{pole:stop,own:true,jointKeys:[]}],[fetched],undefined,catalogue)[0]!;
+ expect(line.arrivals).toHaveLength(2);
+ const arrival=line.arrivals.find(row=>row.service.kind==='kmb'&&row.service.serviceType===2)!;
+ expect(arrival.etaIso).toBe(special.etaIso);
+ expect(arrival.alternatives).toBeUndefined();
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry:{serviceType:2}});
+ const mark=lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
+  .find(candidate=>candidate.special);
+ expect(mark?.text).toBe(lang==='en'?'Special trip':'特別班次');
+ expect(entryForDeparture(arrival,catalogue,line.destination)?.serviceType).toBe(2);
+
+ const ui=render(line,catalogue,lang,now);
+ try{
+  expectNoPatternChooser();
+  const button=followButtons().find(candidate=>candidate.querySelector('.text-special'));
+  expect(button).toBeDefined();
+  act(()=>button!.click());
+  const selected=ui.follow.mock.calls[0]![1] as Arrival;
+  expect(selected.service).toMatchObject({route:'92',serviceType:2});
+  expect(selected.etaIso).toBe(special.etaIso);
+  expect(entryForDeparture(selected,catalogue,line.destination)?.serviceType).toBe(2);
  }finally{ui.close();}
 });
 
@@ -183,8 +219,8 @@ it('follows the Citybus-native pattern when its exact call is decisive, even if 
   etaIso:'2026-11-10T09:50:00+08:00',destination:names('END'),remark:null,state:'live',dataTimestamp:null};
  const line=board([arrival],routes)[0]!;
  const resolved=line.arrivals[0]!;
- expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry,
-  candidates:[entry],gtfsEvidence:{status:'outside-window',candidateCount:1,evaluatedCount:1}});
+ expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'native',entry,candidates:[entry]});
+ expect(resolved.resolution?.gtfsEvidence).toBeUndefined();
  const ui=render(line,routes);
  try{
   expectNoPatternChooser();
