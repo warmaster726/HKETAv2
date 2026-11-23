@@ -957,6 +957,12 @@ better than a guess. Labels, place names, days and directions are the operator's
 build may rewrite phrasing, never a place name, a day or a direction. English and Chinese are
 both present wherever a label shows.
 
+### MTR line with no current ETA
+
+For a successful MTR line/station response, an explicit empty direction array still gets a row.
+Current-feed `plat` and `dest` metadata from invalid rows may also be shown, but an invalid row's
+`time`/`ttnt` is never presented as an arrival. The [official data-absence example](https://opendata.mtr.com.hk/doc/Next_Train_API_Spec_v1.6.pdf) omits both direction arrays and sets the station clocks to `"-"`; in that state, both bounds get unavailable rows. In an otherwise live response, an omitted direction array is not inferred to be a bound. Whenever the feed does not supply a platform or destination, it remains `—`; it is not guessed from another train or a static station index. The [MTR data dictionary](https://opendata.mtr.com.hk/doc/Next_Train_DataDictionary_v1.7.pdf) describes the live platform and destination fields. This can leave metadata unavailable after the last train, which is preferable to presenting stale information as current.
+
 ---
 
 ## 8. Changing a rule
