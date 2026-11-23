@@ -13,7 +13,7 @@ import { DataLoadError, cachedJson, db, getStaticJson } from "../api.js";
 
 /**
  * Shape of `data/stops.index.json` (version 3), produced by
- * `scripts/build-stop-index.mjs`.
+ * `scripts/build-stop-index.mts`.
  *
  * Deliberately compact — one-letter keys and name tuples instead of objects —
  * because this file is downloaded once and cached, and every byte is duplicated

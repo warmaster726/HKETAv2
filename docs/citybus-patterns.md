@@ -10,7 +10,7 @@
 This report records what that legacy audit found, how it classified those tables, and which were
 refused. Treat every count on this page as belonging to that audit snapshot.
 
-Re-measure any of it with `npm run audit:ctb-patterns` (`scripts/audit-ctb-patterns.mjs`):
+Re-measure any of it with `npm run audit:ctb-patterns` (`scripts/audit-ctb-patterns.mts`):
 about ninety requests, a minute or two, writes nothing, exits 2 if the operator refused most of
 the pages. **Run it twice before believing a low number**: a throttled page renders empty, and
 an empty page is indistinguishable from a route with nothing to report. That is why the script

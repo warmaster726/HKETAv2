@@ -6,16 +6,16 @@
  * *stop table* — not when it merely runs the same stops at different hours. That makes the
  * count of "variants" small, and this script answers the question that follows: small compared
  * to what? It opens every route page the fare scrape advertised for every multi-page number,
- * parses the stop tables out of them the same way `build-fare-stops.mjs` does, and reports the
+ * parses the stop tables out of them the same way `build-fare-stops.mts` does, and reports the
  * ones the catalogue does not carry — split by whether they would clear the 80%-overlap rule
  * the build uses to decide which direction a table belongs to.
  *
  * Usage:
- *   node scripts/audit-ctb-patterns.mjs            (≈ 90 requests, about two minutes)
+ *   tsx scripts/audit-ctb-patterns.mts            (≈ 90 requests, about two minutes)
  *
  * The operator rate-limits: run it twice before believing a low number, because a throttled
  * page renders empty and an empty page looks exactly like a route with nothing to report.
- *   node scripts/audit-ctb-patterns.mjs --json     machine-readable
+ *   tsx scripts/audit-ctb-patterns.mts --json     machine-readable
  *
  * It writes nothing. The point is the number at the end.
  */
@@ -24,18 +24,20 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { FareStopsFile } from "./lib/data-types.mts";
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const INFO = "https://www.citybus.com.hk/routes/routeinfo.aspx";
 const FEED = "https://rt.data.gov.hk/v2/transport/citybus/route-stop/CTB";
 const UA = { "user-agent": "Mozilla/5.0 (compatible; hketa-audit/1.0)" };
 const asJson = process.argv.includes("--json");
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-const stripTags = (value) =>
+const stripTags = (value: string): string =>
   value.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 
-const get = async (url, attempts = 2) => {
+const get = async (url: string, attempts = 2): Promise<string> => {
   for (let i = 0; i < attempts; i += 1) {
     try {
       const response = await fetch(url, { headers: UA, signal: AbortSignal.timeout(25_000) });
@@ -49,8 +51,21 @@ const get = async (url, attempts = 2) => {
 };
 
 /** Stop tables on one route page, parsed exactly as the build parses them. */
-function sections(html) {
-  const out = [];
+interface PageSection { from: string; ids: string[] }
+interface FarePatternRef { routetype?: string; company?: string }
+interface MissingPattern {
+  code: string;
+  page: string;
+  from: string;
+  stops: number;
+  dir: "O" | "I";
+  best: number;
+  gate: boolean;
+  signature: string;
+}
+
+function sections(html: string): PageSection[] {
+  const out: PageSection[] = [];
   const headings = [...html.matchAll(/From\s+([^<&]{2,90}?)\s*(?:&nbsp;)?\s*<\//gi)].map((m) => ({
     at: m.index,
     from: stripTags(m[1]),
@@ -75,8 +90,10 @@ function sections(html) {
   return out;
 }
 
-const fares = JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")).ctb ?? {};
-const raw = JSON.parse(readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8"));
+const fares = (JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")) as {
+  ctb?: Record<string, { patterns?: FarePatternRef[] }>;
+}).ctb ?? {};
+const raw = JSON.parse(readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8")) as FareStopsFile;
 
 /**
  * Every stop table the catalogue already holds, keyed `code|dir`.
@@ -87,8 +104,8 @@ const raw = JSON.parse(readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8
  * a tolerance, because the build drops rows with no fare (a drop-off-only stop) and a table
  * differing by one kerb is still the same journey.
  */
-const held = new Map();
-const remember = (code, dir, ids) => {
+const held = new Map<string, Set<string>[]>();
+const remember = (code: string, dir: string, ids: string[]) => {
   const key = `${code}|${dir}`;
   held.set(key, [...(held.get(key) ?? []), new Set(ids)]);
 };
@@ -102,7 +119,7 @@ for (const [key, list] of Object.entries(raw.ctbSections ?? {})) {
 }
 
 /** The same shape the build uses: is this table already one of the ones we hold? */
-function alreadyHeld(code, dir, ids) {
+function alreadyHeld(code: string, dir: string, ids: string[]): boolean {
   const tables = held.get(`${code}|${dir}`) ?? [];
   return tables.some((table) => {
     const shared = ids.filter((id) => table.has(id)).length;
@@ -110,7 +127,7 @@ function alreadyHeld(code, dir, ids) {
   });
 }
 
-const multiPage = Object.entries(fares)
+const multiPage: { code: string; pages: FarePatternRef[] }[] = Object.entries(fares)
   .map(([code, entry]) => {
     const pages = new Map();
     for (const pattern of entry.patterns ?? []) {
@@ -122,14 +139,15 @@ const multiPage = Object.entries(fares)
   .filter((entry) => entry.pages.length > 1);
 
 /** The feed's own stop lists for a number — what the build matches a table against. */
-const feedLists = new Map();
-async function feedList(code, direction) {
+const feedLists = new Map<string, Set<string>>();
+async function feedList(code: string, direction: "O" | "I"): Promise<Set<string>> {
   const key = `${code}|${direction}`;
   if (feedLists.has(key)) return feedLists.get(key);
   const body = await get(`${FEED}/${encodeURIComponent(code)}/${direction === "O" ? "outbound" : "inbound"}`);
   let ids = [];
   try {
-    ids = (JSON.parse(body)?.data ?? []).map((row) => String(row.stop).toUpperCase());
+    const payload = JSON.parse(body) as { data?: { stop?: unknown }[] };
+    ids = (payload.data ?? []).map((row) => String(row.stop).toUpperCase());
   } catch {
     ids = [];
   }
@@ -138,7 +156,7 @@ async function feedList(code, direction) {
   return set;
 }
 
-const missing = [];
+const missing: MissingPattern[] = [];
 const queue = [...multiPage];
 let done = 0;
 /** Pages the operator would not serve. A zero with these in it is not a zero. */

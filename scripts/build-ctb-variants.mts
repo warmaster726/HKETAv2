@@ -22,6 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import type { CtbVariantJourney, CtbVariantStop, CtbVariantsFile, FareStopTuple } from "./lib/data-types.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
@@ -34,24 +35,24 @@ if (!existsSync(CACHE)) {
   process.exit(3);
 }
 
-const cache = JSON.parse(readFileSync(CACHE, "utf8"));
-const numbers = {};
+const cache = JSON.parse(readFileSync(CACHE, "utf8")) as { numbers?: Record<string, unknown> };
+const numbers: Record<string, CtbVariantJourney[]> = {};
 let journeys = 0;
 let stops = 0;
-let skipped = [];
+let skipped: string[] = [];
 
 for (const code of Object.keys(cache.numbers ?? {}).sort(byBusNumber)) {
-  const rows = cache.numbers[code];
+  const rows = cache.numbers?.[code];
   // A number the fetch could not read is recorded as `{error}`; it is not a number with no
   // variants, and writing it as an empty list would claim exactly that.
   if (!Array.isArray(rows)) {
     skipped.push(code);
     continue;
   }
-  const list = [];
+  const list: CtbVariantJourney[] = [];
   for (const journey of rows) {
     if (journey.dir !== "I" && journey.dir !== "O") continue;
-    const stopsOf = (journey.stops ?? []).map((stop) => {
+    const stopsOf: FareStopTuple[] = ((journey.stops ?? []) as CtbVariantStop[]).map((stop) => {
       const id = String(stop.id ?? stop[0] ?? "");
       const adult = num(stop.adult ?? stop[1]);
       const child = num(stop.child ?? stop[2]);
@@ -60,13 +61,13 @@ for (const code of Object.keys(cache.numbers ?? {}).sort(byBusNumber)) {
     });
     if (stopsOf.length === 0) continue;
     list.push({
-      key: journey.key,
-      name: journey.name,
+      key: String(journey.key ?? ""),
+      name: String(journey.name ?? ""),
       // The operator's name for this journey in English, which is the only description of a
       // pattern the operator writes. Null when the English list did not mention the journey —
       // the build then says nothing about it rather than translating the Chinese one itself.
       nameEn: cleanName(journey.nameEn),
-      dir: journey.dir,
+      dir: journey.dir as "I" | "O",
       stops: stopsOf,
     });
   }
@@ -78,7 +79,7 @@ for (const code of Object.keys(cache.numbers ?? {}).sort(byBusNumber)) {
   stops += list.reduce((sum, journey) => sum + journey.stops.length, 0);
 }
 
-const out = {
+const out: CtbVariantsFile = {
   version: 1,
   generatedAt: new Date().toISOString(),
   source:
@@ -96,10 +97,10 @@ const bytes = Buffer.byteLength(JSON.stringify(out));
 const gz = gzipSync(Buffer.from(JSON.stringify(out))).length;
 const summary =
   `${Object.keys(numbers).length} numbers, ${journeys} journeys, ${stops} stop entries, ` +
-  `${(bytes / 1024).toFixed(0)} kB / ${(gz / 1024).toFixed(3) - 0} kB gzipped`;
+  `${(bytes / 1024).toFixed(0)} kB / ${Number((gz / 1024).toFixed(3))} kB gzipped`;
 
 /** Bus numbers sort as numbers first, then as text: 1, 2, 10, 11A, 101. */
-function byBusNumber(a, b) {
+function byBusNumber(a: string, b: string): number {
   const na = Number.parseInt(a, 10);
   const nb = Number.parseInt(b, 10);
   const aNum = Number.isFinite(na) && String(na) === a.replace(/[^0-9].*$/, "");
@@ -121,7 +122,7 @@ function byBusNumber(a, b) {
  * operator's own spelling, its abbreviations and its capitalisation. A double space where a
  * run of markup used to be is collapsed, because it is an artefact of the encoding too.
  */
-function cleanName(value) {
+function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const text = value
     .replace(/~AND~/g, " & ")
@@ -131,13 +132,13 @@ function cleanName(value) {
   return text || null;
 }
 
-function num(value) {
+function num(value: unknown): number {
   const n = typeof value === "number" ? value : Number.parseFloat(String(value ?? ""));
   return Number.isFinite(n) ? Math.round(n * 10) / 10 : 0;
 }
 
 if (check) {
-  const current = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) : null;
+  const current = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) as { numbers?: Record<string, CtbVariantJourney[]> } : null;
   const onDisk = current
     ? `${Object.keys(current.numbers ?? {}).length} numbers, ${
         Object.values(current.numbers ?? {}).reduce((sum, list) => sum + list.length, 0)
@@ -157,4 +158,4 @@ if (skipped.length > 0) {
       .join(" ")}${skipped.length > 20 ? " …" : ""}`,
   );
 }
-console.log("  next: node scripts/build-stop-index.mjs --routes-only, then npm run audit:ctb-standard");
+console.log("  next: tsx scripts/build-stop-index.mts --routes-only, then npm run audit:ctb-standard");

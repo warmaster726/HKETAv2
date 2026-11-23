@@ -18,7 +18,7 @@ import type { RouteEntry } from "../src/types.js";
  * operator's timetable shorthand as its only label, in English, with the Chinese slot empty. In
  * 繁 mode that makes every alternate of a number read the same — CTB 9 shipped seven rows whose
  * labels were "Sun & PH Routeing (omit Cape D'Aguilar)" and "". The labels are now written by
- * `scripts/lib/journey-labels.mjs` at build time, so the assertions here read the *shipped*
+ * `scripts/lib/journey-labels.mts` at build time, so the assertions here read the *shipped*
  * file: a helper that works but was never run is exactly what a data test has to catch.
  *
  * Three claims, in the order a rider meets them:
