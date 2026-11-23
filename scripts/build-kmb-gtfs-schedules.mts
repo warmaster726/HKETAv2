@@ -2,13 +2,14 @@
 import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
+import type {RouteIndexFile, StopIndexFile} from "./lib/data-types.mts";
 import {
   buildKmbGtfsSchedules,
   discoverKmbGtfsMappings,
   KMB_FAMILY_GTFS_AGENCIES,
   parseCsv,
   parseTripStopTimes,
-} from "./lib/kmb-gtfs-schedules.mjs";
+} from "./lib/kmb-gtfs-schedules.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = join(ROOT, "data", "kmb-gtfs-schedules.json");
@@ -45,7 +46,7 @@ async function getKmbCalls(row) {
         headers: {accept: "application/json", "user-agent": "hkbus-eta-widget/0.1"},
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json();
+      const payload = await response.json() as {data?: {seq?: unknown; stop?: unknown}[]};
       if (!Array.isArray(payload?.data)) throw new Error("missing data array");
       const calls = payload.data.map((call) => ({sequence: Number(call.seq), stopId: String(call.stop)}))
         .filter((call) => Number.isInteger(call.sequence) && call.sequence > 0 && call.stopId !== "undefined")
@@ -78,8 +79,8 @@ const [routeIndexText, stopIndexText] = await Promise.all([
   readFile(ROUTES_FILE, "utf8"),
   readFile(STOPS_FILE, "utf8"),
 ]);
-const routeIndex = JSON.parse(routeIndexText);
-const stopIndex = JSON.parse(stopIndexText);
+const routeIndex = JSON.parse(routeIndexText) as RouteIndexFile;
+const stopIndex = JSON.parse(stopIndexText) as StopIndexFile;
 if (!Array.isArray(routeIndex.routes) || !Array.isArray(stopIndex.stops)) {
   throw new Error("The route and stop indexes are required to verify GTFS call sequences");
 }
@@ -142,7 +143,7 @@ const discovered = discoverKmbGtfsMappings({
   gtfsStops,
   kmbCallsByKey,
 });
-const built = buildKmbGtfsSchedules({
+const built = {...buildKmbGtfsSchedules({
   routes: gtfsRoutes,
   trips: selectedTrips,
   frequencies,
@@ -156,8 +157,7 @@ const built = buildKmbGtfsSchedules({
     routeStopErrorExamples: routeStopErrors.slice(0, 40).map(({key, error}) => ({key, error})),
   },
   revisionDate,
-});
-built.generatedAt = new Date().toISOString();
+}), generatedAt: new Date().toISOString()};
 
 // Attach by the exact native KMB key, clearing profiles that no longer pass the current
 // stop-sequence validation. This keeps a standalone GTFS refresh from leaving stale evidence.

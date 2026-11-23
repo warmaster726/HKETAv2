@@ -1,5 +1,6 @@
 import {
   boardingFareStatus,
+  evaluateGtfsScheduleEvidence,
   resolveDeparture,
   entryKey,
   jointBoardingKey,
@@ -257,17 +258,30 @@ export function markArrivalOnly(
   });
 }
 
-interface KmbDuplicateObservation {
+interface PatternDuplicateObservation {
   lineIndex: number;
   parent: StopBoardArrival;
   observation: StopBoardArrival;
   arrivalOnly: boolean;
 }
 
-function kmbPatternKey(arrival: Arrival): string | null {
+function duplicateLineKey(arrival: Arrival): string | null {
   const service = arrival.service;
-  return service.kind === "kmb"
-    ? `${service.operator}:${service.route}:${service.direction}:${service.serviceType}`
+  return service.kind === "kmb" || service.kind === "ctb"
+    ? `${service.operator}:${service.route}:${service.direction}`
+    : null;
+}
+
+function operatorPatternKey(arrival: Arrival, routes: readonly RouteEntry[]): string | null {
+  const service = arrival.service;
+  if (service.kind === "kmb") {
+    return `${service.operator}:${service.route}:${service.direction}:${service.serviceType}`;
+  }
+  if (service.kind !== "ctb") return null;
+  const native = resolveDeparture({...arrival, alternatives: undefined, resolution: undefined}, routes);
+  const candidates = native.candidates.map(entryKey).sort();
+  return candidates.length
+    ? `CTB:${service.route}:${service.direction}:${candidates.join("|")}`
     : null;
 }
 
@@ -275,19 +289,16 @@ function destinationKey(destination: LocalizedNames | null | undefined): string 
   return (destination?.en || destination?.tc || "").trim().toUpperCase();
 }
 
-function kmbDuplicateKey(arrival: Arrival): string | null {
-  const service = arrival.service;
-  if (service.kind !== "kmb" || !arrival.etaIso) return null;
+function duplicateEtaKey(arrival: Arrival): string | null {
+  const line = duplicateLineKey(arrival);
+  if (!line || !arrival.etaIso) return null;
   /*
-   * `seq` and `eta_seq` belong to one pattern's stop list and ETA ordering, not to the bus
-   * observation. KMB/LWB patterns can report the same physical call with different indices;
-   * destination and arrival-only status are pattern-specific too. Match the shared feed record
-   * at a physical pole, then use each observation's own sequence to evaluate its GTFS profile.
+   * Pattern-local sequence, ETA rank and destination may differ across copies. Group only the
+   * same operator feed's exact physical pole/time/source record; KMB/LWB or CTB in one joint
+   * row stay independent because those can be separate vehicles.
    */
   return JSON.stringify([
-    service.operator,
-    service.route,
-    service.direction,
+    line,
     arrival.stop.operator,
     arrival.stop.stopId,
     arrival.etaIso,
@@ -299,35 +310,34 @@ function kmbDuplicateKey(arrival: Arrival): string | null {
 }
 
 /**
- * When KMB/LWB republishes the same physical stop/time record under different service types,
- * a unique schedule fit selects the best pattern for line following. A precise origin/terminal
- * window is stronger evidence; a broad intermediate route-envelope is only a best fit and does
- * not prove which vehicle generated the copy. Native sequence and ETA-order numbers need not
- * match across patterns; each is checked independently against its own reviewed stop list. Only a
- * matched duplicate is collapsed; a lone ETA outside a published window is retained as a possible
- * extra operation. The unsupported copy becomes a no-time placeholder so its pattern reads as
- * "No prediction".
+ * Resolve only exact same-line, same-feed duplicate ETA records across native patterns. Operator
+ * route/sequence evidence is evaluated first; GTFS is consulted only where it cannot establish
+ * one pattern. A precise origin/terminal window is stronger evidence; an intermediate route
+ * envelope is only a best fit and does not prove which vehicle generated the copy. KMB/LWB and
+ * CTB pattern-local sequences need not match, so each observation is checked against its own
+ * reviewed stop list. A lone ETA is never suppressed; an unsupported duplicate becomes a no-time
+ * placeholder so its pattern still reads as "No prediction". Joint partners remain separate feeds.
  */
 function resolveGtfsDuplicatePatterns(
   lines: readonly LineGroup[],
   routes: readonly RouteEntry[],
 ): LineGroup[] {
   if (!routes.some(route => route.gtfsSchedule) || !lines.length) return [...lines];
-  const groups = new Map<string, KmbDuplicateObservation[]>();
+  const groups = new Map<string, PatternDuplicateObservation[]>();
   for (const [lineIndex, line] of lines.entries()) {
     for (const parent of line.arrivals) {
-      if (parent.service.kind !== "kmb") continue;
+      if (parent.service.kind !== "kmb" && parent.service.kind !== "ctb") continue;
       const observations = parent.alternatives?.length
         ? parent.alternatives as readonly StopBoardArrival[]
         : [parent];
       for (const observation of observations) {
-        const ref: KmbDuplicateObservation = {
+        const ref: PatternDuplicateObservation = {
           lineIndex,
           parent,
           observation,
           arrivalOnly: observation.arrivalOnly ?? parent.arrivalOnly ?? false,
         };
-        const key = kmbDuplicateKey(observation);
+        const key = duplicateEtaKey(observation);
         if (key) groups.set(key, [...(groups.get(key) ?? []), ref]);
       }
     }
@@ -339,15 +349,21 @@ function resolveGtfsDuplicatePatterns(
     alternatives: StopBoardArrival[];
     resolution: ReturnType<typeof resolveDeparture>;
   }>();
-  const suppressedRefs: KmbDuplicateObservation[] = [];
+  const suppressedRefs: PatternDuplicateObservation[] = [];
   for (const refs of groups.values()) {
-    const byPattern = new Map<string, KmbDuplicateObservation[]>();
+    const byPattern = new Map<string, PatternDuplicateObservation[]>();
+    let missingPattern = false;
     for (const ref of refs) {
-      const key = kmbPatternKey(ref.observation);
-      if (key) byPattern.set(key, [...(byPattern.get(key) ?? []), ref]);
+      const key = operatorPatternKey(ref.observation, routes);
+      if (!key) {
+        missingPattern = true;
+        break;
+      }
+      byPattern.set(key, [...(byPattern.get(key) ?? []), ref]);
     }
-    // A pattern that contributed more than one identical-looking row is not safe to collapse.
-    if (byPattern.size < 2 || [...byPattern.values()].some(rows => rows.length !== 1)) continue;
+    // A pattern that contributed more than one identical-looking row is not safe to collapse;
+    // neither is a duplicate set whose native pattern identity is missing.
+    if (missingPattern || byPattern.size < 2 || [...byPattern.values()].some(rows => rows.length !== 1)) continue;
     const uniqueRefs = [...byPattern.values()].flatMap(rows => rows[0] ? [rows[0]] : []);
     if (uniqueRefs.length !== byPattern.size) continue;
 
@@ -358,10 +374,12 @@ function resolveGtfsDuplicatePatterns(
         journeyAmbiguous: false,
         resolution: undefined,
       }, routes);
-      const fit = native.candidates.length === 1
-        ? native.gtfsEvidence?.status === "supported" ? "supported"
-          : native.gtfsEvidence?.status === "outside-window" ? "outside-window" : null
+      const candidate = native.candidates.length === 1 ? native.candidates[0] : null;
+      const evaluation = candidate
+        ? evaluateGtfsScheduleEvidence(candidate.gtfsSchedule, ref.observation)
         : null;
+      const fit = evaluation?.fit === "supported" ? "supported"
+        : evaluation?.fit === "outside-window" ? "outside-window" : null;
       return {ref, fit};
     });
     const alternatives = scored.map(row => row.ref.observation);
@@ -401,7 +419,7 @@ function resolveGtfsDuplicatePatterns(
   const output = lines.map(line => {
     const arrivals: StopBoardArrival[] = [];
     for (const parent of line.arrivals) {
-      if (parent.service.kind !== "kmb") {
+      if (parent.service.kind !== "kmb" && parent.service.kind !== "ctb") {
         arrivals.push(parent);
         continue;
       }
@@ -445,7 +463,7 @@ function resolveGtfsDuplicatePatterns(
   for (const line of output) for (const arrival of line.arrivals) {
     const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
     for (const observation of observations) {
-      const pattern = kmbPatternKey(observation);
+      const pattern = operatorPatternKey(observation, routes);
       if (pattern && observation.etaIso) {
         hasPrediction.add(JSON.stringify([
           pattern,
@@ -460,7 +478,7 @@ function resolveGtfsDuplicatePatterns(
   const placeholders = new Map<string, {lineIndex: number; arrival: StopBoardArrival}>();
   for (const ref of suppressedRefs) {
     const observation = ref.observation;
-    const pattern = kmbPatternKey(observation);
+    const pattern = operatorPatternKey(observation, routes);
     if (!pattern) continue;
     const key = JSON.stringify([
       pattern,

@@ -7,7 +7,7 @@
  * first of the month") would charge the wrong price on a day the rider would notice. So the list
  * is the 1823.gov.hk calendar — the same one the government prints — checked in here.
  *
- * Generated from https://www.1823.gov.hk/common/ical/en.ics by `scripts/build-holidays.mjs`; the
+ * Generated from https://www.1823.gov.hk/common/ical/en.ics by `scripts/build-holidays.mts`; the
  * feed carries the current year and the two around it, so refreshing it once a year is enough.
  * Beyond the last date in this list the app falls back to Sunday-only, which is what NLB charges
  * on any day that is not a Sunday only a few times a year — and it never invents a holiday.

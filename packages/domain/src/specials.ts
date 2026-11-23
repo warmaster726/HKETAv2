@@ -134,6 +134,10 @@ export function sameDepartures(
   const b = [...ordinary].sort((x, y) => x - y);
   const offsets = a.map((at, i) => at - (b[i] as number));
   if (offsets.some((offset) => Math.abs(offset) > windowMs)) return false;
+  // One observation always has zero spread, so a lone near-match cannot distinguish a copied
+  // prediction from two different buses scheduled close together. Exact time is sufficient;
+  // an offset needs a multi-arrival sequence to show that the two feeds drift together.
+  if (offsets.length === 1 && offsets[0] !== 0) return false;
   return Math.max(...offsets) - Math.min(...offsets) <= spreadMs;
 }
 

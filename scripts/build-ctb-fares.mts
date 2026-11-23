@@ -20,15 +20,34 @@
  * `getstops` `AirFare` on 32,792 of 33,100 stops (99.1%), which is what makes it usable for
  * the operator that publishes nothing current.
  *
- *   node scripts/build-ctb-fares.mjs            # use the cached copy
- *   node scripts/build-ctb-fares.mjs --refresh  # download it again
+ *   tsx scripts/build-ctb-fares.mts            # use the cached copy
+ *   tsx scripts/build-ctb-fares.mts --refresh  # download it again
  *
- * Writes `data/ctb-fares.json`; `scripts/build-fare-stops.mjs` lays these tables onto the
- * catalogue's own stop order and `scripts/build-fares.mjs` takes the number-level fare.
+ * Writes `data/ctb-fares.json`; `scripts/build-fare-stops.mts` lays these tables onto the
+ * catalogue's own stop order and `scripts/build-fares.mts` takes the number-level fare.
  */
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+interface RouteFareInput {
+  co?: string | string[];
+  route: string;
+  stops?: { ctb?: unknown[] };
+  fares?: unknown[];
+  bound?: { ctb?: string };
+  serviceType?: string | number;
+  orig?: { en?: string };
+  dest?: { en?: string };
+}
+interface CtbFareTable {
+  seq: string;
+  dir: "O" | "I" | "OI";
+  orig: string;
+  dest: string;
+  ids: string[];
+  f: number[];
+}
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_FILE = join(ROOT, "data", "ctb-fares.json");
@@ -39,7 +58,7 @@ const refresh = process.argv.includes("--refresh");
 
 mkdirSync(CACHE_DIR, { recursive: true });
 
-async function download() {
+async function download(): Promise<{ body: string; readAt: string | null; bytes: number | null }> {
   if (!refresh && existsSync(CACHE_FILE)) {
     console.log(`Reading the cached fare list (${CACHE_FILE}) — --refresh to download it again`);
     return { body: readFileSync(CACHE_FILE, "utf8"), readAt: null, bytes: null };
@@ -57,7 +76,7 @@ async function download() {
 }
 
 const { body, readAt, bytes } = await download();
-const list = JSON.parse(body);
+const list = JSON.parse(body) as { routeList?: Record<string, RouteFareInput> };
 const routeList = list.routeList ?? {};
 
 /**
@@ -65,7 +84,7 @@ const routeList = list.routeList ?? {};
  * space and the fare for boarding at each. `fares` is one shorter than `stops` because the
  * last stop of a direction is where you get off.
  */
-const tablesByNumber = new Map();
+const tablesByNumber = new Map<string, CtbFareTable[]>();
 let answered = 0;
 let skipped = 0;
 
@@ -89,7 +108,7 @@ for (const entry of Object.values(routeList)) {
       const value = Number(fare);
       return Number.isFinite(value) && value > 0 ? value : 0;
     });
-  const table = {
+  const table: CtbFareTable = {
     seq: String(entry.serviceType ?? "1"),
     dir,
     orig: entry.orig?.en ?? "",
@@ -97,24 +116,26 @@ for (const entry of Object.values(routeList)) {
     ids: ids.map((id) => String(id).toUpperCase()),
     f: prices,
   };
-  const rows = tablesByNumber.get(entry.route) ?? [];
+  const route = String(entry.route ?? "");
+  if (!route) { skipped += 1; continue; }
+  const rows = tablesByNumber.get(route) ?? [];
   // The same stop list can be published twice under different sequence numbers.
   const signature = `${dir}:${table.ids.join(",")}`;
   if (!rows.some((row) => `${row.dir}:${row.ids.join(",")}` === signature)) {
     rows.push(table);
     answered += 1;
   }
-  tablesByNumber.set(entry.route, rows);
+  tablesByNumber.set(route, rows);
 }
 
 /** The number-level fare is the dearest stop on any of its tables — the end-to-end price. */
-const numbers = {};
+const numbers: Record<string, number> = {};
 for (const [code, tables] of tablesByNumber) {
   const prices = tables.flatMap((table) => table.f).filter((fare) => fare > 0);
   if (prices.length > 0) numbers[code] = Math.max(...prices);
 }
 
-const out = {
+const out: { version: number; generatedAt: string; source: Record<string, unknown>; numbers: Record<string, number>; tables: Record<string, CtbFareTable[]> } = {
   version: 1,
   generatedAt: new Date().toISOString(),
   source: {

@@ -1,4 +1,11 @@
-# GTFS schedule coverage and operator feasibility
+# GTFS schedule coverage — audit snapshot
+
+> **Type: source-revision coverage report.** All profile totals, raw-row counts, and operator
+> feasibility statements below describe the cited feed and catalogue snapshots, not live service
+> activity or automatically updated coverage. Check the committed artifacts under `data/` and
+> their revision metadata for the current build. The methodology remains useful; re-run the named
+> builders/audits before making a new coverage claim. See [data-sources.md](data-sources.md) and
+> [gtfs-pattern-evidence.md](gtfs-pattern-evidence.md).
 
 ## Scope and crosswalk rule
 

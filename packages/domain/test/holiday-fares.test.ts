@@ -48,7 +48,7 @@ test("the calendar has not run out", () => {
   assert.ok(count > 40, `only ${count} holidays`);
   assert.ok(first <= "2026-01-01", `starts ${first}`);
   // The feed carries the current year and the two around it; when this starts failing, run
-  // `node scripts/build-holidays.mjs`. The app never invents a holiday, so running out is a
+  // `tsx scripts/build-holidays.mts`. The app never invents a holiday, so running out is a
   // missed dearer fare on a handful of days, not a wrong price on all of them.
   assert.ok(last >= "2027-12-26", `ends ${last}`);
 });

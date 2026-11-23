@@ -10,7 +10,7 @@
  * directions were missing from the feed altogether.
  *
  * So the build writes the operator's own 正常路線 stops onto the ordinary row
- * (`operatorStandardTables` in `scripts/build-stop-index.mjs`), and this is the check that it
+ * (`operatorStandardTables` in `scripts/build-stop-index.mts`), and this is the check that it
  * happened and stays true after a rebuild.
  *
  * Three questions, each answered separately because each can fail on its own:
@@ -23,9 +23,9 @@
  *   3. Coverage — which Citybus rows have no website journey at all, and therefore still read
  *      from the feed. Not a failure; a number, so nobody mistakes silence for agreement.
  *
- *   node scripts/audit-ctb-standard.mjs            # exit 1 if a row disagrees with its journey
- *   node scripts/audit-ctb-standard.mjs --live     # also fetch rt.data.gov.hk and compare
- *   node scripts/audit-ctb-standard.mjs --json     # machine-readable, for the planner logs
+ *   tsx scripts/audit-ctb-standard.mts            # exit 1 if a row disagrees with its journey
+ *   tsx scripts/audit-ctb-standard.mts --live     # also fetch rt.data.gov.hk and compare
+ *   tsx scripts/audit-ctb-standard.mts --json     # machine-readable, for the planner logs
  *
  * Nothing here hits mobile.citybus.com.hk: the census file is the record of what the operator
  * published, refreshed with `npm run variants:ctb -- --all`.
@@ -33,6 +33,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FareStopsFile, RouteIndexFile } from "./lib/data-types.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CENSUS_FILE = join(ROOT, "data", "ctb-variants.json");
@@ -44,21 +45,23 @@ const asJson = process.argv.includes("--json");
 
 for (const [file, hint] of [
   [CENSUS_FILE, "npm run variants:ctb -- --all"],
-  [ROUTES_FILE, "node scripts/build-stop-index.mjs --routes-only"],
+  [ROUTES_FILE, "tsx scripts/build-stop-index.mts --routes-only"],
 ]) {
   if (existsSync(file)) continue;
   console.error(`✖ ${file.replace(ROOT + "/", "")} is missing — ${hint}`);
   process.exit(3);
 }
 
-const census = JSON.parse(readFileSync(CENSUS_FILE, "utf8"));
-const routes = JSON.parse(readFileSync(ROUTES_FILE, "utf8")).routes;
-const fareStops = existsSync(FARE_STOPS_FILE)
-  ? JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8"))
+interface CensusJourney { dir: string; name?: string; stops: [string, number, number, number][] }
+interface CensusFile { numbers?: Record<string, CensusJourney[]> }
+const census = JSON.parse(readFileSync(CENSUS_FILE, "utf8")) as CensusFile;
+const routes = (JSON.parse(readFileSync(ROUTES_FILE, "utf8")) as RouteIndexFile).routes;
+const fareStops: FareStopsFile = existsSync(FARE_STOPS_FILE)
+  ? JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8")) as FareStopsFile
   : { ctb: {} };
 
 /** The operator's ordinary journey for every number-direction it publishes one for. */
-const standard = new Map();
+const standard = new Map<string, string[]>();
 for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
   for (const journey of journeys ?? []) {
     if (journey.dir !== "I" && journey.dir !== "O") continue;
@@ -67,7 +70,7 @@ for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
   }
 }
 
-const ordinary = new Map();
+const ordinary = new Map<string, string[]>();
 for (const row of routes) {
   if (row.o !== "CTB" || row.v !== undefined) continue;
   ordinary.set(`${row.code}|${row.dir}`, row.stops ?? []);
@@ -75,8 +78,27 @@ for (const row of routes) {
 
 /* ------------------------------------------------------------- 1. catalogue -- */
 
-const mismatches = [];
-const agreeing = [];
+interface CatalogueMismatch {
+  key: string;
+  reason: string;
+  ours: number;
+  theirs: number;
+  extraOurs?: number;
+  missingOurs?: number;
+  at?: number;
+}
+interface FeedDivergence {
+  key: string;
+  reason: string;
+  ours?: number;
+  theirs?: number;
+  feed?: number;
+  website?: number;
+  extraInFeed?: number;
+  missingInFeed?: number;
+}
+const mismatches: CatalogueMismatch[] = [];
+const agreeing: string[] = [];
 for (const [key, theirs] of standard) {
   const row = ordinary.get(key);
   if (!row) {
@@ -105,7 +127,7 @@ for (const [key, theirs] of standard) {
 
 /* -------------------------------------------------------- 2. website/feed -- */
 
-const feedDivergence = [];
+const feedDivergence: FeedDivergence[] = [];
 for (const [key, theirs] of standard) {
   const feed = fareStops.ctb?.[key]?.ids ?? [];
   if (feed.length === 0) {
@@ -125,12 +147,12 @@ for (const [key, theirs] of standard) {
 
 /* ------------------------------------------------------------------ 3. live -- */
 
-let liveReport = null;
+let liveReport: { checked: number; agree: number; differ: { key: string; live: number; website: number }[]; failed: string[] } | null = null;
 if (live) {
   const codes = [...new Set([...standard.keys()].map((key) => key.split("|")[0]))];
   liveReport = { checked: 0, agree: 0, differ: [], failed: [] };
   for (const code of codes.sort()) {
-    for (const dir of ["O", "I"]) {
+    for (const dir of ["O", "I"] as const) {
       const key = `${code}|${dir}`;
       const theirs = standard.get(key);
       if (!theirs) continue;
@@ -140,7 +162,8 @@ if (live) {
         continue;
       }
       liveReport.checked += 1;
-      const ids = (body?.data ?? []).map((row) => String(row.stop).toUpperCase());
+      const payload = body as { data?: { stop?: unknown }[] };
+      const ids = (payload.data ?? []).map((row) => String(row.stop).toUpperCase());
       if (ids.join() === theirs.join()) liveReport.agree += 1;
       else liveReport.differ.push({ key, live: ids.length, website: theirs.length });
     }
@@ -155,7 +178,7 @@ if (live) {
  * in the next day's run and long enough that five reruns are one request. `--refresh` clears
  * the cache.
  */
-async function fetchCached(code, dir) {
+async function fetchCached(code: string, dir: "O" | "I"): Promise<{ data?: { stop?: unknown }[] } | null> {
   const { mkdirSync, writeFileSync } = await import("node:fs");
   const dirPath = join(ROOT, ".cache", "ctb-standard");
   mkdirSync(dirPath, { recursive: true });
@@ -163,7 +186,7 @@ async function fetchCached(code, dir) {
   const refresh = process.argv.includes("--refresh");
   if (!refresh && existsSync(file)) {
     try {
-      return JSON.parse(readFileSync(file, "utf8"));
+      return JSON.parse(readFileSync(file, "utf8")) as { data?: { stop?: unknown }[] };
     } catch {
       /* a corrupt cache entry is a miss, not a failure */
     }
@@ -174,7 +197,7 @@ async function fetchCached(code, dir) {
   try {
     const res = await fetch(url, { headers: { accept: "application/json" } });
     if (!res.ok) return null;
-    const body = await res.json();
+    const body = await res.json() as { data?: { stop?: unknown }[] };
     writeFileSync(file, JSON.stringify(body));
     await new Promise((resolve) => setTimeout(resolve, 250));
     return body;

@@ -3,17 +3,17 @@
  * Fetch the operator's own variant list for Citybus numbers, into `.cache/ctb-mobile/`.
  *
  * The endpoints and their token format are documented in `docs/citybus-mobile-api.md`. This
- * script only fetches and stores: what to do with the result is `plan-ctb-variants.mjs`'s
+ * script only fetches and stores: what to do with the result is `plan-ctb-variants.mts`'s
  * question, so the two can be argued about separately.
  *
  * Sequential on purpose. The route search is stored in the session, so `lid` means "row N of
  * the last search this session ran" — running workers against one cookie silently returns
  * another number's variants, which is how a first census under-reported by a third.
  *
- *   node scripts/fetch-ctb-mobile-variants.mjs 6 12 796X     # named numbers
- *   node scripts/fetch-ctb-mobile-variants.mjs --all          # every Citybus number we carry
- *   node scripts/fetch-ctb-mobile-variants.mjs --all --refresh
- *   node scripts/fetch-ctb-mobile-variants.mjs --all --names  # the operator's English names only
+ *   tsx scripts/fetch-ctb-mobile-variants.mts 6 12 796X     # named numbers
+ *   tsx scripts/fetch-ctb-mobile-variants.mts --all          # every Citybus number we carry
+ *   tsx scripts/fetch-ctb-mobile-variants.mts --all --refresh
+ *   tsx scripts/fetch-ctb-mobile-variants.mts --all --names  # the operator's English names only
  *
  * Resumable: numbers already in the cache are skipped unless `--refresh` is given.
  *
@@ -26,6 +26,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
+import type { RouteIndexFile } from "./lib/data-types.mts";
 
 const ROOT = join(dirname(new URL(import.meta.url).pathname), "..");
 const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
@@ -44,6 +45,11 @@ const { values, positionals } = parseArgs({
   },
 });
 const DELAY_MS = Number(values.delay);
+
+interface CachedStop { id: string; seq: number; adult: number | null; child: number | null; elderly: number | null }
+interface CachedJourney { key: string; name: string; nameEn: string | null; dir: string; token?: string; stops: CachedStop[] }
+type NumberCache = Record<string, CachedJourney[] | { error: string }>;
+interface CacheFile { fetchedAt?: string; namesAt?: string; requests?: number; numbers: NumberCache }
 
 let cookie = "";
 let requests = 0;
@@ -167,7 +173,7 @@ async function fetchNumber(code) {
  * English slot: the app prints the operator's own sentence or nothing, and a Chinese name
  * repeated into an English field is how a mixed-language label got shipped last time.
  */
-async function attachEnglishNames(numbers, codes) {
+async function attachEnglishNames(numbers: NumberCache, codes: string[]): Promise<{ named: number; unnamed: number }> {
   let named = 0;
   let unnamed = 0;
   for (const code of codes) {
@@ -201,22 +207,28 @@ async function attachEnglishNames(numbers, codes) {
  * fare scrape.
  */
 function allCitybusNumbers() {
-  const codes = new Set();
-  const add = (list) => {
-    for (const code of list ?? []) if (code) codes.add(String(code));
+  const codes = new Set<string>();
+  const add = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const code of list) if (typeof code === "string" || typeof code === "number") codes.add(String(code));
   };
-  const read = (name) => {
+  const read = (name: string): Record<string, unknown> | null => {
     const file = join(ROOT, "data", name);
     if (!existsSync(file)) return null;
     try {
-      return JSON.parse(readFileSync(file, "utf8"));
+      const value: unknown = JSON.parse(readFileSync(file, "utf8"));
+      return value !== null && typeof value === "object" ? value as Record<string, unknown> : null;
     } catch {
       return null;
     }
   };
-  add(Object.keys(read("fares.json")?.ctb ?? {}));
-  add(Object.keys(read("ctb-fares.json") ?? {}));
-  add((read("routes.index.json")?.routes ?? []).filter((row) => row.o === "CTB").map((row) => row.code));
+  const fareBook = read("fares.json");
+  const ctbFareBook = fareBook?.ctb;
+  add(Object.keys(ctbFareBook !== null && typeof ctbFareBook === "object" ? ctbFareBook : {}));
+  const ctbFares = read("ctb-fares.json");
+  add(Object.keys(ctbFares ?? {}));
+  const routeIndex = read("routes.index.json") as RouteIndexFile | null;
+  add((routeIndex?.routes ?? []).filter((row) => row.o === "CTB").map((row) => row.code));
   return [...codes].sort((a, b) => {
     const na = Number.parseInt(a, 10);
     const nb = Number.parseInt(b, 10);
@@ -229,12 +241,12 @@ const codes = values.all
   ? allCitybusNumbers()
   : positionals.filter((arg) => !arg.startsWith("--"));
 if (codes.length === 0) {
-  console.error("usage: node scripts/fetch-ctb-mobile-variants.mjs <number>... | --all [--refresh]");
+  console.error("usage: tsx scripts/fetch-ctb-mobile-variants.mts <number>... | --all [--refresh]");
   process.exit(2);
 }
 
-const previous = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) : { numbers: {} };
-const numbers = values.refresh ? {} : { ...previous.numbers };
+const previous: CacheFile = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) as CacheFile : { numbers: {} };
+const numbers: NumberCache = values.refresh ? {} : { ...previous.numbers };
 
 if (values.names) {
   const known = codes.filter((code) => Array.isArray(numbers[code]));
