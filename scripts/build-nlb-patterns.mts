@@ -1,12 +1,12 @@
 import {execFileSync} from 'node:child_process';
 import {writeFile} from 'node:fs/promises';
-import {nlbPageData, nlbPatternMetadata} from './lib/nlb-patterns.mjs';
+import {nlbPageData, nlbPatternMetadata} from './lib/nlb-patterns.mts';
 const read = url => execFileSync('curl', [
   '--fail', '--location', '--silent', '--show-error', '--retry', '2', '--max-time', '45',
   ...(process.argv.includes('--insecure') ? ['--insecure'] : []), url,
 ], {encoding:'utf8',maxBuffer:8*1024*1024});
 const initial = nlbPageData(read('https://www.nlb.com.hk/en/route/1'));
-const journeys = {};
+const journeys: Record<string, ReturnType<typeof nlbPatternMetadata>> = {};
 for (const listing of initial.routes.data.filter(route => route.hasDetail)) {
   const id = listing.routeId;
   const detail = id === '1' ? initial['route-detail-1'].data

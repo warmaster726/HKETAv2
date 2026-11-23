@@ -20,8 +20,8 @@
  * This script is a probe, not a build step: it prints what is there. It writes nothing and is
  * safe to run against a handful of numbers.
  *
- *   node scripts/probe-ctb-mobile.mjs 6 12 796X
- *   node scripts/probe-ctb-mobile.mjs 6 --stops      # also fetch each variant's stop list
+ *   tsx scripts/probe-ctb-mobile.mts 6 12 796X
+ *   tsx scripts/probe-ctb-mobile.mts 6 --stops      # also fetch each variant's stop list
  */
 import { parseArgs } from "node:util";
 
@@ -36,7 +36,7 @@ const { values, positionals } = parseArgs({
 });
 const codes = positionals.filter((arg) => arg !== "--stops");
 if (codes.length === 0) {
-  console.error("usage: node scripts/probe-ctb-mobile.mjs <route number>... [--stops]");
+  console.error("usage: tsx scripts/probe-ctb-mobile.mts <route number>... [--stops]");
   process.exit(2);
 }
 const DELAY_MS = Number(values.delay);
