@@ -14,7 +14,19 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hketa",
   "main": "workers/api/src/index.ts",
-  "compatibility_date": "2025-11-01",
+  "compatibility_date": "2026-10-01",
+
+  // Place Worker execution close to the HKUST backend.
+  "placement": {
+    "hostname": "hkust.edu.hk"
+  },
+
+  // Keep the pre-handler Workers Cache off so cache hits cannot skip the
+  // Hong Kong-only region gate. The Worker’s caches.default calls remain
+  // behind that gate and continue to cache the relay responses themselves.
+  "cache": {
+    "enabled": false
+  },
 
   "assets": {
     "directory": "./apps/web/dist",
@@ -26,9 +38,16 @@
     "run_worker_first": true
   },
 
-  // Workers Builds invokes `wrangler preview` for non-production branches. The block is
-  // required even when previews use the same top-level static assets and no other bindings.
-  "previews": {},
+  // Workers Builds invokes `wrangler preview` for non-production branches. Keep the
+  // Preview's placement explicit and leave its pre-handler cache off for the same gate.
+  "previews": {
+    "placement": {
+      "hostname": "hkust.edu.hk"
+    },
+    "cache": {
+      "enabled": false
+    }
+  },
 
   "observability": {
     "enabled": true
