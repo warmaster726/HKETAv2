@@ -1,5 +1,10 @@
 # Hong Kong network access policy
 
+**Role:** maintained operational guide for the deployed Worker access rule and local verification.
+The Worker, `wrangler.jsonc`, and tests define actual behavior; this page explains the trust
+boundary and expected responses. It is not proof of the currently deployed configuration. See the
+[documentation index](README.md) for related references.
+
 ## Rule and scope
 
 The deployed app is available only to requests that Cloudflare identifies as coming from a Hong

@@ -7,13 +7,14 @@ import type { Position } from "../data/location.js";
 import {
   fetchRailScheduleSnapshot,
   groupMtrArrivalsByDestination,
-  groupMtrArrivalsByDirection,
   lightRailArrivals,
   loadRailStationIndex,
   mtrArrivalsFor,
+  mtrUnavailableBoundsFor,
   selectNearbyRailLocations,
   type LightRailTrainArrival,
   type MtrTrainArrival,
+  type MtrUnavailableBound,
   type NearbyLightRailStop,
   type NearbyMtrStation,
   type RailName,
@@ -233,7 +234,16 @@ function MtrStationSection({
             const arrivals = result?.response
               ? mtrArrivalsFor(result.response, lineCode, station.stationCode)
               : [];
-            const arrivalsByDirection = groupMtrArrivalsByDirection(arrivals);
+            const unavailableBounds = result?.response
+              ? mtrUnavailableBoundsFor(result.response, lineCode, station.stationCode)
+              : null;
+            const directions = (["UP", "DOWN"] as const).map((direction) => ({
+              direction,
+              arrivals: arrivals.filter((arrival) => arrival.direction === direction),
+              unavailableBounds: unavailableBounds?.filter((bound) => bound.direction === direction) ?? [],
+            })).filter(({ arrivals: directionArrivals, unavailableBounds: directionBounds }) =>
+              directionArrivals.length > 0 || directionBounds.length > 0,
+            );
             const lineInfo = MTR_LINE_PRESENTATION[lineCode];
             return (
               <section key={lineCode} className="border-b border-border px-4 py-2 last:border-b-0">
@@ -255,11 +265,11 @@ function MtrStationSection({
                   <p className="mt-1 text-[11px] text-muted">{t("rail.loading")}</p>
                 ) : result?.failed ? (
                   <p className="mt-1 text-[11px] text-warn">{t("rail.scheduleError")}</p>
-                ) : arrivals.length === 0 ? (
+                ) : arrivals.length === 0 && !unavailableBounds?.length ? (
                   <p className="mt-1 text-[11px] text-faint">{t("rail.noArrivals")}</p>
                 ) : (
                   <div className="mt-1.5 space-y-1.5">
-                    {arrivalsByDirection.map(({ direction, arrivals: directionalArrivals }) => (
+                    {directions.map(({ direction, arrivals: directionalArrivals, unavailableBounds: directionBounds }) => (
                       <section key={direction}>
                         <h4 className="flex items-center gap-1.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-faint">
                           <span aria-hidden="true" className="h-px w-2 bg-border" />
@@ -285,6 +295,13 @@ function MtrStationSection({
                               />
                             );
                           })}
+                          {directionBounds.map((bound, index) => (
+                            <MtrUnavailableBoundRow
+                              key={`${bound.destinationCode}-${bound.platform}-${index}`}
+                              bound={bound}
+                              destination={destinationNames.get(bound.destinationCode)?.[lang] || bound.destinationCode}
+                            />
+                          ))}
                         </ul>
                       </section>
                     ))}
@@ -296,6 +313,46 @@ function MtrStationSection({
         </div>
       )}
     </details>
+  );
+}
+
+function MtrUnavailableBoundRow({
+  bound,
+  destination,
+}: {
+  bound: MtrUnavailableBound;
+  destination: string;
+}) {
+  const t = useT();
+  const hasDestination = Boolean(bound.destinationCode);
+  const destinationText = hasDestination ? t("rail.to", { destination }) : "—";
+  const destinationAccessibleText = hasDestination
+    ? destinationText
+    : t("rail.destinationUnknown");
+  const unavailableText = t("rail.timeUnavailable");
+
+  return (
+    <li className="rounded-lg border border-border bg-sunken">
+      <div className="flex min-w-0 items-center gap-2 px-2.5 py-2">
+        <span className="shrink-0 rounded bg-raised px-1.5 py-0.5 text-[9px] font-medium text-muted">
+          {t("rail.platform", { number: bound.platform || "—" })}
+        </span>
+        <span
+          className="min-w-0 flex-1 truncate text-[12px] font-medium text-text"
+          aria-label={destinationAccessibleText}
+          title={destinationAccessibleText}
+        >
+          {destinationText}
+        </span>
+        <span
+          className="num shrink-0 text-right font-mono text-[13px] font-semibold text-faint"
+          aria-label={unavailableText}
+          title={unavailableText}
+        >
+          —
+        </span>
+      </div>
+    </li>
   );
 }
 

@@ -1,14 +1,24 @@
 # The logic, written down
 
-This is the current rule book, reviewed against implementation/data baseline `2105c28`.
-It documents behaviour, not a proposal to restore earlier grouping or strict-only following.
-See [../README.md](../README.md) for the current feature/inventory summary and
-[data-sources.md](data-sources.md) for refresh procedures.
+**Role:** maintained behavior specification for contributors, reviewers, and coding agents. It describes intended user-visible rules; it is not a live inventory or generated-data report. Executable behavior is defined by the owning source code, tests, and configuration. If they disagree, investigate and update the relevant rule and test rather than silently relying on this page.
 
-Ownership is split deliberately: `packages/domain` holds pure shared identity, fare, time and
-row-building rules; `packages/core` owns adapters, search and prediction/stop matching;
-`scripts` owns source ingestion and generated evidence; `apps/web` handles query/session state
-and presentation. A rule has one owner, with tests alongside the responsible layer.
+See the [documentation index](README.md) for source authority and freshness, the [project overview](../README.md) for setup, and [data-sources.md](data-sources.md) for refresh procedures.
+
+Ownership is split deliberately: `packages/domain` holds pure shared identity, fare, time, and row-building rules; `packages/core` owns adapters, search, and prediction/stop matching; `scripts` owns source ingestion and generated evidence; `apps/web` handles query/session state and presentation. A rule has one owner, with tests alongside the responsible layer.
+
+## Navigate this specification
+
+- [Identity: number, line, pattern](#1-identity-number-line-pattern)
+- [Circular routes](#2-circular-routes)
+- [Boarding fares](#3-fares-what-you-pay-to-get-on-here)
+- [Jointly operated routes](#4-jointly-operated-routes)
+- [Copied departures](#4a-one-bus-is-one-row)
+- [Special journeys and labels](#5-special-departures-and-alternates--one-idea-three-attributes)
+- [Following and pattern resolution](#55b-following-a-selected-departure)
+- [Search and stop-board rows](#57-a-search-lists-what-it-found-not-what-won)
+- [Data and sources](#7-where-the-data-comes-from)
+- [Changing a rule](#8-changing-a-rule)
+- [Exact-number search and joint summaries](#9-exact-number-search-and-joint-departure-summaries)
 
 ---
 
@@ -430,8 +440,12 @@ pattern fits the position at all (a sequence from somewhere else entirely) nothi
    is the label.
 3. **A copy is not a special.** When a variant publishes the same buses as the ordinary service
    — equal list length, every time within 60 s, spread within 15 s — it is the ordinary service
-   listed twice and is folded in. KMB does this for 60 of its 288 special variants. The survivor
-   is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
+   listed twice and is folded in. A single near-time pair is not enough evidence: with one sample,
+   the offset always has zero spread, so two different buses scheduled close together are
+   indistinguishable from a copied prediction. A one-item list is folded only when its timestamps
+   are exact; a non-zero offset needs a multi-arrival list to demonstrate the same drift. An
+   earlier live-feed audit observed this behavior for 60 of KMB's 288 special variants. The
+   survivor is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
    `lines.dropCopies`)
 4. **A service type that ends at the same place is one row.** Route 5C at TST Star Ferry lists
    service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts
@@ -494,6 +508,27 @@ those identifiers in the fallback; it must not select another journey with the s
 Citybus's existing published stop-specific pattern selection is unchanged. Stop-list cache keys
 include `routeId`, sequence, service type, variant and any baked stop list. Timeline cache keys
 also identify the complete rendered call list, never just the printed route number.
+
+#### Pattern resolution: operator-native first, GTFS fallback
+
+Resolve the operator's own route, direction, service type or variant, stop, sequence, and
+published destination evidence before consulting a schedule. If that native evidence uniquely
+identifies a matching pattern, keep it; GTFS must not veto or replace it.
+
+If native evidence leaves multiple candidate patterns on the same canonical line, GTFS schedule
+ranges may be used as fallback. This is allowed for a **single ETA observation** as well as for
+reconciled duplicate rows; duplicate ETA data is not a prerequisite. The candidates must be
+complete and comparable as one line. Known jointly operated KMB/LWB/Citybus bounds use their
+verified canonical joint key; unrelated routes, bounds, or operators must not be compared as
+pattern alternatives.
+
+Only a unique, fully evaluated schedule fit can select a pattern. Overlapping ranges, missing
+schedule/call evidence, or incomplete candidate evidence leave the result ambiguous or unknown.
+A route-envelope fit is weaker than a precise origin, terminal, or stop-time window, and no
+schedule fit proves which live vehicle generated an ETA. A lone ETA outside its schedule window
+is retained rather than discarded. The resolver and web reconciliation details are in
+[gtfs-pattern-evidence.md](gtfs-pattern-evidence.md); the primary implementation is
+`packages/core/src/departureResolution.ts` and `apps/web/src/data/lines.ts`.
 
 Predictions are keyed by operator, native stop ID **and call sequence**. Repeated visits are
 separate calls, queried once per pole where appropriate. KMB's route-level sequence is retained;
@@ -891,7 +926,7 @@ directions of one number.
   weekday and holiday prices are retained at every priced stop, including holiday-only routes.
   One price is selected by the date in **Asia/Hong_Kong**: Sunday or an official general holiday
   uses `fareHoliday`; an ordinary Saturday uses `fare`. The official 1823 calendar currently
-  covers 2025–2027 (`scripts/build-holidays.mjs` refreshes it). No price on the selected day
+  covers 2025–2027 (`scripts/build-holidays.mts` refreshes it). No price on the selected day
   means unknown, never a guessed fare or the other day's price. Route summaries and boarding
   columns use the same dated table.
 * **the final call is arrival-only**, even if NLB repeats a positive fare there. A circular
@@ -908,7 +943,7 @@ directions of one number.
   NLB by number/bound, not by routeId (the minibus routeId grouping still applies to minibuses).
 * **all refresh paths preserve NLB.** A route-only rebuild includes its directory journeys and
   retains its fare tables; a minibus-only refresh leaves both untouched. A targeted refresh is
-  available through `scripts/refresh-nlb.mjs`, using the same builder as the complete index.
+  available through `scripts/refresh-nlb.mts`, using the same builder as the complete index.
 * **NLB is not only Lantau and it is not joint.** `1R` runs from Hung Hom, `NB2` from Shenzhen
   Bay, `36`/`36M` serve Disneyland and Sunny Bay — every number is included, and where an NLB
   stop is near another operator it remains a separate selectable row and scoped stop board
@@ -922,16 +957,22 @@ better than a guess. Labels, place names, days and directions are the operator's
 build may rewrite phrasing, never a place name, a day or a direction. English and Chinese are
 both present wherever a label shows.
 
+### MTR line with no current ETA
+
+For a successful MTR line/station response, an explicit empty direction array still gets a row.
+Current-feed `plat` and `dest` metadata from invalid rows may also be shown, but an invalid row's
+`time`/`ttnt` is never presented as an arrival. The [official data-absence example](https://opendata.mtr.com.hk/doc/Next_Train_API_Spec_v1.6.pdf) omits both direction arrays and sets the station clocks to `"-"`; in that state, both bounds get unavailable rows. In an otherwise live response, an omitted direction array is not inferred to be a bound. Whenever the feed does not supply a platform or destination, it remains `—`; it is not guessed from another train or a static station index. The [MTR data dictionary](https://opendata.mtr.com.hk/doc/Next_Train_DataDictionary_v1.7.pdf) describes the live platform and destination fields. This can leave metadata unavailable after the last train, which is preferable to presenting stale information as current.
+
 ---
 
-## Changing a rule
+## 8. Changing a rule
 
 1. Change the relevant paragraph above, in the words a rider would use.
 2. Change the owning rule in domain, core, the builder or the app, without duplicating it.
 3. Add or adjust the regression test at that layer. Build-time identity tests belong in
    `scripts/test`; query/presentation tests belong in the web test suite.
 4. `npm test` (scripts + core + domain + app), `npm run typecheck`, `npm run data:check`,
-   `node scripts/audit-routes-listing.mjs`, `npm run build`.
+   `tsx scripts/audit-routes-listing.mts`, `npm run build`.
 
 The app has its own tests now (`apps/web/test`, vitest, `npm test -w @hkbus/web`): what a row
 says — the violet, its words, which bus owns a remark — is decided by pure functions, so it is

@@ -235,6 +235,8 @@ test("status lines are not special departures; service and schedule notes are", 
 test("a bus published under two service types is one bus", () => {
   // Milliseconds, as the app passes them: a copy is seconds out, a different bus is minutes.
   assert.equal(sameDepartures([1_000_000, 1_400_000], [1_007_000, 1_408_000]), true);
+  assert.equal(sameDepartures([1_000_000], [1_000_000]), true, "an exact singleton can be the same published bus");
+  assert.equal(sameDepartures([1_000_000], [1_030_000]), false, "one offset has no measurable drift pattern");
   assert.equal(
     sameDepartures([1_000_000, 1_400_000], [1_000_000, 1_640_000]),
     false,

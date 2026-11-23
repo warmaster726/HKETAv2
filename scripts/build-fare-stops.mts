@@ -2,7 +2,7 @@
 /**
  * Per-stop fares — what boarding *here* costs, not just the end-to-end price.
  *
- * `build-fares.mjs` keeps one number per route variant. That number is the fare at the
+ * `build-fares.mts` keeps one number per route variant. That number is the fare at the
  * first stop: KMB's stop list falls from $8.2 to $5.8 along 1A, so a rider boarding two
  * stops before Star Ferry pays $5.8 and the app had no way to say so. Both operators publish
  * the whole table, so this reads it and joins it to the stop ids the app actually uses.
@@ -17,20 +17,21 @@
  *           only place a Citybus variant is described ("Monday to Friday only, Morning Peak
  *           only") — but it no longer sets a single price: it still calls route 101 $9.8
  *           where KMB, running the same bus, says $12.9. Prices come from
- *           `data/ctb-fares.json` (see `scripts/build-ctb-fares.mjs`), which carries the
+ *           `data/ctb-fares.json` (see `scripts/build-ctb-fares.mts`), which carries the
  *           current table on Citybus's own stop ids, so the join is by id and the pattern's
  *           stop order is kept.
  *
  * Output: `data/fare-stops.json` — per catalogue row, the fares in stop order plus the stop
- * ids they belong to. See `scripts/build-stop-index.mjs` for how it is folded in.
+ * ids they belong to. See `scripts/build-stop-index.mts` for how it is folded in.
  *
- *   node scripts/build-fare-stops.mjs              # everything (cached)
- *   node scripts/build-fare-stops.mjs --kmb-only
- *   node scripts/build-fare-stops.mjs --ctb-only
+ *   tsx scripts/build-fare-stops.mts              # everything (cached)
+ *   tsx scripts/build-fare-stops.mts --kmb-only
+ *   tsx scripts/build-fare-stops.mts --ctb-only
  */
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -465,7 +466,7 @@ function attributeDirection(section, wanted, perDirection) {
 
 function loadCtbFares() {
   if (!existsSync(CTB_FARES_FILE)) {
-    console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mjs");
+    console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mts");
     return null;
   }
   return JSON.parse(readFileSync(CTB_FARES_FILE, "utf8"));
@@ -643,7 +644,7 @@ const ctbBuild = onlyKmb ? { out: {}, sectionsOut: {} } : await buildCtb(ctbCode
 const ctb = ctbBuild.out;
 
 // A one-sided run keeps the other half: the two sources fail for different reasons.
-const previous = existsSync(OUT_FILE) && !refresh ? JSON.parse(readFileSync(OUT_FILE, "utf8")) : {};
+const previous: FareStopsFile = existsSync(OUT_FILE) && !refresh ? JSON.parse(readFileSync(OUT_FILE, "utf8")) as FareStopsFile : {};
 
 const out = {
   version: 1,
@@ -663,7 +664,10 @@ const out = {
 };
 writeFileSync(OUT_FILE, JSON.stringify(out));
 
-const entries = [...Object.values(out.kmb), ...Object.values(out.ctb)];
+const entries: FareTable[] = [
+  ...Object.values(out.kmb as Record<string, FareTable>),
+  ...Object.values(out.ctb as Record<string, FareTable>),
+];
 const stops = entries.reduce((n, e) => n + e.ids.length, 0);
 const discountable = entries.filter((e) => new Set(e.f).size > 1).length;
 console.log(

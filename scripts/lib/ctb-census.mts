@@ -5,7 +5,7 @@
  * `data/ctb-variants.json` is the operator's own list of the journeys it runs under each
  * number, and three questions are asked of it: which journey is the ordinary row, which one
  * stands in when the operator names no ordinary run, and what it calls the rest. The first two
- * were parsed in the build and again in `scripts/audit-routes-listing.mjs` — the audit has to
+ * were parsed in the build and again in `scripts/audit-routes-listing.mts` — the audit has to
  * check the build's answer against the same source — so the rule for "what is a normal run"
  * lived in two files and would have drifted. It lives here now, once.
  *
@@ -13,7 +13,7 @@
  * at the same file the build reads without either importing the other.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { refineEnglishLabel, tidyChineseLabel } from "./journey-labels.mjs";
+import { refineEnglishLabel, tidyChineseLabel } from "./journey-labels.mts";
 
 const DIRECTIONS = new Set(["O", "I"]);
 

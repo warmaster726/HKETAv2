@@ -5,7 +5,7 @@
  * source for the second half of that is the 1823.gov.hk calendar, which publishes the current
  * year and the two around it as iCal. Run this once a year:
  *
- *   node scripts/build-holidays.mjs
+ *   tsx scripts/build-holidays.mts
  */
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";

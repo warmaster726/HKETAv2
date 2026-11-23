@@ -16,20 +16,21 @@
  *               Friday only, Morning Peak only"). Its fares are not used: that page is a
  *               snapshot of a site retired years ago and still prices route 101 at $9.8 where
  *               KMB, on the same bus, says $12.9. Prices come from `data/ctb-fares.json`,
- *               written by `scripts/build-ctb-fares.mjs` from a list that is maintained.
+ *               written by `scripts/build-ctb-fares.mts` from a list that is maintained.
  *
- * Writes `data/fares.json`, which `scripts/build-stop-index.mjs` folds into the route
+ * Writes `data/fares.json`, which `scripts/build-stop-index.mts` folds into the route
  * catalogue. Everything is cached under `.cache/fares`, so a re-run costs only what changed
  * and a 403 or a dropped socket is a retry rather than a verdict.
  *
- *   node scripts/build-fares.mjs                 # everything (cached)
- *   node scripts/build-fares.mjs --kmb-only
- *   node scripts/build-fares.mjs --ctb-only
- *   node scripts/build-fares.mjs --refresh       # ignore the cache
+ *   tsx scripts/build-fares.mts                 # everything (cached)
+ *   tsx scripts/build-fares.mts --kmb-only
+ *   tsx scripts/build-fares.mts --ctb-only
+ *   tsx scripts/build-fares.mts --refresh       # ignore the cache
  */
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { CtbFarePattern, FareNumberEntry, RouteIndexFile, RouteRow } from "./lib/data-types.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -277,7 +278,7 @@ async function ctbDetailDirect(code) {
   return null;
 }
 
-async function ctbPatterns(code) {
+async function ctbPatterns(code: string): Promise<CtbFarePattern[] | null> {
   const url = `${CTB_EP}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(code)}`;
   const body = await fetchText(url);
   if (body) {
@@ -292,16 +293,16 @@ async function ctbPatterns(code) {
 /** The maintained fare list, if it has been built: it, not the retired site, sets the price. */
 function readCtbPrices() {
   if (!existsSync(CTB_FARES_FILE)) {
-    console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mjs first");
+    console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mts first");
     return null;
   }
-  return JSON.parse(readFileSync(CTB_FARES_FILE, "utf8")).numbers ?? {};
+  return (JSON.parse(readFileSync(CTB_FARES_FILE, "utf8")) as { numbers?: Record<string, number> }).numbers ?? {};
 }
 
-async function buildCtbFares(codes) {
+async function buildCtbFares(codes: string[]): Promise<Record<string, FareNumberEntry>> {
   const prices = readCtbPrices() ?? {};
   console.log(`Citybus: ${codes.length} route numbers to describe, prices from ctb-fares.json`);
-  const out = {};
+  const out: Record<string, FareNumberEntry> = {};
   let done = 0;
   let missing = 0;
   await pool(codes, 3, async (code) => {
@@ -332,7 +333,7 @@ async function buildCtbFares(codes) {
   }
   if (priceOnly > 0) console.log(`  ${priceOnly} numbers priced without a pattern page`);
 
-  const all = Object.values(out).flatMap((entry) => entry.patterns);
+  const all = Object.values(out).flatMap((entry) => entry.patterns ?? []);
   console.log(
     `  priced ${Object.values(out).filter((e) => e.fare).length} numbers, ` +
       `${all.filter((r) => r.note).length} variant remarks, ${missing} unanswered`,
@@ -342,8 +343,8 @@ async function buildCtbFares(codes) {
 
 /* ------------------------------------------------------------------------ main -- */
 
-const catalogue = JSON.parse(readFileSync(ROUTES_FILE, "utf8")).routes;
-const ctbCodes = [...new Set(catalogue.filter((r) => r.o === "CTB").map((r) => r.code))];
+const catalogue = (JSON.parse(readFileSync(ROUTES_FILE, "utf8")) as RouteIndexFile).routes;
+const ctbCodes: string[] = [...new Set(catalogue.filter((r: RouteRow) => r.o === "CTB").map((r: RouteRow) => r.code))];
 
 const kmb = onlyCtb ? {} : await buildKmbFares();
 const ctb = onlyKmb ? {} : await buildCtbFares(ctbCodes);
