@@ -25,9 +25,9 @@
  * diversion that ended on Tuesday — the rule that already governs stale fares. `--include-temporary`
  * puts them back in if that judgement is ever wrong for a particular one.
  *
- *   node scripts/plan-ctb-variants.mjs
- *   node scripts/plan-ctb-variants.mjs --budget 5 --json
- *   node scripts/plan-ctb-variants.mjs --include-temporary
+ *   tsx scripts/plan-ctb-variants.mts
+ *   tsx scripts/plan-ctb-variants.mts --budget 5 --json
+ *   tsx scripts/plan-ctb-variants.mts --include-temporary
  *
  * Exits 1 when the plan is over budget, so a build notices.
  */
@@ -52,7 +52,7 @@ const INCLUDE_TEMPORARY = values["include-temporary"] === true;
 
 if (!existsSync(CACHE)) {
   console.error(
-    `no census at ${CACHE}\nrun: node scripts/fetch-ctb-mobile-variants.mjs --all`,
+    `no census at ${CACHE}\nrun: tsx scripts/fetch-ctb-mobile-variants.mts --all`,
   );
   process.exit(2);
 }
@@ -190,12 +190,14 @@ const fareTableFor = (rows) =>
 
 const budgetBytes = (catalogueGzip * BUDGET) / 100;
 const gzipOf = (rows) => gzipSync(Buffer.from(JSON.stringify(rows.map((row) => row.stops)))).length;
-const cost = {
+const cost: { all: number; allGzip: number; durable: number; durableGzip: number; temporaryGzip: number; allShare: number; durableShare: number } = {
   all: rowBytes(planned),
   allGzip: gzipOf(planned),
   durable: rowBytes(durable),
   durableGzip: gzipOf(durable),
   temporaryGzip: gzipOf(temporary),
+  allShare: 0,
+  durableShare: 0,
 };
 cost.allShare = (100 * cost.allGzip) / catalogueGzip;
 cost.durableShare = (100 * cost.durableGzip) / catalogueGzip;

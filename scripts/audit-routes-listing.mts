@@ -27,15 +27,15 @@
  *                        row has to be it, name and stops both.
  *
  * Usage:
- *   node scripts/audit-routes-listing.mjs           human-readable, exits 1 on a fault
- *   node scripts/audit-routes-listing.mjs --json    the same numbers, machine-readable
+ *   tsx scripts/audit-routes-listing.mts           human-readable, exits 1 on a fault
+ *   tsx scripts/audit-routes-listing.mts --json    the same numbers, machine-readable
  */
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readRunnings } from "./lib/ctb-census.mjs";
-import { refineEnglishLabel, tidyChineseLabel, unrefined } from "./lib/journey-labels.mjs";
+import { readRunnings } from "./lib/ctb-census.mts";
+import { refineEnglishLabel, tidyChineseLabel, unrefined } from "./lib/journey-labels.mts";
 
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");

@@ -1,4 +1,5 @@
 import {samePlace} from '@hkbus/domain';
+import {jointBoardingKey} from './poleEvidence.js';
 import {evaluateGtfsScheduleEvidence} from './gtfsSchedule.js';
 import type {Arrival, RouteEntry, ServiceRef} from './types.js';
 
@@ -70,6 +71,19 @@ function siblingKey(service: ServiceRef): string {
   return service.kind === 'gmb' ? `GMB:${service.routeId}`
     : `${service.operator === 'LWB' ? 'KMB' : service.operator}:${service.route}:${service.direction}`;
 }
+
+/** Canonical line identity for deciding whether observations may share a pattern resolution. */
+function resolutionLineKey(service: ServiceRef): string {
+  const joint = jointBoardingKey(service);
+  if (joint) return `joint:${joint}`;
+  switch (service.kind) {
+    case 'kmb': return `${service.operator}:${service.route}:${service.direction}`;
+    case 'ctb': return `CTB:${service.route}:${service.direction}`;
+    case 'nlb': return `NLB:${service.routeId}`;
+    case 'gmb': return `GMB:${service.routeId}:${service.routeSeq}`;
+  }
+}
+
 function indexFor(catalogue: readonly RouteEntry[]): CatalogueIndex {
   const cached = indexes.get(catalogue);
   if (cached) return cached;
@@ -169,7 +183,10 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   const observationsByEntry = new Map<RouteEntry, Arrival[]>();
   let complete = true;
   let arrivalOnly = true;
+  const expectedLine = resolutionLineKey(arrival.service);
+  let observationsShareLine = true;
   for (const observation of observations) {
+    if (resolutionLineKey(observation.service) !== expectedLine) observationsShareLine = false;
     const seq = observation.seq !== null && Number.isInteger(observation.seq) && observation.seq > 0 ? observation.seq : null;
     const native = nativeJourneyEntries(observation.service,catalogue);
     let candidates = entriesAtCall(native, observation.stop.stopId, seq);
@@ -201,17 +218,21 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
     }
   }
   const siblings = index.siblings.get(siblingKey(arrival.service)) ?? [];
-  const gtfsEvidence = gtfsEvidenceOf(all, observationsByEntry);
-  // A unique match from the operator's own calls is authoritative: GTFS may support a
-  // remaining tie, but must not veto or replace a pattern already identified natively.
-  const nativeEntry = complete && all.length === 1 ? all[0]! : null;
+  // A unique match from the operator's own calls is authoritative: do not even evaluate the
+  // timetable range when native route/sequence/destination evidence has identified one pattern.
+  // Alternatives from distinct lines are not a pattern set; only a published joint-bound key
+  // makes the KMB/LWB/CTB cross-operator observations comparable.
+  const nativeEntry = complete && observationsShareLine && all.length === 1 ? all[0]! : null;
+  // GTFS is a fallback only for a complete, same-line native ambiguity. A single observation
+  // may still be ambiguous (for example, CTB publishes no pattern ID); in that case the
+  // operator has not supplied a unique match and schedule evidence can be considered.
+  const gtfsEligible = !nativeEntry && complete && all.length > 1 && observationsShareLine;
+  const gtfsEvidence = gtfsEligible ? gtfsEvidenceOf(all, observationsByEntry) : undefined;
   // Any unique supported fit can select the best schedule-compatible pattern for following,
   // including an intermediate route-envelope when it excludes every alternative. Keep the
   // broad basis and all native candidates attached: this is a best fit, not proof of vehicle
   // identity. Overlapping windows/envelopes still produce no recommendation.
-  const gtfsEntry = complete && all.length > 1
-    ? gtfsEvidence?.recommended ?? null
-    : null;
+  const gtfsEntry = gtfsEligible ? gtfsEvidence?.recommended ?? null : null;
   const entry = nativeEntry ?? gtfsEntry;
   return {
     siblings,

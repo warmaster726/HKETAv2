@@ -8,15 +8,16 @@
  * it has to be a real script in package.json, and the file has to record when it was built.
  *
  * Usage:
- *   node scripts/check-data.mjs           report only, exit 1 on a missing row
- *   node scripts/check-data.mjs --strict  also fail on a file older than a year
+ *   tsx scripts/check-data.mts           report only, exit 1 on a missing row
+ *   tsx scripts/check-data.mts --strict  also fail on a file older than a year
  */
 
 import { readFileSync, statSync } from "node:fs";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { validatedGmbRoutes } from "./lib/gmb-catalogue.mjs";
+import { validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
+import type { RouteIndexFile, RouteRow, StopIndexFile } from "./lib/data-types.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DOC = join(ROOT, "docs", "data-sources.md");
@@ -155,12 +156,19 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
 const GMB_FARES = join(DATA, "gmb-fares.json");
 const STOPS_INDEX = join(DATA, "stops.index.json");
 if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
-  const fares = JSON.parse(readFileSync(GMB_FARES, "utf8"));
-  const gmbRoutes = JSON.parse(readFileSync(STOPS_INDEX, "utf8")).gmbRoutes ?? [];
+  const fares = JSON.parse(readFileSync(GMB_FARES, "utf8")) as {
+    flat?: Record<string, number>;
+    lowest?: Record<string, number>;
+    full?: Record<string, number>;
+    unpriced?: string[];
+    disagreements?: Record<string, { table: number; published: number; shown: number }>;
+    counts?: { variants?: number };
+  };
+  const gmbRoutes = (JSON.parse(readFileSync(STOPS_INDEX, "utf8")) as StopIndexFile).gmbRoutes ?? [];
   try {
     validatedGmbRoutes(gmbRoutes);
-    const catalogue = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8"))
-      .routes.filter(row => row.o === "GMB");
+    const catalogue = (JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile)
+      .routes.filter((row: RouteRow) => row.o === "GMB");
     const byKey = new Map(gmbRoutes.map(row => [`${row.routeId}:${row.routeSeq}`,row]));
     const keys = new Set(byKey.keys());
     if (catalogue.some(row => !Number.isSafeInteger(row.rid) || row.rid <= 0 ||
