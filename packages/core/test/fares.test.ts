@@ -9,8 +9,8 @@ import { boardingFare, boardingFareStatus, type FareBook } from "../src/fares.js
 /**
  * The fare and pattern columns of the route catalogue.
  *
- * `scripts/build-fares.mjs` reads both from pages the operators publish, and
- * `scripts/build-stop-index.mjs` folds them in. That is a lot of HTML regex between the
+ * `scripts/build-fares.mts` reads both from pages the operators publish, and
+ * `scripts/build-stop-index.mts` folds them in. That is a lot of HTML regex between the
  * source and the rider, and a silent parse failure looks exactly like a route that has no
  * fare — so the numbers below are pinned: 1,605 KMB/LWB rows priced (its stop list carries
  * the fare), 280 of 410 Citybus numbers priced, and the direction-sensitive case that first

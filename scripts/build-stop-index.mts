@@ -31,27 +31,28 @@
  * of the GeoJSON, so `--routes-only` refreshes it in seconds without touching stops.
  *
  * Usage:
- *   node scripts/build-stop-index.mjs
- *   node scripts/build-stop-index.mjs --include-ctb
- *   node scripts/build-stop-index.mjs --include-ctb --ctb-limit=50   (smoke test)
- *   node scripts/build-stop-index.mjs --routes-only                  (catalogue refresh)
+ *   tsx scripts/build-stop-index.mts
+ *   tsx scripts/build-stop-index.mts --include-ctb
+ *   tsx scripts/build-stop-index.mts --include-ctb --ctb-limit=50   (smoke test)
+ *   tsx scripts/build-stop-index.mts --routes-only                  (catalogue refresh)
  */
 
 import { execFileSync } from "node:child_process";
-import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mjs";
-import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mjs";
-import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mjs";
+import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mts";
+import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
+import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readJourneyLabels, readRunnings } from "./lib/ctb-census.mjs";
+import type { CtbCensusFile, CtbJourneyRecord, FareStopsFile, FareTable, LocalizedNames, RouteRow, StopIndexFile } from "./lib/data-types.mts";
+import { readJourneyLabels, readRunnings } from "./lib/ctb-census.mts";
 import {
   citybusRemark,
   refineEnglishLabel,
   refineMinibusDescription,
   tidyChineseLabel,
-} from "./lib/journey-labels.mjs";
+} from "./lib/journey-labels.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_DIR = join(ROOT, ".cache", "td");
@@ -161,7 +162,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * worth trusting, it is usually the wrong endpoint, and writing it to disk would make every
  * later run agree with the mistake. Such a payload is neither read back nor stored.
  */
-async function fetchCached(url, usable = () => true) {
+async function fetchCached(url: string, usable: (body: any) => boolean = () => true) {
   if (ctbMemo.has(url)) return ctbMemo.get(url);
   await mkdir(CTB_HTTP_DIR, { recursive: true });
   const file = join(CTB_HTTP_DIR, url.replace(/[^a-zA-Z0-9._-]/g, "_") + ".json");
@@ -193,7 +194,11 @@ async function pool(items, limit, worker) {
   return results;
 }
 
-const compactNames = (en, tc, sc) => [en ?? "", tc ?? "", sc ?? ""];
+const compactNames = (...names: (string | null | undefined)[]): LocalizedNames => [
+  names[0] ?? "",
+  names[1] ?? "",
+  names[2] ?? "",
+];
 
 /* ------------------------------------------------------------------ sources -- */
 
@@ -580,7 +585,7 @@ async function buildCtb() {
  * route-stop rows carry the bound they belong to (`dir`), so the reverse index built from
  * them is the evidence: a bound with no stop row is a bound that does not exist.
  */
-function publishedCtbDirs(stopRoutes) {
+function publishedCtbDirs(stopRoutes: Record<string, { route: string; dir: string }[]>): Map<string, Set<string>> {
   const out = new Map();
   for (const pairs of Object.values(stopRoutes ?? {})) {
     for (const pair of pairs) {
@@ -740,10 +745,10 @@ const CTB_VARIANTS_FILE = join(ROOT, "data", "ctb-variants.json");
  *                               one kerb in twelve is a journey a rider needs told about, and
  *                               measuring how much road two journeys share would delete it.
  */
-function operatorVariantSections(sections, feed = {}) {
+function operatorVariantSections(sections: Record<string, FareTable[]>, feed: Record<string, FareTable> = {}): Record<string, FareTable[]> {
   if (!existsSync(CTB_VARIANTS_FILE)) return sections;
 
-  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
+  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8")) as CtbCensusFile;
   const added = new Map();
   let dropped = { normal: 0, temporary: 0, duplicate: 0, unconfirmed: 0 };
   const temporary = /臨時|改路|改道/;
@@ -760,7 +765,8 @@ function operatorVariantSections(sections, feed = {}) {
 
   for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
     if (!Array.isArray(journeys)) continue;
-    for (const journey of journeys) {
+    for (const rawJourney of journeys) {
+      const journey = rawJourney as CtbJourneyRecord;
       if (journey.dir !== "I" && journey.dir !== "O") continue;
       const ids = journey.stops.map((stop) => stop[0]);
       const f = journey.stops.map((stop) => (Number.isFinite(stop[1]) ? stop[1] : 0));
@@ -791,7 +797,7 @@ function operatorVariantSections(sections, feed = {}) {
         // The operator's own name for this journey, in both languages — 「經鶴咀班次」 and
         // "Via Cape D'Aguilar". The English arrives in timetable shorthand ("Sun & PH
         // Routeing (omit Chater Rd)") and the Chinese with a half-width bracket, so both are
-        // put into the words a rider reads; see scripts/lib/journey-labels.mjs. Nothing about
+        // put into the words a rider reads; see scripts/lib/journey-labels.mts. Nothing about
         // the journey changes — only how the operator's own sentence is punctuated.
         name: tidyChineseLabel(journey.name),
         nameEn: refineEnglishLabel(journey.nameEn),
@@ -827,7 +833,8 @@ function operatorVariantSections(sections, feed = {}) {
   const covered = new Set();
   for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
     if (!Array.isArray(journeys)) continue;
-    for (const journey of journeys) {
+    for (const rawJourney of journeys) {
+      const journey = rawJourney as CtbJourneyRecord;
       if (journey.dir === "O" || journey.dir === "I") covered.add(`${code}|${journey.dir}`);
     }
   }
@@ -887,10 +894,10 @@ function operatorVariantSections(sections, feed = {}) {
  *
  * Refresh with `npm run variants:ctb -- --all`; `npm run audit:ctb-standard` is the check.
  */
-function operatorStandardTables() {
-  const out = new Map();
+function operatorStandardTables(): Map<string, FareTable> {
+  const out = new Map<string, FareTable>();
   if (!existsSync(CTB_VARIANTS_FILE)) return out;
-  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8"));
+  const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8")) as CtbCensusFile;
   for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
     if (!Array.isArray(journeys)) continue;
     for (const journey of journeys) {
@@ -917,28 +924,28 @@ const FARE_STOPS_FILE_FOR_VARIANTS = join(ROOT, "data", "fare-stops.json");
  * KMB says so in the feed: `service_type` gets its own route row, its own stop sequence and
  * its own arrivals. Citybus says nothing at all — one code is one route — so the only record
  * of a second journey is the operator's route page, which prints one stop table per pattern.
- * `scripts/build-fare-stops.mjs` keeps those tables, and this turns every second and later
+ * `scripts/build-fare-stops.mts` keeps those tables, and this turns every second and later
  * one into a catalogue row of its own, with its stop sequence baked in.
  *
  * What it does not do is invent arrivals: the ETA feed carries no variant field, so a
  * variant row shows the same departures as its number. The line screen's switch changes the
  * stops, which is what a rider reads it for.
  */
-function citybusVariantRows(rows) {
+function citybusVariantRows(rows: RouteRow[]): RouteRow[] {
   if (!existsSync(FARE_STOPS_FILE_FOR_VARIANTS)) {
     console.log("Citybus variants: data/fare-stops.json missing");
     return [];
   }
-  const raw = JSON.parse(readFileSync(FARE_STOPS_FILE_FOR_VARIANTS, "utf8"));
+  const raw = JSON.parse(readFileSync(FARE_STOPS_FILE_FOR_VARIANTS, "utf8")) as FareStopsFile;
   const sections = operatorVariantSections(raw.ctbSections ?? {});
   if (Object.keys(sections).length === 0) return [];
 
   // Stop names come from the directory, so a baked sequence can be titled the way the rest
   // of the app titles stops.
-  const stopName = new Map();
+  const stopName = new Map<string, LocalizedNames>();
   const stopFile = join(ROOT, "data", "stops.index.json");
   if (existsSync(stopFile)) {
-    for (const stop of JSON.parse(readFileSync(stopFile, "utf8")).stops) {
+    for (const stop of (JSON.parse(readFileSync(stopFile, "utf8")) as StopIndexFile).stops) {
       stopName.set(`${stop.o}:${stop.id}`, stop.n);
     }
   }
@@ -955,7 +962,7 @@ function citybusVariantRows(rows) {
    * carries, and a pattern the operator has not named carries nothing at all.
    */
 
-  const primaryByKey = new Map();
+  const primaryByKey = new Map<string, RouteRow>();
   for (const row of rows) {
     if (row.o !== "CTB") continue;
     primaryByKey.set(`${row.code}|${row.dir}`, row);
@@ -1160,7 +1167,7 @@ const FARES_FILE = join(ROOT, "data", "fares.json");
  * Fares, and Citybus's service patterns.
  *
  * Neither feed carries a fare: KMB's and Citybus's open data stop at route, stop and ETA.
- * `scripts/build-fares.mjs` reads them from the operators' own published pages (KMB's route
+ * `scripts/build-fares.mts` reads them from the operators' own published pages (KMB's route
  * search endpoint carries `AirFare` per stop; Citybus's route pages carry the adult fare and
  * — the part the feed has no field for — a remark such as "Monday to Friday only, Morning
  * Peak only" per service pattern). This folds those answers into the catalogue rows, and
@@ -1176,7 +1183,7 @@ function placeKey(value) {
 
 function applyFares(routes) {
   if (!existsSync(FARES_FILE)) {
-    console.log("Fares: data/fares.json missing — run scripts/build-fares.mjs first");
+    console.log("Fares: data/fares.json missing — run scripts/build-fares.mts first");
     return routes;
   }
   const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
@@ -1296,7 +1303,7 @@ const FARE_STOPS_FILE = join(ROOT, "data", "fare-stops.json");
 /**
  * Fold the per-stop fare tables into the catalogue.
  *
- * `scripts/build-fare-stops.mjs` reads them from the operators' pages; this turns them into
+ * `scripts/build-fare-stops.mts` reads them from the operators' pages; this turns them into
  * one table per (operator, code, direction) — not per catalogue row — because KMB's service
  * types of one route run the same stops at the same fares, and a copy per variant would
  * quadruple the payload for no information.
@@ -1307,10 +1314,10 @@ const FARE_STOPS_FILE = join(ROOT, "data", "fare-stops.json");
  */
 function buildStopFares(routes) {
   if (!existsSync(FARE_STOPS_FILE)) {
-    console.log("Stop fares: data/fare-stops.json missing — run scripts/build-fare-stops.mjs");
+    console.log("Stop fares: data/fare-stops.json missing — run scripts/build-fare-stops.mts");
     return {};
   }
-  const raw = JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8"));
+  const raw = JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8")) as FareStopsFile;
   const rowByKey = new Map();
   for (const row of routes) {
     if (row.o === "KMB") rowByKey.set(`${row.code}|${row.dir}|${row.st ?? 1}`, row);
@@ -1337,7 +1344,7 @@ function buildStopFares(routes) {
   // The operator's ordinary journeys join the fare tables under the same keys, where they
   // replace the feed's list for that direction: the prices a rider sees belong to the stops
   // the row shows, and both now come from the operator.
-  const ctbTables = { ...(raw.ctb ?? {}) };
+  const ctbTables: Record<string, FareTable> = { ...(raw.ctb ?? {}) };
   for (const [key, table] of operatorStandardTables()) ctbTables[key] = table;
 
   for (const source of [raw.kmb ?? {}, ctbTables]) {
@@ -1600,7 +1607,7 @@ async function main() {
     version: 6,
     generatedAt: new Date().toISOString(),
     counts,
-    note: "Generated by scripts/build-stop-index.mjs. Stop ids are operator-native.",
+    note: "Generated by scripts/build-stop-index.mts. Stop ids are operator-native.",
     gmbRoutes,
     /** NLB only: stop id -> the journey ids that call there (both directions often share one). */
     nlbStopRoutes,
@@ -1625,7 +1632,7 @@ async function main() {
 }
 
 main().then(() => {
-  execFileSync(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mjs"), join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
+  execFileSync(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mts"), join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
 }).catch((err) => {
   console.error(err);
   process.exit(1);

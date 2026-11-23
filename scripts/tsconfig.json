@@ -1,0 +1,37 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "strict": false,
+    "noUncheckedIndexedAccess": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": [
+    "./audit-ctb-patterns.mts",
+    "./audit-ctb-standard.mts",
+    "./audit-routes-listing.mts",
+    "./build-ctb-fares.mts",
+    "./build-ctb-gtfs-schedules.mts",
+    "./build-ctb-variants.mts",
+    "./build-fare-stops.mts",
+    "./build-fares.mts",
+    "./build-holidays.mts",
+    "./build-kmb-gtfs-schedules.mts",
+    "./build-nlb-patterns.mts",
+    "./build-stop-index.mts",
+    "./check-data.mts",
+    "./fetch-ctb-mobile-variants.mts",
+    "./plan-ctb-variants.mts",
+    "./probe-ctb-mobile.mts",
+    "./refresh-nlb.mts",
+    "./lib/boarding-endpoints.mts",
+    "./lib/ctb-census.mts",
+    "./lib/gmb-catalogue.mts",
+    "./lib/journey-labels.mts",
+    "./lib/kmb-gtfs-schedules.mts",
+    "./lib/nlb-index.mts",
+    "./lib/nlb-patterns.mts"
+  ]
+}

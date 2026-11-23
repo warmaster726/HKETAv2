@@ -78,7 +78,7 @@ async function getJson<T>(url: string, attempts = 3): Promise<T | null> {
  * The stop directory, which this repo already ships.
  *
  * It is the only local record of both companies' stop locations — Citybus has no bulk stop
- * endpoint, so its half is built once by `build-stop-index.mjs --include-ctb` and committed.
+ * endpoint, so its half is built once by `build-stop-index.mts --include-ctb` and committed.
  * Jointness is therefore measured against the same directory the app draws its map from.
  */
 function stopCoords(): Map<string, Coord> {

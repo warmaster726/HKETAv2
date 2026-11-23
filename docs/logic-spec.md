@@ -926,7 +926,7 @@ directions of one number.
   weekday and holiday prices are retained at every priced stop, including holiday-only routes.
   One price is selected by the date in **Asia/Hong_Kong**: Sunday or an official general holiday
   uses `fareHoliday`; an ordinary Saturday uses `fare`. The official 1823 calendar currently
-  covers 2025–2027 (`scripts/build-holidays.mjs` refreshes it). No price on the selected day
+  covers 2025–2027 (`scripts/build-holidays.mts` refreshes it). No price on the selected day
   means unknown, never a guessed fare or the other day's price. Route summaries and boarding
   columns use the same dated table.
 * **the final call is arrival-only**, even if NLB repeats a positive fare there. A circular
@@ -943,7 +943,7 @@ directions of one number.
   NLB by number/bound, not by routeId (the minibus routeId grouping still applies to minibuses).
 * **all refresh paths preserve NLB.** A route-only rebuild includes its directory journeys and
   retains its fare tables; a minibus-only refresh leaves both untouched. A targeted refresh is
-  available through `scripts/refresh-nlb.mjs`, using the same builder as the complete index.
+  available through `scripts/refresh-nlb.mts`, using the same builder as the complete index.
 * **NLB is not only Lantau and it is not joint.** `1R` runs from Hung Hom, `NB2` from Shenzhen
   Bay, `36`/`36M` serve Disneyland and Sunny Bay — every number is included, and where an NLB
   stop is near another operator it remains a separate selectable row and scoped stop board
@@ -972,7 +972,7 @@ Current-feed `plat` and `dest` metadata from invalid rows may also be shown, but
 3. Add or adjust the regression test at that layer. Build-time identity tests belong in
    `scripts/test`; query/presentation tests belong in the web test suite.
 4. `npm test` (scripts + core + domain + app), `npm run typecheck`, `npm run data:check`,
-   `node scripts/audit-routes-listing.mjs`, `npm run build`.
+   `tsx scripts/audit-routes-listing.mts`, `npm run build`.
 
 The app has its own tests now (`apps/web/test`, vitest, `npm test -w @hkbus/web`): what a row
 says — the violet, its words, which bus owns a remark — is decided by pure functions, so it is

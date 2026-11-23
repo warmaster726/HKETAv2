@@ -216,12 +216,12 @@ export function tidyChineseLabel(raw) {
  * one string at a time — and anything outside it is left in English rather than guessed at.
  */
 /** The vocabulary a Citybus remark is built from, and nothing else. */
-const REMARK_WORDS = [
+const REMARK_WORDS: [RegExp, string][] = [
   [/^express$/, "特快"],
   [/^circular$/, "循環"],
   [/^night departures? \(refer to timetable\)$/, "晚間開出，請參閱行車時間表"],
 ];
-const REMARK_DAYS = [
+const REMARK_DAYS: [RegExp, string][] = [
   [/^mon–fri only$/, "星期一至五"],
   [/^mon–sat only$/, "星期一至六"],
   [/^saturdays, sundays & public holidays only$/, "星期六、日及公眾假期"],
@@ -290,7 +290,7 @@ export function citybusRemark(raw) {
  * because they are different promises to a rider. A description that carries something of its
  * own — 樂陶苑特別班次, 早上10時前班次 — keeps its own words, in both languages.
  */
-const GMB_KINDS = [
+const GMB_KINDS: [RegExp, string][] = [
   [/短程|短途/, "short"],
   [/特快|快速/, "express"],
   [/通宵/, "overnight"],
@@ -301,7 +301,7 @@ const GMB_KINDS = [
 ];
 
 /** The part of day a description names, if it names one. */
-const GMB_PERIODS = [
+const GMB_PERIODS: [RegExp, string][] = [
   [/日間/, "daytime"],
   [/早上|上午|早晨|晨早|早間/, "morning"],
   [/下午|中午/, "afternoon"],
@@ -355,7 +355,7 @@ const GMB_ZH = new Map([
 ]);
 
 /** The English the feed writes for a kind, for the rows whose Chinese says something else. */
-const GMB_EN_FALLBACK = [
+const GMB_EN_FALLBACK: [RegExp, string][] = [
   [/^(?:special|special service)(?: (?:service|departure))?(?: route)?s?$/i, "Special departure"],
   [/^special short working service$/i, "Short working"],
   [/^short[\s-]?working (?:service|services|service route|trips?)$/i, "Short working"],
@@ -493,7 +493,7 @@ function tidyBracketChinese(text) {
 /**
  * Does this label still read like a timetable column?
  *
- * Used by the audit (`scripts/audit-routes-listing.mjs`) and by the test that pins the shipped
+ * Used by the audit (`scripts/audit-routes-listing.mts`) and by the test that pins the shipped
  * catalogue: a label that still says "Sun & PH" or "omit" is a label nobody rewrote.
  */
 export function unrefined(label) {
