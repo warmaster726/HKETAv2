@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import {
   stopDisplayOperators,
@@ -18,6 +18,7 @@ import {
   stopPoleQueries,
 } from "@hkbus/core";
 import { departureTimeForFollowing, entryForDeparture } from "../data/departure.js";
+import { reportRuntimeAmbiguity } from "../data/ambiguityReports.js";
 import { onePerTime, sortLinesByNextArrival } from "@hkbus/domain";
 import {
   scopedStopLines,
@@ -300,6 +301,11 @@ export function StopLineRow({
    * "next bus" heading for the rest of the session.
    */
   const arrivals = upcomingOnly(line.arrivals, now);
+  useEffect(() => {
+    for (const arrival of arrivals) {
+      if (arrival.resolution?.status === "ambiguous") reportRuntimeAmbiguity(arrival);
+    }
+  }, [arrivals]);
   const day = { holiday: isHolidayFareDay(now) };
   // The row's summary is one bus per time: a route published under two service types
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".

@@ -278,6 +278,12 @@ export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirec
 
 export {entriesAtCall, resolveDeparture, type DepartureResolution, type GtfsDepartureEvidence} from './departureResolution.js';
 export {
+  createRuntimeAmbiguityReport,
+  normalizeRuntimeAmbiguityReport,
+  type RuntimeAmbiguityEvidence,
+  type RuntimeAmbiguityReport,
+} from './runtimeAmbiguity.js';
+export {
   evaluateGtfsSchedule,
   evaluateGtfsScheduleEvidence,
   type GtfsScheduleEvidenceBasis,

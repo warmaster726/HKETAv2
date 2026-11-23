@@ -36,10 +36,10 @@ Four suites, run in this order:
 
 | Suite | Command | Covers |
 |---|---|---|
-| Build scripts | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints |
+| Build scripts and Worker API | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints, gated runtime-report intake and aggregation |
 | `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, and Hong Kong region decisions |
 | `@hkbus/domain` | `tsx --test test/*.test.ts` | identity, fares, rows, joint pairs, saved-board rules |
-| `@hkbus/web` | `vitest run` | React views, Worker access gate, query behaviour, i18n coverage |
+| `@hkbus/web` | `vitest run` | React views, runtime-report payload privacy, Worker access gate, query behaviour, i18n coverage |
 
 Every operator is covered by the same tests: KMB/LWB, Citybus, NLB and green minibuses. There
 are no per-route test exceptions; the 84M, 969, 12A and 103 fixtures exist because they are
@@ -49,9 +49,8 @@ recurring ambiguity shapes, not because those routes are special-cased at runtim
 
 Runs `tsc --noEmit` in every workspace that declares a typecheck script, then checks the production
 build, refresh, audit and library scripts with `tsc --noEmit -p scripts/tsconfig.json`. A type error
-fails the gate even when the runtime tests pass. The five Node test files stay `.mjs`; `tsx` is
-preloaded so they can continue importing the migrated TypeScript libraries through small `.mjs`
-compatibility entries.
+fails the gate even when the runtime tests pass. The six Node test files stay `.mjs`; `tsx` is
+preloaded so they can import the TypeScript libraries through small `.mjs` compatibility entries.
 
 ### 3. `npm run data:check`
 

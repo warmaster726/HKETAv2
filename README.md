@@ -51,7 +51,7 @@ Detailed behavior and limitations belong in the [logic specification](docs/logic
 | `apps/web/` | React + Vite browser application and presentation/state |
 | `packages/domain/` | Shared identity, fare, time, and line-building rules |
 | `packages/core/` | Feed adapters, catalogue matching, search, translations, and evidence evaluation |
-| `workers/api/` | Cloudflare Worker, access gate, and same-origin API relay |
+| `workers/api/` | Cloudflare Worker, access gate, same-origin relay, and aggregated runtime ambiguity reports |
 | `scripts/` | Data builders, audits, and regression checks |
 | `data/` | Committed operator indexes, fares, schedules, and pattern metadata |
 | `docs/` | Behavior references, maintenance guides, and clearly labeled snapshots/audits |

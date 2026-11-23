@@ -32,11 +32,17 @@ import {
   pool,
   relayTarget,
 } from "../../../packages/core/src/relay.js";
+import {
+  handleAmbiguityReport,
+  handleAmbiguityReportSummary,
+  type AmbiguityReportBindings,
+} from "./ambiguityReports.js";
+export { RuntimeAmbiguityReportStore } from "./ambiguityReports.js";
 
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
 
-interface Env {
+interface Env extends AmbiguityReportBindings {
   /** Static assets binding from wrangler.jsonc. */
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
@@ -370,6 +376,14 @@ export default {
     // Batched Citybus stop lookup (one response for every line at a stop).
     if (url.pathname === "/api/stop-eta") {
       return handleCtbStopEta(request, ctx);
+    }
+
+    // Minimal runtime ambiguity signatures; both paths have already passed the HK gate.
+    if (url.pathname === "/api/ambiguity-report") {
+      return handleAmbiguityReport(request, env);
+    }
+    if (url.pathname === "/api/ambiguity-reports") {
+      return handleAmbiguityReportSummary(request, env);
     }
 
     // Static SPA. In practice the asset worker answers this before the request reaches

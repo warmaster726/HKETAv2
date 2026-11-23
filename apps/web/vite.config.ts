@@ -106,6 +106,15 @@ function devRelayPlugin(): Plugin {
         res.end(JSON.stringify(body));
       };
 
+      // Runtime ambiguity reports require the Cloudflare Durable Object binding; do not
+      // let Vite's SPA fallback turn the unsupported endpoint into a misleading 200 page.
+      server.middlewares.use("/api/ambiguity-reports", (_req, res) => {
+        send(res, 503, { error: "worker_required" });
+      });
+      server.middlewares.use("/api/ambiguity-report", (_req, res) => {
+        send(res, 503, { error: "worker_required" });
+      });
+
       // Batched Citybus stop lookup: mirrors the Worker's /api/stop-eta so the
       // stop-detail view behaves identically in dev and production.
       server.middlewares.use("/api/stop-eta", (req, res) => {

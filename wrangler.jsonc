@@ -28,6 +28,24 @@
     "enabled": false
   },
 
+  // Runtime ambiguity signatures are aggregated and deduplicated in one Durable Object.
+  // This is post-handler storage only; the pre-handler Worker Cache remains disabled so
+  // requests cannot bypass the Hong Kong-only gate.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "AMBIGUITY_REPORTS",
+        "class_name": "RuntimeAmbiguityReportStore"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_classes": ["RuntimeAmbiguityReportStore"]
+    }
+  ],
+
   "assets": {
     "directory": "./apps/web/dist",
     "binding": "ASSETS",
