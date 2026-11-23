@@ -1,7 +1,7 @@
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import { readFile, writeFile } from 'node:fs/promises';
-import { buildNlbIndex } from './lib/nlb-index.mjs';
+import { buildNlbIndex } from './lib/nlb-index.mts';
 const fetchJson = async url => { const r = await fetch(url); if(!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
 const nlb = await buildNlbIndex(fetchJson);
 const path = new URL('../data/',import.meta.url);
@@ -16,4 +16,4 @@ routes.stopFares = {...Object.fromEntries(Object.entries(routes.stopFares).filte
 for(const [file,obj] of [['stops.index.json',stops],['routes.index.json',routes]]) await writeFile(new URL(file,path),JSON.stringify(obj));
 console.log(`NLB: ${nlb.journeys.length} journeys, ${nlb.stops.length} stops; other operators preserved`);
 
-execFileSync(process.execPath,[fileURLToPath(new URL("../node_modules/tsx/dist/cli.mjs",import.meta.url)),fileURLToPath(new URL("./build-pole-evidence.mts",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,[fileURLToPath(new URL("../node_modules/tsx/dist/cli.mts",import.meta.url)),fileURLToPath(new URL("./build-pole-evidence.mts",import.meta.url))],{stdio:"inherit"});

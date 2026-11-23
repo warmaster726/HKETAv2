@@ -29,7 +29,7 @@ The fix:
   build timestamps changed alongside the removals.
 - Made the GMB builder expose explicit `gmbRoutes`; the combined build no longer collects other
   operators' generic `routes` fields as minibuses.
-- Added shared validation in `scripts/lib/gmb-catalogue.mjs`, including the catalogue-only path.
+- Added shared validation in `scripts/lib/gmb-catalogue.mts`, including the catalogue-only path.
 - Added seven regression tests in `scripts/test/gmb-catalogue.test.mjs`, included by `npm test`.
   `data:check` also enforces native identities and exact directory/catalogue correspondence.
 

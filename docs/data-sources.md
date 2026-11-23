@@ -80,7 +80,7 @@ not an automatically refreshed inventory.
 
 | Need | Command and effect |
 |---|---|
-| Complete stop census | `npm run refresh:data` runs `build-stop-index.mjs --include-ctb`, including all four operator families. Citybus requires thousands of route/stop requests and is resumable. |
+| Complete stop census | `npm run refresh:data` runs `build-stop-index.mts --include-ctb`, including all four operator families. Citybus requires thousands of route/stop requests and is resumable. |
 | GMB only | `npm run index:stops -- --gmb-only` refreshes minibuses while preserving other operators' stop records and NLB journey/fare data. |
 | NLB only | `npm run data:nlb` uses the shared NLB builder and updates only the relevant directory/catalogue/fare data. |
 | Catalogue only | `npm run data:routes`, equivalent to `npm run index:stops -- --routes-only`, reuses the existing stop directory, includes its NLB journeys and preserves NLB fare tables. |
@@ -120,7 +120,7 @@ checks: a generic `routes` field from another operator must never be collected a
 The historical counts and examples from the original cleanup are in
 [minibus-audit.md](minibus-audit.md); do not treat them as a fresh census.
 
-`scripts/lib/gmb-catalogue.mjs` collects only explicit `gmbRoutes`. Every variant must have
+`scripts/lib/gmb-catalogue.mts` collects only explicit `gmbRoutes`. Every variant must have
 positive integer `routeId` and `routeSeq`, region `HKI`/`KLN`/`NT`, and a nonempty route code;
 duplicate keys fail validation. Catalogue-only builds apply the same checks. `data:check`
 requires the searchable minibus catalogue to match the directory's native keys and codes.
@@ -146,7 +146,7 @@ making current inventory claims.
   no journey is named ordinary, the first published running is the default; a union of
   alternative branch stop lists is not automatically an ordinary journey.
 - Pattern descriptions remain the operator's words, with bilingual formatting/shorthand
-  normalization in `scripts/lib/journey-labels.mjs`. No label is invented for an unnamed journey.
+  normalization in `scripts/lib/journey-labels.mts`. No label is invented for an unnamed journey.
 - Unknown fare coverage stays unknown. Do not copy retired prices or use distance to estimate one.
 
 ## Audits and validation
