@@ -39,10 +39,11 @@
       }
     ]
   },
+  // Use a SQLite-backed class so the aggregation store works on Cloudflare's Free plan.
   "migrations": [
     {
       "tag": "v1",
-      "new_classes": ["RuntimeAmbiguityReportStore"]
+      "new_sqlite_classes": ["RuntimeAmbiguityReportStore"]
     }
   ],
 

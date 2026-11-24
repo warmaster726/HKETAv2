@@ -30,9 +30,10 @@ used for deduplication. `credentials: omit` and `referrerPolicy: no-referrer` ar
 
 `POST /api/ambiguity-report` is handled only after the existing Hong Kong network gate. The
 pre-handler Worker Cache remains disabled and static assets remain `run_worker_first`, so cached
-reports or assets cannot bypass that gate. A single Durable Object stores one canonical record per
-exact signature, including app/feed version. Repeated reports for that signature count at most once
-per UTC hour. `activeHourBuckets` therefore measures **distinct signature-hour buckets**, not
+reports or assets cannot bypass that gate. A single SQLite-backed Durable Object (declared with
+`new_sqlite_classes` for Cloudflare Free-plan compatibility) stores one canonical record per exact
+signature, including app/feed version. Repeated reports for that signature count at most once per
+UTC hour. `activeHourBuckets` therefore measures **distinct signature-hour buckets**, not
 requests, devices or riders; a few people polling for a long time can still contribute multiple
 hours. No GitHub issue is opened and no issue-write credential is configured by this feature.
 
