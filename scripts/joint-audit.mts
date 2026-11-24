@@ -57,7 +57,9 @@ const KMB_ROUTE_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/route-stop";
 const argv = process.argv.slice(2);
 const flags = new Set(argv.filter((arg) => arg.startsWith("--")));
 const jsonOut = argv.includes("--json") ? argv[argv.indexOf("--json") + 1] : null;
-const only = argv.filter((arg) => !arg.startsWith("--") && arg !== jsonOut);
+const findingsOut = argv.includes("--findings-json") ? argv[argv.indexOf("--findings-json") + 1] : null;
+const optionPaths = new Set([jsonOut, findingsOut].filter((value): value is string => Boolean(value)));
+const only = argv.filter((arg) => !arg.startsWith("--") && !optionPaths.has(arg));
 
 interface RawRoute {
   o: Operator;
@@ -99,8 +101,9 @@ const stopAt = (operator: Operator, stopId: string): StopPosition | undefined =>
 async function kmbSequence(route: string, direction: "O" | "I", serviceType: number): Promise<string[]> {
   const file = join(CACHE, `kmb-${route}-${direction}-${serviceType}.json`);
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as string[];
-  const url = `${KMB_ROUTE_STOP}/${encodeURIComponent(route)}/${direction}/${serviceType}`;
-  const res = await fetch(url);
+  const apiDirection = direction === "O" ? "outbound" : "inbound";
+  const url = `${KMB_ROUTE_STOP}/${encodeURIComponent(route)}/${apiDirection}/${serviceType}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   const body = (await res.json()) as { data: Array<{ stop: string; seq: string | number }> };
   const stops = body.data
@@ -465,7 +468,7 @@ if (flags.has("--fixture")) {
   const payload: {
     generatedAt: string;
     journeys: unknown[];
-    stops: Record<string, { lat: number; lng: number; name: LocalizedNames }>;
+    stops: Record<string, StopPosition>;
   } = { generatedAt: new Date().toISOString().slice(0, 10), journeys: [], stops: {} };
   for (const code of codes) {
     if (!measured.some((item) => item.code === code)) continue;
@@ -521,6 +524,16 @@ if (flags.has("--tables")) {
   );
   const count = Object.values(table).reduce((sum, pairs) => sum + pairs.length, 0);
   console.log(`wrote ${JOURNEY_TABLE} (${count} pairs over ${codes.length} numbers)`);
+}
+
+if (findingsOut) {
+  writeFileSync(findingsOut, `${JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    measuredNumbers: measured.length,
+    expectedNumbers: JOINT_ROUTES.size,
+    failures,
+  }, null, 2)}\n`);
+  console.log(`\nwrote ${findingsOut} (${failures.length} invariant finding(s))`);
 }
 
 if (failures.length > 0) {

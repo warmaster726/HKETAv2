@@ -14,6 +14,7 @@
  * Writes docs/variant-audit.md, and exits non-zero if the catalogue is missing any variant
  * the operator publishes.
  */
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,14 @@ const REPORT = join(ROOT, "docs", "variant-audit.md");
 const KMB_ROUTES = "https://data.etabus.gov.hk/v1/transport/kmb/route/";
 const KMB_ROUTE_STOP = "https://data.etabus.gov.hk/v1/transport/kmb/route-stop";
 
-const probeStops = process.argv.includes("--stops");
+const argv = process.argv.slice(2);
+const probeStops = argv.includes("--stops");
+const optionValue = (name: string): string | null => {
+  const index = argv.indexOf(name);
+  return index >= 0 ? argv[index + 1] ?? null : null;
+};
+const findingsOut = optionValue("--findings-json");
+const reportOut = optionValue("--report");
 
 interface RawRoute {
   o: string;
@@ -61,13 +69,29 @@ function toEntry(raw: RawRoute): RouteEntry {
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url, { headers: { "user-agent": "hkbus-eta-widget/0.1" } });
+  const res = await fetch(url, {
+    headers: { "user-agent": "hkbus-eta-widget/0.1" },
+    signal: AbortSignal.timeout(20_000),
+  });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   return (await res.json()) as T;
 }
 
 const catalogue: RawRoute[] = JSON.parse(readFileSync(CATALOGUE, "utf8")).routes;
-const api = (await fetchJson<{ data: ApiRoute[] }>(KMB_ROUTES)).data;
+const apiPayload = await fetchJson<{ data?: unknown }>(KMB_ROUTES);
+const rawApi = apiPayload.data;
+const isApiRoute = (value: unknown): value is ApiRoute => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const row = value as Partial<ApiRoute>;
+  return typeof row.route === "string" && /^[A-Za-z0-9][A-Za-z0-9._+/-]{0,31}$/.test(row.route) &&
+    (row.bound === "O" || row.bound === "I") &&
+    typeof row.service_type === "string" && /^[1-9][0-9]?$/.test(row.service_type) &&
+    typeof row.orig_en === "string" && typeof row.dest_en === "string";
+};
+if (!Array.isArray(rawApi) || rawApi.length === 0 || !rawApi.every(isApiRoute)) {
+  throw new Error("KMB route-list endpoint returned an empty or invalid data array");
+}
+const api = rawApi;
 
 const key = (code: string, dir: string, st: number) => `${code}|${dir}|${st}`;
 
@@ -113,6 +137,31 @@ const unreachable = variantLines.filter(([, list]) => {
   const choices = variantChoices(entries, list[0]!);
   return new Set(list.map((e) => e.serviceType ?? 1)).size !== choices.length;
 });
+
+const fingerprint = (value: unknown): string =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const findings = [
+  ...missing.map((item) => ({
+    fingerprint: fingerprint({
+      source: "kmb-variants",
+      kind: "missing-published-service-type",
+      code: item.code,
+      direction: item.dir,
+      serviceType: item.st,
+    }),
+    title: `KMB ${item.code} ${item.dir} published service type ${item.st} is missing from the catalogue`,
+    summary: `The live KMB route list publishes service type ${item.st} for route ${item.code} ${item.dir === "O" ? "outbound" : "inbound"}, but the shipped catalogue has no matching row. Published terminus: ${item.dest.slice(0, 160)}.`,
+  })),
+  ...unreachable.map(([code, list]) => {
+    const serviceTypes = [...new Set(list.map((entry) => entry.serviceType ?? 1))].sort((a, b) => a - b);
+    const choices = variantChoices(entries, list[0]!);
+    return {
+      fingerprint: fingerprint({ source: "kmb-variants", kind: "unreachable-variant-choice", code, serviceTypes }),
+      title: `KMB ${code} service-type variant choices are unreachable in the app`,
+      summary: `The catalogue has ${serviceTypes.length} service types (${serviceTypes.join(", ")}) for KMB ${code}, but the app builds ${choices.length} variant choices.`,
+    };
+  }),
+];
 
 /* --- optional: can the operator show each variant's stops? ------------------ */
 
@@ -171,12 +220,25 @@ ${probeStops && noStopList.length > 0 ? `## No published stop sequence\n\n${noSt
 ${lines.join("\n")}
 `;
 
-mkdirSync(dirname(REPORT), { recursive: true });
-writeFileSync(REPORT, body);
+const reportPath = reportOut ?? REPORT;
+mkdirSync(dirname(reportPath), { recursive: true });
+writeFileSync(reportPath, body);
+
+if (findingsOut) {
+  mkdirSync(dirname(findingsOut), { recursive: true });
+  writeFileSync(findingsOut, `${JSON.stringify({
+    generatedAt: new Date().toISOString(),
+    livePublishedEntries: api.length,
+    kmbCatalogueEntries: catalogue.filter((row) => row.o === "KMB").length,
+    missingPublishedServiceTypes: missing.length,
+    unreachableVariantChoices: unreachable.length,
+    findings,
+  }, null, 2)}\n`);
+}
 
 console.log(`catalogue ${catalogue.length} entries, ${specialCount} special KMB rows`);
 console.log(`variant lines ${variantLines.length}, unreachable ${unreachable.length}`);
 console.log(`missing ${missing.length}, extra ${extra.length}`);
 if (probeStops) console.log(`variants without a stop list: ${noStopList.length}`);
-console.log(`report -> ${REPORT}`);
+console.log(`report -> ${reportPath}`);
 if (missing.length > 0 || unreachable.length > 0) process.exitCode = 1;

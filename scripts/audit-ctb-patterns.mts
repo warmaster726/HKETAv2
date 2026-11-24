@@ -137,20 +137,34 @@ const multiPage: { code: string; pages: FarePatternRef[] }[] = Object.entries(fa
     return { code, pages: [...pages.values()] };
   })
   .filter((entry) => entry.pages.length > 1);
+const totalPages = multiPage.reduce((total, entry) => total + entry.pages.length, 0);
+const feedExpected = new Set(multiPage.map((entry) => entry.code)).size * 2;
 
-/** The feed's own stop lists for a number — what the build matches a table against. */
+/** The feed's own stop lists for every audited number — what the build matches a table against. */
 const feedLists = new Map<string, Set<string>>();
+let feedUnread = 0;
+let feedRead = 0;
 async function feedList(code: string, direction: "O" | "I"): Promise<Set<string>> {
   const key = `${code}|${direction}`;
-  if (feedLists.has(key)) return feedLists.get(key);
+  if (feedLists.has(key)) return feedLists.get(key)!;
   const body = await get(`${FEED}/${encodeURIComponent(code)}/${direction === "O" ? "outbound" : "inbound"}`);
-  let ids = [];
+  let ids: string[] = [];
+  let valid = false;
   try {
-    const payload = JSON.parse(body) as { data?: { stop?: unknown }[] };
-    ids = (payload.data ?? []).map((row) => String(row.stop).toUpperCase());
+    const payload = JSON.parse(body) as { data?: unknown };
+    const isStopRow = (row: unknown): row is { stop: string } =>
+      typeof row === "object" && row !== null && !Array.isArray(row) &&
+      typeof (row as { stop?: unknown }).stop === "string" &&
+      (row as { stop: string }).stop.trim().length > 0;
+    if (Array.isArray(payload.data) && payload.data.length > 0 && payload.data.every(isStopRow)) {
+      ids = payload.data.map((row) => row.stop.toUpperCase());
+      valid = ids.length > 0;
+    }
   } catch {
     ids = [];
   }
+  if (valid) feedRead += 1;
+  else feedUnread += 1;
   const set = new Set(ids);
   feedLists.set(key, set);
   return set;
@@ -166,16 +180,20 @@ let read = 0;
 async function worker() {
   while (queue.length > 0) {
     const { code, pages } = queue.shift();
+    // A complete audit covers both feed directions for every advertised multi-page route,
+    // including routes whose page tables already all appear in the catalogue.
+    await Promise.all([feedList(code, "O"), feedList(code, "I")]);
     for (const { routetype, company } of pages) {
       const html = await get(
         `${INFO}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(code)}&route=${encodeURIComponent(code)}&routetype=${routetype}&company=${company}`,
       );
-      if (!html || html.length < 20_000) {
+      const pageSections = html && html.length >= 20_000 ? sections(html) : [];
+      if (pageSections.length === 0) {
         unread += 1;
         continue;
       }
       read += 1;
-      for (const section of sections(html)) {
+      for (const section of pageSections) {
         const signature = [...section.ids].sort().join(",");
         if (missing.some((entry) => entry.code === code && entry.signature === signature)) continue;
         const [o, i] = await Promise.all([feedList(code, "O"), feedList(code, "I")]);
@@ -210,7 +228,7 @@ const throttled = read + unread > 0 && unread / (read + unread) >= 0.25;
 
 if (asJson) {
   console.log(
-    JSON.stringify({ multiPage: multiPage.length, read, unread, missing, blocked: blocked.length }, null, 1),
+    JSON.stringify({ multiPage: multiPage.length, totalPages, read, unread, feedExpected, feedRead, feedUnread, missing, blocked: blocked.length, throttled }, null, 1),
   );
 } else {
   console.log(`numbers advertising more than one route page: ${multiPage.length}`);

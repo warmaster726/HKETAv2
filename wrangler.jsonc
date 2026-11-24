@@ -22,15 +22,21 @@
   },
 
   // Keep the pre-handler Workers Cache off so cache hits cannot skip the
-  // Hong Kong-only region gate. The Worker’s caches.default calls remain
-  // behind that gate and continue to cache the relay responses themselves.
+  // region gate or the narrowly allowlisted GitHub Actions OIDC check. The
+  // Worker’s caches.default calls remain behind that policy and still cache relay responses.
   "cache": {
     "enabled": false
   },
 
-  // Runtime ambiguity signatures are aggregated and deduplicated in one Durable Object.
+  // Non-secret OIDC trust configuration for the two pattern-alert workflows.
+  "vars": {
+    "PATTERN_ALERT_GITHUB_REPOSITORY": "warmaster726/HKETA",
+    "PATTERN_ALERT_OIDC_AUDIENCE": "hketa-pattern-alerts"
+  },
+
+  // Runtime ambiguity signatures and audit streaks are stored in one Durable Object.
   // This is post-handler storage only; the pre-handler Worker Cache remains disabled so
-  // requests cannot bypass the Hong Kong-only gate.
+  // requests cannot bypass the country gate or the workflow-scoped OIDC verification.
   "durable_objects": {
     "bindings": [
       {
@@ -58,7 +64,7 @@
   },
 
   // Workers Builds invokes `wrangler preview` for non-production branches. Keep the
-  // Preview's placement explicit and leave its pre-handler cache off for the same gate.
+  // Preview's placement explicit and leave its pre-handler cache off for the same access policy.
   "previews": {
     "placement": {
       "hostname": "hkust.edu.hk"

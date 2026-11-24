@@ -158,6 +158,10 @@ making current inventory claims.
   `-- --live` additionally queries the government stop feed.
 - `npm run audit:ctb-patterns`: legacy desktop pattern-page audit, with upstream-refusal accounting.
 - `npm run audit:variants`: service-variant audit; network/cache assumptions are in the script.
+- The scheduled cross-source issue loop collects `audit:variants`, `audit:ctb-patterns`, and
+  `audit:joint` findings with completeness checks; its two-day streak and GitHub issue policy are
+  documented in [runtime-ambiguity-reports.md](runtime-ambiguity-reports.md). It is operationally
+  separate from local validation and submits through the exact GitHub Actions OIDC allowlist.
 - `node_modules/.bin/tsx scripts/audit-minibus.mts --refresh`: full ETA catalogue/ID comparison;
   it writes `docs/minibus-audit.md`. It is a network audit, not part of ordinary unit tests.
 - `npm test`, `npm run typecheck`, `npm run build`: regression checks and production compilation.

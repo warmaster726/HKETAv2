@@ -16,7 +16,11 @@ Requires Node.js **24 or newer** (see `package.json` and `.nvmrc`).
 CI runs the same command as a person at the checkout. There is one definition of the gate, in
 `package.json`; CI does not keep its own shorter list. The manual deploy workflow
 (`.github/workflows/deploy.yml`) also builds, but only when a person triggers it. Cloudflare
-Workers Builds remains the main deployment path.
+Workers Builds remains the main deployment path. The scheduled GitHub issue workflows are
+separate from CI: they run on GitHub-hosted runners and use a narrow Worker OIDC exception plus
+the protected bearer secret. Their trust conditions, thresholds, data-source completeness rules,
+and setup requirements are in [runtime-ambiguity-reports.md](runtime-ambiguity-reports.md) and
+[geo-restriction.md](geo-restriction.md).
 
 ## `npm run review:app`
 
@@ -36,7 +40,7 @@ Four suites, run in this order:
 
 | Suite | Command | Covers |
 |---|---|---|
-| Build scripts and Worker API | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints, gated runtime-report intake and aggregation |
+| Build scripts and Worker API | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints, gated runtime-report intake/aggregation, protected summary pagination, and daily audit streaks |
 | `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, and Hong Kong region decisions |
 | `@hkbus/domain` | `tsx --test test/*.test.ts` | identity, fares, rows, joint pairs, saved-board rules |
 | `@hkbus/web` | `vitest run` | React views, runtime-report payload privacy, Worker access gate, query behaviour, i18n coverage |

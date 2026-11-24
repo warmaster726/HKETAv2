@@ -11,6 +11,8 @@
   "include": [
     "./audit-ctb-patterns.mts",
     "./audit-ctb-standard.mts",
+    "./audit-variants.mts",
+    "./joint-audit.mts",
     "./audit-routes-listing.mts",
     "./build-ctb-fares.mts",
     "./build-ctb-gtfs-schedules.mts",
