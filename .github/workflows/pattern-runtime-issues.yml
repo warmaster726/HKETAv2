@@ -1,0 +1,215 @@
+name: Raise runtime pattern issues
+
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview issues without creating or assigning them"
+        required: true
+        type: boolean
+        default: true
+
+# Scheduled/manual only. The Worker verifies this exact workflow's OIDC identity before any
+# foreign summary access; no runner IP is trusted and no pull-request job can obtain this exception.
+permissions:
+  contents: read
+  issues: write
+  id-token: write
+
+concurrency:
+  group: pattern-runtime-issue-raiser
+  cancel-in-progress: false
+
+jobs:
+  raise-runtime-issues:
+    name: Review aggregated runtime ambiguities
+    if: github.ref == 'refs/heads/main'
+    environment: pattern-alerts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Create deduplicated runtime issues
+        uses: actions/github-script@v7
+        env:
+          AMBIGUITY_REPORT_ADMIN_TOKEN: ${{ secrets.AMBIGUITY_REPORT_ADMIN_TOKEN }}
+          AMBIGUITY_REPORT_URL: https://hketa.warmaster726.workers.dev
+          PATTERN_ALERT_ASSIGNEE: ${{ vars.PATTERN_ALERT_ASSIGNEE }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        with:
+          script: |
+            const crypto = require("crypto");
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const baseUrl = process.env.AMBIGUITY_REPORT_URL.replace(/\/$/, "");
+            const token = process.env.AMBIGUITY_REPORT_ADMIN_TOKEN;
+            const dryRun = process.env.DRY_RUN === "true";
+            const assignee = process.env.PATTERN_ALERT_ASSIGNEE?.trim();
+            if (assignee && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(assignee)) {
+              throw new Error("PATTERN_ALERT_ASSIGNEE is not a valid GitHub login.");
+            }
+            const pageSize = 100;
+            const issueCap = 10;
+            let oidcToken = null;
+            let oidcRequestedAt = 0;
+            const getGitHubOidcToken = async () => {
+              if (!oidcToken || Date.now() - oidcRequestedAt > 180000) {
+                oidcToken = await core.getIDToken("hketa-pattern-alerts");
+                oidcRequestedAt = Date.now();
+              }
+              return oidcToken;
+            };
+
+            if (!token || token.length < 32) {
+              throw new Error("Missing AMBIGUITY_REPORT_ADMIN_TOKEN environment secret (32+ characters).");
+            }
+
+            const summaries = [];
+            let total = null;
+            for (let offset = 0; total === null || offset < total; offset += pageSize) {
+              const url = new URL(`${baseUrl}/api/ambiguity-reports`);
+              url.searchParams.set("limit", String(pageSize));
+              url.searchParams.set("offset", String(offset));
+              const oidcToken = await getGitHubOidcToken();
+              const response = await fetch(url, {
+                headers: {
+                  authorization: `Bearer ${token}`,
+                  "x-github-oidc-token": oidcToken,
+                  accept: "application/json",
+                },
+                cache: "no-store",
+                signal: AbortSignal.timeout(30000),
+              });
+              const data = await response.json().catch(() => null);
+              if (!response.ok || !data || !Array.isArray(data.entries) || !Number.isInteger(data.uniqueSignatures)) {
+                const reason = data?.error || `HTTP ${response.status}`;
+                if (response.status === 451) {
+                  throw new Error("Worker rejected this request's region or GitHub Actions OIDC identity. Check the workflow/ref allowlist, OIDC audience, Worker vars, and deployment.");
+                }
+                throw new Error(`Could not fetch runtime ambiguity summary: ${reason}`);
+              }
+              total = data.uniqueSignatures;
+              summaries.push(...data.entries);
+              if (data.entries.length === 0) break;
+            }
+
+            const candidates = summaries.filter(entry => Number.isInteger(entry.activeHourBuckets) && entry.activeHourBuckets >= 1);
+            const byFingerprint = new Map();
+            if (candidates.length > 0) {
+              const existingIssues = await github.paginate(github.rest.issues.listForRepo, {
+                owner, repo, state: "all", per_page: 100,
+              });
+              for (const issue of existingIssues) {
+                if (issue.pull_request) continue;
+                const match = issue.body?.match(/<!-- hketa-runtime-pattern:([a-f0-9]{64}) -->/);
+                if (match) byFingerprint.set(match[1], issue);
+              }
+            }
+
+            const escapeInline = value => String(value)
+              .replace(/`/g, "\\`")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;");
+            const created = [];
+            const alreadyRaised = [];
+            let createdThisRun = 0;
+            let dryRunCount = 0;
+            let processed = 0;
+            let capReached = false;
+
+            for (const entry of candidates) {
+              processed += 1;
+              if (!Array.isArray(entry.candidatePatternKeys) || !entry.resolutionEvidence) {
+                throw new Error("Runtime summary contained an invalid signature record.");
+              }
+              const stable = {
+                operator: entry.operator,
+                route: entry.route,
+                direction: entry.direction,
+                candidatePatternKeys: [...entry.candidatePatternKeys].sort(),
+                resolutionEvidence: entry.resolutionEvidence,
+                appVersion: entry.appVersion,
+                feedVersion: entry.feedVersion,
+              };
+              const fingerprint = crypto.createHash("sha256").update(JSON.stringify(stable)).digest("hex");
+              const existing = byFingerprint.get(fingerprint);
+              if (existing) {
+                alreadyRaised.push(existing.html_url);
+                continue;
+              }
+              if (createdThisRun + dryRunCount >= issueCap) {
+                capReached = true;
+                processed -= 1;
+                break;
+              }
+
+              const patternKeys = stable.candidatePatternKeys.map(key => `\`${escapeInline(key)}\``).join(", ");
+              const title = `[Pattern resolution] ${entry.operator} ${entry.route} ${entry.direction} (${fingerprint.slice(0, 10)})`;
+              const body = [
+                `<!-- hketa-runtime-pattern:${fingerprint} -->`,
+                "## Unresolved runtime pattern resolution",
+                "",
+                "The runtime resolver reported this ambiguity in an aggregated signature-hour bucket. The threshold is one distinct UTC hour; repeats within the same hour are deduplicated.",
+                "",
+                `- Operator / route / direction: ${escapeInline(entry.operator)} / ${escapeInline(entry.route)} / ${escapeInline(entry.direction)}`,
+                `- Candidate patterns: ${patternKeys}`,
+                `- Resolution evidence: \`${escapeInline(JSON.stringify(entry.resolutionEvidence))}\``,
+                `- Distinct signature-hour buckets: ${entry.activeHourBuckets}`,
+                `- First / last observed day (UTC): ${entry.firstSeenDay} / ${entry.lastSeenDay}`,
+                `- App / feed version: \`${escapeInline(entry.appVersion)}\` / \`${escapeInline(entry.feedVersion)}\``,
+                "",
+                "Please inspect the route catalogue and pattern-resolution evidence. This report does not identify a particular vehicle or rider.",
+                "The runtime payload contains no stop ID, ETA, exact event timestamp, coordinates, IP-derived value, or user/device identifier.",
+                "",
+                `Raised by [this workflow run](${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}). The issue stays open for maintainer review; automation does not close it.`,
+              ].join("\n");
+
+              if (dryRun) {
+                dryRunCount += 1;
+                core.notice(`DRY RUN: would create ${title}`);
+                created.push({title, url: "(dry run)"});
+                continue;
+              }
+
+              const response = await github.rest.issues.create({owner, repo, title, body});
+              const issue = response.data;
+              byFingerprint.set(fingerprint, issue);
+              createdThisRun += 1;
+
+              let notification = "issue created";
+              if (assignee) {
+                try {
+                  await github.rest.issues.addAssignees({
+                    owner, repo, issue_number: issue.number, assignees: [assignee],
+                  });
+                  const check = await github.rest.issues.get({owner, repo, issue_number: issue.number});
+                  if (!check.data.assignees.some(user => user.login.toLowerCase() === assignee.toLowerCase())) {
+                    throw new Error(`@${assignee} was not present in the assignee list`);
+                  }
+                  notification = `assigned to @${assignee}`;
+                } catch (assignmentError) {
+                  notification = `mention fallback for @${assignee}`;
+                  core.warning(`Could not assign @${assignee}; trying a mention fallback: ${String(assignmentError)}`);
+                  await github.rest.issues.createComment({
+                    owner, repo, issue_number: issue.number,
+                    body: `<!-- hketa-runtime-owner-alert:${fingerprint} -->\n@${assignee} A runtime pattern-resolution issue was raised for your review.`,
+                  });
+                }
+              }
+              created.push({title, url: issue.html_url, notification});
+              core.notice(`Created ${issue.html_url}; notification path: ${notification}`);
+            }
+
+            const deferred = capReached ? Math.max(0, candidates.length - processed) : 0;
+            await core.summary
+              .addHeading("Runtime pattern issue pass")
+              .addTable([
+                [{data:"Measure",header:true},{data:"Count",header:true}],
+                ["Aggregated signatures at the one-hour threshold", String(candidates.length)],
+                ["Already raised (fingerprint deduplicated)", String(alreadyRaised.length)],
+                [dryRun ? "Would create" : "Created", String(created.length)],
+                ["Deferred by the 10-issue run cap", String(deferred)],
+              ])
+              .addList(created.map(item => `${item.title}: ${item.url}`))
+              .write();

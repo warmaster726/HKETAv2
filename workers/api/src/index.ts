@@ -7,8 +7,10 @@
  *                    CORS header on successful responses)
  *   everything else  the built SPA from ./apps/web/dist, via the ASSETS binding
  *
- * Every request is checked at the edge and served only when Cloudflare identifies a
- * Hong Kong network location. Unknown locations are refused as well.
+ * Public app/API requests are checked at the edge and served only when Cloudflare identifies a
+ * Hong Kong network location. The two protected pattern-alert endpoints also allow a narrow,
+ * short-lived GitHub Actions OIDC exception for the repository's exact scheduled/manual workflows;
+ * the same bearer secret is still required by their handlers. All other foreign requests are refused.
  *
  * Because the relay is same-origin, the browser never makes a cross-origin request
  * for Citybus data. That is why no VITE_RELAY_URL configuration is needed.
@@ -35,6 +37,7 @@ import {
 import {
   handleAmbiguityReport,
   handleAmbiguityReportSummary,
+  handlePatternAuditRun,
   type AmbiguityReportBindings,
 } from "./ambiguityReports.js";
 export { RuntimeAmbiguityReportStore } from "./ambiguityReports.js";
@@ -47,6 +50,10 @@ interface Env extends AmbiguityReportBindings {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
   ALLOWED_ORIGINS?: string;
+  /** Exact GitHub repository allowed to use the narrow pattern-alert OIDC exception. */
+  PATTERN_ALERT_GITHUB_REPOSITORY?: string;
+  /** Custom GitHub Actions OIDC audience accepted for the pattern-alert endpoints. */
+  PATTERN_ALERT_OIDC_AUDIENCE?: string;
 }
 
 function corsHeaders(origin: string | null, env: Env): HeadersInit {
@@ -329,10 +336,168 @@ function escapeHtml(value: string): string {
   );
 }
 
+const GITHUB_OIDC_ISSUER = "https://token.actions.githubusercontent.com";
+const GITHUB_OIDC_JWKS_URL = `${GITHUB_OIDC_ISSUER}/.well-known/jwks`;
+const GITHUB_OIDC_JWKS_TTL_MS = 5 * 60 * 1000;
+const GITHUB_OIDC_UNKNOWN_KID_REFRESH_MS = 60 * 1000;
+const GITHUB_OIDC_CLOCK_SKEW_SECONDS = 30;
+
+interface GitHubSigningJwk extends JsonWebKey {
+  kid: string;
+  kty: "RSA";
+  n: string;
+  e: string;
+}
+
+let githubJwksCache: { keys: GitHubSigningJwk[]; expiresAt: number } | null = null;
+let githubJwksPromise: Promise<GitHubSigningJwk[]> | null = null;
+let githubJwksFetchedAt = 0;
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function decodeBase64Url(value: string): Uint8Array | null {
+  if (!value || value.length > 16_384 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  try {
+    const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - base64.length % 4) % 4);
+    const binary = atob(padded);
+    return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  } catch {
+    return null;
+  }
+}
+
+function parseJwtJson(bytes: Uint8Array): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
+    return isObject(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function isGitHubSigningJwk(value: unknown): value is GitHubSigningJwk {
+  if (!isObject(value)) return false;
+  return typeof value.kid === "string" && value.kid.length > 0 && value.kid.length <= 128 &&
+    value.kty === "RSA" && typeof value.n === "string" && typeof value.e === "string" &&
+    (value.alg === undefined || value.alg === "RS256") &&
+    (value.use === undefined || value.use === "sig");
+}
+
+async function loadGitHubSigningKeys(forceRefresh = false): Promise<GitHubSigningJwk[]> {
+  if (forceRefresh) githubJwksCache = null;
+  if (!forceRefresh && githubJwksCache && githubJwksCache.expiresAt > Date.now()) {
+    return githubJwksCache.keys;
+  }
+  if (githubJwksPromise) return githubJwksPromise;
+
+  const pending = (async () => {
+    const response = await fetch(GITHUB_OIDC_JWKS_URL, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!response.ok) throw new Error("GitHub OIDC key lookup failed");
+    const payload: unknown = await response.json();
+    if (!isObject(payload) || !Array.isArray(payload.keys)) throw new Error("Invalid GitHub OIDC key set");
+    const keys = payload.keys.filter(isGitHubSigningJwk);
+    if (keys.length === 0 || keys.length > 20) throw new Error("Invalid GitHub OIDC signing keys");
+    githubJwksCache = { keys, expiresAt: Date.now() + GITHUB_OIDC_JWKS_TTL_MS };
+    githubJwksFetchedAt = Date.now();
+    return keys;
+  })();
+
+  githubJwksPromise = pending;
+  try {
+    return await pending;
+  } finally {
+    if (githubJwksPromise === pending) githubJwksPromise = null;
+  }
+}
+
+function workflowFileForRequest(request: Request, url: URL): string | null {
+  if (request.method === "GET" && url.pathname === "/api/ambiguity-reports") {
+    return "pattern-runtime-issues.yml";
+  }
+  if (request.method === "POST" && url.pathname === "/api/pattern-audit-runs") {
+    return "pattern-audit-issues.yml";
+  }
+  return null;
+}
+
+/**
+ * Only the two scheduled/manual issue workflows may use GitHub Actions as a foreign network.
+ * The OIDC token proves workflow identity; each endpoint handler still requires the admin secret.
+ */
+async function trustedGitHubPatternWorkflow(request: Request, env: Env, url: URL): Promise<boolean> {
+  const workflowFile = workflowFileForRequest(request, url);
+  const repository = env.PATTERN_ALERT_GITHUB_REPOSITORY;
+  const audience = env.PATTERN_ALERT_OIDC_AUDIENCE;
+  const token = request.headers.get("x-github-oidc-token") ?? "";
+  if (!workflowFile || !repository || !audience || token.length < 100 || token.length > 16_384) return false;
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) return false;
+
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  const headerBytes = decodeBase64Url(parts[0]!);
+  const payloadBytes = decodeBase64Url(parts[1]!);
+  const signature = decodeBase64Url(parts[2]!);
+  if (!headerBytes || !payloadBytes || !signature) return false;
+  const header = parseJwtJson(headerBytes);
+  if (!header || header.alg !== "RS256" || typeof header.kid !== "string") return false;
+
+  try {
+    let keys = await loadGitHubSigningKeys();
+    let signingKey = keys.find((key) => key.kid === header.kid);
+    if (!signingKey && Date.now() - githubJwksFetchedAt >= GITHUB_OIDC_UNKNOWN_KID_REFRESH_MS) {
+      keys = await loadGitHubSigningKeys(true);
+      signingKey = keys.find((key) => key.kid === header.kid);
+    }
+    if (!signingKey) return false;
+
+    const publicKey = await crypto.subtle.importKey(
+      "jwk",
+      signingKey,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    const signedBytes = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
+    const verified = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signedBytes);
+    if (!verified) return false;
+
+    const claims = parseJwtJson(payloadBytes);
+    if (!claims) return false;
+    const now = Date.now() / 1000;
+    const skew = GITHUB_OIDC_CLOCK_SKEW_SECONDS;
+    if (claims.iss !== GITHUB_OIDC_ISSUER ||
+        !(claims.aud === audience || (Array.isArray(claims.aud) && claims.aud.length === 1 && claims.aud[0] === audience)) ||
+        typeof claims.iat !== "number" || !Number.isFinite(claims.iat) ||
+        typeof claims.nbf !== "number" || !Number.isFinite(claims.nbf) ||
+        typeof claims.exp !== "number" || !Number.isFinite(claims.exp) ||
+        claims.iat > now + skew || claims.iat < now - 15 * 60 ||
+        claims.nbf > now + skew || claims.exp < now - skew || claims.exp <= claims.iat) return false;
+
+    const [expectedOwner] = repository.split("/");
+    const expectedWorkflowRef = `${repository}/.github/workflows/${workflowFile}@refs/heads/main`;
+    return typeof claims.repository === "string" && claims.repository.toLowerCase() === repository.toLowerCase() &&
+      typeof claims.repository_owner === "string" && claims.repository_owner.toLowerCase() === expectedOwner!.toLowerCase() &&
+      claims.ref === "refs/heads/main" && claims.ref_type === "branch" &&
+      claims.workflow_ref === expectedWorkflowRef &&
+      (claims.event_name === "schedule" || claims.event_name === "workflow_dispatch") &&
+      claims.runner_environment === "github-hosted";
+  } catch {
+    // Invalid, expired, or unverifiable tokens fail closed like any other foreign request.
+    return false;
+  }
+}
+
 async function regionGate(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const decision = regionDecision(visitorCountry(request, url));
-  if (decision.allowed) return null;
+  if (decision.allowed || await trustedGitHubPatternWorkflow(request, env, url)) return null;
 
   const headers: HeadersInit = {
     "cache-control": "no-store",
@@ -384,6 +549,9 @@ export default {
     }
     if (url.pathname === "/api/ambiguity-reports") {
       return handleAmbiguityReportSummary(request, env);
+    }
+    if (url.pathname === "/api/pattern-audit-runs") {
+      return handlePatternAuditRun(request, env);
     }
 
     // Static SPA. In practice the asset worker answers this before the request reaches

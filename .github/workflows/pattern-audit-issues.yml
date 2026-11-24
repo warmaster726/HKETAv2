@@ -1,0 +1,210 @@
+name: Raise recurring pattern-audit issues
+
+on:
+  schedule:
+    - cron: "35 2 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run the audits without recording streaks or creating issues"
+        required: true
+        type: boolean
+        default: true
+
+# OIDC and issue-write permissions are granted only to the separate submission job below.
+permissions:
+  contents: read
+
+concurrency:
+  group: pattern-audit-issue-raiser
+  cancel-in-progress: false
+
+jobs:
+  collect-audits:
+    name: Collect route-pattern audit findings
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Collect structured pattern audit findings
+        run: node scripts/collect-pattern-audit.mjs --output "$RUNNER_TEMP/pattern-audit-run.json"
+
+      - name: Pass the audit snapshot to the restricted submission job
+        uses: actions/upload-artifact@v4
+        with:
+          name: pattern-audit-run
+          path: ${{ runner.temp }}/pattern-audit-run.json
+          if-no-files-found: error
+          retention-days: 1
+
+  submit-and-create-issues:
+    name: Submit through OIDC and create deduplicated issues
+    needs: collect-audits
+    if: github.ref == 'refs/heads/main'
+    environment: pattern-alerts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Download the completed audit snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: pattern-audit-run
+          path: ${{ runner.temp }}
+
+      - name: Record completed daily audits and load issue-eligible findings
+        env:
+          AMBIGUITY_REPORT_ADMIN_TOKEN: ${{ secrets.AMBIGUITY_REPORT_ADMIN_TOKEN }}
+          AMBIGUITY_REPORT_URL: https://hketa.warmaster726.workers.dev
+          PATTERN_AUDIT_REPORT: ${{ runner.temp }}/pattern-audit-run.json
+          PATTERN_AUDIT_ELIGIBLE: ${{ runner.temp }}/pattern-audit-eligible.json
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: node scripts/submit-pattern-audit.mjs
+
+      - name: Create deduplicated pattern-audit issues
+        uses: actions/github-script@v7
+        env:
+          PATTERN_AUDIT_ELIGIBLE: ${{ runner.temp }}/pattern-audit-eligible.json
+          PATTERN_AUDIT_REPORT: ${{ runner.temp }}/pattern-audit-run.json
+          PATTERN_ALERT_ASSIGNEE: ${{ vars.PATTERN_ALERT_ASSIGNEE }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        with:
+          script: |
+            const fs = require("fs");
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const dryRun = process.env.DRY_RUN === "true";
+            const assignee = process.env.PATTERN_ALERT_ASSIGNEE?.trim();
+            if (assignee && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(assignee)) {
+              throw new Error("PATTERN_ALERT_ASSIGNEE is not a valid GitHub login.");
+            }
+            const inputPath = process.env.PATTERN_AUDIT_ELIGIBLE;
+            const snapshot = JSON.parse(fs.readFileSync(inputPath, "utf8"));
+            const candidates = Array.isArray(snapshot.eligible) ? snapshot.eligible : [];
+            const auditRun = JSON.parse(fs.readFileSync(process.env.PATTERN_AUDIT_REPORT, "utf8"));
+            const observedFindings = (auditRun.sources || [])
+              .filter(source => source.complete && Array.isArray(source.findings))
+              .reduce((total, source) => total + source.findings.length, 0);
+            const issueCap = 10;
+
+            const byFingerprint = new Map();
+            if (!dryRun && candidates.length > 0) {
+              const existingIssues = await github.paginate(github.rest.issues.listForRepo, {
+                owner, repo, state: "all", per_page: 100,
+              });
+              for (const issue of existingIssues) {
+                if (issue.pull_request) continue;
+                const match = issue.body?.match(/<!-- hketa-pattern-audit:([a-f0-9]{64}) -->/);
+                if (match) byFingerprint.set(match[1], issue);
+              }
+            }
+
+            const escapeText = value => String(value)
+              .replace(/&/g, "&amp;")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;")
+              .replace(/`/g, "&#96;")
+              .replace(/@/g, "&#64;")
+              .replace(/\r/g, "")
+              .replace(/\n/g, " ");
+            const created = [];
+            const alreadyRaised = [];
+            let processedNew = 0;
+
+            for (const finding of candidates) {
+              if (!/^[a-f0-9]{64}$/.test(finding.fingerprint) ||
+                  typeof finding.title !== "string" || !finding.title ||
+                  typeof finding.summary !== "string" || !finding.summary ||
+                  !["kmb-variants", "ctb-patterns", "joint-ledger"].includes(finding.source) ||
+                  !Number.isInteger(finding.consecutiveRuns) || finding.consecutiveRuns < 2) {
+                throw new Error("Audit endpoint returned an invalid eligible finding.");
+              }
+              if (byFingerprint.has(finding.fingerprint)) {
+                alreadyRaised.push(byFingerprint.get(finding.fingerprint).html_url);
+                continue;
+              }
+              if (processedNew >= issueCap) break;
+              processedNew += 1;
+
+              const safeTitle = String(finding.title).replace(/[\r\n\u0000-\u001F]+/g, " ").slice(0, 230);
+              const title = `[Pattern audit] ${safeTitle}`.slice(0, 250);
+              const body = [
+                `<!-- hketa-pattern-audit:${finding.fingerprint} -->`,
+                "## Recurring pattern/data audit finding",
+                "",
+                escapeText(finding.summary),
+                "",
+                `- Audit source: \`${escapeText(finding.source)}\``,
+                `- Same finding appeared in ${finding.consecutiveRuns} consecutive successful daily audit runs.`,
+                `- Observed UTC day: ${snapshot.observedDay || "not provided"}`,
+                "",
+                "Please verify the published route data and the application's pattern catalogue/resolution behavior. Incomplete or rate-limited source audits do not advance this threshold.",
+                "This issue contains route/pattern audit metadata only; it does not contain rider, stop-board, or ETA telemetry.",
+                "",
+                `Raised by [this workflow run](${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}). The issue stays open for maintainer review; automation does not close it.`,
+              ].join("\n");
+
+              if (dryRun) {
+                core.notice(`DRY RUN: would create ${title}`);
+                created.push({title, url: "(dry run)"});
+                continue;
+              }
+
+              const response = await github.rest.issues.create({owner, repo, title, body});
+              const issue = response.data;
+              byFingerprint.set(finding.fingerprint, issue);
+
+              let notification = "issue created";
+              if (assignee) {
+                try {
+                  await github.rest.issues.addAssignees({
+                    owner, repo, issue_number: issue.number, assignees: [assignee],
+                  });
+                  const check = await github.rest.issues.get({owner, repo, issue_number: issue.number});
+                  if (!check.data.assignees.some(user => user.login.toLowerCase() === assignee.toLowerCase())) {
+                    throw new Error(`@${assignee} was not present in the assignee list`);
+                  }
+                  notification = `assigned to @${assignee}`;
+                } catch (assignmentError) {
+                  notification = `mention fallback for @${assignee}`;
+                  core.warning(`Could not assign @${assignee}; trying a mention fallback: ${String(assignmentError)}`);
+                  await github.rest.issues.createComment({
+                    owner, repo, issue_number: issue.number,
+                    body: `<!-- hketa-pattern-owner-alert:${finding.fingerprint} -->\n@${assignee} A recurring pattern-audit issue was raised for your review.`,
+                  });
+                }
+              }
+              created.push({title, url: issue.html_url, notification});
+              core.notice(`Created ${issue.html_url}; notification path: ${notification}`);
+            }
+
+            const deferred = Math.max(0, candidates.length - alreadyRaised.length - created.length);
+            await core.summary
+              .addHeading("Pattern-audit issue pass")
+              .addTable([
+                [{data:"Measure",header:true},{data:"Count",header:true}],
+                ["Eligible recurring findings", dryRun ? "not checked (dry run)" : String(candidates.length)],
+                ["Raw findings on complete sources", String(observedFindings)],
+                ["Already raised (fingerprint deduplicated)", dryRun ? "not checked" : String(alreadyRaised.length)],
+                ["Created", String(created.length)],
+                ["Deferred by the 10-issue run cap", dryRun ? "not applicable" : String(deferred)],
+              ])
+              .addList(created.map(item => `${item.title}: ${item.url}`))
+              .write();
