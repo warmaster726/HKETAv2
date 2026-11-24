@@ -79,7 +79,7 @@ jobs:
         run: node scripts/submit-pattern-audit.mjs
 
       - name: Create deduplicated pattern-audit issues
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           PATTERN_AUDIT_ELIGIBLE: ${{ runner.temp }}/pattern-audit-eligible.json
           PATTERN_AUDIT_REPORT: ${{ runner.temp }}/pattern-audit-run.json

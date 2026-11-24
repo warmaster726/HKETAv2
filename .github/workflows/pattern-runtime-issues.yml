@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Create deduplicated runtime issues
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           AMBIGUITY_REPORT_ADMIN_TOKEN: ${{ secrets.AMBIGUITY_REPORT_ADMIN_TOKEN }}
           AMBIGUITY_REPORT_URL: https://hketa.warmaster726.workers.dev
