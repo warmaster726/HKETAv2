@@ -228,7 +228,19 @@
    * dark alike. `open` is what matches the modal state, not `[open]` on its own.
    */
   dialog.shutdown-dialog {
-    width: min(22rem, calc(100% - 2rem));
+    /*
+     * Centered on both axes, stated rather than assumed. The user agent centers a modal
+     * <dialog> with `margin: auto` against `inset: 0`, but the reset this app is built on
+     * zeroes margins, and a notice that opens in the top-left corner reads as a bug rather
+     * than as an announcement. `inset: 0` plus `margin: auto` is also what keeps it centered
+     * when the keyboard opens it on a phone.
+     */
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(25rem, calc(100% - 2rem));
+    max-height: min(34rem, calc(100% - 2rem));
+    overflow-y: auto;
     padding: 1.25rem;
     border: 1px solid var(--border);
     border-radius: 0.875rem;
@@ -238,6 +250,15 @@
   }
   dialog.shutdown-dialog::backdrop {
     background-color: rgb(8 11 17 / 0.55);
+  }
+  /*
+   * The dialog takes focus on open so the button does not scroll it, and the global
+   * :focus-visible rule would answer that with a blue ring around the whole sheet. A modal
+   * that already owns the screen needs no ring to say it has focus; the button draws its own
+   * the moment Tab reaches it.
+   */
+  dialog.shutdown-dialog:focus-visible {
+    outline: none;
   }
 
   /* The browser's own clear button would sit on top of the deliberate one. */
