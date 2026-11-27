@@ -526,8 +526,10 @@ Only a unique, fully evaluated schedule fit can select a pattern. Overlapping ra
 schedule/call evidence, or incomplete candidate evidence leave the result ambiguous or unknown.
 A route-envelope fit is weaker than a precise origin, terminal, or stop-time window, and no
 schedule fit proves which live vehicle generated an ETA. A lone ETA outside its schedule window
-is retained rather than discarded. The resolver and web reconciliation details are in
-[gtfs-pattern-evidence.md](gtfs-pattern-evidence.md); the primary implementation is
+is retained rather than discarded. These points are stated normatively as `PR-7`, `PR-8` and
+`PR-9` in [gtfs-pattern-evidence.md § Resolution rules](gtfs-pattern-evidence.md#resolution-rules-normative),
+which is the only place a resolution rule may be defined; cite the `PR-n` IDs rather than
+restating one here. The primary implementation is
 `packages/core/src/departureResolution.ts` and `apps/web/src/data/lines.ts`.
 
 Predictions are keyed by operator, native stop ID **and call sequence**. Repeated visits are
