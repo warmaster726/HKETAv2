@@ -99,8 +99,12 @@ const stopAt = (operator: Operator, stopId: string): StopPosition | undefined =>
 async function kmbSequence(route: string, direction: "O" | "I", serviceType: number): Promise<string[]> {
   const file = join(CACHE, `kmb-${route}-${direction}-${serviceType}.json`);
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as string[];
-  const url = `${KMB_ROUTE_STOP}/${encodeURIComponent(route)}/${direction}/${serviceType}`;
-  const res = await fetch(url);
+  // KMB spells directions out in this path: route-stop/{route}/{outbound|inbound}/{serviceType}.
+  // The internal "O"/"I" token 404s here, which used to look like a missing sequence rather than
+  // a malformed request.
+  const apiDirection = direction === "O" ? "outbound" : "inbound";
+  const url = `${KMB_ROUTE_STOP}/${encodeURIComponent(route)}/${apiDirection}/${serviceType}`;
+  const res = await fetch(url, { signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
   const body = (await res.json()) as { data: Array<{ stop: string; seq: string | number }> };
   const stops = body.data
@@ -465,7 +469,7 @@ if (flags.has("--fixture")) {
   const payload: {
     generatedAt: string;
     journeys: unknown[];
-    stops: Record<string, { lat: number; lng: number; name: LocalizedNames }>;
+    stops: Record<string, StopPosition>;
   } = { generatedAt: new Date().toISOString().slice(0, 10), journeys: [], stops: {} };
   for (const code of codes) {
     if (!measured.some((item) => item.code === code)) continue;
