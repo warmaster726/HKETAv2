@@ -8,7 +8,7 @@ Use this page to find the right reference and to judge how current its claims ar
 |---|---|---|
 | Understand what the app does | [Root README](../README.md) | The relevant app view and tests |
 | Find the rule for a stop, route, fare, pattern, or departure | [Logic specification](logic-spec.md) | The owning `packages/` or `apps/` code and its tests |
-| Change how a pattern is resolved | [GTFS pattern evidence](gtfs-pattern-evidence.md) | `packages/core/src/departureResolution.ts`, `packages/core/src/gtfsSchedule.ts`, and their tests |
+| Change how a pattern is resolved | [GTFS pattern evidence § Resolution rules](gtfs-pattern-evidence.md#resolution-rules-normative) — the only place a resolution rule may be defined | `packages/core/src/departureResolution.ts`, `packages/core/src/gtfsSchedule.ts`, and their tests |
 | Refresh or validate operator data | [Data sources and maintenance](data-sources.md) | `package.json`, the named builder, and the generated files in `data/` |
 | Understand tests or CI | [Automatic testing](testing.md) | `package.json` and `.github/workflows/` |
 | Change language or accessibility wording | [English and Traditional Chinese](i18n.md) | `packages/core/src/i18n.ts` and language tests |
