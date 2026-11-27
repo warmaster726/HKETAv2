@@ -6,23 +6,69 @@ and worked coverage totals below are source-revision snapshots. See the
 [documentation index](README.md), [logic specification](logic-spec.md), and
 [data-sources guide](data-sources.md).
 
-## Resolution order
+## Resolution rules (normative)
 
-The operator's own evidence is evaluated first. If route, direction, native pattern ID, stop,
-sequence, and published destination data uniquely identify a matching pattern, use that result;
-GTFS is not evaluated to veto or replace it. If native evidence leaves multiple candidates on the
-same canonical line, GTFS schedule evidence may be used as fallback. This applies to a single ETA
-observation too; duplicated ETA rows are not required. Known jointly operated bounds may share a
-canonical line key, while unrelated lines must not be compared as pattern alternatives.
+This section is the canonical statement of the pattern-resolution rules. The IDs are stable: cite
+`PR-n` from other pages, code comments, commit messages and issue reports instead of restating a
+rule, so there is one definition to change. Each rule names the code that enforces it and a test
+that pins it; a behavioral change must update the rule, the code and the test together.
 
-A precise origin/terminal window or a complete raw `stop_times` window at a reviewed intermediate
-call is stronger evidence. When those exact intermediate times are unavailable, a unique broad
-route-envelope fit can still select the best schedule-compatible pattern for line following. That
-is a best-fit recommendation, **not proof of which vehicle generated an ETA**. Overlapping fits,
-missing/incomplete candidate evidence, or a lone ETA outside a published window do not justify
-selecting or discarding a pattern. The implementation lives in
-`packages/core/src/departureResolution.ts` and `packages/core/src/gtfsSchedule.ts`; web-level
-copy reconciliation lives in `apps/web/src/data/lines.ts`.
+Implementation: `packages/core/src/departureResolution.ts` (selection), `packages/core/src/gtfsSchedule.ts`
+(schedule evidence), `apps/web/src/data/lines.ts` (stop-board copy reconciliation).
+
+### Glossary
+
+| Term | Meaning |
+|---|---|
+| **native evidence** | The operator's own published data: route, direction, `service_type`/variant, stop ID, call sequence, destination text |
+| **candidate** | A catalogue `RouteEntry` that survives the native stop/sequence filter for an observation (`entriesAtCall`) |
+| **canonical line** | `resolutionLineKey(service)`: a published joint boarding key when one exists, otherwise `operator:route:direction`, with LWB folded into KMB |
+| **evaluable** | A candidate whose schedule evidence yields `supported` or `outside-window`. `not-applicable` means *not* evaluable |
+| **complete** | Every candidate in the set is evaluable |
+| **basis** | Strength of the evidence at the observed call: `origin-window` > `terminal-window` > `stop-window` > `route-envelope` |
+
+### Decision ladder
+
+Evaluate in order and stop at the first matching step. Steps 2 and 3 exit *before* any schedule is
+read, which is what makes native precedence structural rather than a matter of ordering.
+
+| # | Condition | Outcome | Rules |
+|---:|---|---|---|
+| 1 | Build candidates from native evidence for every observation | — | PR-1 |
+| 2 | Some observation has no candidates, **or** candidates span more than one canonical line | `status: 'unknown'`; GTFS not consulted | PR-3, PR-5 |
+| 3 | Exactly one candidate and all observations agree on it | `status: 'resolved'`, `resolutionSource: 'native'`; GTFS not consulted | PR-1, PR-2 |
+| 4 | More than one candidate on one canonical line, set complete | GTFS becomes eligible; evaluate every candidate at the observed call | PR-3, PR-4 |
+| 5 | Any candidate is `not-applicable` | `status: 'unknown'`, no `gtfsEvidence` attached | PR-11 |
+| 6 | Exactly one `supported` **and** at least one `outside-window` | `status: 'resolved'`, `resolutionSource: 'td-gtfs'`, `recommended` set, basis recorded | PR-6, PR-7 |
+| 7 | Any other combination (≥2 supported, 0 supported, or all supported) | `status: 'ambiguous'`, `recommended: null`, `gtfsEvidence` attached | PR-6 |
+
+### Rules
+
+| ID | Rule | Enforced by | Pinned by |
+|---|---|---|---|
+| **PR-1** | Native evidence MUST be resolved before any schedule is consulted: route, direction, `service_type`/variant, stop, sequence and published destination. | `resolveDeparture` computes `nativeEntry` before `gtfsEligible` | `operator-native unique matches outrank GTFS for KMB, LWB and CTB patterns` |
+| **PR-2** | When native evidence yields exactly one candidate, that candidate MUST be used and GTFS MUST NOT be evaluated. A schedule MUST NOT veto or replace it, **even when the pattern's own window contradicts the ETA**. | `gtfsEligible = !nativeEntry && …`, so `gtfsEvidence` stays `undefined` | `a unique operator pattern bypasses GTFS even when its own window does not match`; `follows the Citybus-native pattern when its exact call is decisive, even if GTFS says outside-window` |
+| **PR-3** | GTFS MAY be consulted only when native evidence left no unique entry, the candidate set is complete, there are at least two candidates, and all observations share one canonical line. | the four conjuncts of `gtfsEligible` | `GTFS never compares ambiguities from different lines as if they were pattern alternatives` |
+| **PR-4** | The fallback MUST NOT require duplicated ETA rows. A **single** ETA observation with two or more catalogue candidates is eligible. | `observations = arrival.alternatives?.length ? … : [arrival]` | `a Citybus GTFS fit can disambiguate same-stop ETA candidates without proving a live bus identity` |
+| **PR-5** | Only observations on one canonical line MAY be compared as pattern alternatives. A verified joint boarding key makes jointly operated KMB/LWB/CTB bounds comparable; unrelated routes, bounds or operators MUST NOT be compared. | `resolutionLineKey`, `jointBoardingKey`, `observationsShareLine` | `a same-line joint KMB/CTB ambiguity may use GTFS across reversed native bounds`; `unrelated KMB and LWB observations cannot become one native pattern by catalogue normalization` |
+| **PR-6** | A schedule MAY select a pattern only when every candidate is evaluable and **exactly one** is `supported` while at least one is `outside-window`. Overlapping fits, all-outside fits and all-supported fits MUST leave the result ambiguous. | `recommended` requires `supported.length === 1 && outsideWindow.length > 0` | `GTFS does not choose a pattern in the weekday evening gap but resolves at the padded next start`; `A31 fixed trips can disambiguate a unique origin fit but keep the shared-stop overlap ambiguous`; `keeps a shared Citybus call unfollowable when origin schedule windows overlap` |
+| **PR-7** | Evidence strength MUST be recorded and MUST NOT be flattened. `origin-window` > `terminal-window` > `stop-window` > `route-envelope`. A unique `route-envelope` fit MAY select a best-fit pattern for following, but it is a recommendation and **never proof of which vehicle generated an ETA**. | `basis` in `evaluateGtfsScheduleEvidence`; `positionBasis` fallbacks | `a unique intermediate-envelope fit enables best-fit selection for a shared Citybus pattern`; `complete intermediate stop_times can disambiguate a shared native pattern`; `incomplete intermediate stop_times keep the conservative whole-trip envelope` |
+| **PR-8** | A schedule selection MUST NOT erase native data. `candidates` retains every native candidate, `resolutionSource` records which layer answered, and `gtfsEvidence.basis` records how strong that answer was. | `candidates: all` plus the `resolutionSource`/`gtfsEvidence` spread | `a unique GTFS fit resolves a duplicate pattern while preserving all native candidates`; `renders a GTFS-resolved copied prediction without a chooser and preserves variant/final-call labels` |
+| **PR-9** | An ETA outside every published window MUST be retained and shown. It MUST NOT be discarded, and being out of window is not by itself evidence that a pattern is wrong. | suppression is gated on exactly one supported candidate; a suppressed copy still renders as **No prediction** | `does not let a service filter resolve copied departures by hiding their other candidate` |
+| **PR-10** | Per-call times MUST NOT be invented. At an intermediate call the evidence is either a mapped complete `stop_times` window or the whole-trip envelope between scheduled origin departure and terminal arrival; a duration MUST NOT be interpolated to a specific call. | unmapped or mismatched `calls` → `not-applicable`; the envelope branch states it proves feasibility only | `intermediate calls use a mapped whole-trip envelope; the terminal uses its exact GTFS offset`; `ETAs are interpreted in Hong Kong local time and only the exact mapped origin call is eligible` |
+| **PR-11** | `not-applicable` and `outside-window` MUST be kept distinct. A missing/unusable profile, an unmapped call, a mismatched stop namespace, or a service with no usable duration is `not-applicable` and makes the whole set `unknown`. A service that simply **does not run that day** is still evaluable and yields `outside-window`, because calendar coverage is recorded before the day test. | the incomplete-service guard returns early; `covered` is set from the calendar range before `serviceRunsOn` | `Sunday and public-holiday exceptions use the GTFS service calendar, not weekday guesses`; `exception-only calendars do not claim coverage on dates between their exceptions` |
+| **PR-12** | Stop-board copy suppression is **stricter** than ordinary fallback. It requires one observation per distinct native pattern, evaluable evidence for every one, exactly one supported with the others outside range, and the canonical resolver reaching the same unique `td-gtfs` fit independently. | the group gates in `lines.ts`: missing native pattern key, `byPattern.size < 2`, repeated rows, `fit === null`, `supported.length !== 1`, and the `groupResolution.resolutionSource !== "td-gtfs"` checks | `keeps a shared Citybus call unfollowable when origin schedule windows overlap`; `80 resolves a copied origin ETA only when the verified GTFS windows uniquely support one pattern` |
+
+### Forbidden inferences
+
+An agent or contributor MUST NOT reason in any of these ways, however plausible the data looks:
+
+- A printed route number, a matching timestamp, a nearby pole, or a similar destination is **not** pattern identity.
+- A schedule fit is **not** vehicle identity. No basis, including `origin-window`, proves which bus generated an ETA.
+- `unknown` is **not** `no service`, and an empty or blocked upstream response is **not** zero.
+- Two supported candidates are **not** "pick the more common one". Overlap means ambiguous (PR-6).
+- A unique `route-envelope` fit is **not** strong enough to justify discarding native rows outside the PR-12 gates.
+- An audit count from a snapshot is **not** current behavior; check its source revision and rerun the named audit.
 
 ## KMB example: 84M
 
