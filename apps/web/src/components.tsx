@@ -1,6 +1,50 @@
+import { useEffect, useRef } from "react";
 import { describeLoadError } from "./api.js";
 import type { ThemePreference } from "./theme.js";
 import { LANGUAGES, useLanguage, useT, type Lang } from "./i18n.js";
+
+/**
+ * The withdrawal notice, on every launch.
+ *
+ * Nothing here is remembered. A dismissal has to survive a reload to be worth storing, and
+ * storing one would defeat the point: this is the only channel the app has for telling the
+ * people who installed it that it is going away, so it speaks every time until it stops
+ * speaking at all. The version banner above is the opposite case — it stores nothing either,
+ * but it has a job to do once the reload happens, so it can be dismissed for good.
+ *
+ * `showModal()` rather than a positioned div: the browser traps focus inside, closes it on
+ * Escape, marks it `aria-modal`, and restores focus to whatever had it before. Building that
+ * by hand is how a notice ends up readable on screen and unreachable by keyboard.
+ */
+export function ShutdownNotice() {
+  const t = useT();
+  const ref = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className="shutdown-dialog">
+      <div className="space-y-3">
+        <h2 className="text-[16px] font-semibold leading-snug tracking-tight">
+          {t("app.shutdownTitle")}
+        </h2>
+        <p className="text-[13px] leading-relaxed text-muted">
+          {t("app.shutdownBody")}
+        </p>
+        <form method="dialog" className="flex justify-end">
+          <button
+            type="submit"
+            className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-white"
+          >
+            {t("app.dismiss")}
+          </button>
+        </form>
+      </div>
+    </dialog>
+  );
+}
 
 /** One segmented control. The two switches share it so they cannot drift apart. */
 function Segmented({

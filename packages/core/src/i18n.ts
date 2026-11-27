@@ -48,6 +48,19 @@ export const MESSAGES = {
   },
   "app.build": { en: "Build {version}", tc: "版本 {version}" },
   "app.loading": { en: "Loading…", tc: "載入中…" },
+  /*
+   * Said once per launch, on purpose: the app is being withdrawn, and a notice a reader can
+   * silence permanently is one that stops being read. Both halves are the same fact — it is
+   * ending, and the people who used it are why it existed — so they are one message, not two.
+   */
+  "app.shutdownTitle": {
+    en: "This app will soon stop running",
+    tc: "應用程式即將停止服務",
+  },
+  "app.shutdownBody": {
+    en: "HKETA will be terminated from use soon. Thank you for your support.",
+    tc: "HKETA 即將終止提供服務。多謝一直以來的支持。",
+  },
 
   /* ------------------------------------------------------------- navigation -- */
   "sidebar.navigation": { en: "Navigation", tc: "導覽" },

@@ -220,6 +220,26 @@
     box-shadow: var(--shadow-dropdown);
   }
 
+  /*
+   * A <dialog> is the one element the browser paints for you, so it is the one that ignores
+   * the theme unless it is told otherwise: the default is a white box on a translucent grey,
+   * in both appearances, and the padding is the user agent's. Colour, edge and spacing all
+   * come from the tokens here so the notice matches the sheet it interrupts in light and
+   * dark alike. `open` is what matches the modal state, not `[open]` on its own.
+   */
+  dialog.shutdown-dialog {
+    width: min(22rem, calc(100% - 2rem));
+    padding: 1.25rem;
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    background-color: var(--surface-raised);
+    color: var(--text);
+    box-shadow: var(--shadow-dropdown);
+  }
+  dialog.shutdown-dialog::backdrop {
+    background-color: rgb(8 11 17 / 0.55);
+  }
+
   /* The browser's own clear button would sit on top of the deliberate one. */
   input[type="search"]::-webkit-search-cancel-button,
   input[type="search"]::-webkit-search-decoration {
