@@ -106,27 +106,26 @@ export {
 } from "./variants.js";
 
 export {
-  classifyGmbFares,
   gmbFareKey,
   gmbFlatFare,
   gmbFullFare,
-  gmbFullFareOf,
-  parseGmbFareTable,
-  type GmbFareKind,
-  type GmbFareSection,
-  type GmbFareTable,
   type GmbFlatFares,
   type GmbFullFares,
 } from "./gmbFares.js";
 export {
   gmbStopFare,
   gmbStopFareKey,
-  mapGmbStopFareTable,
-  parseGmbFareTables,
-  selectGmbFareTable,
   type GmbStopFareTable,
   type GmbStopFares,
 } from "./gmbStopFares.js";
+export {
+  queryGmbOdFare,
+  type GmbOdEndpoint,
+  type GmbOdFareBook,
+  type GmbOdFareRequest,
+  type GmbOdFareResult,
+  type GmbOdFareTable,
+} from "./gmbOdFares.js";
 
 export {
   LANGUAGES,

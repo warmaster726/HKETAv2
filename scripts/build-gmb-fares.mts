@@ -1,195 +1,100 @@
 #!/usr/bin/env node
-/**
- * Green minibus fares, per stop, where the operator's own table proves there is one.
- *
- * `data/fares.json` has no minibus section, and TD's `JSON_GMB.json` carries one route-level
- * number per variant (`fullFare`). The app uses that for the route summary; flat tables and
- * fully verified section maps can additionally supply stop-level boarding fares.
- *
- * The department publishes more than that. Each route's page
- * (`h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?route_id=…`) prints the
- * operator's fare *table*: fare sections down the diagonal, the fares between them in a
- * triangular matrix. If every cell holds the same number, the fare does not depend on where
- * the rider boards, so every stop on that route costs it. Sectional tables are retained with
- * their whole-route and cheapest fares; `fares:gmb-stops` separately attempts to align every
- * named boundary to the native TD stop sequence and publishes boarding prices only when that
- * complete alignment is unique and in order. Unresolved cases remain route-level only.
- *
- * Two publications carry the route's price, and they are compared rather than either one being
- * trusted: where they disagree (N51S: $5.6 on the page, $5.2 in the route record) the dearer
- * of the two is the fare, because a rider quoted the cheaper of two official prices can be
- * charged more at the kerb. A special departure the route record leaves unpriced is priced
- * from the page alone.
- *
- * Reads   data/stops.index.json   (`gmbRoutes`: the catalogue the app ships, with `fare`)
- *         the route pages         (cached in `.cache/gmb-fares/`, one HTML file per route id)
- * Writes  data/gmb-fares.json     (`flat` per-stop fares, `full` whole-route fares, `lowest`
- *                                  cheapest cell, counts, disagreements, unpriced variants)
- *
- *   npm run fares:gmb                # cached; re-reads only what is missing
- *   npm run fares:gmb -- --refresh   # re-read every page
- */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+/** Build GMB fares directly from TD's structured ROUTE/RSTOP/FARE XML. */
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  classifyGmbFares,
-  gmbFareKey,
-  gmbFullFareOf,
-  parseGmbFareTable,
-  type GmbFareKind,
-  type GmbFlatFares,
-  type GmbFullFares,
-} from "../packages/core/src/index.js";
-import {fetchRawSourceText} from "./lib/raw-source.mts";
+import { loadTdGmbXml, TD_GMB_XML } from "./lib/td-gmb-xml.mts";
+import { gmbFareKey } from "../packages/core/src/gmbFares.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const STOPS_FILE = join(ROOT, "data", "stops.index.json");
 const OUT_FILE = join(ROOT, "data", "gmb-fares.json");
-const CACHE = join(ROOT, ".cache", "gmb-fares");
-mkdirSync(CACHE, { recursive: true });
+const refresh = process.argv.includes("--refresh") || process.argv.includes("--refresh-gmb-xml");
+const xml = await loadTdGmbXml(refresh);
 
-const refresh = process.argv.includes("--refresh");
-/** A page per route id, paced: the department's server is a public one. */
-const PAUSE_MS = 120;
-
-interface GmbRoute {
-  routeId: number;
-  routeSeq: number;
-  code: string;
-  region: string;
-  fare?: number;
+const sequenceByKey = new Map<string, Array<{ id: string; pickDrop: number }>>();
+for (const row of xml.routeStops) {
+  const key = gmbFareKey(Number(row.ROUTE_ID), Number(row.ROUTE_SEQ));
+  const seq = Number(row.STOP_SEQ);
+  if (!Number.isSafeInteger(seq) || seq < 1 || !row.STOP_ID) throw new Error(`Invalid GMB route-stop row: ${JSON.stringify(row)}`);
+  const stops = sequenceByKey.get(key) ?? [];
+  if (stops[seq - 1]) throw new Error(`Duplicate GMB stop sequence ${key} / ${seq}`);
+  stops[seq - 1] = { id: row.STOP_ID, pickDrop: Number(row.STOP_PICK_DROP) };
+  sequenceByKey.set(key, stops);
+}
+for (const [key, stops] of sequenceByKey) {
+  if (stops.some((stop) => !stop)) throw new Error(`Gap in GMB stop sequence ${key}`);
 }
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-const catalogue = JSON.parse(readFileSync(STOPS_FILE, "utf8")) as { gmbRoutes?: GmbRoute[] };
-const routes = catalogue.gmbRoutes ?? [];
-if (routes.length === 0) {
-  console.error("data/stops.index.json has no gmbRoutes — run `npm run index:stops` first");
-  process.exit(1);
-}
-
-const pagePath = (routeId: number) => join(CACHE, `${routeId}.html`);
-
-async function readPage(routeId: number): Promise<string | null> {
-  const file = pagePath(routeId);
-  if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
-
-  const url = `https://h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?lang=EN&route_id=${routeId}`;
-  const body = await fetchRawSourceText(url, {
-    retries: 4,
-    headers: {
-      "user-agent":
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-      accept: "text/html,*/*;q=0.8",
-    },
-  });
-  if (body === null) {
-    // A page that is really gone: record the empty answer so a rerun does not re-ask.
-    writeFileSync(file, "");
-    await sleep(PAUSE_MS);
-    return "";
+const routeById = new Map(xml.routes.map((route) => [route.ROUTE_ID, route]));
+const matrixByKey = new Map<string, Array<[number, number, number]>>();
+for (const row of xml.fares) {
+  const key = gmbFareKey(Number(row.ROUTE_ID), Number(row.ROUTE_SEQ));
+  const on = Number(row.ON_SEQ);
+  const off = Number(row.OFF_SEQ);
+  const price = Number(row.PRICE);
+  const stops = sequenceByKey.get(key);
+  if (!stops || !Number.isSafeInteger(on) || !Number.isSafeInteger(off) || on < 1 || off <= on || off > stops.length || !Number.isFinite(price) || price < 0) {
+    throw new Error(`Invalid TD GMB fare cell: ${JSON.stringify(row)}`);
   }
-  writeFileSync(file, body);
-  await sleep(PAUSE_MS);
-  return body;
+  if (![2, 3].includes(stops[on - 1]!.pickDrop) || ![1, 3].includes(stops[off - 1]!.pickDrop)) {
+    throw new Error(`Fare OD endpoints conflict with TD pick/drop flags: ${key} ${on}->${off}`);
+  }
+  const cells = matrixByKey.get(key) ?? [];
+  cells.push([on, off, price]);
+  matrixByKey.set(key, cells);
 }
 
-const flat: GmbFlatFares = {};
-/** The cheapest fare on a route whose price depends on the journey — for the header's "from". */
+const flat: Record<string, number> = {};
 const lowest: Record<string, number> = {};
-/** What the whole route costs, per the operator's own page (or the dearer route record). */
-const full: GmbFullFares = {};
-const counts = {
-  variants: routes.length,
-  flat: 0,
-  sectioned: 0,
-  tableOnly: 0,
-  higher: 0,
-  noTable: 0,
-  unread: 0,
-};
-const disagreements: Record<string, { table: number; published: number; shown: number }> = {};
-const unpriced: string[] = [];
-const unreadable: string[] = [];
+const full: Record<string, number> = {};
+const byStop: Record<string, { ids: string[]; f: Array<number | null> }> = {};
+const od: Record<string, { ids: string[]; fares: Array<[onSeq: number, offSeq: number, price: number]> }> = {};
+let pricedVariants = 0;
+let matrixRows = 0;
+let pickupStops = 0;
+for (const [key, stops] of sequenceByKey) {
+  const cells = matrixByKey.get(key) ?? [];
+  const route = routeById.get(key.split("|")[0]!);
+  if (cells.length === 0) throw new Error(`TD GMB variant has no OD fares: ${key}`);
+  cells.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const ids = stops.map((stop) => stop.id);
+  od[key] = { ids, fares: cells };
+  matrixRows += cells.length;
+  const values = cells.map((cell) => cell[2]);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const isFlat = Math.abs(max - min) < 0.005;
+  if (!isFlat && min > 0) lowest[key] = min;
+  const recorded = Number(route?.FULL_FARE);
+  if (Number.isFinite(recorded) && recorded > 0) full[key] = recorded;
+  if (isFlat && min > 0) flat[key] = min;
 
-for (const route of routes) {
-  const key = gmbFareKey(route.routeId, route.routeSeq);
-  const html = await readPage(route.routeId);
-  if (html === null) {
-    counts.unread += 1;
-    unreadable.push(`${route.code} ${route.region} ${key}`);
-    continue;
+  const finalStopSeq = stops.length;
+  const fareByOn = new Map(cells.filter((cell) => cell[1] === finalStopSeq).map((cell) => [cell[0], cell[2]]));
+  for (let index = 0; index < stops.length; index += 1) {
+    if (![2, 3].includes(stops[index]!.pickDrop)) continue;
+    if (!fareByOn.has(index + 1)) throw new Error(`TD GMB pickup stop lacks fare to final stop: ${key} ON_SEQ=${index + 1}`);
+    pickupStops += 1;
   }
-  const kind: GmbFareKind = classifyGmbFares(parseGmbFareTable(html), route.fare ?? null);
-  if (kind.kind === "none") {
-    counts.noTable += 1;
-    unpriced.push(`${route.code} ${route.region} ${key}`);
-  } else {
-    const whole = gmbFullFareOf(kind, route.fare ?? null);
-    if (whole !== null) full[key] = whole;
-  }
-  switch (kind.kind) {
-    case "flat":
-      flat[key] = kind.fare;
-      counts.flat += 1;
-      if (kind.basis === "table-only") counts.tableOnly += 1;
-      if (kind.basis === "higher") {
-        counts.higher += 1;
-        disagreements[key] = {
-          table: kind.table,
-          published: kind.published ?? 0,
-          shown: kind.fare,
-        };
-      }
-      break;
-    case "sectioned":
-      counts.sectioned += 1;
-      lowest[key] = kind.low;
-      break;
-    case "none":
-      break;
-  }
+  byStop[key] = {
+    ids,
+    // This compatibility view is explicitly the fare from each boardable stop to the
+    // final stop in this TD journey. The complete OD matrix below remains lossless.
+    f: stops.map((stop, index) => [2, 3].includes(stop.pickDrop) ? (fareByOn.get(index + 1) || null) : null),
+  };
+  pricedVariants += 1;
 }
 
-const sorted = <T>(record: Record<string, T>): Record<string, T> =>
-  Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-
+const sorted = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
 const payload = {
-  version: 2,
+  version: 3,
   generatedAt: new Date().toISOString(),
-  sources: {
-    table: "td.gov.hk GMB route page (h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php)",
-    published: "data/stops.index.json gmbRoutes[].fare (TD JSON_GMB.json fullFare)",
-    readAt: new Date().toISOString(),
-  },
-  note:
-    "Flat tables establish one fare at every stop. Sectional tables keep their full and cheapest " +
-    "route figures here; verified per-stop section mappings are stored separately in " +
-    "data/gmb-stop-fares.json, and unresolved labels remain absent. Where the two TD " +
-    "publications disagree, the dearer number is the fare.",
-  counts,
-  /** Routes whose two publications disagree; the dearer one is the fare that ships. */
-  disagreements: sorted(disagreements),
-  /** Minibus variants whose page has no fare table: no per-stop price, no whole-route one. */
-  unpriced,
-  flat: sorted(flat),
-  lowest: sorted(lowest),
-  full: sorted(full),
+  sources: { dataset: "TD Routes and fares of public transport (XML)", urls: TD_GMB_XML, generated: xml.generated },
+  counts: { variants: sequenceByKey.size, pricedVariants, fareRows: matrixRows, pickupStops },
+  note: "od[key].fares contains every published destination-specific fare as [ON_SEQ, OFF_SEQ, PRICE]; sequence numbers and ids are TD native. byStop is a compatibility projection to the final stop only.",
+  flat: sorted(flat), lowest: sorted(lowest), full: sorted(full),
+  byStop: sorted(byStop),
+  od: sorted(od),
 };
-
 writeFileSync(OUT_FILE, `${JSON.stringify(payload, null, 2)}\n`);
-
-console.log(
-  `GMB fares: ${counts.flat} flat (${counts.higher} settled by the dearer publication, ` +
-    `${counts.tableOnly} from the page alone) / ${counts.sectioned} sectional / ` +
-    `${counts.noTable} with no table / ${counts.unread} unread, of ${counts.variants} variants`,
-);
-if (unreadable.length > 0) {
-  console.log(`unread: ${unreadable.slice(0, 10).join(", ")}${unreadable.length > 10 ? " …" : ""}`);
-}
-console.log(
-  `wrote data/gmb-fares.json (${Object.keys(flat).length} priced per stop, ` +
-    `${Object.keys(full).length} with a whole-route fare, ${Object.keys(lowest).length} with a cheapest fare)`,
-);
+console.log(`GMB XML fares: ${matrixRows.toLocaleString()} OD rows across ${pricedVariants} variants; ${Object.keys(flat).length} flat variants; wrote ${OUT_FILE}`);

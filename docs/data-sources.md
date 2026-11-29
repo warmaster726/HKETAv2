@@ -10,10 +10,10 @@ arrival predictions and some route stop lists at runtime. Build-time inputs are 
 assets. A file's `generatedAt` records a build, **not necessarily a new upstream download**:
 builders can reuse cached source responses. The consolidated stop-index builder, KMB/CTB GTFS schedule builders, and NLB page/API refreshers
 now snapshot freshly fetched raw responses under `.cache/operator-raw/`, with URL, fetch time,
-content hash, headers, and byte length in sidecars, before parsing or normalization. The minibus
-GeoJSON is captured on a cache miss by the stop-index builder. These local snapshots are not
-committed normalized data; fare and holiday builders still have operator-specific source caches
-while the ingestion refactor proceeds. GTFS runtime attachment now accepts only `unique-sequence`
+content hash, headers, and byte length in sidecars, before parsing or normalization. The GMB XML
+inputs are also captured before parsing and cached under `.cache/td/`. These local snapshots are
+not committed normalized data; other fare and holiday builders still have operator-specific
+source caches while the ingestion refactor proceeds. GTFS runtime attachment now accepts only `unique-sequence`
 evidence; legacy `dominant-candidate` rows in the current schedule artifacts are ignored, and the
 route index has those 27 profiles removed. For how this page relates to other docs, see the
 [documentation index](README.md).
@@ -27,7 +27,7 @@ minibus native identities/catalogue correspondence, fare coverage and Citybus la
 
 | File | Contents and source | Rebuild |
 |---|---|---|
-| `data/stops.index.json` | Native stop records; Citybus stop→route relations and base catalogue; GMB native variants; NLB journey/stop mappings; optional pole evidence. Uses KMB's native stop API, TD `JSON_GMB.json`, Citybus route/route-stop/stop APIs and NLB APIs. TD's bus GeoJSON is **not** the Citybus ETA stop-ID namespace. Inspect the committed file for the current record count. | `npm run refresh:data` for all operators; `npm run index:stops -- --gmb-only` for GMB only; `npm run data:nlb` for NLB only. |
+| `data/stops.index.json` | Native stop records; Citybus stop→route relations and base catalogue; GMB native variants; NLB journey/stop mappings; optional pole evidence. Uses KMB's native stop API, TD's structured GMB ROUTE/RSTOP/STOP XML (HK1980 coordinates converted to WGS84), Citybus route/route-stop/stop APIs and NLB APIs. TD's bus GeoJSON is **not** the Citybus ETA stop-ID namespace. Inspect the committed file for the current record count. | `npm run refresh:data` for all operators; `npm run index:stops -- --gmb-only` for GMB only; `npm run data:nlb` for NLB only. |
 | `data/routes.index.json` | Searchable direction/variant rows, franchised fare books, GMB route and stop fares, and pattern metadata, assembled from the directory, operator catalogues and the fare/variant inputs below. Verified GTFS schedule profiles are attached only to matching KMB/LWB or Citybus native patterns. Inspect the committed file for the current row count. | `npm run data:routes` (the `--routes-only` build path); full and targeted directory refreshes also rebuild the relevant catalogue data. |
 | `data/rail-stations.index.json` | Official coordinate index for 97 MTR ETA station codes and all 68 Light Rail ETA stop IDs. Point coordinates come from Lands Department iGeoCom via DATA.GOV.HK; bilingual names and service IDs/routes come from MTR's official CSVs. The builder joins by English names, checks Chinese names, and fails closed on incomplete coverage. OpenStreetMap is not used. | `npm run index:rail` downloads the iGeoCom GeoJSON and MTR station/Light Rail CSVs, validates the joins, and rebuilds the file. |
 | `data/kmb-gtfs-schedules.json` | Official TD English GTFS frequency windows, fixed-time trips and calendars for stop-sequence-verified KMB/LWB patterns. Route IDs map to KMB `service_type` only after ordered native-stop comparison; the separate window/fixed-trip records remain distinguishable. | `npm run gtfs:schedules`; route catalogue refreshes attach the profiles. |
@@ -35,8 +35,8 @@ minibus native identities/catalogue correspondence, fare coverage and Citybus la
 | `data/ctb-fares.json` | Current Citybus fare-list input from `https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json`, with operator-page checks. Retired desktop prices are not accepted as current fare figures. | `npm run fares:ctb`; pass `-- --refresh` to ignore its cached copy. |
 | `data/fares.json` | KMB/LWB and Citybus route-level fares and service-pattern metadata; reads KMB's published route pages and `data/ctb-fares.json`, with Citybus pages used for patterns. | `npm run fares:index`; operator-only and refresh options are documented in the builder. |
 | `data/fare-stops.json` | Published per-stop boarding fares, ordered native stop IDs and Citybus pattern stop tables. Uses operator stop/fare pages, joined by native IDs. | `npm run fares:stops`; rebuild after source fare/stop changes. |
-| `data/gmb-fares.json` | TD route-page fare tables (`https://h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?lang=EN&route_id=…`) compared with the GMB directory's `fullFare`. Contains flat, sectional-lowest, full, discrepancy and missing-table records. | `npm run fares:gmb`; `-- --refresh` re-reads pages instead of `.cache/gmb-fares/`. |
-| `data/gmb-stop-fares.json` | TD sectional fare matrices mapped to TD's ordered GMB GeoJSON stop IDs only when every interior boundary uniquely fits a stop name and the first/last labels fit the exact route endpoints in order. Each mapped route retains the boundary names and stop IDs for audit; unresolved directions stay absent. | `npm run fares:gmb-stops`; `-- --refresh` refreshes the GeoJSON and route pages. |
+| `data/gmb-fares.json` | TD's `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, and `FARE_GMB.xml`. `od` retains every fare as `[ON_SEQ, OFF_SEQ, PRICE]` under native `routeId|routeSeq`, alongside the exact stop-ID order; `byStop` is a compatibility projection to the final stop only. No fare-section name matching is used. The core `queryGmbOdFare` helper supports exact custom OD lookups but is not wired into the app yet. | `npm run fares:gmb`; `-- --refresh` refreshes the structured XML inputs. |
+| `data/gmb-catalogue-reconciliation.json` | Additions and previous local route-direction identities absent from the TD XML, compared to the last committed stop-index catalogue. | `npm run index:stops -- --gmb-only` or a full stop-index build. |
 | `data/ctb-variants.json` | The operator's Citybus mobile journey census: native stop order, per-stop fares and bilingual journey names from `https://mobile.citybus.com.hk/nwp3/`. A build input, not a separate browser download. | `npm run variants:ctb -- --all`, `npm run variants:names -- --all`, then `npm run variants:build`. |
 | `data/nlb-patterns.json` | NLB's service notes, timetable footnotes, explicit special-departure designations and partial-service stop flags from `https://www.nlb.com.hk/en/route` and its 66 linked journey pages. The v2 `stop.php` API supplies native stop IDs; complete ordered bilingual-name/coordinate validation maps website flags into the API namespace (`stopIdNamespace: nlb-api`). | `npm run patterns:nlb`, then `npm run data:nlb` to fold the notes into the indexes. |
 
@@ -60,17 +60,16 @@ not an automatically refreshed inventory.
 | 2 | `npm run fares:ctb` | Update the Citybus fare-list artefact. |
 | 3 | `npm run fares:index` | Rebuild route fares and service-pattern metadata. |
 | 4 | `npm run fares:stops` | Rebuild operator-native stop fare tables and Citybus pattern sequences. |
-| 5 | `npm run fares:gmb` | Rebuild minibus fare classifications against the directory. |
-| 6 | `npm run fares:gmb-stops` | Map only fully validated TD fare-section boundaries to ordered GMB stop IDs. |
-| 7 | `npm run data:routes` | Rebuild the searchable catalogue from refreshed operator inputs, without a full stop crawl. |
-| 8 | `npm run gtfs:schedules` | Refresh the TD GTFS windows/calendars and verified KMB/LWB crosswalk; attach KMB profiles. |
-| 9 | `npm run gtfs:ctb-schedules` | Validate Citybus catalogue stop sequences against CTB/shared-agency GTFS candidates and attach CTB profiles. |
-| 10 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
-| 11 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
-| 12 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
-| 13 | `npm run data:check` | Check generated data/provenance/identity integrity. |
-| 14 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
-| 15 | `npm test` | Run script, core, domain and web regression tests. |
+| 5 | `npm run fares:gmb` | Rebuild exact minibus OD fares and compatibility projections from TD XML. |
+| 6 | `npm run data:routes` | Rebuild the searchable catalogue from refreshed operator inputs, without a full stop crawl. |
+| 7 | `npm run gtfs:schedules` | Refresh the TD GTFS windows/calendars and verified KMB/LWB crosswalk; attach KMB profiles. |
+| 8 | `npm run gtfs:ctb-schedules` | Validate Citybus catalogue stop sequences against CTB/shared-agency GTFS candidates and attach CTB profiles. |
+| 9 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
+| 10 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
+| 11 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
+| 12 | `npm run data:check` | Check generated data/provenance/identity integrity. |
+| 13 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
+| 14 | `npm test` | Run script, core, domain and web regression tests. |
 
 ### Before running it
 
@@ -146,14 +145,12 @@ making current inventory claims.
 
 ## Fare and pattern rules
 
-- GMB fare classifications are stored in `data/gmb-fares.json`. Flat tables support a
-  route-wide per-stop fare. `data/gmb-stop-fares.json` adds sectional per-stop fares only when
-  every TD section label maps uniquely and in order to the matching native TD stop sequence;
-  it includes boundary names/IDs for audit. Broad, repeated, missing, or directionally ambiguous
-  labels stay unresolved, with the route full/lowest fares retained. A missing page table is not
-  necessarily a missing route-wide published fare. Disagreements between published figures use
-  the existing policy recorded by the builder and artifact. Consult the committed files—not an
-  old audit count—for current coverage.
+- `data/gmb-fares.json:od` retains every GMB boarding/alighting fare from TD's XML by native
+  route/direction and stop-sequence numbers, plus the ordered stop IDs. `byStop` is a compatibility
+  projection to the route sequence's final stop. Flat and lowest fare projections are derived
+  only from the actual matrix values; zero-valued cells remain zero in `od` and are never replaced
+  by a guessed fare. The former name-matched GMB projection was removed; the current GMB route
+  and fare builders rely on native XML identities only.
 - NLB fares stay keyed by native journey ID. Weekday and holiday source prices are retained,
   but the interface selects only the fare applicable to the Hong Kong date. Timetable
   footnotes never fabricate journey IDs, stop sequences, actual-running claims or fares.

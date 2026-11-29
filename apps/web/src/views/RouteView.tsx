@@ -287,11 +287,9 @@ export function RouteView({
   /*
    * What the whole route costs, for the header.
    *
-   * A minibus is priced by its own page as well as by TD's route file, and where the two
-   * disagree the dearer one is the fare (`gmbFullFareOf`) — the same rule that decides the
-   * per-stop price, so the header and the fare column can never quote two different numbers.
-   * A special departure the route file leaves unpriced then still shows a figure instead of
-   * nothing.
+   * The minibus header uses TD's route-level FULL_FARE. Destination-specific TD fares remain
+   * in the OD matrix; the current stop fare column uses the exact fare to the sequence's final
+   * stop rather than deriving a value from section names.
    */
   const fullFare =
     entry.operator === "GMB"

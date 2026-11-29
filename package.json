@@ -24,8 +24,7 @@
     "fares:index": "tsx scripts/build-fares.mts",
     "fares:stops": "tsx scripts/build-fare-stops.mts",
     "fares:gmb": "tsx scripts/build-gmb-fares.mts",
-    "fares:gmb-stops": "tsx scripts/build-gmb-stop-fares.mts",
-    "data:refresh": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run fares:gmb-stops && npm run data:routes && npm run gtfs:schedules && npm run gtfs:ctb-schedules && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:check && npm run audit:routes && npm test",
+    "data:refresh": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run gtfs:schedules && npm run gtfs:ctb-schedules && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:check && npm run audit:routes && npm test",
     "data:check": "tsx scripts/check-data.mts",
     "refresh:data": "tsx scripts/build-stop-index.mts --include-ctb",
     "worker:dev": "wrangler dev",
@@ -54,7 +53,11 @@
   "devDependencies": {
     "tsx": "^4.23.15",
     "typescript": "^5.9.0",
-    "wrangler": "4.156.0",
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "wrangler": "4.156.0"
+  },
+  "dependencies": {
+    "proj4": "^2.23.0",
+    "saxes": "^6.0.0"
   }
 }

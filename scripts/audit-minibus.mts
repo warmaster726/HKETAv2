@@ -8,10 +8,8 @@
  * Minibus data is the weakest of the three operators in this app, for a structural reason:
  * KMB and Citybus both publish a route list with a bound for every route, so a route's
  * identity is `(code, direction, service_type)` and the app can enumerate them. The minibus
- * feed does not. All we get from TD's GeoJSON dump is one point per route-stop, from which
- * the build derives stops and a set of `(routeId, routeSeq)` variants with **no direction**
- * — and `routeSeq` is a direction, not a service variant: seq 1 runs one way and seq 2 runs
- * back. Every variant used to be labelled "O" and folded against its own reverse.
+ * feed does not. TD's structured routes-and-fares XML provides native `(routeId, routeSeq)`
+ * variants and ordered stop sequences; `routeSeq` is a direction, not a service variant.
  *
  * So this audit asks two questions, in order:
  *
@@ -509,78 +507,37 @@ const staleLines = bullet(
     ),
 );
 const fixNote = `\`routeSeq\` is a direction, not a service variant: seq 1 runs one way, seq 2 runs back.
-TD's GeoJSON — the only minibus source the build uses — carries the same termini for both,
-so the build cannot tell them apart and marks everything \`O\`. Two things follow:
+TD's structured routes-and-fares XML publishes native journey identities and ordered stop sequences.
+The build retains those native keys, derives a rider-facing direction from ordered stops, and keeps
+both routeSeq values reachable without folding journeys together.`;
 
-1. The catalogue needs a real direction for minibus rows, or the return journey of every
-   two-way minibus route stays unreachable.
-2. De-duplication must not fold two \`routeSeq\` values of one \`routeId\` together, for the
-   same reason.`;
-
-/*
---------------------------------------------------------------------------------- fares --
- *
- * What the app can charge at a kerb.
- *
- * The fare section is a different question from the rest of this audit. Flat tables are priced
- * per stop; sectional tables are mapped only where every named boundary matches one unique,
- * ordered stop in TD's native GeoJSON sequence. The section is under active coverage review and
- * explicitly reports unresolved cases rather than using fuzzy or order-based guesses.
- */
+/* ------------------------------------------------------------------------- fares -- */
 const FARES_FILE = join(ROOT, "data", "gmb-fares.json");
-const GMB_STOP_FARES_FILE = join(ROOT, "data", "gmb-stop-fares.json");
 let fareLines: string[] = [];
 if (existsSync(FARES_FILE)) {
   const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
   const full = fares.full ?? {};
-  const unpriced: string[] = fares.unpriced ?? [];
-  const differing = Object.keys(fares.disagreements ?? {}).length;
-  const higher = Object.values(fares.disagreements ?? {}).filter(
-    (row: any) => row.shown !== row.published,
-  ).length;
-  const noPublished = catalogue.filter((row) => row.o === "GMB" && typeof row.fare !== "number");
-  const rescued = noPublished.filter(
-    (row) => full[`${row.rid}|${row.rseq}`] !== undefined,
-  ).length;
-  const flatPriced = Object.keys(flat).length;
-  const sectional = Object.keys(lowest).length;
-  const stopData = existsSync(GMB_STOP_FARES_FILE)
-    ? JSON.parse(readFileSync(GMB_STOP_FARES_FILE, "utf8"))
-    : {};
-  const mapped = stopData.fares ?? {};
-  const mappedStops = Object.values(mapped).reduce(
-    (sum: number, row: any) => sum + (row.f ?? []).filter((fare: unknown) => typeof fare === "number" && fare > 0).length,
-    0,
-  );
+  const od = fares.od ?? {};
+  const fareRows = Object.values(od).reduce((sum: number, variant: any) => sum + (variant.fares?.length ?? 0), 0);
+  const zeroFare = Object.values(od).filter((variant: any) => variant.fares?.length && variant.fares.every((row: any[]) => row[2] === 0)).length;
   fareLines = [
-    "> **Sectional stop mapping — REWORK IN PROGRESS.** Snapshot counts below are generated-data",
-    "> coverage, not an independent accuracy audit or a complete TD stop-fare inventory.",
+    "TD's structured `FARE_GMB.xml` rows are kept by native route/direction and boarding/alighting sequence.",
+    "No fare-section name matching or interpolation is used by the current builder.",
     "",
     "| | count |",
     "|---|---|",
-    `| Variants shipped | ${variants.length} |`,
-    `| Flat table: one fare applies at every boarding stop | ${flatPriced} |`,
-    `| Sectional variants with a complete, unique stop map | ${Object.keys(mapped).length} |`,
-    `| Priced stop entries in those sectional maps | ${mappedStops} |`,
-    `| Sectional tables without a stop map (cheapest retained for header) | ${sectional - Object.keys(mapped).length} |`,
-    `| No fare table on the page | ${unpriced.length} |`,
-    `| Whole-route fare known | ${Object.keys(full).length} |`,
-    `| Two TD publications disagree, dearer number shipped | ${differing} (${higher} of them the operator's page rather than TD's record) |`,
-    `| Catalogue rows with no published fare at all | ${noPublished.length} (${rescued} priced from the operator's page) |`,
+    `| Native route-direction variants | ${Object.keys(od).length} |`,
+    `| Exact OD fare cells | ${fareRows.toLocaleString()} |`,
+    `| Flat variants | ${Object.keys(flat).length} |`,
+    `| Sectioned variants with a positive cheapest fare | ${Object.keys(lowest).length} |`,
+    `| Positive route-level fares | ${Object.keys(full).length} |`,
+    `| Variants with zero in every OD fare cell | ${zeroFare} |`,
     "",
-    "Flat fares are per-stop because every cell in the operator matrix is equal. Sectional",
-    "maps require each interior label to fit one stop name; first/last labels must fit the exact",
-    "route endpoints, with every boundary aligned in order. Repeated/broad labels and",
-    "direction or name mismatches remain unresolved; no stop-order interpolation is used.",
-    "The matched boundary names and TD stop IDs are stored in `data/gmb-stop-fares.json`.",
-    "Earlier exploratory fuzzy name-match counts are superseded and should not be used as",
-    "coverage claims. See `docs/logic-spec.md` §3a for the current rule and status.",
-    "",
-    `The ${unpriced.length} variants with no usable fare table remain explicit in the artifact.`,
-    "Their route record may still carry a route-level fare, but it does not prove a stop-level",
-    "boarding price."
+    "`data/gmb-fares.json:od` is the lossless matrix: `ids` holds TD stop IDs in native stop-sequence order,",
+    "and each fare is `[ON_SEQ, OFF_SEQ, PRICE]`. `byStop` is only a compatibility view to the final stop.",
+    "Zero-valued cells are retained as published; they are not replaced with a guessed positive fare.",
   ];
 } else {
   fareLines = ["`data/gmb-fares.json` is missing — run `npm run fares:gmb`."];
@@ -708,12 +665,9 @@ console.log(`folded: reverse ${reverseFolded.length}, same journey ${sameFolded.
 console.log(`stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, outside HK ${outsideHk.length}, coincident ${coincident.length}`);
 console.log(`eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`);
 const fareSummary = JSON.parse(readFileSync(FARES_FILE, "utf8"));
-const stopFareSummary = existsSync(GMB_STOP_FARES_FILE)
-  ? JSON.parse(readFileSync(GMB_STOP_FARES_FILE, "utf8"))
-  : { fares: {} };
 console.log(
-  `fares: ${Object.keys(fareSummary.flat ?? {}).length} flat per-stop, ` +
-    `${Object.keys(stopFareSummary.fares ?? {}).length} mapped sectional routes`,
+  `fares: ${fareSummary.counts?.fareRows ?? 0} native OD cells across ${Object.keys(fareSummary.od ?? {}).length} variants; ` +
+    `${Object.keys(fareSummary.flat ?? {}).length} flat projections`,
 );
 console.log(`report: ${REPORT}`);
 if (problems.length > 0) {
