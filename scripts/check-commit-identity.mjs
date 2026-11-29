@@ -3,7 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const expected = "arena-agent";
+const expectedName = "arena-agent";
+const expectedEmail = "297053741+arena-agent@users.noreply.github.com";
 // The tree of the original identity-policy commit stays stable if older history is rewritten.
 // Commits before this checkpoint are legacy history; commits after it must use the exact name.
 const policyTree = "4a7dcf848ec05b4bc700bfe1b1eea1988ffe3879";
@@ -59,15 +60,16 @@ try {
   const commits = commitsInRange(base, head);
   const violations = [];
   for (const sha of commits) {
-    const author = git(["show", "-s", "--format=%an", sha]);
-    const committer = git(["show", "-s", "--format=%cn", sha]);
-    if (author !== expected || committer !== expected) violations.push({ sha, author, committer });
+    const author = git(["show", "-s", "--format=%an <%ae>", sha]);
+    const committer = git(["show", "-s", "--format=%cn <%ce>", sha]);
+    const expectedIdentity = `${expectedName} <${expectedEmail}>`;
+    if (author !== expectedIdentity || committer !== expectedIdentity) violations.push({ sha, author, committer });
   }
   if (violations.length > 0) {
     for (const item of violations) {
       console.error(`${item.sha}: author='${item.author}', committer='${item.committer}'`);
     }
-    throw new Error(`Every post-policy commit must use '${expected}' as both author and committer name.`);
+    throw new Error(`Every post-policy commit must use '${expectedName} <${expectedEmail}>' as both author and committer identity.`);
   }
   console.log(`Commit identity check passed (${commits.length} post-policy commit${commits.length === 1 ? "" : "s"}).`);
 } catch (error) {
