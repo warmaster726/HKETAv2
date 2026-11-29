@@ -9,13 +9,14 @@
     "workers/*"
   ],
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
     "build": "npm run build -w @hkbus/web",
     "test": "node --import tsx --test scripts/test/*.test.mjs && npm test -w @hkbus/core && npm test -w @hkbus/domain && npm test -w @hkbus/web",
     "review:app": "npm test && npm run typecheck && npm run data:check && npm run audit:routes && npm run build",
+    "review:smoke": "npm run typecheck && npm run build",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts/tsconfig.json",
     "index:stops": "tsx scripts/build-stop-index.mts",
     "index:rail": "python3 scripts/build-rail-index.py",
@@ -49,7 +50,8 @@
   },
   "devDependencies": {
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
-    "wrangler": "4.156.0"
+    "typescript": "^5.9.0",
+    "wrangler": "4.156.0",
+    "vite": "^7.0.0"
   }
 }

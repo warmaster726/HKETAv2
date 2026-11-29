@@ -4,23 +4,39 @@
 actual command list is defined by `package.json` and `.github/workflows/`; update this page when
 either changes. Use the [documentation index](README.md) to find adjacent behavior/data references.
 
-Requires Node.js **24 or newer** (see `package.json` and `.nvmrc`).
+Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses the Node 22 line; Node 24 is supported but is not a required test target.
 
-## The two levels
+## Validation levels
 
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
-| Local review gate | this checkout | `npm run review:app` | everything below, in this order |
-| CI | GitHub Actions, `.github/workflows/ci.yml` | push to `main`, pull request | `npm ci`, then `npm run review:app` |
+| Layer-focused checks | this checkout | Each feature layer | Only tests and audits that cover the changed behavior; use the relevant workspace typecheck/build when its contract changes |
+| CI smoke | GitHub Actions, `.github/workflows/ci.yml` | Push to `main`, pull request | `npm ci`, then `npm run review:smoke` on Node 22 |
+| Full regression review | this checkout | Integration or final publication checkpoint | `npm run review:app` — all suites, data checks, route audit and build |
 
-CI runs the same command as a person at the checkout. There is one definition of the gate, in
-`package.json`; CI does not keep its own shorter list. The manual deploy workflow
-(`.github/workflows/deploy.yml`) also builds, but only when a person triggers it. Cloudflare
-Workers Builds remains the main deployment path.
+Layer work does **not** require the full test suite on every change. A defect isolated to an
+untouched feature may be accepted temporarily; record it as unverified/deferred rather than
+claiming that feature is correct. Run `npm run data:check` and `npm run audit:routes` when the
+layer changes generated data or route-catalogue behavior. The full review remains available for
+integration and publication checkpoints, not as a per-layer gate.
+
+The CI smoke command checks workspace types and builds the web app; it is not a regression suite
+and does not prove untouched features work. The manual deploy workflow
+(`.github/workflows/deploy.yml`) builds only when triggered. Cloudflare Workers Builds remains
+the main deployment path.
+
+## `npm run review:smoke`
+
+A minimal compile/build check, stopping at the first failure:
+
+```text
+npm run typecheck
+npm run build
+```
 
 ## `npm run review:app`
 
-One command, in order, stopping at the first failure:
+The optional full regression review runs these steps in order, stopping at the first failure:
 
 ```text
 npm test

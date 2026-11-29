@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="HKETA">
   <title>HKETA</title>
-  <!-- Tile -->
-  <rect width="512" height="512" rx="116" fill="#5b9dff"/>
-  <!-- A bus front: body, windscreen, two wheels. Nothing else. -->
-  <rect x="120" y="112" width="272" height="288" rx="62" fill="#08121f"/>
-  <rect x="156" y="150" width="200" height="80" rx="26" fill="#5b9dff"/>
-  <circle cx="194" cy="344" r="30" fill="#5b9dff"/>
-  <circle cx="318" cy="344" r="30" fill="#5b9dff"/>
+  <rect width="512" height="512" rx="120" fill="#a6dfcf"/>
+  <rect x="144" y="142" width="44" height="228" rx="22" fill="#102521"/>
+  <rect x="144" y="142" width="224" height="44" rx="22" fill="#102521"/>
+  <rect x="324" y="142" width="44" height="172" rx="22" fill="#102521"/>
+  <circle cx="166" cy="366" r="30" fill="#102521"/>
+  <circle cx="346" cy="314" r="42" fill="#d88d30"/>
+  <circle cx="346" cy="314" r="14" fill="#102521"/>
 </svg>
