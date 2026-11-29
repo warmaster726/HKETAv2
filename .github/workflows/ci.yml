@@ -1,26 +1,30 @@
 name: CI
 
-# Tests and typecheck on every push.
-#
-# Deployment is handled by Cloudflare's Workers Builds, which runs
-#   Build command:  npm run build
-#   Deploy command: npx wrangler deploy
-# If you would rather deploy from GitHub Actions instead, use the manual
-# "Deploy (manual)" workflow in deploy.yml.
+# GitHub owns the merge gates. Cloudflare Workers Builds owns deployment from main.
+# Protect main with a required pull request and the `CI / Full review (Node 22)` check;
+# Workers Builds does not wait for GitHub Actions checks on its own.
 
 on:
+  pull_request:
+    branches: [main]
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
-  pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Cancel stale PR/merge-queue runs, but let every main-branch result finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: Layer smoke gate (Node 22)
+  review:
+    name: Full review (Node 22)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v7
@@ -28,5 +32,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # Changed-layer tests are selected locally; CI keeps only a compile/build smoke gate.
-      - run: npm run review:smoke
+      - name: Run full repository review gate
+        run: npm run review:app
+      - name: Validate Cloudflare Worker deployment bundle
+        run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry-run"
