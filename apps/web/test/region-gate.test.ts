@@ -98,4 +98,6 @@ it('allows a test country override only on loopback hosts',async()=>{
 it('routes every asset through the worker so the location check cannot be skipped',()=>{
   const config=readFileSync(new URL('../../../wrangler.jsonc',import.meta.url),'utf8');
   expect(config).toMatch(/"run_worker_first"\s*:\s*true/);
+  expect(config).toMatch(/"tag"\s*:\s*"v1"[^}]*"new_sqlite_classes"\s*:\s*\[\s*"RuntimeAmbiguityReportStore"\s*\]/);
+  expect(config).toMatch(/"tag"\s*:\s*"v2"[^}]*"deleted_classes"\s*:\s*\[\s*"RuntimeAmbiguityReportStore"\s*\]/);
 });

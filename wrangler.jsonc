@@ -16,6 +16,13 @@
   "main": "workers/api/src/index.ts",
   "compatibility_date": "2026-10-01",
 
+  // Retain the Durable Object history: v1 created the SQLite class and v2 removed it.
+  // Dropping v1 makes Wrangler unable to replay the deleted_classes tombstone.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RuntimeAmbiguityReportStore"] },
+    { "tag": "v2", "deleted_classes": ["RuntimeAmbiguityReportStore"] }
+  ],
+
   // Place Worker execution close to the HKUST backend.
   "placement": {
     "hostname": "hkust.edu.hk"
