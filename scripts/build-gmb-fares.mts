@@ -9,14 +9,11 @@
  * The department publishes more than that. Each route's page
  * (`h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?route_id=…`) prints the
  * operator's fare *table*: fare sections down the diagonal, the fares between them in a
- * triangular matrix. About a third of Hong Kong's 1,161 minibus variants are flat — every cell
- * holds the same number — and for those the fare does not depend on where the rider boards,
- * so every stop on the route costs that number. The rest are genuinely sectional (69 charges
- * $14.5 from Cyberport and $7.0 from Java Road for the same ride), and the page never says
- * which stop each section starts at: the sections are places like "Central" and "After
- * Aberdeen Tunnel", and nine in ten of them match no stop name in order. Those routes are left
- * unpriced at the kerb and the app keeps showing their full fare and their cheapest above the
- * stop list.
+ * triangular matrix. If every cell holds the same number, the fare does not depend on where
+ * the rider boards, so every stop on that route costs it. Sectional tables are retained with
+ * their whole-route and cheapest fares; `fares:gmb-stops` separately attempts to align every
+ * named boundary to the native TD stop sequence and publishes boarding prices only when that
+ * complete alignment is unique and in order. Unresolved cases remain route-level only.
  *
  * Two publications carry the route's price, and they are compared rather than either one being
  * trusted: where they disagree (N51S: $5.6 on the page, $5.2 in the route record) the dearer
@@ -168,10 +165,9 @@ const payload = {
     readAt: new Date().toISOString(),
   },
   note:
-    "Per-stop minibus fares, where the operator's own table proves the fare does not depend " +
-    "on where the rider boards; the whole-route price for every route whose page prints a " +
-    "table; the cheapest cell for the header's \"from\"; and, for sectional routes, no " +
-    "per-stop figure at all — their sections are places, not stops. Where the two TD " +
+    "Flat tables establish one fare at every stop. Sectional tables keep their full and cheapest " +
+    "route figures here; verified per-stop section mappings are stored separately in " +
+    "data/gmb-stop-fares.json, and unresolved labels remain absent. Where the two TD " +
     "publications disagree, the dearer number is the fare.",
   counts,
   /** Routes whose two publications disagree; the dearer one is the fare that ships. */

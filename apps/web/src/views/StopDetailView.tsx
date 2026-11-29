@@ -358,6 +358,7 @@ export function StopLineRow({
     line.stop.stopId,
     gmbFareBook().flat,
     day,
+    gmbFareBook().byStop,
   );
 
   /*
@@ -511,7 +512,7 @@ export function StopLineRow({
               <div className="mt-1 space-y-0.5">
                 {nextOperatorDepartures(arrivals, line.operators, now).map(({ operator, arrival: bus }) => {
                   const info = etaDisplay(bus, now, lang);
-                  const price = bus ? serviceBoardingFare(stopFareBook(), bus.service, bus.stop.stopId, gmbFareBook().flat) : null;
+                  const price = bus ? serviceBoardingFare(stopFareBook(), bus.service, bus.stop.stopId, gmbFareBook().flat, undefined, gmbFareBook().byStop) : null;
                   return <div key={operator} className="flex flex-wrap items-center gap-1 text-[11px] text-muted">
                     <OperatorBadge operator={operator} route={routeLabel(line.service)} compact />
                     <span className="num">{info.primary}{info.secondary ? ` · ${info.secondary}` : ""}</span>

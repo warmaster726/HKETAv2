@@ -1243,6 +1243,7 @@ function applyFares(routes) {
 /* ------------------------------------------------------------- minibus fares -- */
 
 const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
+const GMB_STOP_FARES_FILE = join(ROOT, "data", "gmb-stop-fares.json");
 
 /**
  * Green minibus fares, as `scripts/build-gmb-fares.mts` read them off the department's pages.
@@ -1255,9 +1256,10 @@ const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
  *   lowest  `routeId|routeSeq` -> the cheapest fare on a sectioned route, for "from $3.5"
  *   full    `routeId|routeSeq` -> what the whole route costs, for the header and for the
  *             special departures TD's route file leaves unpriced
+ *   byStop  `routeId|routeSeq` -> TD stop ids and verified sectional fares, when every named
+ *             fare-section boundary aligns uniquely to the native stop sequence
  *
- * A route in neither `flat` nor `lowest` has no per-stop fare: its price depends on where the
- * rider gets off, and the operator never says which stop each section starts at.
+ * Unresolved sectioned variants remain route-level only; they are never filled by a guess.
  */
 function buildGmbFares() {
   if (!existsSync(GMB_FARES_FILE)) {
@@ -1265,11 +1267,16 @@ function buildGmbFares() {
     return {};
   }
   const raw = JSON.parse(readFileSync(GMB_FARES_FILE, "utf8"));
+  const stopRaw = existsSync(GMB_STOP_FARES_FILE)
+    ? JSON.parse(readFileSync(GMB_STOP_FARES_FILE, "utf8"))
+    : {};
   return {
     flat: raw.flat ?? {},
     lowest: raw.lowest ?? {},
     full: raw.full ?? {},
+    byStop: stopRaw.fares ?? {},
     generatedAt: raw.generatedAt,
+    stopFaresGeneratedAt: stopRaw.generatedAt,
   };
 }
 
