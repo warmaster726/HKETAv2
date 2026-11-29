@@ -2,164 +2,78 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>HKETA — logo</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>HKETA — logo identity</title>
 <style>
-  :root {
-    --accent: #2563eb;
-    --accent-contrast: #ffffff;
-    --ink: #101828;
-    --muted: #667085;
-    --faint: #98a2b3;
-    --line: #e4e7ec;
-    --surface: #ffffff;
-    --page: #f6f7f9;
-    --live: #22c55e;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    padding: 48px 32px 72px;
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: var(--page);
-    color: var(--ink);
-    -webkit-font-smoothing: antialiased;
-  }
-  .wrap { max-width: 880px; margin: 0 auto; }
-  h1 { font-size: 15px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin: 0 0 40px; }
-  h2 { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin: 0 0 18px; }
-  section { margin-bottom: 56px; }
-  .hero { display: flex; align-items: center; gap: 32px; flex-wrap: wrap; }
-  .hero .text h3 { margin: 0; font-size: 30px; letter-spacing: -.02em; }
-  .hero .text p { margin: 6px 0 0; color: var(--muted); font-size: 15px; max-width: 42ch; line-height: 1.5; }
-  .sizes { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
-  .size { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .size span { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
-  .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
-  .panel { border-radius: 18px; padding: 32px; display: flex; align-items: center; gap: 24px; }
-  .panel.light { background: #fff; border: 1px solid var(--line); }
-  .panel.dark { background: #0d1117; border: 1px solid #242c38; color: #e8edf4; }
-  .panel dark-p { color: #9aa5b4; }
-  .panel .meta { font-size: 13px; line-height: 1.5; }
-  .panel.light .meta { color: var(--muted); }
-  .panel.dark .meta { color: #9aa5b4; }
-  .row { display: flex; align-items: center; gap: 14px; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 18px; max-width: 380px; }
-  .row .name { font-weight: 600; font-size: 20px; letter-spacing: -.01em; }
-  .row .sub { font-size: 12.5px; color: var(--muted); }
-  .chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: var(--muted); }
-  .dot { width: 8px; height: 8px; border-radius: 999px; }
-  .swatches { display: flex; gap: 14px; flex-wrap: wrap; }
-  .swatch { width: 132px; }
-  .swatch .bar { height: 64px; border-radius: 12px; border: 1px solid rgba(16,24,40,.06); }
-  .swatch p { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
-  .swatch strong { display: block; font-size: 12.5px; color: var(--ink); font-weight: 600; }
-  ul.rules { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.65; }
-  ul.rules li { margin-bottom: 6px; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; background: #eef1f6; border-radius: 6px; padding: 1px 5px; color: #344054; }
+  :root { color-scheme: light; --page:#f4f6f2; --surface:#fff; --ink:#142724; --muted:#63716c; --line:#dbe3de; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:40px 22px 64px; background:var(--page); color:var(--ink); font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { width:min(900px,100%); margin:auto; }
+  .eyebrow { margin:0 0 28px; color:var(--muted); font-size:12px; font-weight:700; letter-spacing:.14em; text-transform:uppercase; }
+  .hero { display:flex; align-items:center; gap:28px; padding:30px; background:var(--surface); border:1px solid var(--line); border-radius:24px; }
+  .hero svg { width:112px; height:112px; flex:none; }
+  h1 { margin:0; font-size:32px; line-height:1.1; letter-spacing:-.04em; }
+  .tagline { margin:8px 0 0; color:var(--muted); font-size:16px; }
+  section { margin-top:42px; }
+  h2 { margin:0 0 14px; font-size:13px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); }
+  .samples { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+  .sample { display:flex; align-items:center; gap:18px; min-height:122px; padding:22px; border-radius:18px; }
+  .sample svg { width:68px; height:68px; flex:none; }
+  .light { background:#fff; border:1px solid var(--line); }
+  .dark { background:#0d1117; color:#eaf1ed; }
+  .dark p { color:#aab8b1; }
+  .sizes { display:flex; flex-wrap:wrap; align-items:end; gap:22px; padding:24px; background:var(--surface); border:1px solid var(--line); border-radius:18px; }
+  .size { display:grid; justify-items:center; gap:8px; color:var(--muted); font-size:12px; }
+  .size svg { display:block; }
+  .note { color:var(--muted); max-width:68ch; }
+  @media(max-width:560px){ .hero{padding:20px;gap:18px}.hero svg{width:78px;height:78px}h1{font-size:25px}.samples{grid-template-columns:1fr}.sample{min-height:100px} }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>HKETA — identity</h1>
-
-  <section class="hero">
-    <svg width="132" height="132" viewBox="0 0 512 512" role="img" aria-label="logo">
-      <rect width="512" height="512" rx="116" fill="#2563eb"/>
-      <rect x="120" y="112" width="272" height="288" rx="62" fill="#ffffff"/>
-      <rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/>
-      <circle cx="194" cy="344" r="30" fill="#2563eb"/>
-      <circle cx="318" cy="344" r="30" fill="#2563eb"/>
+<main>
+  <p class="eyebrow">HKETA · identity refresh</p>
+  <div class="hero">
+    <svg viewBox="0 0 512 512" role="img" aria-label="A transit vehicle with an arrival clock">
+      <rect width="512" height="512" rx="120" fill="#174b47"/>
+      <path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#f5f7f2"/>
+      <rect x="151" y="153" width="210" height="127" rx="31" fill="#174b47"/>
+      <rect x="252" y="170" width="8" height="92" rx="4" fill="#f5f7f2"/>
+      <rect x="151" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/>
+      <rect x="312" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/>
+      <rect x="168" y="365" width="176" height="15" rx="7.5" fill="#174b47"/>
+      <circle cx="376" cy="133" r="68" fill="#f2b95f" stroke="#174b47" stroke-width="16"/>
+      <rect x="370" y="103" width="12" height="36" rx="6" fill="#174b47"/>
+      <polygon points="371,127 380,125 399,143 392,151" fill="#174b47"/>
+      <circle cx="376" cy="133" r="6" fill="#174b47"/>
     </svg>
-    <div class="text">
-      <h3>A bus, and nothing else.</h3>
-      <p>Five shapes: a rounded tile, a body, a windscreen, two wheels. No lettering, no
-      gradient, no countdown — it reads as “bus” at 512 px and still reads as “bus” at 16 px
-      in a browser tab, which is the only test an app mark has to pass.</p>
+    <div><h1>HKETA</h1><p class="tagline">Live transit arrivals</p></div>
+  </div>
+  <section>
+    <h2>What the mark says</h2>
+    <p class="note">A recognizable transit front plus a clock: “vehicles are coming, and this app tells you when.” The amber clock is the ETA cue; the deep-teal tile and mint-white vehicle preserve HKETA’s palette. The silhouette stays readable without text, including at browser-tab size.</p>
+  </section>
+  <section>
+    <h2>Light and dark</h2>
+    <div class="samples">
+      <div class="sample light">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="120" fill="#174b47"/><path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#f5f7f2"/><rect x="151" y="153" width="210" height="127" rx="31" fill="#174b47"/><rect x="252" y="170" width="8" height="92" rx="4" fill="#f5f7f2"/><rect x="151" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="312" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="168" y="365" width="176" height="15" rx="7.5" fill="#174b47"/><circle cx="376" cy="133" r="68" fill="#f2b95f" stroke="#174b47" stroke-width="16"/><rect x="370" y="103" width="12" height="36" rx="6" fill="#174b47"/><polygon points="371,127 380,125 399,143 392,151" fill="#174b47"/><circle cx="376" cy="133" r="6" fill="#174b47"/></svg>
+        <div><strong>Light surface</strong><p>Teal tile · cream vehicle · amber ETA</p></div>
+      </div>
+      <div class="sample dark">
+        <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="120" fill="#a6dfcf"/><path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#102521"/><rect x="151" y="153" width="210" height="127" rx="31" fill="#a6dfcf"/><rect x="252" y="170" width="8" height="92" rx="4" fill="#102521"/><rect x="151" y="316" width="49" height="29" rx="14.5" fill="#d88d30"/><rect x="312" y="316" width="49" height="29" rx="14.5" fill="#d88d30"/><rect x="168" y="365" width="176" height="15" rx="7.5" fill="#a6dfcf"/><circle cx="376" cy="133" r="68" fill="#d88d30" stroke="#a6dfcf" stroke-width="16"/><rect x="370" y="103" width="12" height="36" rx="6" fill="#102521"/><polygon points="371,127 380,125 399,143 392,151" fill="#102521"/><circle cx="376" cy="133" r="6" fill="#102521"/></svg>
+        <div><strong>Dark surface</strong><p>Mint tile · ink vehicle · warm ETA</p></div>
+      </div>
     </div>
   </section>
-
   <section>
-    <h2>Scales</h2>
+    <h2>Scale check</h2>
     <div class="sizes">
-      <div class="size">
-        <svg width="160" height="160" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#fff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-        <span>160</span>
-      </div>
-      <div class="size">
-        <svg width="80" height="80" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#fff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-        <span>80</span>
-      </div>
-      <div class="size">
-        <svg width="40" height="40" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#fff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-        <span>40</span>
-      </div>
-      <div class="size">
-        <svg width="26" height="26" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#fff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-        <span>26 · header</span>
-      </div>
-      <div class="size">
-        <svg width="16" height="16" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#fff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-        <span>16 · favicon</span>
-      </div>
+      <div class="size"><svg width="96" height="96" viewBox="0 0 512 512"><rect width="512" height="512" rx="120" fill="#174b47"/><path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#f5f7f2"/><rect x="151" y="153" width="210" height="127" rx="31" fill="#174b47"/><rect x="252" y="170" width="8" height="92" rx="4" fill="#f5f7f2"/><rect x="151" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="312" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="168" y="365" width="176" height="15" rx="7.5" fill="#174b47"/><circle cx="376" cy="133" r="68" fill="#f2b95f" stroke="#174b47" stroke-width="16"/><rect x="370" y="103" width="12" height="36" rx="6" fill="#174b47"/><polygon points="371,127 380,125 399,143 392,151" fill="#174b47"/><circle cx="376" cy="133" r="6" fill="#174b47"/></svg><span>96</span></div>
+      <div class="size"><svg width="40" height="40" viewBox="0 0 512 512"><rect width="512" height="512" rx="120" fill="#174b47"/><path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#f5f7f2"/><rect x="151" y="153" width="210" height="127" rx="31" fill="#174b47"/><rect x="252" y="170" width="8" height="92" rx="4" fill="#f5f7f2"/><rect x="151" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="312" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="168" y="365" width="176" height="15" rx="7.5" fill="#174b47"/><circle cx="376" cy="133" r="68" fill="#f2b95f" stroke="#174b47" stroke-width="16"/><rect x="370" y="103" width="12" height="36" rx="6" fill="#174b47"/><polygon points="371,127 380,125 399,143 392,151" fill="#174b47"/><circle cx="376" cy="133" r="6" fill="#174b47"/></svg><span>40 · app</span></div>
+      <div class="size"><svg width="24" height="24" viewBox="0 0 512 512"><rect width="512" height="512" rx="120" fill="#174b47"/><path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#f5f7f2"/><rect x="151" y="153" width="210" height="127" rx="31" fill="#174b47"/><rect x="252" y="170" width="8" height="92" rx="4" fill="#f5f7f2"/><rect x="151" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="312" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="168" y="365" width="176" height="15" rx="7.5" fill="#174b47"/><circle cx="376" cy="133" r="68" fill="#f2b95f" stroke="#174b47" stroke-width="16"/><rect x="370" y="103" width="12" height="36" rx="6" fill="#174b47"/><polygon points="371,127 380,125 399,143 392,151" fill="#174b47"/><circle cx="376" cy="133" r="6" fill="#174b47"/></svg><span>24 · header</span></div>
+      <div class="size"><svg width="16" height="16" viewBox="0 0 512 512"><rect width="512" height="512" rx="120" fill="#174b47"/><path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="#f5f7f2"/><rect x="151" y="153" width="210" height="127" rx="31" fill="#174b47"/><rect x="252" y="170" width="8" height="92" rx="4" fill="#f5f7f2"/><rect x="151" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="312" y="316" width="49" height="29" rx="14.5" fill="#f2b95f"/><rect x="168" y="365" width="176" height="15" rx="7.5" fill="#174b47"/><circle cx="376" cy="133" r="68" fill="#f2b95f" stroke="#174b47" stroke-width="16"/><rect x="370" y="103" width="12" height="36" rx="6" fill="#174b47"/><polygon points="371,127 380,125 399,143 392,151" fill="#174b47"/><circle cx="376" cy="133" r="6" fill="#174b47"/></svg><span>16 · tab</span></div>
     </div>
   </section>
-
-  <section>
-    <h2>Both themes</h2>
-    <div class="themes">
-      <div class="panel light">
-        <svg width="72" height="72" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#ffffff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-        <div class="meta"><strong>Light</strong><br />white on #2563eb</div>
-      </div>
-      <div class="panel dark">
-        <svg width="72" height="72" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#5b9dff"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#08121f"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#5b9dff"/><circle cx="194" cy="344" r="30" fill="#5b9dff"/><circle cx="318" cy="344" r="30" fill="#5b9dff"/></svg>
-        <div class="meta"><strong>Dark</strong><br />#08121f on #5b9dff</div>
-      </div>
-    </div>
-  </section>
-
-  <section>
-    <h2>In the header</h2>
-    <div class="row">
-      <svg width="30" height="30" viewBox="0 0 512 512"><rect width="512" height="512" rx="116" fill="#2563eb"/><rect x="120" y="112" width="272" height="288" rx="62" fill="#fff"/><rect x="156" y="150" width="200" height="80" rx="26" fill="#2563eb"/><circle cx="194" cy="344" r="30" fill="#2563eb"/><circle cx="318" cy="344" r="30" fill="#2563eb"/></svg>
-      <div>
-        <div class="name">HKETA</div>
-        <div class="sub">Real-time arrivals at nearby stops</div>
-      </div>
-    </div>
-    <p style="margin-top:18px"><span class="chip"><span class="dot" style="background:#2563eb"></span>accent #2563eb</span>
-    <span class="chip"><span class="dot" style="background:#22c55e; margin-left:6px"></span>live #22c55e, kept for arrivals only</span></p>
-  </section>
-
-  <section>
-    <h2>Palette</h2>
-    <div class="swatches">
-      <div class="swatch"><div class="bar" style="background:#2563eb"></div><p><strong>#2563EB</strong>Accent — the tile</p></div>
-      <div class="swatch"><div class="bar" style="background:#5b9dff"></div><p><strong>#5B9DFF</strong>Accent, dark theme</p></div>
-      <div class="swatch"><div class="bar" style="background:#ffffff"></div><p><strong>#FFFFFF</strong>Glyph on light</p></div>
-      <div class="swatch"><div class="bar" style="background:#08121f"></div><p><strong>#08121F</strong>Glyph on dark</p></div>
-    </div>
-  </section>
-
-  <section>
-    <h2>Rules</h2>
-    <ul class="rules">
-      <li>Never place the glyph on a background other than the accent tile, and never recolour the tile outside the two accents above.</li>
-      <li>Minimum size is 16 px. Below that, drop the icon and use the wordmark.</li>
-      <li>Corner radius is <code>116/512</code> — a squircle, not a rounded square; do not use the iOS auto-mask instead.</li>
-      <li>No text inside the mark, no route numbers, no green dot. Arrival state belongs in the UI, not in the logo.</li>
-      <li>The green in the app (<code>#22C55E</code>) means <em>live prediction</em>. The logo stays out of it so the colour keeps that single meaning.</li>
-    </ul>
-  </section>
-
-  <section>
-    <h2>Files</h2>
-    <ul class="rules">
-      <li><code>apps/web/public/logo.svg</code> — favicon and source of truth (512 px, light).</li>
-      <li><code>apps/web/public/logo-dark.svg</code> — dark-theme tile.</li>
-      <li><code>apps/web/public/icon-180.png</code>, <code>icon-192.png</code>, <code>icon-512.png</code> — apple-touch-icon and manifest icons.</li>
-      <li><code>apps/web/src/components.tsx</code> → <code>LogoMark</code> — the same geometry drawn from theme tokens for the header.</li>
-    </ul>
-  </section>
-</div>
+</main>
 </body>
 </html>
