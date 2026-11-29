@@ -8,23 +8,24 @@ Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses t
 
 ## Commit identity — mandatory
 
-Every new repository commit must use **`arena-agent` as both author name and committer name**.
-The current local checkout is configured with `user.name=arena-agent`; its existing noreply
-email is retained. Do not override either name with `--author`, `GIT_AUTHOR_NAME`, or
-`GIT_COMMITTER_NAME`.
+Every new repository commit must use **`arena-agent` as both author and committer name** and
+`297053741+arena-agent@users.noreply.github.com` as both emails. The account-linked noreply
+address lets GitHub attribute the commit to `arena-agent` rather than a generic bot. Do not
+override either identity with `--author`, `GIT_AUTHOR_*`, or `GIT_COMMITTER_*`.
 
 After cloning, install the repository identity and tracked enforcement hooks once:
 
 ```bash
 git config --local user.name arena-agent
+git config --local user.email '297053741+arena-agent@users.noreply.github.com'
 git config --local core.hooksPath .githooks
 ```
 
-The `.githooks/commit-msg` hook blocks commits whose effective author or committer name differs.
+The `.githooks/commit-msg` hook blocks commits whose effective author or committer name or email differs.
 The `.githooks/pre-push` hook checks outgoing post-policy commits, including commits made with
 hooks bypassed. CI runs `scripts/check-commit-identity.mjs` over the pull-request, merge-group, or
 push range as a second gate. History before the identity-policy checkpoint is grandfathered; every
-commit after it must use the exact lowercase name. Do not use `--no-verify` or disable the hooks to
+commit after it must use the exact required name and account-linked email. Do not use `--no-verify` or disable the hooks to
 bypass the policy. The short operating rule is also
 in the repo [`AGENTS.md`](../AGENTS.md) and workspace `/home/user/AGENTS.md`.
 
