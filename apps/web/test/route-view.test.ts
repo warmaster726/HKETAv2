@@ -5,13 +5,14 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {useQuery} from '@tanstack/react-query';
 import {beforeEach, expect, it, vi} from 'vitest';
 import type {RouteEntry} from '@hkbus/core';
-import type {StopIndex} from '../src/data/stopIndex.js';
+import {gmbFareBook, type StopIndex} from '../src/data/stopIndex.js';
 import {LanguageProvider} from '../src/i18n.js';
 import {RouteView} from '../src/views/RouteView.js';
 import type {JointLineChoices} from '../src/data/jointLine.js';
 
 vi.mock('@tanstack/react-query', () => ({useQuery:vi.fn()}));
 beforeEach(() => {
+  Object.assign(gmbFareBook(), {flat:{},lowest:{},full:{},byStop:{}});
   vi.mocked(useQuery).mockReset();
   vi.mocked(useQuery).mockImplementation(((options: {queryKey: unknown[]}) =>
     options.queryKey[0] === 'route-running'
@@ -51,6 +52,37 @@ it.each(['KMB','LWB','CTB','NLB','GMB'] as const)('uses compact numbered journey
   expect(html).toContain("Test alternate");
   expect(variantGroup).toContain("rounded-2xl");
   expect(vi.mocked(useQuery).mock.calls.some(([options]) => options.queryKey[0] === 'route-running')).toBe(false);
+});
+
+it('shows exact GMB boarding fares beside route stops like franchised routes',()=>{
+  const routeId=2000410, routeSeq=1, fareKey=`${routeId}|${routeSeq}`;
+  Object.assign(gmbFareBook(), {
+    flat:{},
+    lowest:{[fareKey]:8},
+    full:{[fareKey]:14.5},
+    byStop:{[fareKey]:{ids:['gmb-a','gmb-b','gmb-c'],f:[14.5,8,null]}},
+  });
+  const stop=(stopId:string,seq:number)=>({seq,distanceM:0,stop:{
+    operator:'GMB',stopId,name:{en:`GMB stop ${seq}`,tc:`小巴站${seq}`,sc:null},lat:22.3,lng:114.17,
+  }});
+  vi.mocked(useQuery).mockImplementation(((options:{queryKey:unknown[]})=>
+    options.queryKey[0]==='route-stops'
+      ? {data:{rows:[stop('gmb-a',1),stop('gmb-b',2),stop('gmb-c',3)],published:3},isLoading:false,isError:false}
+      : {data:undefined,isLoading:false,isError:false}) as typeof useQuery);
+  const entry:RouteEntry={operator:'GMB',code:'69',direction:'O',routeId,routeSeq,
+    fare:14.5,origin:{en:'Cyberport',tc:'數碼港',sc:null},destination:{en:'Quarry Bay',tc:'鰂魚涌',sc:null}};
+  const index={gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),stops:[],byKey:new Map()} as unknown as StopIndex;
+  const html=renderToStaticMarkup(createElement(LanguageProvider,null,createElement(RouteView,{
+    entry,index,now:referenceNow,origin:{lat:22.3,lng:114.17},variants:[entry],operators:['GMB'],
+    directions:{O:entry,I:null},anchor:null,backLabel:'Stops',onBack:()=>{},onSwitchDirection:()=>{},
+    onSwitchVariant:()=>{},onOpenStop:()=>{},onClearAnchor:()=>{},
+  })));
+  expect(html).toContain('Full fare $14.5');
+  expect(html).toContain('from $8.0');
+  expect(html).toContain('title="Fare when boarding here">$14.5</span>');
+  expect(html).toContain('title="Fare when boarding here">$8.0</span>');
+  expect(html).toContain('GMB stop 3');
+  expect([...html.matchAll(/title="Fare when boarding here"/g)]).toHaveLength(2);
 });
 
 const referenceNow = Date.parse('2026-11-01T20:00:00+08:00');
