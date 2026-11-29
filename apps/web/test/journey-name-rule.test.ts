@@ -92,9 +92,12 @@ const searchHtml = (
   );
 };
 
-const routeHtml = (variants: RouteEntry[], lang: "en" | "tc" = "en") => {
+const routeHtml = (
+  variants: RouteEntry[],
+  lang: "en" | "tc" = "en",
+  entry: RouteEntry = variants[0]!,
+) => {
   vi.stubGlobal("localStorage", { getItem: () => lang });
-  const entry = variants[0]!;
   return renderToStaticMarkup(
     createElement(
       LanguageProvider,
@@ -245,32 +248,38 @@ describe("search results", () => {
 });
 
 describe("the line view", () => {
-  it("offers a violet pill for a special departure described but not numbered", () => {
-    // Open the described row: the plate describes the journey the rider is looking at.
-    const html = routeHtml([described, ordinary()]);
-    expect(html).toContain('aria-label="Service option"');
-    // The plate beside the operator name and the pill in the switch say the same words.
-    expect(textOf(html, "span.bg-special-soft.text-special")).toEqual([
-      "Sundays & public holidays, not via Ice House St",
+  it("uses compact numbered CTB pattern pills and reveals the selected pattern's full label", () => {
+    const base = ordinary();
+    const routeVariant = { ...described, variant: 1 };
+    // Open the described row while keeping the published order standard-first.
+    const html = routeHtml([base, routeVariant], "en", routeVariant);
+    const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+    expect(textOf(html, '[role="group"][aria-label="Service option"] button')).toEqual([
+      "Pattern 1",
+      "Pattern 2",
     ]);
-    expect(textOf(html, "button.bg-special-soft.text-special").join(" ")).toContain(
-      "Sundays & public holidays, not via Ice House St",
-    );
+    expect(html).toContain("Selected pattern · Pattern 2");
+    expect(html).toContain("Sundays &amp; public holidays, not via Ice House St");
+    // The compact header badge and pill retain the special-pattern styling without the long text.
+    expect(textOf(html, "span.bg-special-soft.text-special")).toEqual(["Pattern 2"]);
+    expect(textOf(html, "button.bg-special-soft.text-special").join(" ")).toContain("Pattern 2");
+    expect(group).toContain('aria-label="Pattern 2: Sundays &amp; public holidays, not via Ice House St"');
   });
 
-  it("keeps a one-journey line simple and shows the standard with every alternative", () => {
+  it("keeps a one-journey line simple and numbers KMB choices with the selected original label", () => {
     expect(routeHtml([ordinary()])).not.toContain('aria-label="Service option"');
 
     const base: RouteEntry = ordinary({ operator: "KMB", code: "5C", serviceType: 1 });
     const special: RouteEntry = { ...base, serviceType: 2 };
-    const html = routeHtml([base, special]);
+    const html = routeHtml([base, special], "en", special);
     expect(html).toContain('aria-label="Service option"');
-    expect(html).toContain("Standard");
+    expect(textOf(html, '[role="group"][aria-label="Service option"] button')).toEqual([
+      "Pattern 1",
+      "Pattern 2",
+    ]);
+    expect(html).toContain("Selected pattern · Pattern 2");
     expect(html).toContain("Special trip");
-    const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
-    const standardPill = group.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? "";
-    expect(standardPill).not.toBe("");
-    expect(standardPill).not.toContain("bg-special-soft");
-    expect(routeHtml([base, special], "tc")).toContain("正常班次");
+    expect(textOf(html, "button.bg-special-soft.text-special").join(" ")).toContain("Pattern 2");
+    expect(routeHtml([base, special], "tc", special)).toContain("走線 2");
   });
 });

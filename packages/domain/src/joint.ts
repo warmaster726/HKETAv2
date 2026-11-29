@@ -33,10 +33,10 @@ export interface JointTable {
    * Which of the other company's bounds is the same journey as this one.
    *
    * Two companies letter their directions independently: KMB's outbound 101 is Citybus's
-   * inbound, and 40 of the joint numbers are lettered that way round. A caller that has measured
-   * the correspondence from the stop lists can answer this, and then a stop screen joins the two
-   * rows without a rider having to notice that the letters disagree. `null` means "not known",
-   * and the letters are compared instead.
+   * inbound, and 40 of the joint numbers are lettered that way round. A caller with source-backed
+   * correspondence supplies this lookup. When supplied, `null` means unknown and the rows must
+   * stay separate; raw direction letters are only a fallback for generic callers that omit the
+   * lookup entirely.
    */
   bound?(code: string, operator: OperatorId, direction: Bound): Bound | null;
 }
@@ -78,26 +78,23 @@ export function pairsJointly(
 /**
  * Are these two rows going the same way?
  *
- * Where the table has measured a correspondence, that decides it — the letters cannot be
- * compared across companies, and comparing them filed one joint line as two rows at every kerb
- * two companies share (KMB's outbound 101 is Citybus's inbound; 40 of the numbers are lettered
- * that way round). Where it has not measured one, the letters are all there is, and they have to
- * agree.
+ * The table's source-backed correspondence decides it — the letters cannot be compared across
+ * companies, and comparing them filed one joint line as two rows at every kerb two companies share
+ * (KMB's outbound 101 is Citybus's inbound; 40 of the numbers are lettered that way round). When
+ * correspondence or either direction is unknown, the rows stay separate.
  */
 function sameBound(a: ServiceLike, b: ServiceLike, number: string, table: JointTable): boolean {
   const one = a.direction;
   const other = b.direction;
-  if (one === undefined || other === undefined) return one === other;
+  if (one === undefined || other === undefined) return false;
   const measured = table.bound?.bind(table);
   if (measured) {
-    // Both sides have to agree, which is what keeps a many-to-one number honest. 110 is the case:
-    // KMB publishes one circular journey where Citybus publishes two directions, so the
-    // measurement says KMB's outbound answers both of them. Asked from one side alone that would
-    // fold Citybus's two rows — one bus going each way — into one row here; asked from both, only
-    // the pair the companies actually share survives.
+    // Both sides have to agree, which is what keeps a many-to-one number honest. If either
+    // lookup is unknown, do not fall back to coincidentally equal letters: those letters are
+    // operator-local and are not evidence of a shared direction.
     const forward = measured(number, a.operator, one);
     const backward = measured(number, b.operator, other);
-    if (forward != null && backward != null) return forward === other && backward === one;
+    return forward != null && backward != null && forward === other && backward === one;
   }
   return one === other;
 }

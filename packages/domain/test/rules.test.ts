@@ -167,6 +167,31 @@ test("the two companies' letters are not compared: the measured bound is", () =>
   assert.equal(pairsJointly(kmbOut, ctbIn, new Set(["101"])), false);
 });
 
+test("an explicitly unknown measured bound never falls back to equal operator-local letters", () => {
+  const kmbOut = { service: kmb({ route: "101", direction: "O" }) };
+  const ctbOut = { service: ctb({ route: "101", direction: "O" }) };
+  const unknown = {
+    has: (code: string) => code === "101",
+    bound: () => null,
+  };
+  assert.equal(pairsJointly(kmbOut, ctbOut, unknown), false);
+
+  const oneSided = {
+    has: (code: string) => code === "101",
+    bound: (_code: string, operator: string) => operator === "KMB" ? "I" as const : null,
+  };
+  assert.equal(pairsJointly(kmbOut, ctbOut, oneSided), false);
+  assert.equal(
+    pairsJointly(
+      { service: kmb({ route: "101", direction: undefined }) },
+      { service: ctb({ route: "101", direction: undefined }) },
+      unknown,
+    ),
+    false,
+    "missing directions are unknown too",
+  );
+});
+
 test("a number one company runs as a loop is not folded into both of the other's directions", () => {
   /*
    * 110 is the many-to-one case: KMB publishes one circular journey, Citybus publishes two
