@@ -1,7 +1,8 @@
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import {readFileSync} from 'node:fs';
 import {describe,it,expect} from 'vitest';
-import type {Arrival, Operator} from '@hkbus/core';
+import {expandRouteRow, names, type Arrival, type Operator, type RouteEntry, type ServiceRef} from '@hkbus/core';
 import {mergePoleLines, type LineGroup} from '../src/data/lines.js';
 import {LanguageProvider} from '../src/i18n.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
@@ -24,9 +25,9 @@ const pole = (arrival: Arrival): LineGroup => ({
   operators:[arrival.service.operator],
 });
 const line = mergePoleLines([[pole(bus('KMB','02')),pole(bus('CTB','05')),pole(bus('KMB','10'))]])[0]!;
-const render = (expanded: boolean, row: LineGroup = line, stopOperator: Operator = 'KMB', now = Date.parse('2026-11-01T19:00:00+08:00')) => renderToStaticMarkup(createElement(LanguageProvider,null,
+const render = (expanded: boolean, row: LineGroup = line, stopOperator: Operator = 'KMB', now = Date.parse('2026-11-01T19:00:00+08:00'), catalogue?: readonly RouteEntry[]) => renderToStaticMarkup(createElement(LanguageProvider,null,
   createElement(StopLineRow,{
-    line:row,stopOperator,now,expanded,pinned:false,alternate:null,
+    line:row,stopOperator,now,expanded,pinned:false,alternate:null,catalogue,
     patternAt:()=>null,onToggle:()=>{},onPin:()=>{},onTraceDeparture:()=>{},
   })));
 const badgeCount = (html: string) => (html.match(/inline-flex items-center rounded-md font-medium/g) ?? []).length;
@@ -140,4 +141,41 @@ describe('joint stop-row colour without a predicted bus', () => {
       expect(badgeCount(html)).toBe(1);
     });
   }
+});
+
+describe('NLB route variants in the line view', () => {
+  it('keeps the special per-departure observation on its bus after routeId resolves', () => {
+    const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json', import.meta.url), 'utf8'));
+    const catalogue: RouteEntry[] = raw.routes.map(expandRouteRow);
+    // Route 11 via Shui Hau is a published special-observing journey. A routeVariantName on
+    // only one bus must remain attached to that departure after the native routeId resolves.
+    const entry = catalogue.find(row => row.operator === 'NLB' && row.code === '11' && row.routeId === 18 && row.direction === 'I')!;
+    expect(entry.special).toBe(true);
+    const stopId = entry.stops[0]!;
+
+    const service: ServiceRef = {kind:'nlb',operator:'NLB',route:entry.code,direction:entry.direction,routeId:entry.routeId!};
+    const stop = {operator:'NLB' as const,stopId:stopId!};
+    const named: Arrival = {
+      service,stop,etaIso:'2026-11-01T19:02:00+08:00',etaSeq:1,seq:null,dataTimestamp:null,
+      destination:entry.destination,remark:null,state:'live',
+      routeDescription:names('Special Departure','特別班次'),
+    };
+    const ordinary: Arrival = {
+      service,stop,etaIso:'2026-11-01T19:05:00+08:00',etaSeq:2,seq:null,dataTimestamp:null,
+      destination:entry.destination,remark:null,state:'live',routeDescription:null,
+    };
+    const catalogueNamed: Arrival = {
+      ...ordinary,etaIso:'2026-11-01T19:08:00+08:00',etaSeq:3,routeDescription:entry.description ?? null,
+    };
+    const routeLine:LineGroup={key:'NLB:11:I',service,operator:'NLB',stop,destination:entry.destination,
+      description:null,arrivals:[named,ordinary,catalogueNamed],state:'live',operators:['NLB']};
+    const html=render(true,routeLine,'NLB',Date.parse('2026-11-01T19:00:00+08:00'),catalogue);
+    const departureRows=html.split('</li>').filter(fragment=>fragment.includes('<li><button')).map(fragment=>`${fragment}</li>`);
+
+    expect(departureRows).toHaveLength(3);
+    expect(departureRows[0]).toContain('Special Departure');
+    expect(departureRows[0]).toContain('bg-special-soft');
+    expect(departureRows[1]).not.toContain('Special Departure');
+    expect(departureRows[2]?.split('Tai O (from Shui Hau)').length).toBe(2);
+  });
 });
