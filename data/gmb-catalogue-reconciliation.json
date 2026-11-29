@@ -1,0 +1,147 @@
+{
+  "generatedAt": "2026-11-29T15:42:57.328Z",
+  "baseline": "last committed data/stops.index.json",
+  "source": "TD structured GMB XML",
+  "xmlGenerated": {
+    "routes": "2026-11-18T13:39:56",
+    "routeStops": "2026-11-18T13:40:11",
+    "stops": "2026-11-18T13:40:01",
+    "fares": "2026-11-18T13:41:10"
+  },
+  "counts": {
+    "baselineVariants": 1161,
+    "currentVariants": 1164,
+    "added": 12,
+    "absentFromXml": 9
+  },
+  "added": [
+    {
+      "routeId": 2011622,
+      "routeSeq": 1,
+      "code": "24S",
+      "region": "KLN"
+    },
+    {
+      "routeId": 2011688,
+      "routeSeq": 2,
+      "code": "313S",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011721,
+      "routeSeq": 1,
+      "code": "117P",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011787,
+      "routeSeq": 1,
+      "code": "40A",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011655,
+      "routeSeq": 1,
+      "code": "78",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011655,
+      "routeSeq": 2,
+      "code": "78",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011656,
+      "routeSeq": 1,
+      "code": "78A",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011656,
+      "routeSeq": 2,
+      "code": "78A",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011688,
+      "routeSeq": 1,
+      "code": "313S",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011820,
+      "routeSeq": 1,
+      "code": "508X",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011820,
+      "routeSeq": 2,
+      "code": "508X",
+      "region": "NT"
+    },
+    {
+      "routeId": 2011853,
+      "routeSeq": 1,
+      "code": "88A",
+      "region": "KLN"
+    }
+  ],
+  "absentFromXml": [
+    {
+      "routeId": 2001889,
+      "routeSeq": 1,
+      "code": "301M",
+      "region": "NT"
+    },
+    {
+      "routeId": 2003702,
+      "routeSeq": 1,
+      "code": "78",
+      "region": "NT"
+    },
+    {
+      "routeId": 2003702,
+      "routeSeq": 2,
+      "code": "78",
+      "region": "NT"
+    },
+    {
+      "routeId": 2003704,
+      "routeSeq": 1,
+      "code": "78A",
+      "region": "NT"
+    },
+    {
+      "routeId": 2003704,
+      "routeSeq": 2,
+      "code": "78A",
+      "region": "NT"
+    },
+    {
+      "routeId": 2005295,
+      "routeSeq": 1,
+      "code": "68",
+      "region": "HKI"
+    },
+    {
+      "routeId": 2006969,
+      "routeSeq": 1,
+      "code": "76A",
+      "region": "KLN"
+    },
+    {
+      "routeId": 2010798,
+      "routeSeq": 1,
+      "code": "88A",
+      "region": "KLN"
+    },
+    {
+      "routeId": 2011490,
+      "routeSeq": 1,
+      "code": "811B",
+      "region": "NT"
+    }
+  ]
+}

@@ -93,30 +93,20 @@ they are not the current implementation.
 
 ## Fare coverage — current snapshot (2026-11-29)
 
-> **Section-to-stop mapping is being reworked.** The current mapper is intentionally strict and
-> leaves ambiguous labels unresolved. Counts below describe generated coverage, not a manual
-> accuracy audit or a complete TD per-stop fare inventory. The historical source-isolation audit
-> above remains a separate snapshot.
+> **Superseded pipeline note — updated 2026-11-29.** The former page-scraped/name-aligned fare
+> projection is no longer used by the routine build. Current GMB routes, ordered stops, and fares
+> come from TD's structured XML; see `docs/data-sources.md` and `docs/logic-spec.md` §3.
 
-From the committed `data/gmb-fares.json` and `data/gmb-stop-fares.json`:
+The current committed `data/gmb-fares.json` contains **98,146 OD fare cells across 1,164 native
+route-direction variants**. Each `od` entry preserves the ordered TD stop IDs and `[ON_SEQ, OFF_SEQ,
+PRICE]` records. The `byStop` field is only a compatibility projection for the current app: each
+boardable stop's fare to that route sequence's final stop. It does not collapse or replace the OD
+matrix. TD's 16 zero-valued records remain exact zeros in the matrix; no positive fare is inferred.
 
-| Classification | Variants / entries |
-|---|---:|
-| Flat table: published fare can be stated at every boarding stop | 454 variants |
-| Sectional table with complete unique stop mapping | 64 variants; 656 priced stop entries |
-| Sectional table: route-level full/lowest figures, no complete stop map | 630 variants |
-| No usable page fare table | 13 variants |
-| Whole-route figure in the fare-table output | 1,148 variants |
-| Two published figures disagree; existing policy records/uses the higher | 63 variants |
-
-The sectional builder selects the direction-specific TD matrix, then requires each interior
-section label to fit exactly one stop name in that variant's ordered TD GeoJSON sequence; the
-first and last labels must fit the exact route endpoints. All boundaries must align monotonically.
-It records the matched
-label and native stop ID in `data/gmb-stop-fares.json`; a route absent from that file is not
-silently assigned a per-stop price. Earlier exploratory fuzzy name-match counts are superseded
-and must not be cited as current coverage. A missing fare table is not necessarily a missing
-route-wide TD fare.
+The corresponding stop snapshot contains 4,773 unique GMB stop IDs. HK1980 coordinates are
+converted to WGS84; the result was cross-checked against TD's GeoJSON for the same stop IDs, with
+maximum offset below 0.08 m. The GeoJSON was used only for that validation, not for runtime route
+or fare ingestion. The previous name-matching builder and its derived artifact have been removed from the repository.
 
 ## Reproduce the checks
 

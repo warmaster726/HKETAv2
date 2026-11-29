@@ -145,13 +145,10 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
  *
  * Every minibus the app ships has to be accounted for in the fare file, exactly once.
  *
- * `data/gmb-fares.json` is built from 779 department pages and three lists come out of it:
- * the flat fares that price every stop of a route, the cheapest fare of a sectional route, and
- * the whole-route fare that fills in for a special departure TD's route file leaves unpriced.
- * A route has to be in exactly one of the first two — the file is what decides whether a stop
- * row shows a price — and everything with a table has a whole-route figure. A rebuild that
- * renumbered a route id, or a hand edit that dropped a key, would otherwise show up as a blank
- * fare column months later with nothing to compare it to.
+ * `data/gmb-fares.json` preserves every native TD OD fare cell and stop-sequence identity.
+ * Check exact route-key coverage, matrix uniqueness/ranges, published row counts, and the
+ * current app's final-destination compatibility projection. Zero cells remain valid in the
+ * authoritative matrix; no name-based reconstruction or inferred price is accepted.
  */
 const GMB_FARES = join(DATA, "gmb-fares.json");
 const STOPS_INDEX = join(DATA, "stops.index.json");
@@ -160,9 +157,9 @@ if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
     flat?: Record<string, number>;
     lowest?: Record<string, number>;
     full?: Record<string, number>;
-    unpriced?: string[];
-    disagreements?: Record<string, { table: number; published: number; shown: number }>;
-    counts?: { variants?: number };
+    byStop?: Record<string, { ids?: string[]; f?: Array<number | null> }>;
+    od?: Record<string, { ids?: string[]; fares?: Array<[number, number, number]> }>;
+    counts?: { variants?: number; fareRows?: number; pickupStops?: number };
   };
   const gmbRoutes = (JSON.parse(readFileSync(STOPS_INDEX, "utf8")) as StopIndexFile).gmbRoutes ?? [];
   try {
@@ -191,114 +188,54 @@ if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
   const full = fares.full ?? {};
-  const named = new Set([...Object.keys(flat), ...Object.keys(lowest)]);
-  const orphans = [...Object.keys(flat), ...Object.keys(lowest), ...Object.keys(full)].filter(
-    (key) => !shipped.has(key),
-  );
-  const lost = variants.filter((key) => !named.has(key));
-  const unpriced = fares.unpriced ?? [];
-  const overlap = Object.keys(flat).filter((key) => key in lowest);
-  const wrongFull = Object.keys(named).filter((key) => !(key in full));
-  const notPositive = [...Object.entries({ ...flat, ...lowest, ...full })].filter(
-    ([, amount]) => typeof amount !== "number" || amount <= 0,
-  );
-  // The two publications are compared rather than trusted, and the dearer one is the fare.
-  const misquoted = Object.entries(fares.disagreements ?? {}).filter(
-    ([key, row]) => flat[key] !== Math.max(row.table, row.published) || row.shown !== flat[key],
-  );
-  const counts = fares.counts ?? {};
-  const STOP_FARES = join(DATA, "gmb-stop-fares.json");
-  let mappedCount = 0;
-  let mappedPrices = 0;
-  if (!existsSyncSafe(STOP_FARES)) {
+  const od = fares.od ?? {};
+  const byStop = fares.byStop ?? {};
+  const routeIndex = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile & {
+    gmbFares?: { byStop?: typeof byStop };
+  };
+  const odKeys = Object.keys(od);
+  const unknown = [...new Set([...Object.keys(flat), ...Object.keys(lowest), ...Object.keys(full), ...Object.keys(byStop), ...odKeys])]
+    .filter((key) => !shipped.has(key));
+  const malformed: string[] = [];
+  let rowCount = 0;
+  let pickupCount = 0;
+  for (const [key, matrix] of Object.entries(od) as Array<[string, { ids?: string[]; fares?: Array<[number, number, number]> }]>) {
+    const ids = matrix.ids ?? [];
+    const cells = matrix.fares ?? [];
+    if (!shipped.has(key) || ids.length < 2 || cells.length === 0 || new Set(cells.map(([on, off]) => `${on}:${off}`)).size !== cells.length ||
+        cells.some(([on, off, price]) => !Number.isSafeInteger(on) || !Number.isSafeInteger(off) || on < 1 || off <= on || off > ids.length ||
+          typeof price !== "number" || !Number.isFinite(price) || price < 0)) malformed.push(key);
+    const projection = byStop[key];
+    const finalPrices = new Map(cells.filter(([, off]) => off === ids.length).map(([on, , price]) => [on, price]));
+    pickupCount += finalPrices.size;
+    if (!projection || JSON.stringify(projection.ids) !== JSON.stringify(ids) || !projection.f || projection.f.length !== ids.length ||
+        projection.f.some((fare, index) => fare !== ((finalPrices.get(index + 1) ?? 0) > 0 ? finalPrices.get(index + 1) : null))) malformed.push(key);
+    rowCount += cells.length;
+  }
+  for (const [key, row] of Object.entries(byStop) as Array<[string, { ids?: string[]; f?: Array<number | null> }]>) {
+    if (!shipped.has(key) || !row.ids || !row.f || row.ids.length < 2 || row.ids.length !== row.f.length ||
+        row.f.some((fare) => fare !== null && (typeof fare !== "number" || !Number.isFinite(fare) || fare < 0))) malformed.push(key);
+  }
+  const fareKeySetsMatch = odKeys.length === shipped.size && odKeys.every((key) => shipped.has(key));
+  const projectedMatches = JSON.stringify(routeIndex.gmbFares?.byStop ?? {}) === JSON.stringify(byStop);
+  if (unknown.length || malformed.length || !fareKeySetsMatch || !projectedMatches || rowCount !== fares.counts?.fareRows || pickupCount !== fares.counts?.pickupStops) {
     failures += 1;
-    rows.push("  ✗ data/gmb-stop-fares.json is missing");
+    rows.push(`  ✗ GMB XML fare data: ${unknown.length} unknown keys, ${malformed.length} malformed tables, ${rowCount} OD rows, or coverage/projection mismatch`);
   } else {
-    try {
-      const stopData = JSON.parse(readFileSync(STOP_FARES, "utf8")) as {
-        fares?: Record<string, { ids?: string[]; f?: Array<number | null>; sections?: Array<{ name?: string; stopId?: string }> }>;
-      };
-      const mapped = stopData.fares ?? {};
-      const routeIndex = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile & {
-        gmbFares?: { byStop?: typeof mapped };
-      };
-      const mapKeys = Object.keys(mapped);
-      const unknown = mapKeys.filter((key) => !shipped.has(key));
-      const overlapMapped = mapKeys.filter((key) => key in flat);
-      const malformed: string[] = [];
-      for (const [key, row] of Object.entries(mapped)) {
-        const ids = row.ids ?? [];
-        const prices = row.f ?? [];
-        const sections = row.sections ?? [];
-        if (!shipped.has(key) || ids.length < 2 || ids.length !== prices.length || sections.length < 2 ||
-            ids.some((id) => typeof id !== "string" || id.length === 0) ||
-            prices.some((price) => price !== null && (typeof price !== "number" || price <= 0))) {
-          malformed.push(key);
-          continue;
-        }
-        let previous = -1;
-        let valid = true;
-        for (const [index, section] of sections.entries()) {
-          const boundary = ids.indexOf(section.stopId ?? "", previous + 1);
-          if (!section.name?.trim() || boundary <= previous ||
-              (index === 0 && boundary !== 0) ||
-              (index === sections.length - 1 && boundary !== ids.length - 1)) valid = false;
-          previous = boundary;
-        }
-        if (!valid) malformed.push(key);
-        mappedPrices += prices.filter((price) => typeof price === "number" && price > 0).length;
-      }
-      mappedCount = mapKeys.length;
-      if (unknown.length || overlapMapped.length || malformed.length ||
-          JSON.stringify(routeIndex.gmbFares?.byStop ?? {}) !== JSON.stringify(mapped)) {
-        failures += 1;
-        rows.push(`  ✗ GMB stop-fare map has ${unknown.length} unknown keys, ${overlapMapped.length} flat-route overlaps, ${malformed.length} malformed rows, or differs from routes.index.json`);
-      }
-    } catch (error) {
-      failures += 1;
-      rows.push(`  ✗ GMB stop-fare map check: ${error.message}`);
-    }
+    rows.push(`· GMB XML fare matrix: ${rowCount.toLocaleString()} exact OD cells across ${odKeys.length} native journeys`);
   }
-  rows.push(
-    `· Minibus fares: ${Object.keys(flat).length} flat priced per stop, ` +
-      `${mappedCount} validated sectional stop maps (${mappedPrices} priced stops), ` +
-      `${Object.keys(lowest).length} sectional (cheapest only), ` +
-      `${Object.keys(full).length} with a whole-route fare, of ${variants.length} variants; ` +
-      `${unpriced.length} with no usable fare table`,
-  );
-  if (orphans.length > 0) {
+  rows.push(`· Minibus fares: ${Object.keys(flat).length} flat, ${Object.keys(lowest).length} sectioned/from fares, ${Object.keys(full).length} positive route fares, ${variants.length} variants`);
+  if (Object.keys(flat).some((key) => key in lowest)) {
     failures += 1;
-    rows.push(`  ✗ ${orphans.length} fare keys match no shipped variant, e.g. ${orphans[0]}`);
+    rows.push("  ✗ A GMB variant is classified as both flat and sectioned");
   }
-  if (lost.length !== unpriced.length || lost.some((key) => !unpriced.some((line) => line.endsWith(key)))) {
+  if (Object.keys({ ...flat, ...lowest, ...full }).some((key) => !shipped.has(key))) {
     failures += 1;
-    rows.push(
-      `  ✗ ${lost.length} variants have neither a fare nor a line in \`unpriced\`` +
-        (lost[0] ? `, e.g. ${lost[0]}` : ""),
-    );
+    rows.push("  ✗ GMB compatibility fare projection contains an unknown native route key");
   }
-  if (overlap.length > 0) {
+  if (fares.counts?.variants !== variants.length) {
     failures += 1;
-    rows.push(`  ✗ ${overlap.length} routes are both flat and sectional, e.g. ${overlap[0]}`);
-  }
-  if (wrongFull.length > 0) {
-    failures += 1;
-    rows.push(`  ✗ ${wrongFull.length} priced routes have no whole-route fare, e.g. ${wrongFull[0]}`);
-  }
-  if (notPositive.length > 0) {
-    failures += 1;
-    rows.push(`  ✗ ${notPositive.length} fares are not a positive amount, e.g. ${notPositive[0][0]}`);
-  }
-  if (misquoted.length > 0) {
-    failures += 1;
-    rows.push(
-      `  ✗ ${misquoted.length} fares are not the dearer of the two TD publications, ` +
-        `e.g. ${misquoted[0][0]}`,
-    );
-  }
-  if (counts.variants !== variants.length) {
-    failures += 1;
-    rows.push(`  ✗ the file counts ${counts.variants} variants, the catalogue ships ${variants.length}`);
+    rows.push(`  ✗ the fare file counts ${fares.counts?.variants} variants, the catalogue ships ${variants.length}`);
   }
 }
 
