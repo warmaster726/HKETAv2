@@ -159,25 +159,29 @@ Rules:
    the same, and copying the table per variant would quadruple the payload to say the same
    thing. Where an operator does price a variant differently, the table follows the ordinary
    journey and the row claims no price of its own rather than inventing one.
-3. **A minibus fare is read from its own table, and only where the table says one number.**
-   A green minibus is priced by a table of fare *sections* — places, not stops — so the only
-   per-kerb statement the operator has actually made is the one where every cell of that table
-   holds the same number: then the fare does not depend on where the rider boards, and every
-   stop of the route costs it. Those routes get the fare column, the "board here" mark and the
-   same treatment as a franchised bus's section fare. (`gmbFares.classifyGmbFares`,
-   `fares.serviceBoardingFare`)
+3. **A minibus fare comes from its TD publications; stop-level claims require a proven basis.**
+   Flat tables establish one fare at every stop. For a sectional table, a per-kerb fare is shown
+   only when the section boundaries can be aligned, in order, to unique stops in that variant's
+   TD GeoJSON sequence. The mapped amount is the fare from that boarding section to the table's
+   final section; it is not a claim that the fare is the same for every destination. Flat fares
+   are classified by `gmbFares.classifyGmbFares`; sectional maps are looked up by native
+   `routeId|routeSeq` and stop ID (`gmbStopFares.gmbStopFare`, `fares.serviceBoardingFare`).
 
-   3a. **A sectional route gets no per-kerb price.** Where the table lists more than one
-   number, the fare depends on the journey and the page never says which stop a section starts
-   at — its sections are "Java Road", "After Aberdeen Tunnel". Matching them against the
-   operator's ordered stop list was measured: of forty sectional routes sampled, seven had
-   every section match a stop in order. Nine in ten would be priced by guesswork, so the stop
-   row prints nothing and the route header carries what *is* known — the whole route's fare and
-   the cheapest fare in the table ("Full fare $14.5 · from $3.5"). Nothing is averaged and
-   nothing is interpolated.
+   3a. **Sectional mapping — REWORK IN PROGRESS (snapshot 2026-11-29).** TD's section labels
+   are place names rather than stop IDs. The `fares:gmb-stops` builder selects a direction table,
+   requires each interior full meaningful label to fit exactly one stop name; the first and
+   last labels must fit the exact first and last stops, respectively. All boundaries must align
+   monotonically. Broad/repeated
+   labels, unmatched names, missing tables, or ambiguous direction tables stay unresolved; the
+   builder does not use stop order or nearest/highest-similarity guesses to break ties. Boundary
+   names and matched stop IDs are retained in `data/gmb-stop-fares.json` for review. The current
+   snapshot maps 64 sectional variants (656 priced stop entries); it is not a complete coverage
+   claim or an official TD stop-ID fare list. Coverage and edge cases remain under review. Where
+   a sectional map is absent, the route retains its full and cheapest published figures; no fare
+   is averaged or interpolated across an unresolved boundary.
 
    3b. **Where the two TD publications differ, the dearer number is the fare.** The operator's
-   page and TD's route record are written by different teams and for 58 routes they disagree
+   page and TD's route record are written by different teams and for 63 variants they disagree
    (404M's short working: $5.3 on the page, $6.4 in the record). Neither is wrong on its face,
    so the fare shipped is the higher of the two: a rider quoted the cheaper of two official
    prices can be charged more at the kerb, and one quoted the dearer cannot. (`gmbFullFareOf`)
