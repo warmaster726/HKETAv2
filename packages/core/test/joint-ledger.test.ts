@@ -102,6 +102,23 @@ function shape(ledger: JointLedger): string[] {
   ]);
 }
 
+describe("official journey evidence can constrain cross-company pairing", () => {
+  it("keeps similar stop sequences separate when no native crosswalk pair exists", () => {
+    const journeys = [journey("KMB", "O", "ABCD"), journey("CTB", "O", "ABCD")];
+    const ledger = ledgerOf(journeys, {sameJourney: () => false});
+    assert.equal(ledger.entries.filter((entry) => entry.realisations.length > 1).length, 0);
+    assert.equal(ledger.entries.filter((entry) => entry.agreement === "sole").length, 2);
+  });
+
+  it("allows only the explicitly crosswalked native pair", () => {
+    const journeys = [journey("KMB", "O", "ABCD"), journey("CTB", "O", "ABCD")];
+    const sameJourney = (_code: string, a: string, b: string): boolean =>
+      new Set([a, b]).has("KMB:O:1") && new Set([a, b]).has("CTB:O:1");
+    const ledger = ledgerOf(journeys, {sameJourney});
+    assert.equal(ledger.entries.filter((entry) => entry.realisations.length > 1).length, 1);
+  });
+});
+
 /* --------------------------------------------------------------- the bounds --- */
 
 describe("a joint number's bounds are remapped by where the bus goes", () => {

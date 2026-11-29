@@ -104,6 +104,12 @@ export interface JointLedgerOptions {
   mergeBar?: number;
   /** Score at which two journeys are running the same direction of the same number. */
   axisBar?: number;
+  /**
+   * Optional source-backed identity gate for production joint lines. When supplied, a geometry
+   * score can describe a proved pair's differences but cannot create a pair; rejected or unknown
+   * identities remain separate entries. Omit only for offline geometry audits and synthetic tests.
+   */
+  sameJourney?: (route: string, a: string, b: string) => boolean;
 }
 
 /**
@@ -891,6 +897,7 @@ export function jointLedger(
         if (matchedA.has(a.key)) continue;
         for (const b of right) {
           if (matchedB.has(b.key)) continue;
+          if (options.sameJourney && !options.sameJourney(code, a.key, b.key)) continue;
           const agreement = agreementBetween(a.places, b.places);
           candidates.push({ a, b, agreement });
         }
@@ -902,7 +909,7 @@ export function jointLedger(
           x.b.key.localeCompare(y.b.key),
       );
       for (const candidate of candidates) {
-        if (candidate.agreement.score < bar) continue;
+        if (!options.sameJourney && candidate.agreement.score < bar) continue;
         if (matchedA.has(candidate.a.key) || matchedB.has(candidate.b.key)) continue;
         matchedA.add(candidate.a.key);
         matchedB.add(candidate.b.key);

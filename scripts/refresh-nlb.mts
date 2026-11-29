@@ -2,7 +2,12 @@ import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
 import { readFile, writeFile } from 'node:fs/promises';
 import { buildNlbIndex } from './lib/nlb-index.mts';
-const fetchJson = async url => { const r = await fetch(url); if(!r.ok) throw new Error(`${r.status} ${url}`); return r.json(); };
+import {fetchRawSourceJson} from './lib/raw-source.mts';
+const fetchJson = async url => {
+  const payload = await fetchRawSourceJson(url);
+  if (payload === null) throw new Error(`Source not found: ${url}`);
+  return payload;
+};
 const nlb = await buildNlbIndex(fetchJson);
 const path = new URL('../data/',import.meta.url);
 const stops = JSON.parse(await readFile(new URL('stops.index.json',path),'utf8'));

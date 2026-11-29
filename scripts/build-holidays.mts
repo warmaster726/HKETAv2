@@ -9,11 +9,13 @@
  */
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import {fetchRawSourceText} from "./lib/raw-source.mts";
 
 const FEED = "https://www.1823.gov.hk/common/ical/en.ics";
 const OUT = fileURLToPath(new URL("../packages/domain/src/holidays.ts", import.meta.url));
 
-const text = await (await fetch(FEED, { headers: { "user-agent": "hkbus-eta-widget/0.1" } })).text();
+const text = await fetchRawSourceText(FEED, {headers: {"user-agent": "hkbus-eta-widget/0.1"}});
+if (text === null) throw new Error(`${FEED} was not found`);
 const days = [];
 for (const block of text.match(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g) ?? []) {
   const date = /DTSTART;VALUE=DATE:(\d{8})/.exec(block)?.[1];

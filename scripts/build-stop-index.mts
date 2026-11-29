@@ -38,6 +38,8 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { fetchRawSourceJson, fetchRawSourceText } from "./lib/raw-source.mts";
+import { uniqueGtfsSchedulePatterns } from "./lib/kmb-gtfs-schedules.mts";
 import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mts";
 import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mts";
@@ -91,37 +93,13 @@ function argValue(flag) {
 
 /* ------------------------------------------------------------------ helpers -- */
 
-async function fetchJson(url, { retries = 3, timeoutMs = 20000 } = {}) {
-  for (let attempt = 1; ; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1" },
-      });
-      if (res.status === 429 || res.status >= 500) throw new Error(`HTTP ${res.status}`);
-      // 403 is NOT "no such stop" — it means we got blocked (CloudFront WAF) for
-      // hammering the endpoint. Failing loudly beats silently dropping stops.
-      if (res.status === 403) {
-        throw new Error(
-          "HTTP 403 from upstream — you have been rate limited / blocked. " +
-            "Stop, wait (hours), and re-run with lower --concurrency. " +
-            "Cached responses under .cache/ctb-http are reused, so progress is kept.",
-        );
-      }
-      if (!res.ok) return null; // 404/422 => "no such route/stop", not an error
-      // Strip the optional UTF-8 BOM: TD files ship one and JSON.parse chokes.
-      const text = (await res.text()).replace(/^\uFEFF/, "");
-      return JSON.parse(text);
-    } catch (err) {
-      if (attempt >= retries) throw new Error(`${url} failed: ${err.message}`);
-      await new Promise((r) => setTimeout(r, 400 * attempt));
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-}
+const fetchJson = (url, options = {}) => fetchRawSourceJson<any>(url, {
+  ...options,
+  forbiddenMessage:
+    "HTTP 403 from upstream — you have been rate limited / blocked. " +
+    "Stop, wait (hours), and re-run with lower --concurrency. " +
+    "Cached responses under .cache/ctb-http are reused, so progress is kept.",
+});
 
 /** Download once, reuse forever. TD's 20 MB file should not be refetched often. */
 async function cachedDownload(url) {
@@ -133,11 +111,10 @@ async function cachedDownload(url) {
     if (ageDays < 30) return JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, ""));
   }
   console.log(`  downloading ${url} …`);
-  const res = await fetch(url, { headers: { "user-agent": "hkbus-eta-widget/0.1" } });
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-  const text = (await res.text()).replace(/^\uFEFF/, "");
-  await writeFile(file, text);
-  return JSON.parse(text);
+  const text = await fetchRawSourceText(url, { retries: 3, timeoutMs: 60_000 });
+  if (text === null) throw new Error(`${url} -> source not found`);
+  await writeFile(file, text.replace(/^\uFEFF/, ""));
+  return JSON.parse(text.replace(/^\uFEFF/, ""));
 }
 
 /**
@@ -1472,30 +1449,32 @@ async function boardingEndpoints(routes) {
   let enriched = withEndpoints;
   if (existsSync(KMB_GTFS_SCHEDULES_FILE)) {
     const schedules = JSON.parse(readFileSync(KMB_GTFS_SCHEDULES_FILE, "utf8"));
+    const uniquePatterns = uniqueGtfsSchedulePatterns(schedules);
     const matched = new Set();
     enriched = enriched.map(row => {
       if (row.o !== "KMB") return row;
       const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
-      const gtfs = schedules.patterns?.[key];
+      const gtfs = uniquePatterns[key];
       if (!gtfs) return row;
       matched.add(key);
       return { ...row, gtfs };
     });
-    const missing = Object.keys(schedules.patterns ?? {}).filter(key => !matched.has(key));
+    const missing = Object.keys(uniquePatterns).filter(key => !matched.has(key));
     if (missing.length) console.warn(`KMB GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
   }
   if (existsSync(CTB_GTFS_SCHEDULES_FILE)) {
     const schedules = JSON.parse(readFileSync(CTB_GTFS_SCHEDULES_FILE, "utf8"));
+    const uniquePatterns = uniqueGtfsSchedulePatterns(schedules);
     const matched = new Set();
     enriched = enriched.map(row => {
       if (row.o !== "CTB") return row;
       const key = `CTB:${row.code}:${row.dir}:${row.v ?? 0}`;
-      const gtfs = schedules.patterns?.[key];
+      const gtfs = uniquePatterns[key];
       if (!gtfs) return row;
       matched.add(key);
       return { ...row, gtfs };
     });
-    const missing = Object.keys(schedules.patterns ?? {}).filter(key => !matched.has(key));
+    const missing = Object.keys(uniquePatterns).filter(key => !matched.has(key));
     if (missing.length) console.warn(`Citybus GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
   }
   return enriched;

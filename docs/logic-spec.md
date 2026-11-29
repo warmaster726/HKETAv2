@@ -194,43 +194,30 @@ Joint numbers such as 102, 104, 106, 112, 118 and 171 are run by KMB and Citybus
 Two rows both reading "104" at the same minute is the bug this rule exists to prevent.
 (`joint.pairsJointly`, `joint.jointGroups`, `joint.isJointGroup`)
 
-1. **Jointness is measured from the stops, not from the names.** Two companies publishing a
-   number is not evidence of anything: KMB's 6 runs Lai Chi Kok–Star Ferry and Citybus's 6 runs
-   Central–Stanley Market, and 71 numbers collide like that. Terminus names are not evidence
-   either, in either direction: they are spelled differently on both sides of every one of the
-   18 numbers a name-matched table missed (985's island end is "WAN CHAI" to KMB and "Causeway
-   Bay" to Citybus; 111's KMB end is "PING SHEK / CHOI HUNG STATION" against "Ping Shek
-   Estate"), while a name that *does* agree is what a collision can also produce. What a rider
-   would use is the test: the buses stop in the same places. A run of 3 stops at the same
-   locations (±120 m) in the same order, or every stop of the shorter list, makes a number
-   joint; measured over all 148 codes both companies publish, genuine joint routes share 4–48
-   stops and collisions share 0. (`scripts/joint-routes.mts` writes `data/jointRoutes.ts`.)
-1a. **The same measurement yields which bound is which.** The companies letter their directions
-   independently — KMB's outbound 101 is Citybus's inbound, and 110 is worse: one KMB circular
-   journey against two Citybus directions — so the generated table also records, per number,
-   which KMB bound is which Citybus bound (`JOINT_BOUNDS`, read through
-   `joint.jointPartnerBound`). That is what pairs two rows in a list without comparing a
-   terminus name: `search.pairsJointly` takes the correspondence where the table has one and
-   falls back to the terminus where it does not.
-1b. **The stop screen asks the same question, and it used to compare the letters.** Fifty-odd
-   of the joint numbers are lettered the other way round, so at every kerb the two companies
-   share, one line was two rows — the KMB row, then the Citybus row, both reading 101 — and a
-   rider had to work out that they were the same bus. `buildLines` now takes the correspondence
-   through the table it is already given (`JointTable.bound`, supplied from
-   `joint.jointPartnerBound`), and compares the letters only where the table has not measured
-   one. Both sides must agree before the letters are overruled: on a many-to-one number (110)
-   asking from one side alone would fold Citybus's two directions — one bus going each way —
-   into a single row.
-1d. **The measured pairing is the answer, not a hint.** The ledger pairs one journey with one
-   twin, so a row it has already paired is spoken for: the terminus-and-bound guess may not take
-   that partner for a different row. R8 is what the guess costs. LWB publishes three patterns
-   where Citybus publishes two — a direct Disneyland–interchange run, and two that call at
-   Inspiration Lake — and all three share a terminus, so the guess handed Citybus's ordinary row
-   to LWB's *direct* run and left LWB's other pattern, the journey Citybus actually operates
-   (five stops against five), printed as a KMB-only entry for a number both companies run. The
-   single-company row that survives after the rule is the real one: the direct run, which Citybus
-   does not publish at all, as the feeds confirm — no Citybus journey calls at Inspiration Lake
-   and no LWB service type 1 calls there either.
+1. **Jointness requires official shared-operation evidence plus unique native crosswalks.**
+   TD's combined-agency route records (`KMB+CTB` or `LWB+CTB`) are accepted only when the same
+   official `route_id` and `direction_id` each have a complete, unique ordered-stop crosswalk to
+   a KMB/LWB native pattern and a Citybus native pattern. Route-number coincidence, terminus
+   wording, and stop-pattern similarity alone never classify a route as joint. Under the current
+   TD snapshot this produces 84 route numbers. Ambiguous or incomplete crosswalks remain unknown.
+   (`scripts/joint-routes.mts` writes `packages/core/src/data/jointRoutes.ts`.)
+1a. **Bound correspondence is source-backed too.** `JOINT_BOUNDS`, consumed by
+   `joint.jointPartnerBound`, contains only native direction pairs sharing that official
+   `route_id`/`direction_id` and unique crosswalk evidence. If one native bound has multiple
+   possible partner bounds, no pair is emitted; there is no terminus-name or geometric fallback.
+   `search.pairsJointly` therefore merges only a uniquely established partner bound.
+1b. **A joint route does not identify the live vehicle.** The stop board keeps each operator's
+   live prediction under its own native pattern identity. If the same ETA is published under
+   multiple candidate patterns, it stays ambiguous and cannot be followed as one selected bus.
+   The official bound table may align route directions, but it never merges or suppresses live
+   arrivals based on a timetable or a guessed cross-operator bus identity.
+1d. **Joint journey pairing is source-backed.** `jointJourneys.ts` is generated from the official
+   combined-agency GTFS route/direction identity only when one native KMB-family pattern and one
+   Citybus pattern each have a unique ordered-stop crosswalk to it. The route page uses this table
+   to constrain cross-company pairing; stop geometry may describe differences and lay out axes,
+   but cannot establish that two patterns are the same journey. Missing, dominant-candidate, or
+   ambiguous evidence stays separate/unknown. GTFS remains schedule evidence, never live-vehicle
+   identity.
 1c. **A line published only at the kerb is a row like any other.** Citybus publishes no
    prediction for most of its lines most of the time, and the builder used to append those
    empty rows *after* the joint grouping, which printed a joint number twice: once with the
@@ -247,13 +234,12 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    thing the rider searched for. But one bus is often published twice, once by each company, in
    rows that never name each other: KMB sells 606X's morning short-working from Kai Yip as service
    type 2, Citybus sells the same bus as variant 1, "Morning, from Kai Yip Est". Only the stop
-   lists say so, and measuring them is offline work, so the measurement is written down — the
-   ledger's pairs, generated by `scripts/joint-audit.mts --tables` into
-   `packages/core/src/data/jointJourneys.ts` and read through `joint.jointSameJourney`. A special
-   pairs by that table and by nothing else, which is also why the search list and the line page
-   now answer alike rather than offering the rider a KMB row and a Citybus row for one bus. A
-   special the partner does not run stays its own row, and the table carries no pair the ledger
-   called `differs`: two journeys whose stop lists disagree are two journeys.
+   lists say so, and the official combined-agency GTFS identity plus each side's unique ordered
+   stop crosswalk is recorded in `packages/core/src/data/jointJourneys.ts` by
+   `npm run joint:journeys`. `joint.jointSameJourney` feeds both search grouping and the route
+   page's pairing constraint. A special pairs only when that source-backed identity is unique;
+   the partner's missing or ambiguous pattern stays its own row. Geometry can label differences,
+   but does not establish a cross-company match.
 3b. **One colour for the plate, both colours for its bottom line.** The number's plate keeps the
    stop screen's design: one company's tinted ground with that company's ink, so the characters
    never change colour to suit a two-tone ground. On a joint number that one colour is the company
@@ -305,14 +291,13 @@ Two rows both reading "104" at the same minute is the bug this rule exists to pr
    the circular chip instead.
 4. **The row belongs to whoever runs the next bus** — the badge, the saved pin and the "departs
    in" follow the bus the rider can actually catch, not whoever sorted first.
-5. **The joint-route table is generated data, and it goes stale.** It is measured from the two
-   feeds' stop lists and committed (`packages/core/src/data/jointRoutes.ts`), because neither API
-   states jointness and the browser cannot hold every route's stop list. It names 95 numbers;
-   the generator prints what each run adds and drops, so a network reorganisation shows up as a
-   diff instead of as a silently split line. The same run writes the journey pairs
-   (`packages/core/src/data/jointJourneys.ts`, `--tables`): which of one number's published
-   journeys are the same bus. Regenerate both together — they are the same measurement, and the
-   line page and the search list must not disagree about it.
+5. **The joint-route and journey tables are generated evidence, and they go stale.**
+   `jointRoutes.ts` is derived from official combined-agency GTFS route/direction identities with
+   unique native ordered-stop crosswalks; `jointJourneys.ts` uses the same identity plus unique
+   per-pattern crosswalks. The route/bound table is regenerated with `npx tsx scripts/joint-routes.mts`;
+   journey pairs with `npm run joint:journeys`. A changed official feed appears in the generated
+   diff. Geometry can describe journeys and layout axes, but cannot classify joint operation or
+   match native patterns; neither GTFS artifact identifies live vehicles.
 
 ## 4a. One bus is one row
 

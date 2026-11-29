@@ -266,37 +266,20 @@ export function matchKmbGtfsCalls(kmbCalls, gtfsCalls, kmbStops, gtfsStops) {
   return {...rest, kmbCallCount: nativeCallCount};
 }
 
-/**
- * Native siblings can legitimately share a GTFS route/direction (sometimes even with an identical
- * stop list), so do not impose a family-wide one-to-one constraint. When one native pattern has
- * several candidate GTFS sequences, accept a contextual choice only if one non-ambiguous alignment
- * Pareto-dominates every competitor on independent stop evidence: skipped optional calls, matched
- * names, maximum distance, and mean distance. Ties and trade-offs remain ambiguous rather than
- * being broken by an arbitrary weighted score.
- */
-function dominatesAlignment(a, b) {
-  const epsilon = 0.001;
-  const noWorse = a.skippedGtfsCalls <= b.skippedGtfsCalls &&
-    a.nameMatchedCalls >= b.nameMatchedCalls &&
-    a.maxDistanceM <= b.maxDistanceM + epsilon &&
-    a.averageDistanceM <= b.averageDistanceM + epsilon;
-  const strictlyBetter = a.skippedGtfsCalls < b.skippedGtfsCalls ||
-    a.nameMatchedCalls > b.nameMatchedCalls ||
-    a.maxDistanceM < b.maxDistanceM - epsilon ||
-    a.averageDistanceM < b.averageDistanceM - epsilon;
-  return noWorse && strictlyBetter;
+function selectGtfsCandidate(candidates) {
+  // A complete ordered crosswalk is usable only when exactly one candidate survives.
+  // Relative fit, route labels, or a better score cannot resolve competing patterns.
+  if (candidates.length !== 1 || candidates[0].alignment.ambiguousAlignment) return null;
+  return {candidate: candidates[0], resolution: "unique-sequence"};
 }
 
-function selectGtfsCandidate(candidates) {
-  if (candidates.length === 1 && !candidates[0].alignment.ambiguousAlignment) {
-    return {candidate: candidates[0], resolution: "unique-sequence"};
-  }
-  if (candidates.length < 2 || candidates.some(({alignment}) => alignment.ambiguousAlignment)) return null;
-  const dominant = candidates.filter((candidate) => candidates.every((other) =>
-    candidate === other || dominatesAlignment(candidate.alignment, other.alignment)));
-  return dominant.length === 1
-    ? {candidate: dominant[0], resolution: "dominant-candidate"}
-    : null;
+/** Restrict runtime attachment to artifacts explicitly carrying unique crosswalk evidence. */
+export function uniqueGtfsSchedulePatterns(schedules) {
+  const uniqueKeys = new Set((schedules?.verifiedMappings ?? [])
+    .filter((mapping) => mapping.crosswalkEvidence?.resolutionBasis === "unique-sequence")
+    .map((mapping) => mapping.key));
+  return Object.fromEntries(Object.entries(schedules?.patterns ?? [])
+    .filter(([key]) => uniqueKeys.has(key)));
 }
 
 function buildGtfsPatternGroups(routes, trips, stopTimes, allowedAgencies = KMB_FAMILY_GTFS_AGENCIES) {
@@ -335,7 +318,7 @@ function buildGtfsPatternGroups(routes, trips, stopTimes, allowedAgencies = KMB_
   return [...groups.values()];
 }
 
-/** Discover unique or conservatively dominant KMB service_type → GTFS pattern mappings by ordered stop geometry. */
+/** Discover only uniquely aligned KMB service_type → GTFS patterns by ordered stop evidence. */
 export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, kmbStops, gtfsStops, kmbCallsByKey}) {
   const routeRowsByCode = new Map();
   for (const route of routes) {
@@ -616,7 +599,7 @@ export function buildKmbGtfsSchedules(options) {
     operator: "KMB",
     allowedAgencies: KMB_FAMILY_GTFS_AGENCIES,
     nativeCallsField: "kmbCalls",
-    mappingNote: "Exact route short names only select GTFS candidates; every KMB call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or, when multiple candidates fit, only if one unambiguous candidate Pareto-dominates all alternatives on optional calls skipped, stop-name matches, maximum distance and mean distance; ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Candidate GTFS route/directions are not globally exclusive because sibling KMB service types can share a pattern. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope.",
+    mappingNote: "GTFS is timetable evidence only. Route short names nominate candidates but do not establish identity: a schedule profile is attached only for one complete, unique ordered-stop crosswalk within the configured distance limits. Only GTFS-only pickup_type=1 calls may be skipped; all other unmatched calls invalidate the candidate. Multiple candidates or multiple valid alignments remain unmapped. Candidate GTFS route/directions are not globally exclusive because sibling KMB service types can share a pattern. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope.",
   });
 }
 
@@ -627,7 +610,7 @@ export function buildCtbGtfsSchedules(options) {
     operator: "CTB",
     allowedAgencies: CTB_GTFS_AGENCIES,
     nativeCallsField: "ctbCalls",
-    mappingNote: "Exact route short names only select Citybus GTFS candidates, including CTB, KMB+CTB and LWB+CTB agency records; every Citybus catalogue stop call must align in order within 220 m each and 80 m mean. A profile is attached for one unique alignment or only when one unambiguous candidate Pareto-dominates every alternative on optional calls skipped, stop-name matches, maximum distance and mean distance. Ties and trade-offs remain unmapped. Only GTFS-only pickup_type=1 calls may be skipped. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope. GTFS schedule evidence is advisory and does not identify a live bus.",
+    mappingNote: "GTFS is timetable evidence only and does not identify a live bus. Exact route short names nominate Citybus GTFS candidates, including CTB, KMB+CTB and LWB+CTB agency records, but do not establish identity. Every Citybus catalogue stop call must align in order within 220 m each and 80 m mean; a schedule profile is attached only for one complete, unique ordered-stop crosswalk. Only GTFS-only pickup_type=1 calls may be skipped; all other unmatched calls invalidate the candidate. Multiple candidates or multiple valid alignments remain unmapped. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope.",
   });
 }
 
