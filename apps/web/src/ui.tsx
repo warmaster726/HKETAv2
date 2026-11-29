@@ -41,9 +41,9 @@ export function variantName(
   const kind = variantKind(entry, siblings);
   if (kind.kind === "standard") {
     /*
-     * The ordinary journey has no shared journey name. The line-view selector separately uses
-     * its historical "Standard" text as a non-violet choice label; search, marks, service-type
-     * chips and the stop-board's Follow action receive no ordinary-journey name from this helper.
+     * The ordinary journey has no shared journey name. The route view gives it an ordinal
+     * selector label, while search, marks and the stop-board's Follow action receive no
+     * ordinary-journey name from this helper.
      */
     return "";
   }
@@ -64,9 +64,9 @@ export function variantName(
  *
  * §5.6: the operator's own description where it published one (「經鶴咀班次」, "Busy Hour"),
  * the variant's own label where it did not ("Special trip", "Alternate route"). The standard
- * journey publishes neither, so this helper returns the empty string. The line-view selector
- * maps that empty name to the historical, non-violet choice label "Standard"; the plate, search,
- * stop-board Follow action and service-type chips continue to get no standard name or mark.
+ * journey publishes neither, so this helper returns the empty string. The route-view selector
+ * supplies a short ordinal for choices; the plate, search, stop-board Follow action and service
+ * chips continue to get no standard name or mark.
  *
  * The standard verdict comes first: an operator description that only says when a route runs is
  * not a name for an exception, and a bound whose every row was published as special still has a
