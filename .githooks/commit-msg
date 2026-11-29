@@ -1,0 +1,18 @@
+#!/bin/sh
+# Reject a commit unless Git's effective author and committer names are arena-agent.
+set -eu
+expected='arena-agent'
+
+check_identity() {
+  variable="$1"
+  identity="$(git var "$variable")"
+  name="${identity%% <*}"
+  if [ "$name" != "$expected" ]; then
+    printf '%s\n' "Commit blocked: $variable name is '$name'; required name is '$expected'." >&2
+    printf '%s\n' "Set it with: git config --local user.name '$expected'" >&2
+    exit 1
+  fi
+}
+
+check_identity GIT_AUTHOR_IDENT
+check_identity GIT_COMMITTER_IDENT

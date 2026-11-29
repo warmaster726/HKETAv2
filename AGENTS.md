@@ -41,6 +41,19 @@ npm run review:app
 
 `npm run review:app` is the full review gate and includes tests, typechecking, data validation, route audit, and production build. Data refreshes can access external services, take a long time, be rate-limited, and rewrite generated files; read [`docs/data-sources.md`](docs/data-sources.md) before running them. Review the generated diff and verify the source coverage; do not run a refresh merely to make an old audit look current.
 
+## Commit identity — mandatory
+
+Every new commit in this repository must have **`arena-agent` as both the author name and committer name**. Do not use `hkbus-eta bot`, a personal name, `--author`, or `GIT_AUTHOR_NAME` / `GIT_COMMITTER_NAME` overrides. Keep the repository-configured noreply email unless the owner explicitly changes it.
+
+For each fresh clone, enable the tracked guard hooks and set the local identity before committing:
+
+```bash
+git config --local user.name arena-agent
+git config --local core.hooksPath .githooks
+```
+
+The `commit-msg` hook checks both effective identities for every ordinary commit; the `pre-push` hook rejects outgoing commits with another author or committer. GitHub Actions independently checks the new commits in every pull request, merge group, and main-branch push. Validate a range with `npm run check:commit-identity -- <base-sha> <head-sha>`. Never bypass these checks. See [`docs/testing.md` § Commit identity](docs/testing.md#commit-identity-mandatory).
+
 ## Documentation changes
 
 - Keep [`README.md`](README.md) concise and task-oriented; put detailed rules in the relevant guide.

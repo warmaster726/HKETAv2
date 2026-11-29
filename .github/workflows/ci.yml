@@ -27,10 +27,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Enforce arena-agent author and committer identity
+        run: npm run check:commit-identity
       - run: npm ci
       - name: Run full repository review gate
         run: npm run review:app
