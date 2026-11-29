@@ -235,7 +235,7 @@ export function SearchBox({
             if (hasQuery) onOpenChange(true);
           }}
           onKeyDown={onKeyDown}
-          className={`h-11 w-full rounded-xl border bg-raised pl-9 pr-10 text-[15px] text-text placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent/25 ${
+          className={`search-field h-12 w-full rounded-2xl border bg-raised pl-10 pr-10 text-[15px] text-text placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent/25 ${
             open ? "border-accent/40 focus:border-accent" : "border-border focus:border-accent"
           }`}
         />

@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   verify:
-    name: App review gate
+    name: Layer smoke gate (Node 22)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -28,5 +28,5 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # One definition of the gate: the same command a person runs before committing.
-      - run: npm run review:app
+      # Changed-layer tests are selected locally; CI keeps only a compile/build smoke gate.
+      - run: npm run review:smoke

@@ -10,7 +10,7 @@ A browser-first, stop-focused arrivals board for **KMB/LWB, Citybus, New Lantao 
 
 ### Run locally
 
-Requires **Node.js 24 or newer** and npm. Generated operator data is committed, so a normal local start does not crawl operator websites.
+Requires **Node.js 22.12 or newer** and npm. `.nvmrc` selects Node 22; Node 24 is supported but is not a required test target. Generated operator data is committed, so a normal local start does not crawl operator websites.
 
 ```bash
 npm ci

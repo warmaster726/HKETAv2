@@ -265,8 +265,8 @@ export function StopsView({
       : t("location.mineHeading");
 
   return (
-    <div className="space-y-4">
-      <Card className="p-4">
+    <div className="home-content space-y-5">
+      <Card className="location-card p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
