@@ -138,10 +138,10 @@ jobs:
             const open = await github.rest.issues.listForRepo({owner, repo, state: 'open', per_page: 100});
             const existing = open.data.find(issue => !issue.pull_request && issue.title === title);
             if (existing) {
-              await github.rest.issues.update({owner, repo, issue_number: existing.number, body});
+              await github.rest.issues.update({owner, repo, issue_number: existing.number, body, assignees: [owner]});
               core.info(`Updated existing monitoring issue #${existing.number}.`);
             } else {
-              const created = await github.rest.issues.create({owner, repo, title, body});
+              const created = await github.rest.issues.create({owner, repo, title, body, assignees: [owner]});
               core.info(`Created monitoring issue #${created.data.number}.`);
             }
 
