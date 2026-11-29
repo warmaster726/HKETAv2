@@ -19,19 +19,15 @@ export function entriesAtCall(entries: readonly RouteEntry[], stopId: string, se
 
 export interface GtfsDepartureEvidence {
   source: 'td-gtfs';
-  status: 'unique-fit' | 'supported' | 'outside-window' | 'mixed';
+  status: 'supported' | 'outside-window' | 'mixed';
   /** How precise the published time evidence is at this call. */
   basis: 'origin-window' | 'terminal-window' | 'stop-window' | 'route-envelope';
   /** Candidate patterns inside an applicable origin, terminal, stop-time window or route envelope. */
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /**
-   * Candidate favored by the schedule; native observations remain in `candidates`. A unique
-   * route-envelope fit may enable best-fit following, but it is weaker than a precise window and
-   * does not prove which vehicle generated a copied ETA.
-   */
-  recommended: RouteEntry | null;
+  /** Always null: a timetable cannot identify the live vehicle behind an ETA. */
+  recommended: null;
   candidateCount: number;
   evaluatedCount: number;
 }
@@ -41,14 +37,10 @@ export interface DepartureResolution {
   candidates: RouteEntry[];
   /** Same-number native journeys, for consistent pattern labels. */
   siblings: RouteEntry[];
-  /**
-   * The selected journey: native identity, a precise schedule-window match, or a unique best-fit
-   * route envelope. The last case is weaker schedule evidence, not proof of vehicle identity;
-   * `gtfsEvidence.basis` and the complete native `candidates` preserve that distinction.
-   */
+  /** The selected journey only when official native identity evidence is unique. */
   entry: RouteEntry | null;
-  /** Distinguishes the feed's own unique match from a schedule-based disambiguation. */
-  resolutionSource?: 'native' | 'td-gtfs';
+  /** A unique source-backed native match; timetable records are never a resolver. */
+  resolutionSource?: 'native';
   arrivalOnly: boolean;
   /** Supporting timetable evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
@@ -152,21 +144,16 @@ function gtfsEvidenceOf(
 
   const supported = scored.filter((row) => row.fit === 'supported').map((row) => row.entry);
   const outsideWindow = scored.filter((row) => row.fit === 'outside-window').map((row) => row.entry);
-  const complete = scored.every((row) => row.fit !== 'not-applicable');
-  const recommended = complete && supported.length === 1 && outsideWindow.length > 0
-    ? supported[0]!
-    : null;
-  const status: GtfsDepartureEvidence['status'] = recommended ? 'unique-fit'
-    : scored.every((row) => row.fit === 'outside-window') ? 'outside-window'
-    : scored.every((row) => row.fit === 'supported') ? 'supported'
-    : 'mixed';
+  const status: GtfsDepartureEvidence['status'] = scored.every((row) => row.fit === 'outside-window')
+    ? 'outside-window'
+    : scored.every((row) => row.fit === 'supported') ? 'supported' : 'mixed';
   const bases = scored.flatMap(row => row.evaluations.map(evaluation => evaluation.basis));
   const basis: GtfsDepartureEvidence['basis'] = bases.includes('route-envelope') ? 'route-envelope'
     : bases.includes('stop-window') ? 'stop-window'
     : bases.includes('terminal-window') ? 'terminal-window' : 'origin-window';
 
   return {
-    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended,
+    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended: null,
     candidateCount: scored.length,
     evaluatedCount: scored.filter((row) => row.fit !== 'not-applicable').length,
   };
@@ -223,24 +210,17 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // Alternatives from distinct lines are not a pattern set; only a published joint-bound key
   // makes the KMB/LWB/CTB cross-operator observations comparable.
   const nativeEntry = complete && observationsShareLine && all.length === 1 ? all[0]! : null;
-  // GTFS is a fallback only for a complete, same-line native ambiguity. A single observation
-  // may still be ambiguous (for example, CTB publishes no pattern ID); in that case the
-  // operator has not supplied a unique match and schedule evidence can be considered.
+  // Timetables may annotate an unresolved native ambiguity, but never select the live vehicle
+  // or replace a missing/ambiguous native identity. They remain schedule evidence only.
   const gtfsEligible = !nativeEntry && complete && all.length > 1 && observationsShareLine;
   const gtfsEvidence = gtfsEligible ? gtfsEvidenceOf(all, observationsByEntry) : undefined;
-  // Any unique supported fit can select the best schedule-compatible pattern for following,
-  // including an intermediate route-envelope when it excludes every alternative. Keep the
-  // broad basis and all native candidates attached: this is a best fit, not proof of vehicle
-  // identity. Overlapping windows/envelopes still produce no recommendation.
-  const gtfsEntry = gtfsEligible ? gtfsEvidence?.recommended ?? null : null;
-  const entry = nativeEntry ?? gtfsEntry;
+  const entry = nativeEntry;
   return {
     siblings,
     status: !complete || !all.length ? 'unknown' : entry ? 'resolved' : 'ambiguous',
     candidates: all,
     entry,
-    ...(nativeEntry ? {resolutionSource: 'native' as const}
-      : gtfsEntry ? {resolutionSource: 'td-gtfs' as const} : {}),
+    ...(nativeEntry ? {resolutionSource: 'native' as const} : {}),
     arrivalOnly,
     ...(gtfsEvidence ? {gtfsEvidence} : {}),
   };

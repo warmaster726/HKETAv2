@@ -7,6 +7,7 @@ import {
   matchKmbGtfsCalls,
   parseCsv,
   parseTripStopTimes,
+  uniqueGtfsSchedulePatterns,
 } from '../lib/kmb-gtfs-schedules.mjs';
 
 const source = JSON.parse(readFileSync(new URL('../../data/kmb-gtfs-schedules.json', import.meta.url), 'utf8'));
@@ -107,13 +108,13 @@ function simpleDiscovery({extraRoute = false, extraOptionalRoute = false, farAwa
 }
 
 test('published schedule profiles are attached only to verified KMB catalogue keys', () => {
-  const keys = Object.keys(source.patterns).sort();
+  const keys = Object.keys(uniqueGtfsSchedulePatterns(source)).sort();
   const attached = routeIndex.routes.filter(row => row.o === 'KMB' && row.gtfs)
     .map(row => `KMB:${row.code}:${row.dir}:${row.st ?? 1}`).sort();
   assert.equal(source.version, 2);
   assert.ok(keys.length > 3, 'the GTFS build should extend beyond the original 84M profiles');
   assert.deepEqual(attached, keys);
-  assert.equal(source.coverage.routeCatalogueAttached, keys.length);
+  assert.equal(attached.length, source.coverage.uniqueSequence);
   assert.equal(source.coverage.cataloguePatterns, routeIndex.routes.filter(row => row.o === 'KMB').length);
   assert.ok(Object.values(source.patterns).every(pattern =>
     pattern.source === 'td-pt-headway-gtfs' && pattern.calls?.length &&
@@ -132,28 +133,14 @@ test('published schedule profiles are attached only to verified KMB catalogue ke
   assert.ok(stopTimeWindows.every(window => window.complete === true));
 });
 
-test('the five sibling-pattern ambiguities attach only with a dominant ordered-call candidate', () => {
-  const expected = new Map([
-    ['KMB:5C:I:2', ['8551', '1']],
-    ['KMB:11:I:2', ['1000707', '1']],
-    ['KMB:272A:O:1', ['8134', '1']],
-    ['KMB:272A:O:4', ['1000575', '1']],
-    ['KMB:285A:I:2', ['1000421', '1']],
-  ]);
-  const verified = new Map(source.verifiedMappings.map(row => [row.key, row]));
-  assert.equal(source.coverage.uniqueSequence, 1440);
-  assert.equal(source.coverage.dominantCandidate, 5);
-  assert.equal(source.coverage.ambiguous, 0);
-  for (const [key, [routeId, directionId]] of expected) {
-    const row = verified.get(key);
-    assert.ok(row, `missing verified mapping for ${key}`);
-    assert.equal(row.gtfsRouteId, routeId);
-    assert.equal(row.directionId, directionId);
-    assert.equal(row.crosswalkEvidence.resolutionBasis, 'dominant-candidate');
-    assert.equal(row.crosswalkEvidence.candidateCount, 2);
-    assert.equal(row.crosswalkEvidence.competingCandidates.length, 1);
-    assert.notEqual(row.crosswalkEvidence.competingCandidates[0].gtfsRouteId, routeId);
-    assert.ok(source.patterns[key], `missing generated GTFS profile for ${key}`);
+test('legacy dominant-candidate schedule profiles are excluded from runtime attachment', () => {
+  const expected = ['KMB:5C:I:2', 'KMB:11:I:2', 'KMB:272A:O:1', 'KMB:272A:O:4', 'KMB:285A:I:2'];
+  const usable = uniqueGtfsSchedulePatterns(source);
+  assert.equal(source.coverage.dominantCandidate, expected.length);
+  assert.equal(Object.keys(usable).length, source.coverage.uniqueSequence);
+  for (const key of expected) {
+    assert.ok(source.patterns[key], `fixture should retain the legacy record for ${key}`);
+    assert.equal(usable[key], undefined, `ambiguous profile must remain unknown for ${key}`);
   }
 });
 
@@ -193,6 +180,19 @@ test('sequence crosswalk accepts one unique ordered geometry match and records s
   assert.equal(discovered.mappings[0].crosswalkEvidence.matchedBoardingCalls, 3);
 });
 
+test('a GTFS-only call with boarding enabled cannot be skipped', () => {
+  const calls = [
+    {stop_sequence: '1', stop_id: 'gtfs-a', pickup_type: '0'},
+    {stop_sequence: '2', stop_id: 'gtfs-extra', pickup_type: '0'},
+    {stop_sequence: '3', stop_id: 'gtfs-b', pickup_type: '0'},
+    {stop_sequence: '4', stop_id: 'gtfs-c', pickup_type: '0'},
+  ];
+  const stops = new Map([...gtfsStops, [
+    'gtfs-extra', {stop_lat: '22.3005', stop_lon: '114.1700', stop_name: 'Extra Boarding Stop'},
+  ]]);
+  assert.equal(matchKmbGtfsCalls(catalogueCalls, calls, kmbStops, stops), null);
+});
+
 test('full-route geometry can bridge local labels, but the aggregate match must remain tight', () => {
   const nearby = new Map(gtfsStops);
   nearby.set('gtfs-b', {stop_lat: '22.3015', stop_lon: '114.1700', stop_name: 'Different local label'});
@@ -225,17 +225,11 @@ test('a route-number match alone is insufficient; two matching GTFS routes stay 
   assert.equal(far.coverage.noSequenceMatch, 1);
 });
 
-test('a single Pareto-dominant ordered-call candidate resolves without a family-wide exclusivity rule', () => {
+test('a better-scoring candidate cannot resolve a competing ordered-call crosswalk', () => {
   const discovered = simpleDiscovery({extraOptionalRoute: true});
-  assert.equal(discovered.mappings.length, 1);
-  assert.equal(discovered.mappings[0].routeId, '101');
-  assert.equal(discovered.mappings[0].crosswalkEvidence.resolutionBasis, 'dominant-candidate');
-  assert.equal(discovered.mappings[0].crosswalkEvidence.candidateCount, 2);
-  assert.equal(discovered.mappings[0].crosswalkEvidence.skippedGtfsCalls, 0);
-  assert.equal(discovered.coverage.mapped, 1);
-  assert.equal(discovered.coverage.uniqueSequence, 0);
-  assert.equal(discovered.coverage.dominantCandidate, 1);
-  assert.equal(discovered.coverage.ambiguous, 0);
+  assert.equal(discovered.mappings.length, 0);
+  assert.equal(discovered.coverage.mapped, 0);
+  assert.equal(discovered.coverage.ambiguous, 1);
 });
 
 test('multiple valid stop alignments remain ambiguous even when one is geometrically nearer', () => {

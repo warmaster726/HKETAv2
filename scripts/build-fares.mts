@@ -31,6 +31,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CtbFarePattern, FareNumberEntry, RouteIndexFile, RouteRow } from "./lib/data-types.mts";
+import {fetchRawSourceText} from "./lib/raw-source.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -49,28 +50,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function fetchText(url, { cacheKey = url, tries = 4 } = {}) {
   const file = join(CACHE, `${cacheKey.replace(/[^a-z0-9]+/gi, "_").slice(0, 180)}.txt`);
   if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
-  for (let attempt = 0; attempt < tries; attempt += 1) {
-    try {
-      const res = await fetch(url, {
-        headers: {
-          "user-agent":
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-          accept: "text/html,application/json;q=0.9,*/*;q=0.8",
-          "accept-language": "en,zh-HK;q=0.8",
-        },
-      });
-      if (res.ok) {
-        const body = await res.text();
-        writeFileSync(file, body);
-        return body;
-      }
-      if (res.status !== 429 && res.status < 500) return null;
-    } catch {
-      // A dropped socket is a retry, not an answer.
-    }
-    await sleep(600 * (attempt + 1));
-  }
-  return null;
+  const body = await fetchRawSourceText(url, {
+    retries: tries,
+    headers: {
+      "user-agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+      accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+      "accept-language": "en,zh-HK;q=0.8",
+    },
+  });
+  if (body !== null) writeFileSync(file, body);
+  return body;
 }
 
 async function pool(items, limit, worker) {

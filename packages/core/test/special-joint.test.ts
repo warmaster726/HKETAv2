@@ -194,8 +194,8 @@ describe("sameJointLine", () => {
     // same physical bus can be "outbound" for one and "inbound" for the other.
     assert.equal(
       sameJointLine(
-        { service: kmb("102", "O"), destination: names("Mei Foo") },
-        { service: ctb("102", "I"), destination: names("Mei Foo") },
+        { service: kmb("101", "O"), destination: names("Kwun Tong") },
+        { service: ctb("101", "I"), destination: names("Kennedy Town") },
       ),
       true,
     );
@@ -220,14 +220,13 @@ describe("sameJointLine", () => {
     );
   });
 
-  it("trusts the measured bound over the two companies' spellings", () => {
-    // 985 is why the table carries bound correspondences: KMB files its Hong Kong Island end as
-    // "WAN CHAI" and Citybus as "Causeway Bay", while their stop lists agree on 22 stops. The
-    // names are two spellings of one place, so they do not decide this — the stops do.
+  it("uses the official GTFS route/direction correspondence instead of terminus spellings", () => {
+    // The unique shared TD route/direction crosswalk currently establishes the inbound bound.
+    // Similar names alone would not make this row eligible.
     assert.equal(
       sameJointLine(
-        { service: kmb("985"), destination: names("Wan Chai") },
-        { service: ctb("985"), destination: names("Causeway Bay") },
+        { service: kmb("985", "I"), destination: names("Wan Chai") },
+        { service: ctb("985", "I"), destination: names("Causeway Bay") },
       ),
       true,
     );
@@ -371,11 +370,11 @@ describe("jointGroups", () => {
     );
   });
 
-  it("keeps joint KMB–LWB pairs together", () => {
+  it("does not infer joint operation between KMB and LWB from a shared code and terminus", () => {
     const rows = [row("a", kmb("B1"), "Shenzhen Bay"), row("b", lwb("B1"), "Shenzhen Bay")];
     const groups = jointGroups(rows);
-    assert.equal(groups.length, 1);
-    assert.equal(isJointGroup(groups[0]!), true);
+    assert.equal(groups.length, 2);
+    assert.ok(groups.every((group) => !isJointGroup(group)));
   });
 
   it("leaves minibus rows out of pairing entirely", () => {

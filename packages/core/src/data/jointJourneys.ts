@@ -1,22 +1,18 @@
 /**
- * Which of one joint number's published journeys are the same bus.
+ * Native joint-journey pairings — GENERATED, do not edit by hand.
  *
- * Citybus sells 606X's "Morning, from Kai Yip Est" as a variant and KMB sells the same trip as
- * service type 2; the numbers are two, the bus is one. The line page works that out from the
- * stop lists, but that is offline work — the search list has to answer while the reader waits,
- * and it must give the same answer as the line page. So the pairs ship as a table.
+ * Each pair joins one KMB-family pattern and one Citybus pattern only when both have a
+ * unique ordered-stop crosswalk to the same official combined-agency GTFS route_id and
+ * direction_id. Non-unique, dominant-candidate, or unmatched patterns remain unpaired.
+ * GTFS schedule identity is not live vehicle identity.
  *
- * Written by `node_modules/.bin/tsx scripts/joint-audit.mts --tables` from the ledger itself,
- * by the same run that checks the invariants. Do not edit by hand. Keys are
- * `OPERATOR:DIRECTION:SERVICE_TYPE` or `OPERATOR:DIRECTION:vVARIANT`, sorted within a pair.
+ * Regenerate with `npm run joint:journeys`. Keys are
+ * `OPERATOR:DIRECTION:SERVICE_TYPE` or `OPERATOR:DIRECTION:vVARIANT`.
  */
 export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {
   "101": [
     ["CTB:I:1", "KMB:O:1"],
     ["CTB:O:1", "KMB:I:1"],
-  ],
-  "101R": [
-    ["CTB:O:1", "KMB:O:1"],
   ],
   "101X": [
     ["CTB:I:1", "KMB:O:1"],
@@ -29,9 +25,6 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   ],
   "102P": [
     ["CTB:I:1", "KMB:I:1"],
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "102R": [
     ["CTB:O:1", "KMB:O:1"],
   ],
   "103": [
@@ -61,7 +54,6 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
     ["CTB:O:v1", "KMB:I:2"],
   ],
   "107P": [
-    ["CTB:I:1", "KMB:I:1"],
     ["CTB:O:1", "KMB:O:1"],
   ],
   "109": [
@@ -69,10 +61,8 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
     ["CTB:O:1", "KMB:I:1"],
   ],
   "110": [
-    ["CTB:I:1", "KMB:O:1"],
-    ["CTB:I:v1", "KMB:O:5"],
-    ["CTB:O:1", "KMB:O:1"],
-    ["CTB:O:v1", "KMB:O:5"],
+    ["CTB:O:1", "KMB:O:2"],
+    ["CTB:O:v1", "KMB:O:6"],
   ],
   "111": [
     ["CTB:I:1", "KMB:O:1"],
@@ -92,7 +82,6 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   ],
   "115": [
     ["CTB:I:1", "KMB:O:1"],
-    ["CTB:O:1", "KMB:I:1"],
   ],
   "115P": [
     ["CTB:O:1", "KMB:O:1"],
@@ -114,9 +103,6 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
     ["CTB:I:1", "KMB:I:1"],
     ["CTB:O:1", "KMB:O:1"],
     ["CTB:O:v1", "KMB:O:4"],
-  ],
-  "118R": [
-    ["CTB:O:1", "KMB:O:1"],
   ],
   "170": [
     ["CTB:I:1", "KMB:O:1"],
@@ -166,6 +152,8 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   "307P": [
     ["CTB:I:1", "KMB:O:1"],
     ["CTB:I:v1", "KMB:O:2"],
+    ["CTB:O:1", "KMB:I:2"],
+    ["CTB:O:v1", "KMB:I:1"],
   ],
   "601": [
     ["CTB:I:1", "KMB:O:1"],
@@ -200,6 +188,7 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   ],
   "619X": [
     ["CTB:I:1", "KMB:I:1"],
+    ["CTB:O:1", "KMB:O:1"],
   ],
   "621": [
     ["CTB:I:1", "KMB:I:1"],
@@ -274,7 +263,6 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
     ["CTB:O:1", "KMB:O:1"],
   ],
   "914": [
-    ["CTB:I:1", "KMB:O:1"],
     ["CTB:O:1", "KMB:I:1"],
   ],
   "914P": [
@@ -285,22 +273,9 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   ],
   "948": [
     ["CTB:I:1", "KMB:I:1"],
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "948A": [
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "948B": [
-    ["CTB:O:1", "KMB:O:1"],
   ],
   "948E": [
     ["CTB:I:1", "KMB:I:1"],
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "948P": [
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "948X": [
     ["CTB:O:1", "KMB:O:1"],
   ],
   "980A": [
@@ -323,13 +298,6 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   ],
   "985": [
     ["CTB:I:1", "KMB:I:1"],
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "985A": [
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "985B": [
-    ["CTB:O:1", "KMB:O:1"],
   ],
   "N118": [
     ["CTB:I:1", "KMB:O:1"],
@@ -369,20 +337,11 @@ export const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [st
   ],
   "N691": [
     ["CTB:I:1", "KMB:O:1"],
-    ["CTB:O:1", "KMB:I:1"],
   ],
   "R8": [
     ["CTB:O:1", "KMB:O:2"],
-    ["CTB:O:v1", "KMB:O:3"],
   ],
   "S1": [
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "SP10": [
-    ["CTB:O:1", "KMB:O:1"],
-  ],
-  "X1": [
-    ["CTB:I:1", "KMB:I:1"],
     ["CTB:O:1", "KMB:O:1"],
   ],
 };

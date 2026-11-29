@@ -44,6 +44,7 @@ import {
   type GmbFlatFares,
   type GmbFullFares,
 } from "../packages/core/src/index.js";
+import {fetchRawSourceText} from "./lib/raw-source.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const STOPS_FILE = join(ROOT, "data", "stops.index.json");
@@ -79,33 +80,23 @@ async function readPage(routeId: number): Promise<string | null> {
   if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
 
   const url = `https://h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?lang=EN&route_id=${routeId}`;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    try {
-      const res = await fetch(url, {
-        headers: {
-          "user-agent":
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-          accept: "text/html,*/*;q=0.8",
-        },
-      });
-      if (res.ok) {
-        const body = await res.text();
-        writeFileSync(file, body);
-        await sleep(PAUSE_MS);
-        return body;
-      }
-      if (res.status !== 429 && res.status < 500) {
-        // A page that is really gone: record the empty answer so a rerun does not re-ask.
-        writeFileSync(file, "");
-        await sleep(PAUSE_MS);
-        return "";
-      }
-    } catch {
-      /* dropped socket: retry */
-    }
-    await sleep(400 * (attempt + 1));
+  const body = await fetchRawSourceText(url, {
+    retries: 4,
+    headers: {
+      "user-agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+      accept: "text/html,*/*;q=0.8",
+    },
+  });
+  if (body === null) {
+    // A page that is really gone: record the empty answer so a rerun does not re-ask.
+    writeFileSync(file, "");
+    await sleep(PAUSE_MS);
+    return "";
   }
-  return null;
+  writeFileSync(file, body);
+  await sleep(PAUSE_MS);
+  return body;
 }
 
 const flat: GmbFlatFares = {};

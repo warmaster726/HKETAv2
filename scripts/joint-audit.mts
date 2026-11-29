@@ -17,14 +17,13 @@
  *   node_modules/.bin/tsx scripts/joint-audit.mts                 # measure, print, check
  *   node_modules/.bin/tsx scripts/joint-audit.mts --json out.json # also write the numbers
  *   node_modules/.bin/tsx scripts/joint-audit.mts --fixture       # rewrite the test fixture
- *   node_modules/.bin/tsx scripts/joint-audit.mts --tables        # rewrite the journey-pair table
+ *   node_modules/.bin/tsx scripts/joint-audit.mts --tables        # regenerate official journey-pair table
  *   node_modules/.bin/tsx scripts/joint-audit.mts 601 110 84M     # one route's detail
  *
- * Inputs, all local: `data/routes.index.json` (every published journey, Citybus stop lists
- * included), `data/stops.index.json` (coordinates, which is how two companies' kerbs are
- * matched to one place), and `.cache/joint-stops/` (KMB's stop sequences, fetched once and
- * kept, because KMB publishes them per (route, direction, service type) and there are 167 of
- * them across these numbers).
+ * Geometry audit inputs: `data/routes.index.json` (published native journeys),
+ * `data/stops.index.json` (coordinates), and `.cache/joint-stops/` (KMB native stop sequences).
+ * `--tables` instead reads the committed GTFS schedule artifacts and only pairs patterns with
+ * unique official route/direction and ordered-stop crosswalk evidence.
  *
  * Exits non-zero when an invariant fails. The thresholds are the app's, so a run that finds
  * two companies' ordinary runs scoring below the "same" bar is a real finding.
@@ -33,11 +32,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { JOINT_ROUTES } from "../packages/core/src/data/jointRoutes.js";
+import { deriveOfficialJointJourneyPairs } from "./lib/joint-gtfs-evidence.mts";
 import {
   agreementBetween,
   agreementCounts,
   jointLedger,
-  realisationKey,
   type JointEntry,
   type JointJourney,
   type JointLedger,
@@ -497,34 +496,22 @@ if (flags.has("--fixture")) {
 }
 
 if (flags.has("--tables")) {
-  // The one part of the ledger the running app cannot recompute: which two published journeys
-  // are the same bus. Deciding it needs both companies' stop lists and their coordinates, which
-  // is offline work; the search list and the stop view need the answer while the reader waits.
-  // So the answer ships as a table, generated here from the same ledger and by the same run
-  // that checks the invariants, and the app reads it instead of guessing from service types.
+  const kmb = JSON.parse(readFileSync(join(ROOT, "data", "kmb-gtfs-schedules.json"), "utf8"));
+  const ctb = JSON.parse(readFileSync(join(ROOT, "data", "ctb-gtfs-schedules.json"), "utf8"));
+  const evidence = deriveOfficialJointJourneyPairs(kmb, ctb);
   const table: Record<string, [string, string][]> = {};
-  for (const { code, ledger } of measured) {
-    for (const entry of ledger.entries) {
-      if (entry.realisations.length < 2) continue;
-      // Only the pairs the ledger agreed on. Two journeys whose stop lists differ are two
-      // journeys, however much their termini resemble each other, and the screens must not
-      // claim otherwise (307P, 619X).
-      if (entry.agreement !== "same") continue;
-      const keys = entry.realisations.map((real) => realisationKey(real)).sort() as [string, string];
-      table[code] = [...(table[code] ?? []), keys];
-    }
-  }
-  const codes = Object.keys(table).sort();
-  for (const code of codes) table[code]!.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [code, pair] of evidence.pairs) table[code] = [...(table[code] ?? []), pair];
+  const codes = Object.keys(table).sort((a, b) => a.localeCompare(b, "en", {numeric: true}));
   const body = codes
     .map((code) => `  ${JSON.stringify(code)}: [\n${table[code]!.map(([a, b]) => `    [${JSON.stringify(a)}, ${JSON.stringify(b)}],`).join("\n")}\n  ],`)
     .join("\n");
   writeFileSync(
     JOURNEY_TABLE,
-    `/**\n * Which of one joint number's published journeys are the same bus.\n *\n * Citybus sells 606X's "Morning, from Kai Yip Est" as a variant and KMB sells the same trip as\n * service type 2; the numbers are two, the bus is one. The line page works that out from the\n * stop lists, but that is offline work — the search list has to answer while the reader waits,\n * and it must give the same answer as the line page. So the pairs ship as a table.\n *\n * Written by \`node_modules/.bin/tsx scripts/joint-audit.mts --tables\` from the ledger itself,\n * by the same run that checks the invariants. Do not edit by hand. Keys are\n * \`OPERATOR:DIRECTION:SERVICE_TYPE\` or \`OPERATOR:DIRECTION:vVARIANT\`, sorted within a pair.\n */\nexport const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {\n${body}\n};\n`,
+    `/**\n * Native joint-journey pairings — GENERATED, do not edit by hand.\n *\n * Each pair joins one KMB-family pattern and one Citybus pattern only when both have a\n * unique ordered-stop crosswalk to the same official combined-agency GTFS route_id and\n * direction_id. Non-unique, dominant-candidate, or unmatched patterns remain unpaired.\n * GTFS schedule identity is not live vehicle identity.\n *\n * Regenerate with \`node_modules/.bin/tsx scripts/joint-audit.mts --tables\`. Keys are\n * \`OPERATOR:DIRECTION:SERVICE_TYPE\` or \`OPERATOR:DIRECTION:vVARIANT\`.\n */\nexport const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {\n${body}\n};\n`,
   );
   const count = Object.values(table).reduce((sum, pairs) => sum + pairs.length, 0);
-  console.log(`wrote ${JOURNEY_TABLE} (${count} pairs over ${codes.length} numbers)`);
+  console.log(`wrote ${JOURNEY_TABLE} (${count} official unique-crosswalk pairs over ${codes.length} numbers; ` +
+    `${evidence.rejectedAmbiguousGroups} ambiguous groups and ${evidence.rejectedNonUniquePatterns} pattern cross-mappings rejected)`);
 }
 
 if (failures.length > 0) {

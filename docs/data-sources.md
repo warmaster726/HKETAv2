@@ -8,7 +8,14 @@ queried.
 The browser uses generated directories, catalogues, fares, schedules, and patterns, but fetches
 arrival predictions and some route stop lists at runtime. Build-time inputs are not all browser
 assets. A file's `generatedAt` records a build, **not necessarily a new upstream download**:
-builders can reuse cached source responses. For how this page relates to other docs, see the
+builders can reuse cached source responses. The consolidated stop-index builder, KMB/CTB GTFS schedule builders, and NLB page/API refreshers
+now snapshot freshly fetched raw responses under `.cache/operator-raw/`, with URL, fetch time,
+content hash, headers, and byte length in sidecars, before parsing or normalization. The minibus
+GeoJSON is captured on a cache miss by the stop-index builder. These local snapshots are not
+committed normalized data; fare and holiday builders still have operator-specific source caches
+while the ingestion refactor proceeds. GTFS runtime attachment now accepts only `unique-sequence`
+evidence; legacy `dominant-candidate` rows in the current schedule artifacts are ignored, and the
+route index has those 27 profiles removed. For how this page relates to other docs, see the
 [documentation index](README.md).
 
 ## Committed files
@@ -105,10 +112,14 @@ These live in source rather than as separate `data/*.json` downloads:
   The committed calendar covers 2025–2027. NLB selects a single fare for the Hong Kong date;
   refresh the calendar before its coverage expires. Dates outside the recorded calendar cannot
   acquire an invented public-holiday designation.
-- `packages/core/src/data/jointRoutes.ts` and `jointJourneys.ts`: measured KMB/LWB–Citybus
-  route/bound and native-journey correspondences. Inspect `scripts/joint-routes.mts` and
-  `scripts/joint-audit.mts` before regenerating; `npm run audit:joint` runs the joint audit.
-  A matching route number is not sufficient evidence of joint operation.
+- `packages/core/src/data/jointRoutes.ts`: official KMB/LWB–Citybus route and bound evidence,
+  generated from combined-agency TD GTFS records plus unique ordered-stop crosswalks. Regenerate
+  with `npx tsx scripts/joint-routes.mts`. Route numbers and terminus/geometry similarity alone
+  are not evidence.
+- `packages/core/src/data/jointJourneys.ts`: native KMB-family/Citybus journey pairs derived
+  only from a shared official combined-agency GTFS route_id/direction_id with unique ordered-stop
+  crosswalks on both sides. Regenerate with `npm run joint:journeys`. Ambiguous/missing pairs stay
+  unknown, and this schedule evidence never identifies a live vehicle.
 - Per-stop `p` metadata inside `data/stops.index.json`: published route/direction/destination,
   endpoint and conservative bearing evidence. `npm run data:poles` rebuilds it from committed
   sources. Physical-pole confirmations are not inferred from proximity.

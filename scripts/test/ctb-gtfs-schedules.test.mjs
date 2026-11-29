@@ -5,6 +5,7 @@ import {
   buildCtbGtfsSchedules,
   discoverCtbGtfsMappings,
   matchOperatorGtfsCalls,
+  uniqueGtfsSchedulePatterns,
 } from '../lib/kmb-gtfs-schedules.mjs';
 
 const source = JSON.parse(readFileSync(new URL('../../data/ctb-gtfs-schedules.json', import.meta.url), 'utf8'));
@@ -60,14 +61,14 @@ function discovery({agencies = ['CTB'], duplicate = false, dominant = false} = {
 }
 
 test('the committed Citybus schedule profiles attach only to exact, verified catalogue pattern keys', () => {
-  const keys = Object.keys(source.patterns).sort();
+  const keys = Object.keys(uniqueGtfsSchedulePatterns(source)).sort();
   const attached = routeIndex.routes.filter(row => row.o === 'CTB' && row.gtfs)
     .map(row => `CTB:${row.code}:${row.dir}:${row.v ?? 0}`).sort();
   assert.equal(source.version, 2);
   assert.deepEqual(attached, keys);
-  assert.equal(source.coverage.routeCatalogueAttached, keys.length);
+  assert.equal(attached.length, source.coverage.uniqueSequence);
   assert.equal(source.coverage.cataloguePatterns, routeIndex.routes.filter(row => row.o === 'CTB').length);
-  assert.equal(source.coverage.mappedSchedules, keys.length);
+  assert.ok(source.coverage.mappedSchedules >= keys.length);
   assert.equal(source.coverage.uniqueSequence + source.coverage.dominantCandidate, source.coverage.mapped);
   assert.ok(source.coverage.ambiguous >= 1);
   assert.ok(Object.values(source.patterns).every(pattern =>
@@ -115,15 +116,28 @@ test('an identical stop match across two route records is ambiguous, not selecte
   assert.deepEqual(result.coverage.examples.ambiguousEvidence[0].candidates.map(row => row.gtfsRouteId), ['101', '102']);
 });
 
-test('a strict dominant candidate resolves with its competitor recorded, without exclusive route assignment', () => {
+test('a better-scoring route record cannot resolve a competing Citybus crosswalk', () => {
   const result = discovery({agencies: ['CTB', 'KMB+CTB'], duplicate: true, dominant: true});
-  assert.equal(result.mappings.length, 1);
-  assert.equal(result.mappings[0].routeId, '101');
-  assert.equal(result.mappings[0].crosswalkEvidence.resolutionBasis, 'dominant-candidate');
-  assert.equal(result.mappings[0].crosswalkEvidence.competingCandidates.length, 1);
-  assert.equal(result.mappings[0].crosswalkEvidence.competingCandidates[0].gtfsRouteId, '102');
-  assert.equal(result.mappings[0].crosswalkEvidence.skippedGtfsCalls, 0);
-  assert.equal(result.coverage.dominantCandidate, 1);
+  assert.equal(result.mappings.length, 0);
+  assert.equal(result.coverage.mapped, 0);
+  assert.equal(result.coverage.ambiguous, 1);
+});
+
+test('runtime profile filtering accepts only explicit unique crosswalk evidence', () => {
+  const schedules = {
+    verifiedMappings: [
+      {key: 'CTB:unique:O:0', crosswalkEvidence: {resolutionBasis: 'unique-sequence'}},
+      {key: 'CTB:legacy:O:0', crosswalkEvidence: {resolutionBasis: 'dominant-candidate'}},
+      {key: 'CTB:missing:O:0', crosswalkEvidence: {}},
+    ],
+    patterns: {
+      'CTB:unique:O:0': {services: []},
+      'CTB:legacy:O:0': {services: []},
+      'CTB:missing:O:0': {services: []},
+      'CTB:unverified:O:0': {services: []},
+    },
+  };
+  assert.deepEqual(Object.keys(uniqueGtfsSchedulePatterns(schedules)), ['CTB:unique:O:0']);
 });
 
 test('the shared sequence aligner accepts Citybus stops and only skips no-pickup GTFS-only calls', () => {
