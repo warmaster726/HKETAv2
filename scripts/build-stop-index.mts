@@ -39,7 +39,7 @@
 
 import { execFileSync } from "node:child_process";
 import { fetchRawSourceJson, fetchRawSourceText } from "./lib/raw-source.mts";
-import { uniqueGtfsSchedulePatterns } from "./lib/kmb-gtfs-schedules.mts";
+import { runtimeCtbGtfsSchedulePatterns, uniqueGtfsSchedulePatterns } from "./lib/kmb-gtfs-schedules.mts";
 import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mts";
 import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mts";
@@ -1464,7 +1464,7 @@ async function boardingEndpoints(routes) {
   }
   if (existsSync(CTB_GTFS_SCHEDULES_FILE)) {
     const schedules = JSON.parse(readFileSync(CTB_GTFS_SCHEDULES_FILE, "utf8"));
-    const uniquePatterns = uniqueGtfsSchedulePatterns(schedules);
+    const uniquePatterns = runtimeCtbGtfsSchedulePatterns(schedules);
     const matched = new Set();
     enriched = enriched.map(row => {
       if (row.o !== "CTB") return row;
@@ -1496,7 +1496,7 @@ async function main() {
     const nlbFares = Object.fromEntries(Object.entries(previous.stopFares ?? {}).filter(([key]) => key.startsWith("NLB:")));
     const stopFares = { ...buildStopFares(routes), ...nlbFares };
     const body = JSON.stringify({
-      version: 1,
+      version: 2,
       generatedAt: new Date().toISOString(),
       stopFares,
       gmbFares: buildGmbFares(),
@@ -1539,7 +1539,7 @@ async function main() {
       dedupeRoutes([...kept.filter((r) => r.o !== "CTB" || r.v === undefined), ...citybusVariantRows(kept)]),
     ));
     const routesBody = JSON.stringify({
-      version: 1,
+      version: 2,
       generatedAt: new Date().toISOString(),
       stopFares: { ...buildStopFares(routes), ...Object.fromEntries(Object.entries(previous.stopFares ?? {}).filter(([key]) => key.startsWith("NLB:"))) },
       gmbFares: buildGmbFares(),
@@ -1574,7 +1574,7 @@ async function main() {
     dedupeRoutes([...base, ...citybusVariantRows(base), ...nlbRouteRows(nlbJourneys)]),
   ));
   const routesBody = JSON.stringify({
-    version: 1,
+    version: 2,
     generatedAt: new Date().toISOString(),
     stopFares: { ...buildStopFares(routes), ...nlbStopFares },
     gmbFares: buildGmbFares(),

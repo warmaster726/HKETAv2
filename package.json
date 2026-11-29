@@ -35,6 +35,7 @@
     "audit:joint": "tsx scripts/joint-audit.mts",
     "joint:journeys": "tsx scripts/build-joint-journeys.mts",
     "audit:ctb-patterns": "tsx scripts/audit-ctb-patterns.mts",
+    "audit:ctb-resolution": "tsx scripts/audit-ctb-resolution.mts",
     "audit:routes": "tsx scripts/audit-routes-listing.mts",
     "audit:ctb-standard": "tsx scripts/audit-ctb-standard.mts",
     "variants:ctb": "tsx scripts/fetch-ctb-mobile-variants.mts",

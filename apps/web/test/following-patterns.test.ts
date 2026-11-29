@@ -88,7 +88,7 @@ it.each(['en','tc'] as const)('does not use a KMB 80 intermediate GTFS envelope 
  try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
 });
 
-it.each(['en','tc'] as const)('keeps a shared Citybus ETA ambiguous despite a unique timetable window in %s',lang=>{
+it.each(['en','tc'] as const)('resolves a shared Citybus ETA from one supported GTFS route envelope in %s',lang=>{
  const makeSchedule=(routeId:string,start:number)=>({source:'td-pt-headway-gtfs' as const,revisionDate:'2026-11-18',routeId,directionId:'1',
   origin:{operator:'CTB' as const,stopId:'A',sequence:1},calls:[{sequence:1,stopId:'A'},{sequence:2,stopId:'P'},{sequence:3,stopId:'B'}],
   terminalSequence:3,toleranceSeconds:180,services:[{serviceId:routeId,days:[1],startDate:'20260101',endDate:'20991231',
@@ -100,9 +100,13 @@ it.each(['en','tc'] as const)('keeps a shared Citybus ETA ambiguous despite a un
  const arrival:Arrival={service:{kind:'ctb',operator:'CTB',route:'RANGE',direction:'O'},stop:{operator:'CTB',stopId:'P'},
   seq:2,etaSeq:1,etaIso,destination:names('END'),remark:null,state:'live',dataTimestamp:null};
  const line=board([arrival],[ordinary,alternate])[0]!;
- expect(line.arrivals[0]!.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
+ expect(line.arrivals[0]!.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:ordinary,
+  candidates:[ordinary,alternate],gtfsEvidence:{recommended:ordinary,basis:'route-envelope'}});
  const ui=render(line,[ordinary,alternate],lang,Date.parse(etaIso)-60_000);
- try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
+ try{
+  expectNoPatternChooser();
+  expect(followButtons()).toHaveLength(1);
+ }finally{ui.close();}
 });
 
 it.each(['en','tc'] as const)('shows the special mark and allows following for a native type-2-only downstream KMB 80 call in %s',lang=>{
@@ -284,17 +288,18 @@ it('does not let a service filter resolve copied departures by hiding their othe
  }finally{ui.close();}
 });
 
-it('keeps a shared Citybus call ambiguous when one origin schedule appears supported',()=>{
+it('resolves a shared Citybus call when complete schedule evidence supports exactly one pattern',()=>{
  const parsed=parseCtbStopEta(sample('CTB12A repeated'),'001157','12A');
  const line=board(parsed).find(l=>l.arrivals.some(a=>a.seq===1))!;
  const arrival=line.arrivals.find(a=>a.seq===1)!;
- // Timetable windows stay advisory; they do not identify which native pattern produced the ETA.
  expect(arrival.state).toBe('live');
- expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null});
+ expect(arrival.resolution?.status).toBe('resolved');
+ expect(arrival.resolution?.resolutionSource).toBe('td-gtfs');
+ expect(arrival.resolution?.entry?.variant).toBeUndefined();
  expect(arrival.resolution?.candidates.map(entry=>entry.variant)).toEqual([undefined,1,2]);
- expect(arrival.resolution?.gtfsEvidence?.recommended).toBeNull();
+ expect(arrival.resolution?.gtfsEvidence?.recommended).toBe(arrival.resolution?.entry);
  const ui=render(line);
- try{expect(followButtons()).toHaveLength(0);expect(ui.follow).not.toHaveBeenCalled();}finally{ui.close();}
+ try{expectNoPatternChooser();expect(followButtons()).toHaveLength(1);}finally{ui.close();}
 });
 
 it('keeps a shared Citybus call unfollowable when origin schedule windows overlap',()=>{

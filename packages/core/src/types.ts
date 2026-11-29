@@ -195,12 +195,13 @@ export interface GtfsPatternCall {
 
 /**
  * A verified GTFS-to-native-pattern mapping, attached only where the ordered stop sequence was checked.
+ * Multiple GTFS route records may map to the same native Citybus pattern and remain separate profiles.
  *
  * `windows` are GTFS headway windows; `scheduledTrips` preserve exact origin/terminal times.
  * Intermediate `stopTimeWindows` are populated only from nonblank raw GTFS stop_times that map
- * to a reviewed native call; incomplete service/call timing remains a conservative route envelope.
- * A unique broad-envelope fit can select a best-match route for following, but does not prove
- * which vehicle generated a copied ETA; the evidence basis and alternatives remain attached.
+ * to a reviewed native call; incomplete service/call timing uses a lower-precision route envelope.
+ * A unique supported fit may resolve a Citybus pattern ambiguity, but never proves which vehicle
+ * generated the ETA or establishes a cross-company bus pairing.
  */
 export interface GtfsPatternSchedule {
   source: "td-pt-headway-gtfs";
@@ -213,8 +214,10 @@ export interface GtfsPatternSchedule {
   calls?: GtfsPatternCall[];
   /** Present only when the final GTFS timing call maps to the final native operator call. */
   terminalSequence?: number;
-  /** Small allowance for ETA drift around a published window edge. */
+  /** Fixed allowance for ETA drift around a published window edge. */
   toleranceSeconds?: number;
+  /** Per-profile fraction of the journey duration applied on each edge of the time window. */
+  journeyToleranceFraction?: number;
   services: GtfsServiceCalendar[];
 }
 
@@ -283,7 +286,9 @@ export interface RouteEntry {
    */
   patterns?: RoutePattern[];
 
-  /** Official scheduled evidence for this pattern, when a stop-sequence crosswalk is verified. */
+  /** Official schedule profiles for this pattern; multiple GTFS route records may map to one native pattern. */
+  gtfsSchedules?: GtfsPatternSchedule[];
+  /** Legacy single-profile input retained while route indexes migrate to `gtfsSchedules`. */
   gtfsSchedule?: GtfsPatternSchedule;
 }
 

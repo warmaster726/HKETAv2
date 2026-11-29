@@ -266,11 +266,30 @@ export function matchKmbGtfsCalls(kmbCalls, gtfsCalls, kmbStops, gtfsStops) {
   return {...rest, kmbCallCount: nativeCallCount};
 }
 
-function selectGtfsCandidate(candidates) {
-  // A complete ordered crosswalk is usable only when exactly one candidate survives.
-  // Relative fit, route labels, or a better score cannot resolve competing patterns.
-  if (candidates.length !== 1 || candidates[0].alignment.ambiguousAlignment) return null;
-  return {candidate: candidates[0], resolution: "unique-sequence"};
+function alignmentDominates(a, b) {
+  if (a.ambiguousAlignment || b.ambiguousAlignment) return false;
+  const noWorse = a.skippedGtfsCalls <= b.skippedGtfsCalls &&
+    a.nameMatchedCalls >= b.nameMatchedCalls &&
+    a.maxDistanceM <= b.maxDistanceM &&
+    a.averageDistanceM <= b.averageDistanceM;
+  const strictlyBetter = a.skippedGtfsCalls < b.skippedGtfsCalls ||
+    a.nameMatchedCalls > b.nameMatchedCalls ||
+    a.maxDistanceM < b.maxDistanceM ||
+    a.averageDistanceM < b.averageDistanceM;
+  return noWorse && strictlyBetter;
+}
+
+function selectGtfsCandidate(candidates, {allowDominant = true} = {}) {
+  if (candidates.length === 1 && !candidates[0].alignment.ambiguousAlignment) {
+    return {candidate: candidates[0], resolution: "unique-sequence"};
+  }
+  if (candidates.some(({alignment}) => alignment.ambiguousAlignment)) return null;
+  if (!allowDominant) return null;
+  const winners = candidates.filter(candidate => candidates.every(other =>
+    other === candidate || alignmentDominates(candidate.alignment, other.alignment)));
+  return winners.length === 1
+    ? {candidate: winners[0], resolution: "dominant-candidate"}
+    : null;
 }
 
 /** Restrict runtime attachment to artifacts explicitly carrying unique crosswalk evidence. */
@@ -280,6 +299,17 @@ export function uniqueGtfsSchedulePatterns(schedules) {
     .map((mapping) => mapping.key));
   return Object.fromEntries(Object.entries(schedules?.patterns ?? [])
     .filter(([key]) => uniqueKeys.has(key)));
+}
+
+
+/** Runtime-eligible Citybus profiles: unique, dominant, or exact equivalent-sequence crosswalks. */
+export function runtimeCtbGtfsSchedulePatterns(schedules) {
+  const eligibleBases = new Set(["unique-sequence", "dominant-candidate", "equivalent-sequence"]);
+  const eligibleKeys = new Set((schedules?.verifiedMappings ?? [])
+    .filter((mapping) => eligibleBases.has(mapping.crosswalkEvidence?.resolutionBasis))
+    .map((mapping) => mapping.key));
+  return Object.fromEntries(Object.entries(schedules?.patterns ?? {})
+    .filter(([key]) => eligibleKeys.has(key)));
 }
 
 function buildGtfsPatternGroups(routes, trips, stopTimes, allowedAgencies = KMB_FAMILY_GTFS_AGENCIES) {
@@ -338,6 +368,7 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
     mapped: 0,
     uniqueSequence: 0,
     dominantCandidate: 0,
+    equivalentSequence: 0,
     noGtfsRoute: 0,
     noRouteStops: 0,
     noSequenceMatch: 0,
@@ -370,7 +401,7 @@ export function discoverKmbGtfsMappings({catalogue, routes, trips, stopTimes, km
       const alignment = matchKmbGtfsCalls(kmbCalls, pattern.rows, kmbStops, gtfsStops);
       if (alignment) candidates.push({pattern, alignment});
     }
-    const selected = selectGtfsCandidate(candidates);
+    const selected = selectGtfsCandidate(candidates, {allowDominant: false});
     if (selected) {
       const {pattern, alignment} = selected.candidate;
       const sortedCalls = [...kmbCalls].sort((a, b) => Number(a.sequence ?? a.seq) - Number(b.sequence ?? b.seq))
@@ -446,6 +477,26 @@ function ctbRouteKey(row) {
   return `CTB:${row.code}:${row.dir}:${row.v ?? 0}`;
 }
 
+/** Several GTFS records may describe one native pattern when their ordered stop evidence is identical. */
+function equivalentCtbScheduleCandidates(candidates) {
+  if (candidates.length < 2) return false;
+  const first = candidates[0];
+  const fingerprint = ({pattern, alignment}) => JSON.stringify({
+    signature: pattern.signature,
+    directionId: pattern.directionId,
+    callIndices: alignment.gtfsCallIndices,
+    nativeCallCount: alignment.nativeCallCount,
+    nameMatchedCalls: alignment.nameMatchedCalls,
+    skippedGtfsCalls: alignment.skippedGtfsCalls,
+    averageDistanceM: alignment.averageDistanceM,
+    maxDistanceM: alignment.maxDistanceM,
+  });
+  const expected = fingerprint(first);
+  return candidates.every(candidate => !candidate.alignment.ambiguousAlignment &&
+    candidate.alignment.nativeCallCount === first.alignment.nativeCallCount &&
+    fingerprint(candidate) === expected);
+}
+
 /** Discover exact Citybus catalogue-pattern → TD GTFS mappings using the ordered native stop list. */
 export function discoverCtbGtfsMappings({catalogue, routes, trips, stopTimes, ctbStops, gtfsStops}) {
   const routeRowsByCode = new Map();
@@ -466,12 +517,13 @@ export function discoverCtbGtfsMappings({catalogue, routes, trips, stopTimes, ct
     mapped: 0,
     uniqueSequence: 0,
     dominantCandidate: 0,
+    equivalentSequence: 0,
     noGtfsRoute: 0,
     noRouteStops: 0,
     noSequenceMatch: 0,
     ambiguous: 0,
   };
-  const examples = {noGtfsRoute: [], noRouteStops: [], noSequenceMatch: [], ambiguous: [], ambiguousEvidence: []};
+  const examples = {noGtfsRoute: [], noRouteStops: [], noSequenceMatch: [], ambiguous: [], ambiguousEvidence: [], equivalentSequence: []};
   const ctbEntries = catalogue.filter((row) => row.o === "CTB");
 
   for (const entry of ctbEntries) {
@@ -501,58 +553,76 @@ export function discoverCtbGtfsMappings({catalogue, routes, trips, stopTimes, ct
       if (alignment) candidates.push({pattern, alignment});
     }
     const selected = selectGtfsCandidate(candidates);
-    if (selected) {
-      const {pattern, alignment} = selected.candidate;
+    const equivalentGroup = !selected && equivalentCtbScheduleCandidates(candidates);
+    const accepted = selected
+      ? [{candidate: selected.candidate, resolution: selected.resolution}]
+      : equivalentGroup
+        ? candidates.map(candidate => ({candidate, resolution: "equivalent-sequence"}))
+        : [];
+    if (accepted.length) {
       const sortedCalls = [...ctbCalls]
         .sort((a, b) => Number(a.sequence) - Number(b.sequence))
         .map((call) => ({sequence: Number(call.sequence), stopId: String(call.stopId)}));
-      mappings.push({
-        key,
-        routeId: pattern.routeId,
-        directionId: pattern.directionId,
-        agencyId: pattern.route.agency_id,
-        routeLongName: pattern.route.route_long_name,
-        tripIds: [...pattern.tripIds].sort(),
-        sampleTripId: pattern.tripIds[0],
-        gtfsCallCount: pattern.rows.length,
-        gtfsCallIndices: alignment.gtfsCallIndices,
-        gtfsCalls: pattern.rows.map((row) => ({
-          stop_id: row.stop_id,
-          pickup_type: row.pickup_type ?? "0",
-          drop_off_type: row.drop_off_type ?? "0",
-        })),
-        ctbCalls: sortedCalls,
-        crosswalkEvidence: {
-          resolutionBasis: selected.resolution,
-          candidateCount: candidates.length,
-          ...(selected.resolution === "dominant-candidate" ? {
-            competingCandidates: candidates.filter((candidate) => candidate !== selected.candidate)
-              .map(({pattern: other, alignment: otherAlignment}) => ({
-                gtfsRouteId: other.routeId,
-                directionId: other.directionId,
-                agencyId: other.route.agency_id,
-                routeLongName: other.route.route_long_name,
-                gtfsStopCount: other.rows.length,
-                nameMatchedCalls: otherAlignment.nameMatchedCalls,
-                skippedGtfsCalls: otherAlignment.skippedGtfsCalls,
-                averageDistanceM: Math.round(otherAlignment.averageDistanceM * 10) / 10,
-                maxDistanceM: Math.round(otherAlignment.maxDistanceM * 10) / 10,
-              }))
-              .sort((a, b) => `${a.gtfsRouteId}/${a.directionId}`.localeCompare(`${b.gtfsRouteId}/${b.directionId}`)),
-          } : {}),
-          ctbStopCount: sortedCalls.length,
-          gtfsTripId: pattern.tripIds[0],
-          gtfsStopCount: pattern.rows.length,
-          matchedNativeCalls: alignment.nativeCallCount,
-          nameMatchedCalls: alignment.nameMatchedCalls,
-          skippedGtfsCalls: alignment.skippedGtfsCalls,
-          averageDistanceM: Math.round(alignment.averageDistanceM * 10) / 10,
-          maxDistanceM: Math.round(alignment.maxDistanceM * 10) / 10,
-        },
-      });
+      for (const {candidate: selectedCandidate, resolution} of accepted) {
+        const {pattern, alignment} = selectedCandidate;
+        mappings.push({
+          key,
+          routeId: pattern.routeId,
+          directionId: pattern.directionId,
+          agencyId: pattern.route.agency_id,
+          routeLongName: pattern.route.route_long_name,
+          tripIds: [...pattern.tripIds].sort(),
+          sampleTripId: pattern.tripIds[0],
+          gtfsCallCount: pattern.rows.length,
+          gtfsCallIndices: alignment.gtfsCallIndices,
+          gtfsCalls: pattern.rows.map((row) => ({
+            stop_id: row.stop_id,
+            pickup_type: row.pickup_type ?? "0",
+            drop_off_type: row.drop_off_type ?? "0",
+          })),
+          ctbCalls: sortedCalls,
+          crosswalkEvidence: {
+            resolutionBasis: resolution,
+            candidateCount: candidates.length,
+            ...(resolution === "equivalent-sequence" ? {
+              coMappedCandidates: candidates.filter((other) => other !== selectedCandidate)
+                .map(({pattern: other}) => ({routeId: other.routeId, directionId: other.directionId,
+                  agencyId: other.route.agency_id, routeLongName: other.route.route_long_name}))
+                .sort((a, b) => `${a.routeId}/${a.directionId}`.localeCompare(`${b.routeId}/${b.directionId}`)),
+            } : {}),
+            ...(resolution === "dominant-candidate" ? {
+              competingCandidates: candidates.filter((candidate) => candidate !== selectedCandidate)
+                .map(({pattern: other, alignment: otherAlignment}) => ({
+                  gtfsRouteId: other.routeId,
+                  directionId: other.directionId,
+                  agencyId: other.route.agency_id,
+                  routeLongName: other.route.route_long_name,
+                  gtfsStopCount: other.rows.length,
+                  nameMatchedCalls: otherAlignment.nameMatchedCalls,
+                  skippedGtfsCalls: otherAlignment.skippedGtfsCalls,
+                  averageDistanceM: Math.round(otherAlignment.averageDistanceM * 10) / 10,
+                  maxDistanceM: Math.round(otherAlignment.maxDistanceM * 10) / 10,
+                }))
+                .sort((a, b) => `${a.gtfsRouteId}/${a.directionId}`.localeCompare(`${b.gtfsRouteId}/${b.directionId}`)),
+            } : {}),
+            ctbStopCount: sortedCalls.length,
+            gtfsTripId: pattern.tripIds[0],
+            gtfsStopCount: pattern.rows.length,
+            matchedNativeCalls: alignment.nativeCallCount,
+            nameMatchedCalls: alignment.nameMatchedCalls,
+            skippedGtfsCalls: alignment.skippedGtfsCalls,
+            averageDistanceM: Math.round(alignment.averageDistanceM * 10) / 10,
+            maxDistanceM: Math.round(alignment.maxDistanceM * 10) / 10,
+          },
+        });
+      }
       statuses.mapped += 1;
-      if (selected.resolution === "unique-sequence") statuses.uniqueSequence += 1;
-      else statuses.dominantCandidate += 1;
+      if (selected?.resolution === "unique-sequence") statuses.uniqueSequence += 1;
+      else if (selected?.resolution === "dominant-candidate") statuses.dominantCandidate += 1;
+      else {
+        statuses.equivalentSequence += 1;
+        if (examples.equivalentSequence.length < 40) examples.equivalentSequence.push(key);
+      }
     } else if (candidates.length) {
       statuses.ambiguous += 1;
       if (examples.ambiguous.length < 40) examples.ambiguous.push(key);
@@ -574,6 +644,7 @@ export function discoverCtbGtfsMappings({catalogue, routes, trips, stopTimes, ct
           })).sort((a, b) => `${a.gtfsRouteId}/${a.directionId}`.localeCompare(`${b.gtfsRouteId}/${b.directionId}`)),
         });
       }
+
     } else {
       statuses.noSequenceMatch += 1;
       if (examples.noSequenceMatch.length < 40) examples.noSequenceMatch.push(key);
@@ -610,7 +681,7 @@ export function buildCtbGtfsSchedules(options) {
     operator: "CTB",
     allowedAgencies: CTB_GTFS_AGENCIES,
     nativeCallsField: "ctbCalls",
-    mappingNote: "GTFS is timetable evidence only and does not identify a live bus. Exact route short names nominate Citybus GTFS candidates, including CTB, KMB+CTB and LWB+CTB agency records, but do not establish identity. Every Citybus catalogue stop call must align in order within 220 m each and 80 m mean; a schedule profile is attached only for one complete, unique ordered-stop crosswalk. Only GTFS-only pickup_type=1 calls may be skipped; all other unmatched calls invalidate the candidate. Multiple candidates or multiple valid alignments remain unmapped. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope.",
+    mappingNote: "GTFS is timetable evidence only and does not identify a live bus. Exact route short names nominate Citybus GTFS candidates, including CTB, KMB+CTB and LWB+CTB agency records, but do not establish identity. Every Citybus catalogue stop call must align in order within 220 m each and 80 m mean; a schedule profile is attached only for one complete crosswalk or an exact-equivalent group of GTFS route patterns mapping to the same native pattern. Only GTFS-only pickup_type=1 calls may be skipped; all other unmatched calls invalidate the candidate. Tied but non-equivalent candidates remain unmapped. Frequency rows remain headway windows; trips without frequencies retain exact origin/terminal times. Complete timed intermediate stop_times are mapped to native calls as per-stop windows; calls without complete timing retain the conservative whole-trip envelope.",
   });
 }
 
@@ -847,14 +918,17 @@ function buildOperatorGtfsSchedules({
       origin: {operator, stopId: calls[0].stopId, sequence: calls[0].sequence},
       calls,
       ...(hasVerifiedTerminal ? {terminalSequence: calls.at(-1).sequence} : {}),
-      toleranceSeconds: 180,
+      ...(operator === "CTB" ? {journeyToleranceFraction: 0.25} : {toleranceSeconds: 180}),
       services,
     };
     const profileStopWindowCount = services.reduce((count, service) =>
       count + (service.stopTimeWindows?.length ?? 0), 0);
     if (profileStopWindowCount) patternsWithTimedIntermediateCalls += 1;
     timedIntermediateServiceWindows += profileStopWindowCount;
-    patterns[mapping.key] = profile;
+    const priorProfiles = patterns[mapping.key];
+    patterns[mapping.key] = priorProfiles === undefined
+      ? profile
+      : [...(Array.isArray(priorProfiles) ? priorProfiles : [priorProfiles]), profile];
     verifiedMappings.push({
       key: mapping.key,
       gtfsRouteId: mapping.routeId,
@@ -875,7 +949,7 @@ function buildOperatorGtfsSchedules({
     mappingNote,
     coverage: {
       ...coverage,
-      mappedSchedules: Object.keys(patterns).length,
+      mappedSchedules: Object.values(patterns).reduce<number>((count, value) => count + (Array.isArray(value) ? value.length : 1), 0),
       noUsableSchedule,
       patternsWithTimedIntermediateCalls,
       timedIntermediateServiceWindows,
