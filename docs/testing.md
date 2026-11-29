@@ -4,26 +4,25 @@
 actual command list is defined by `package.json` and `.github/workflows/`; update this page when
 either changes. Use the [documentation index](README.md) to find adjacent behavior/data references.
 
-Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses the Node 22 line; Node 24 is supported but is not a required test target.
+Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses the Node 22 line.
 
 ## Validation levels
 
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
-| Layer-focused checks | this checkout | Each feature layer | Only tests and audits that cover the changed behavior; use the relevant workspace typecheck/build when its contract changes |
-| CI smoke | GitHub Actions, `.github/workflows/ci.yml` | Push to `main`, pull request | `npm ci`, then `npm run review:smoke` on Node 22 |
-| Full regression review | this checkout | Integration or final publication checkpoint | `npm run review:app` — all suites, data checks, route audit and build |
+| Layer-focused checks | this checkout | During feature work | Run the tests and audits that cover the changed behavior for fast feedback |
+| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | Pull requests to `main`, merge queue, pushes to `main` | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
+| Full regression review | this checkout | Same gate as CI, or before integration | `npm run review:app` — all suites, data checks, route audit and build |
 
-Layer work does **not** require the full test suite on every change. A defect isolated to an
-untouched feature may be accepted temporarily; record it as unverified/deferred rather than
-claiming that feature is correct. Run `npm run data:check` and `npm run audit:routes` when the
-layer changes generated data or route-catalogue behavior. The full review remains available for
-integration and publication checkpoints, not as a per-layer gate.
+Focused local checks remain useful during development; they are not substitutes for the required
+full CI check before merge. A defect isolated to an untouched feature may still be reported as
+unverified during feature work, but the full suite must pass at the merge gate. Run
+`npm run data:check` and `npm run audit:routes` when the layer changes generated data or
+route-catalogue behavior.
 
-The CI smoke command checks workspace types and builds the web app; it is not a regression suite
-and does not prove untouched features work. The manual deploy workflow
-(`.github/workflows/deploy.yml`) builds only when triggered. Cloudflare Workers Builds remains
-the main deployment path.
+GitHub Actions does not deploy. The Cloudflare Worker bundle is validated with Wrangler's
+non-deploying dry run; Cloudflare Workers Builds remains the production deploy runner. The actual
+merge protection and Cloudflare connection steps are in the [deployment gate guide](deployment.md).
 
 ## `npm run review:smoke`
 
