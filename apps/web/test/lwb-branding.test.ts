@@ -24,7 +24,7 @@ describe('LWB presentation without changing native identities', () => {
     expect(lwb).toContain('bg-warn-soft text-warn');
     expect(lwb).toContain('A31 · LWB');
     expect(render(createElement(RouteBadge, {label:'1',operator:'KMB'}))).toContain('bg-danger-soft text-danger');
-    expect(render(createElement(RouteBadge, {label:'A31',operator:'CTB'}))).toContain('bg-accent-soft text-accent');
+    expect(render(createElement(RouteBadge, {label:'A31',operator:'CTB'}))).toContain('bg-ctb-soft text-ctb');
   });
 
   it.each(['en','tc'] as const)('uses paired company wording in %s for search, route and stop captions', lang => {
@@ -43,13 +43,13 @@ describe('LWB presentation without changing native identities', () => {
     const html = render(createElement(RouteBadge, {label:'R8',operator:'KMB',operators:['KMB','CTB']}));
     expect(html).toContain('bg-warn-soft text-warn');
     expect(html).toContain('background:var(--warn)');
-    expect(html).toContain('background:var(--accent)');
+    expect(html).toContain('background:var(--ctb)');
     expect(html).not.toContain('background:var(--danger)');
   });
 
   it('retains the opened Citybus colour for a no-info joint plate', () => {
     const html = render(createElement(RouteBadge, {label:'R8',operator:'CTB',operators:['KMB','CTB']}));
-    expect(html).toContain('bg-accent-soft text-accent');
+    expect(html).toContain('bg-ctb-soft text-ctb');
     expect(html).toContain('LWB + Citybus');
   });
 
