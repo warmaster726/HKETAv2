@@ -1,50 +1,74 @@
+import { useRef, type KeyboardEvent } from "react";
 import { describeLoadError } from "./api.js";
 import type { ThemePreference } from "./theme.js";
 import { LANGUAGES, useLanguage, useT, type Lang } from "./i18n.js";
 
-/** One segmented control. The two switches share it so they cannot drift apart. */
-function Segmented({
+type SegmentChoice<T extends string> = { id: T; label: string; title: string };
+
+/** The radio-group arrow-key model, shared by language and appearance preferences. */
+export function nextSegmentedIndex(current: number, key: string, count: number): number | null {
+  if (count < 1 || current < 0 || current >= count) return null;
+  if (key === "ArrowRight") return (current + 1) % count;
+  if (key === "ArrowLeft") return (current + count - 1) % count;
+  if (key === "Home") return 0;
+  if (key === "End") return count - 1;
+  return null;
+}
+
+/** One accessible segmented radio control. The two switches share it so they cannot drift apart. */
+function Segmented<T extends string>({
   label,
-  children,
+  value,
+  options,
+  onChange,
 }: {
   label: string;
-  children: React.ReactNode;
+  value: T;
+  options: readonly SegmentChoice<T>[];
+  onChange: (value: T) => void;
 }) {
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const current = buttons.current.findIndex((button) => button === event.target);
+    const next = nextSegmentedIndex(current, event.key, options.length);
+    if (next === null) return;
+    event.preventDefault();
+    const option = options[next];
+    if (!option) return;
+    onChange(option.id);
+    buttons.current[next]?.focus();
+  }
+
   return (
     <div
       role="radiogroup"
       aria-label={label}
+      aria-orientation="horizontal"
+      onKeyDown={handleKeyDown}
       className="flex shrink-0 rounded-lg border border-border bg-sunken p-0.5"
     >
-      {children}
+      {options.map((option, index) => {
+        const active = value === option.id;
+        return (
+          <button
+            key={option.id}
+            ref={(button) => { buttons.current[index] = button; }}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            tabIndex={active ? 0 : -1}
+            title={option.title}
+            onClick={() => onChange(option.id)}
+            className={`rounded-[7px] px-2 py-1 text-xs font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-1 ${
+              active ? "bg-raised text-text shadow-card" : "text-muted hover:text-text"
+            }`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
     </div>
-  );
-}
-
-function SegmentedOption({
-  active,
-  title,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  title: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      title={title}
-      onClick={onClick}
-      className={`rounded-[7px] px-2 py-1 text-xs font-medium transition-colors ${
-        active ? "bg-raised text-text shadow-card" : "text-muted hover:text-text"
-      }`}
-    >
-      {children}
-    </button>
   );
 }
 
@@ -62,18 +86,12 @@ export function ThemeSwitch({
     { id: "dark", label: t("theme.dark"), title: t("theme.dark.title") },
   ];
   return (
-    <Segmented label={t("settings.appearance")}>
-      {options.map((o) => (
-        <SegmentedOption
-          key={o.id}
-          active={value === o.id}
-          title={o.title}
-          onClick={() => onChange(o.id)}
-        >
-          {o.label}
-        </SegmentedOption>
-      ))}
-    </Segmented>
+    <Segmented
+      label={t("settings.appearance")}
+      value={value}
+      options={options}
+      onChange={onChange}
+    />
   );
 }
 
@@ -81,19 +99,18 @@ export function ThemeSwitch({
 export function LanguageSwitch() {
   const { lang, setLang } = useLanguage();
   const t = useT();
+  const options: Array<SegmentChoice<Lang>> = LANGUAGES.map((language) => ({
+    id: language.id,
+    label: language.label,
+    title: language.title,
+  }));
   return (
-    <Segmented label={t("settings.language")}>
-      {LANGUAGES.map((l) => (
-        <SegmentedOption
-          key={l.id}
-          active={lang === l.id}
-          title={l.title}
-          onClick={() => setLang(l.id as Lang)}
-        >
-          {l.label}
-        </SegmentedOption>
-      ))}
-    </Segmented>
+    <Segmented
+      label={t("settings.language")}
+      value={lang}
+      options={options}
+      onChange={setLang}
+    />
   );
 }
 
