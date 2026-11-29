@@ -167,9 +167,9 @@ test("pairs the numbers the two companies spell differently", () => {
   assert.deepEqual(hits[0]?.operators, ["KMB", "CTB"]);
 });
 
-test("pairs a 985, whose two rows disagree about where the line ends", () => {
-  // KMB files the island end as "WAN CHAI" and Citybus as "Causeway Bay"; the 22 stops the two
-  // stop lists share say it is one line, and that is what the table stores.
+test("only pairs 985 patterns with unique official native crosswalk evidence", () => {
+  // The inbound native patterns share a unique official GTFS identity; the outbound pair does
+  // not, despite the geometric resemblance. Unknown evidence stays as two rows.
   const catalogue = [
     jointRow("985", "KMB", "MEI TIN (MEI CHI HOUSE)", "WAN CHAI", { direction: "O" }),
     jointRow("985", "CTB", "Shatin (Mei Tin Estate)", "Causeway Bay", { direction: "O" }),
@@ -177,23 +177,27 @@ test("pairs a 985, whose two rows disagree about where the line ends", () => {
     jointRow("985", "CTB", "Causeway Bay", "Shatin (Mei Tin Estate)", { direction: "I" }),
   ];
   const hits = searchRoutes(catalogue, "985", 12);
-  assert.equal(hits.length, 2, "one row each way");
-  assert.deepEqual(hits.map((hit) => hit.operators), [["KMB", "CTB"], ["KMB", "CTB"]]);
+  assert.equal(hits.length, 3, "inbound is officially paired; outbound remains unknown");
+  assert.deepEqual(
+    hits.map((hit) => `${hit.entry.operator}:${hit.entry.direction}`).sort(),
+    ["CTB:I", "CTB:O", "KMB:O"],
+  );
 });
 
-test("does not fold a number's two directions into one row", () => {
-  // 110 is one KMB circular journey against two Citybus directions. The bounds say the KMB row
-  // corresponds to both of Citybus's, so the rule has to stop at one: a rider still has to be
-  // able to pick a direction.
+test("does not infer a 110 journey pairing from the circular shape alone", () => {
+  // The generated official pair is KMB service type 2 to Citybus outbound. A different native
+  // service type cannot inherit that identity merely because it is the KMB circular.
   const catalogue = [
     jointRow("110", "KMB", "SHAU KEI WAN", "TSIM SHA TSUI (CIRCULAR)", { direction: "O" }),
     jointRow("110", "CTB", "Shau Kei Wan", "Tsim Sha Tsui (Mody Road)", { direction: "O" }),
     jointRow("110", "CTB", "Tsim Sha Tsui (Mody Road)", "Shau Kei Wan", { direction: "I" }),
   ];
   const hits = searchRoutes(catalogue, "110", 12);
-  assert.equal(hits.length, 2);
-  assert.deepEqual(hits[0]?.operators, ["KMB", "CTB"], "the KMB circular and Citybus's matching way");
-  assert.equal(hits[1]?.entry.operator, "CTB", "Citybus's other direction keeps its own row");
+  assert.equal(hits.length, 3);
+  assert.deepEqual(
+    hits.map((hit) => `${hit.entry.operator}:${hit.entry.direction}`).sort(),
+    ["CTB:I", "CTB:O", "KMB:O"],
+  );
 });
 
 test("a different number with the same terminus stays its own row", () => {
@@ -273,18 +277,12 @@ test("a special trip and its partner's variant are one row, as they are one bus"
   );
 });
 
-test("the measured pairing decides, and a guess cannot take the partner it chose", () => {
+test("only the uniquely crosswalked R8 native patterns pair", () => {
   /*
-   * R8, the number that showed this. Both companies run Disneyland ↔ Lantau Link BBI, and LWB
-   * publishes three patterns where Citybus publishes two:
-   *
-   *   KMB 1   the direct run, no call at Inspiration Lake — Citybus does not run it
-   *   KMB 2   via Inspiration Lake both ways — Citybus's ordinary journey, 5 stops against 5
-   *   KMB 3   via Inspiration Lake one way      — Citybus's variant 1, 4 stops against 4
-   *
-   * All three share a terminus, so the merge used to hand Citybus's ordinary row to whichever
-   * KMB row it met first — service type 1 — and leave service type 2, the journey Citybus
-   * actually runs, printed as a KMB-only entry for a number both companies operate.
+   * R8 demonstrates why shared endpoints or geometric resemblance must not settle identity.
+   * TD's official combined-agency GTFS crosswalk uniquely pairs KMB service type 2 with
+   * Citybus's ordinary pattern. The other native patterns remain separate when no unique pair
+   * is published, even when a plausible geometric match exists.
    */
   const catalogue = [
     jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 1 }),
@@ -301,11 +299,11 @@ test("the measured pairing decides, and a guess cannot take the partner it chose
     }),
   ];
   const hits = searchRoutes(catalogue, "R8", 12);
-  assert.equal(hits.length, 3, "two shared journeys and the one KMB runs alone");
+  assert.equal(hits.length, 4, "one official pair and three patterns without a proved partner");
   assert.deepEqual(
     hits.map((hit) => `${hit.entry.operator}:${hit.entry.serviceType ?? `v${hit.entry.variant}`}`).sort(),
-    ["CTB:v1", "CTB:vundefined", "KMB:1"].sort(),
-    "the Citybus rows are the ones that carry the shared journeys; the KMB row that is left is the direct run",
+    ["CTB:v1", "CTB:vundefined", "KMB:1", "KMB:3"].sort(),
+    "only KMB service type 2 and Citybus's ordinary pattern share an official crosswalk",
   );
 
   // The row that stays alone is the one the ledger paired with nobody, not the one that lost a

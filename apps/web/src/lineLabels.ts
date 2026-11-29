@@ -182,8 +182,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
      * journey. The route choices remain available elsewhere, but the stop row adds no generic
      * ambiguity-status wording.
      */
-    const ambiguousJourney = resolution?.status === "ambiguous" ||
-      (Boolean(arrival.journeyAmbiguous) && resolution?.resolutionSource !== "td-gtfs");
+    const ambiguousJourney = resolution?.status === "ambiguous" || Boolean(arrival.journeyAmbiguous);
     if (ambiguousJourney) {
       // Keep only labels supported by every possible native advertisement. The representative
       // is retained for compatibility, never promoted into evidence about this bus.

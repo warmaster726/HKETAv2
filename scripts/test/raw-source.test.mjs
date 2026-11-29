@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import {mkdtemp, readFile, readdir, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {test} from 'node:test';
+import {fetchRawSourceJson, fetchRawSourceText} from '../lib/raw-source.mts';
+
+async function tempSnapshotRoot(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'hkbus-raw-source-'));
+  t.after(() => rm(directory, {recursive:true, force:true}));
+  return directory;
+}
+
+async function snapshotFiles(root) {
+  const files = [];
+  async function visit(directory) {
+    let entries;
+    try {
+      entries = await readdir(directory, {withFileTypes:true});
+    } catch (error) {
+      if (error.code === 'ENOENT') return;
+      throw error;
+    }
+    for (const entry of entries) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) await visit(path);
+      else files.push(path);
+    }
+  }
+  await visit(root);
+  return files;
+}
+
+test('raw JSON capture preserves the exact body and records a content hash', async t => {
+  const snapshotRoot = await tempSnapshotRoot(t);
+  const sourceUrl = 'https://raw.example.test/kmb/routes';
+  const raw = '\uFEFF{"data":[{"route":"101"}]}';
+  const payload = await fetchRawSourceJson(sourceUrl, {
+    snapshotRoot,
+    fetchImpl: async () => new Response(raw, {
+      status:200,
+      headers:{'content-type':'application/json; charset=utf-8', etag:'"rev-1"'},
+    }),
+  });
+
+  assert.deepEqual(payload, {data:[{route:'101'}]});
+  const files = await snapshotFiles(snapshotRoot);
+  const bodyPath = files.find(file => file.endsWith('.body'));
+  const metadataPath = files.find(file => file.endsWith('.json'));
+  assert.ok(bodyPath);
+  assert.ok(metadataPath);
+  assert.equal(await readFile(bodyPath, 'utf8'), raw);
+  const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+  assert.equal(metadata.sourceUrl, sourceUrl);
+  assert.equal(metadata.contentType, 'application/json; charset=utf-8');
+  assert.equal(metadata.etag, '"rev-1"');
+  assert.equal(metadata.sha256, createHash('sha256').update(raw).digest('hex'));
+  assert.equal(metadata.byteLength, Buffer.byteLength(raw));
+});
+
+test('missing endpoints return null without recording a successful source snapshot', async t => {
+  const snapshotRoot = await tempSnapshotRoot(t);
+  const payload = await fetchRawSourceJson('https://raw.example.test/missing', {
+    snapshotRoot,
+    fetchImpl: async () => new Response('not found', {status:404}),
+  });
+  assert.equal(payload, null);
+  assert.deepEqual(await snapshotFiles(snapshotRoot), []);
+});
+
+test('transient upstream errors retry before the raw response is captured', async t => {
+  const snapshotRoot = await tempSnapshotRoot(t);
+  let calls = 0;
+  const text = await fetchRawSourceText('https://raw.example.test/retry', {
+    retries:2,
+    snapshotRoot,
+    fetchImpl: async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response('temporary', {status:503})
+        : new Response('{"ok":true}', {status:200});
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(text, '{"ok":true}');
+  assert.equal((await snapshotFiles(snapshotRoot)).filter(file => file.endsWith('.body')).length, 1);
+});
+
+test('forbidden responses fail loudly rather than being treated as absent data', async t => {
+  const snapshotRoot = await tempSnapshotRoot(t);
+  await assert.rejects(
+    fetchRawSourceJson('https://raw.example.test/blocked', {
+      retries:1,
+      snapshotRoot,
+      forbiddenMessage:'upstream blocked',
+      fetchImpl: async () => new Response('blocked', {status:403}),
+    }),
+    /upstream blocked/,
+  );
+  assert.deepEqual(await snapshotFiles(snapshotRoot), []);
+});

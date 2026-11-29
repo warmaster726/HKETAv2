@@ -4,6 +4,7 @@ import {
   isCurrentEntry,
   isJointRoute,
   jointLedger,
+  jointSameJourney,
   realisationKey,
   type JointAxis,
   type JointEntry,
@@ -137,7 +138,7 @@ export function jointLineChoices(input: {
   const { entry, rows, journeys, stopAt, lang } = input;
   if (!isJointLine(entry) || journeys.length === 0) return null;
 
-  const ledger = jointLedger(journeys, { stopAt });
+  const ledger = jointLedger(journeys, { stopAt, sameJourney: jointSameJourney });
   if (ledger.axes.length === 0) return null;
 
   const rowOfKey = new Map<string, RouteEntry>();

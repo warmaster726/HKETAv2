@@ -424,9 +424,8 @@ export function StopLineRow({
   // record, never a service type chosen from the filter. Live and scheduled timestamps are valid.
   const canTraceDeparture = (arrival: StopBoardArrival) => departureTimeForFollowing(arrival) !== null && (
     catalogue
-      ? entryForDeparture(arrival, catalogue, line.destination) !== null
-      : arrival.resolution?.status !== "ambiguous" &&
-        (!arrival.journeyAmbiguous || arrival.resolution?.resolutionSource === "td-gtfs")
+      ? !arrival.journeyAmbiguous && arrival.resolution?.status !== "ambiguous" && entryForDeparture(arrival, catalogue, line.destination) !== null
+      : arrival.resolution?.status !== "ambiguous" && !arrival.journeyAmbiguous
   );
 
   return (

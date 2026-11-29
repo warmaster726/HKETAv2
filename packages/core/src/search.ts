@@ -1,8 +1,7 @@
-import { samePlace } from "@hkbus/domain";
 import { clusterForStop, gridOf, haversineMeters } from "./geo.js";
 import type { StopCluster } from "./geo.js";
-import { isJointRoute, jointOperatorsOf, jointPartnerBound } from "./joint.js";
-import { jointHasTwin, jointSameJourney, realisationKey } from "./jointLedger.js";
+import { isJointRoute, jointOperatorsOf } from "./joint.js";
+import { jointSameJourney, realisationKey } from "./jointLedger.js";
 import type { Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
@@ -704,65 +703,13 @@ function operatorFairOrder<T extends {entry: RouteEntry}>(hits: readonly T[]): T
   return result;
 }
 
-/**
- * Do these two catalogue rows describe the same journey, published by two companies?
- *
- * Only the ordinary patterns of a jointly operated number pair up. A variant is a *specific
- * journey* — Citybus's "Express", KMB's short-working — and folding one company's variant into
- * the other company's plain row would hide the thing the rider opened the search for.
- *
- * The direction letter is not compared. The two companies number their bounds independently
- * (KMB's outbound for 102 runs to Mei Foo, Citybus's to Shau Kei Wan), so the terminus is the
- * only common fact: the rows pair when either end is the same place. Comparing the letter
- * instead would join 101 in one direction with 101 in the other.
- */
+/** Pair two published rows only when their native pattern identities share official evidence. */
 function pairsJointly(a: RouteEntry, b: RouteEntry): boolean {
   if (a.operator === b.operator) return false;
   if (!isFranchisedPair(a.operator, b.operator)) return false;
-  // The same number, not merely two jointly operated ones: "102" and "102X" are different
-  // routes that happen to share a terminus.
   if (a.code.trim().toUpperCase() !== b.code.trim().toUpperCase()) return false;
   if (!isJointRoute(a.code)) return false;
-
-  const keyA = realisationKey(a);
-  const keyB = realisationKey(b);
-
-  // The measured pairing decides first, and it decides alone. The ledger works out which of the
-  // two companies' published journeys are the same bus from their stop lists, which is the only
-  // evidence that survives a service type number or a terminus name, and it is a 1:1 answer: one
-  // journey, one twin.
-  //
-  // Reading it as a hint instead of the answer is what left a KMB-only row in R8's results. KMB's
-  // service type 1 runs Disneyland to the interchange without calling at Inspiration Lake and
-  // Citybus publishes no such journey; the terminus matched Citybus's ordinary row, so the greedy
-  // merge handed it that row — and KMB's service type 2, which *is* Citybus's ordinary journey
-  // (five stops against five), was left with nobody to pair with and printed as a KMB-only entry
-  // for a number both companies run.
-  if (jointSameJourney(a.code, keyA, keyB)) return true;
-
-  // Specials pair by that table and by nothing else: a service type or a variant is a specific
-  // bus, and two the ledger did not pair are two rows for the rider to choose between.
-  const special = (row: RouteEntry) => row.variant !== undefined || (row.serviceType ?? 1) !== 1;
-  if (special(a) || special(b)) return false;
-
-  // A row the ledger already paired is spoken for. This is the other half of the rule above: the
-  // terminus matching is a guess, and a guess must not take a partner that the measurement gave
-  // to a different row.
-  if (jointHasTwin(a.code, keyA) || jointHasTwin(b.code, keyB)) return false;
-
-  // The bound correspondence the generated table measured from the stop lists is a second,
-  // stronger reason to pair two rows: it is the only thing that does so where the companies
-  // spell the terminus differently — 103 ("POKFIELD RD" against "Pokfield Road"), 601 ("PO TAT"
-  // against "Po Tat Estate"), 985 ("WAN CHAI" against "Causeway Bay") — seventeen of these
-  // numbers, each of which was two rows in this list for a rider to choose between.
-  //
-  // It is used *as well as* the terminus, not instead of it: the table is regenerated a few
-  // times a year, and a number whose network has just been reorganised should still pair by
-  // name while the table catches up.
-  const partner = jointPartnerBound(a.code, a.operator, a.direction);
-  if (partner !== null && partner === b.direction) return true;
-
-  return samePlace(a.destination, b.destination) || samePlace(a.origin, b.origin);
+  return jointSameJourney(a.code, realisationKey(a), realisationKey(b));
 }
 
 /** A franchised pair is KMB/LWB with Citybus; a minibus never joins one. */

@@ -3,6 +3,7 @@ import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import type {RouteIndexFile, StopIndexFile} from "./lib/data-types.mts";
+import {fetchRawSourceJson, fetchRawSourceText} from "./lib/raw-source.mts";
 import {
   buildKmbGtfsSchedules,
   discoverKmbGtfsMappings,
@@ -21,12 +22,12 @@ const ROUTE_STOP_CONCURRENCY = 8;
 
 async function getText(file) {
   const url = `${BASE}/${file}`;
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(60_000),
-    headers: {accept: "text/plain", "user-agent": "hkbus-eta-widget/0.1"},
+  const text = await fetchRawSourceText(url, {
+    timeoutMs: 60_000,
+    headers: {accept: "text/plain"},
   });
-  if (!response.ok) throw new Error(`GTFS ${file} returned HTTP ${response.status}`);
-  return response.text();
+  if (text === null) throw new Error(`GTFS ${file} was not found`);
+  return text;
 }
 
 function mappingKey(row) {
@@ -41,12 +42,9 @@ async function getKmbCalls(row) {
   let lastError = "unknown error";
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const response = await fetch(url, {
-        signal: AbortSignal.timeout(30_000),
-        headers: {accept: "application/json", "user-agent": "hkbus-eta-widget/0.1"},
+      const payload = await fetchRawSourceJson<{data?: {seq?: unknown; stop?: unknown}[]}>(url, {
+        timeoutMs: 30_000,
       });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = await response.json() as {data?: {seq?: unknown; stop?: unknown}[]};
       if (!Array.isArray(payload?.data)) throw new Error("missing data array");
       const calls = payload.data.map((call) => ({sequence: Number(call.seq), stopId: String(call.stop)}))
         .filter((call) => Number.isInteger(call.sequence) && call.sequence > 0 && call.stopId !== "undefined")

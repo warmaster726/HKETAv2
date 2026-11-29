@@ -67,78 +67,42 @@ it.each(['en','tc'])('automatically follows each actual 84M service type in %s',
  }
 });
 
-it.each(['en','tc'])('follows a copied KMB prediction when verified GTFS evidence uniquely resolves it in %s',lang=>{
+it.each(['en','tc'])('keeps copied KMB ETAs ambiguous even when GTFS windows appear unique in %s',lang=>{
  const line=board(parseKmbStopEta(sample('KMB80 copied'),'17F010FBF594E572'))[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso)!;
- expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1}});
+ expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
  const ui=render(line,catalogue,lang);
- try{
-  expectNoPatternChooser();
-  expect(document.querySelector('[role="group"][aria-label="Service option"], [role="group"][aria-label="班次選項"]')).toBeNull();
-  const buttons=followButtons();
-  expect(buttons).toHaveLength(3);
-  act(()=>buttons[0]!.click());
-  const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(entryForDeparture(selected,catalogue,null)?.serviceType).toBe(1);
-  expect(ui.follow).toHaveBeenCalledOnce();
- }finally{ui.close();}
+ try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
 });
 
-it.each(['en','tc'] as const)('offers best-fit following when only one KMB 80 intermediate route envelope matches in %s',lang=>{
+it.each(['en','tc'] as const)('does not use a KMB 80 intermediate GTFS envelope to identify a live bus in %s',lang=>{
  const etaIso='2026-11-19T09:56:15+08:00';
- const stopId='C7C1C12D89968698'; // World Wide Gardens: type 1 call 13, type 2 call 7.
  const standard:Arrival={service:{kind:'kmb',operator:'KMB',route:'80',direction:'O',serviceType:1},
-  stop:{operator:'KMB',stopId},seq:13,etaSeq:1,etaIso,destination:names('KWUN TONG FERRY'),
+  stop:{operator:'KMB',stopId:'C7C1C12D89968698'},seq:13,etaSeq:1,etaIso,destination:names('KWUN TONG FERRY'),
   remark:names('Scheduled Bus'),state:'live',dataTimestamp:'2026-11-19T09:33:31+08:00'};
  const special:Arrival={...standard,service:{...standard.service,serviceType:2},seq:7};
  const line=board([standard,special])[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
- expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1},
-  gtfsEvidence:{status:'unique-fit',basis:'route-envelope',recommended:{serviceType:1}}});
- expect(entryForDeparture(arrival,catalogue,null)?.serviceType).toBe(1);
- expect(lineMarks(line,{catalogue,lang}).departures[line.arrivals.indexOf(arrival)]!
-  .some(candidate=>candidate.special)).toBe(false);
-
+ expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
  const ui=render(line,catalogue,lang,Date.parse('2026-11-19T09:50:00+08:00'));
- try{
-  expectNoPatternChooser();
-  const buttons=followButtons();expect(buttons).toHaveLength(1);
-  act(()=>buttons[0]!.click());
-  const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(entryForDeparture(selected,catalogue,null)?.serviceType).toBe(1);
-  expect(ui.follow).toHaveBeenCalledOnce();
- }finally{ui.close();}
+ try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
 });
 
-it.each(['en','tc'] as const)('allows CTB best-fit following from a unique intermediate route range in %s',lang=>{
- const makeSchedule=(routeId:string,start:number)=>({
-  source:'td-pt-headway-gtfs' as const,revisionDate:'2026-11-18',routeId,directionId:'1',
-  origin:{operator:'CTB' as const,stopId:'A',sequence:1},
-  calls:[{sequence:1,stopId:'A'},{sequence:2,stopId:'P'},{sequence:3,stopId:'B'}],
-  terminalSequence:3,toleranceSeconds:180,
-  services:[{serviceId:routeId,days:[1],startDate:'20260101',endDate:'20991231',
-   windows:[{startSeconds:start,endSeconds:start+3600,headwaySeconds:900}],maxJourneyDurationSeconds:1800}],
- });
+it.each(['en','tc'] as const)('keeps a shared Citybus ETA ambiguous despite a unique timetable window in %s',lang=>{
+ const makeSchedule=(routeId:string,start:number)=>({source:'td-pt-headway-gtfs' as const,revisionDate:'2026-11-18',routeId,directionId:'1',
+  origin:{operator:'CTB' as const,stopId:'A',sequence:1},calls:[{sequence:1,stopId:'A'},{sequence:2,stopId:'P'},{sequence:3,stopId:'B'}],
+  terminalSequence:3,toleranceSeconds:180,services:[{serviceId:routeId,days:[1],startDate:'20260101',endDate:'20991231',
+   windows:[{startSeconds:start,endSeconds:start+3600,headwaySeconds:900}],maxJourneyDurationSeconds:1800}]});
  const ordinary:RouteEntry={operator:'CTB',code:'RANGE',direction:'O',origin:names('START'),destination:names('END'),
   stops:['A','P','B'],gtfsSchedule:makeSchedule('range-ordinary',6*3600)};
  const alternate:RouteEntry={...ordinary,variant:1,gtfsSchedule:makeSchedule('range-alternate',8*3600)};
- const routes=[ordinary,alternate];
  const etaIso='2026-11-02T06:30:00+08:00';
  const arrival:Arrival={service:{kind:'ctb',operator:'CTB',route:'RANGE',direction:'O'},stop:{operator:'CTB',stopId:'P'},
   seq:2,etaSeq:1,etaIso,destination:names('END'),remark:null,state:'live',dataTimestamp:null};
- const line=board([arrival],routes)[0]!;
- const resolved=line.arrivals[0]!;
- expect(resolved.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:ordinary,
-  gtfsEvidence:{status:'unique-fit',basis:'route-envelope',recommended:ordinary}});
- const ui=render(line,routes,lang,Date.parse(etaIso)-60_000);
- try{
-  expectNoPatternChooser();
-  const buttons=followButtons();expect(buttons).toHaveLength(1);
-  act(()=>buttons[0]!.click());
-  const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(entryForDeparture(selected,routes,null)).toBe(ordinary);
-  expect(ui.follow).toHaveBeenCalledOnce();
- }finally{ui.close();}
+ const line=board([arrival],[ordinary,alternate])[0]!;
+ expect(line.arrivals[0]!.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
+ const ui=render(line,[ordinary,alternate],lang,Date.parse(etaIso)-60_000);
+ try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
 });
 
 it.each(['en','tc'] as const)('shows the special mark and allows following for a native type-2-only downstream KMB 80 call in %s',lang=>{
@@ -268,39 +232,29 @@ it('keeps LWB stop departures followable using the KMB route-stop namespace',()=
  }finally{ui.close();}
 });
 
-it('hides the service filter when schedule evidence already identifies the departure pattern',()=>{
+it('keeps the service-pattern ambiguity and disables following despite schedule evidence',()=>{
  const etaIso='2026-11-02T19:45:00+08:00';
  const line=board([gtfsCopyAtOrigin(etaIso)])[0]!;
  const arrival=line.arrivals[0]!;
- expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:2}});
+ expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
  const ui=render(line,catalogue,'en',Date.parse('2026-11-02T19:40:00+08:00'));
- try{
-  expect(entryForDeparture(arrival,catalogue,null)?.serviceType).toBe(2);
-  expect(document.querySelector('[role="group"][aria-label="Service option"]')).toBeNull();
-  expect(followButtons()).toHaveLength(1);
- }finally{ui.close();}
+ try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
 });
 
-it('filters only the displayed service and keeps a resolved departure followable',()=>{
+it('service filters cannot turn an ambiguous copied ETA into a followable departure',()=>{
  const special=gtfsCopyAtOrigin('2026-11-02T19:45:00+08:00');
  const standard:Arrival={...special,service:{kind:'kmb',operator:'KMB',route:'84M',direction:'O',serviceType:1},
   alternatives:undefined,journeyAmbiguous:false,etaIso:'2026-11-02T08:00:00+08:00',destination:names('LOK FU')};
  const line=board([special,standard])[0]!;
- expect(line.arrivals.map(arrival=>entryForDeparture(arrival,catalogue,null)?.serviceType)).toEqual([1,2]);
+ expect(line.arrivals.map(arrival=>entryForDeparture(arrival,catalogue,null)?.serviceType)).toEqual([1,undefined]);
  const ui=render(line,catalogue,'en',Date.parse('2026-11-02T07:50:00+08:00'));
  try{
-  const group=document.querySelector<HTMLElement>('[role="group"][aria-label="Service option"]')!;
-  expect(group).not.toBeNull();
-  const specialFilter=[...group.querySelectorAll<HTMLButtonElement>('button')]
-   .find(button=>button.textContent?.includes('Special trip'));
-  expect(specialFilter).toBeDefined();
-  act(()=>specialFilter!.click());
+  expect(document.querySelector('[role="group"][aria-label="Service option"]')).toBeNull();
   const buttons=followButtons();
   expect(buttons).toHaveLength(1);
-  expect(buttons[0]!.getAttribute('aria-label')).toContain('19:45');
   act(()=>buttons[0]!.click());
   const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(entryForDeparture(selected,catalogue,null)?.serviceType).toBe(2);
+  expect(selected.service.kind==='kmb'&&selected.service.serviceType).toBe(1);
  }finally{ui.close();}
 });
 
@@ -330,28 +284,17 @@ it('does not let a service filter resolve copied departures by hiding their othe
  }finally{ui.close();}
 });
 
-it('follows a shared Citybus call when validated origin schedules leave one supported pattern',()=>{
+it('keeps a shared Citybus call ambiguous when one origin schedule appears supported',()=>{
  const parsed=parseCtbStopEta(sample('CTB12A repeated'),'001157','12A');
  const line=board(parsed).find(l=>l.arrivals.some(a=>a.seq===1))!;
  const arrival=line.arrivals.find(a=>a.seq===1)!;
- // GTFS recommends the schedule-compatible candidate; the native ETA and full candidate set remain intact.
+ // Timetable windows stay advisory; they do not identify which native pattern produced the ETA.
  expect(arrival.state).toBe('live');
- expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{operator:'CTB',code:'12A'}});
- expect(arrival.resolution?.entry?.variant).toBeUndefined();
+ expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null});
  expect(arrival.resolution?.candidates.map(entry=>entry.variant)).toEqual([undefined,1,2]);
- expect(arrival.resolution?.gtfsEvidence).toMatchObject({status:'unique-fit',basis:'origin-window',candidateCount:3,evaluatedCount:3});
- expect(arrival.resolution?.gtfsEvidence?.supported.map(entry=>entry.variant)).toEqual([undefined]);
- expect(arrival.resolution?.gtfsEvidence?.outsideWindow.map(entry=>entry.variant)).toEqual([1,2]);
+ expect(arrival.resolution?.gtfsEvidence?.recommended).toBeNull();
  const ui=render(line);
- try{
-  expectNoPatternChooser();
-  const buttons=followButtons();
-  expect(buttons).toHaveLength(1);
-  act(()=>buttons[0]!.click());
-  const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(entryForDeparture(selected,catalogue,null)?.variant).toBeUndefined();
-  expect(ui.follow).toHaveBeenCalledOnce();
- }finally{ui.close();}
+ try{expect(followButtons()).toHaveLength(0);expect(ui.follow).not.toHaveBeenCalled();}finally{ui.close();}
 });
 
 it('keeps a shared Citybus call unfollowable when origin schedule windows overlap',()=>{

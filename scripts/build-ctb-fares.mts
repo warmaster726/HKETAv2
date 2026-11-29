@@ -29,6 +29,7 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {fetchRawSourceTextWithMetadata} from "./lib/raw-source.mts";
 
 interface RouteFareInput {
   co?: string | string[];
@@ -64,14 +65,13 @@ async function download(): Promise<{ body: string; readAt: string | null; bytes:
     return { body: readFileSync(CACHE_FILE, "utf8"), readAt: null, bytes: null };
   }
   console.log(`Downloading ${SOURCE} …`);
-  const res = await fetch(SOURCE, { headers: { accept: "application/json" } });
-  if (!res.ok) throw new Error(`${SOURCE} answered ${res.status}`);
-  const body = await res.text();
-  writeFileSync(CACHE_FILE, body);
+  const result = await fetchRawSourceTextWithMetadata(SOURCE, {headers: {accept: "application/json"}});
+  if (result === null) throw new Error(`${SOURCE} was not found`);
+  writeFileSync(CACHE_FILE, result.text);
   return {
-    body,
-    readAt: res.headers.get("last-modified") ?? new Date().toISOString(),
-    bytes: body.length,
+    body: result.text,
+    readAt: result.metadata.lastModified ?? result.metadata.fetchedAt,
+    bytes: result.metadata.byteLength,
   };
 }
 

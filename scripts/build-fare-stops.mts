@@ -32,6 +32,7 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
+import {fetchRawSourceText} from "./lib/raw-source.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -57,27 +58,16 @@ const cacheFile = (key) => join(CACHE, `${key.replace(/[^a-z0-9]+/gi, "_").slice
 async function fetchText(url, key = url, tries = 4) {
   const file = cacheFile(key);
   if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
-  for (let attempt = 0; attempt < tries; attempt += 1) {
-    try {
-      const res = await fetch(url, {
-        headers: {
-          "user-agent":
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
-          accept: "text/html,application/json;q=0.9,*/*;q=0.8",
-        },
-      });
-      if (res.ok) {
-        const body = await res.text();
-        writeFileSync(file, body);
-        return body;
-      }
-      if (res.status !== 429 && res.status < 500) return null;
-    } catch {
-      // dropped socket: retry
-    }
-    await sleep(500 * (attempt + 1));
-  }
-  return null;
+  const body = await fetchRawSourceText(url, {
+    retries: tries,
+    headers: {
+      "user-agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+      accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+    },
+  });
+  if (body !== null) writeFileSync(file, body);
+  return body;
 }
 
 async function pool(items, limit, worker) {

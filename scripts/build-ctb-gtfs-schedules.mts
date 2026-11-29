@@ -3,6 +3,7 @@ import {mkdir, readFile, writeFile} from "node:fs/promises";
 import {dirname, join} from "node:path";
 import {fileURLToPath} from "node:url";
 import type {RouteIndexFile, StopIndexFile} from "./lib/data-types.mts";
+import {fetchRawSourceText} from "./lib/raw-source.mts";
 import {
   buildCtbGtfsSchedules,
   CTB_GTFS_AGENCIES,
@@ -18,12 +19,12 @@ const STOPS_FILE = join(ROOT, "data", "stops.index.json");
 const BASE = "https://static.data.gov.hk/td/pt-headway-en";
 
 async function getText(file) {
-  const response = await fetch(`${BASE}/${file}`, {
-    signal: AbortSignal.timeout(60_000),
-    headers: {accept: "text/plain", "user-agent": "hkbus-eta-widget/0.1"},
+  const text = await fetchRawSourceText(`${BASE}/${file}`, {
+    timeoutMs: 60_000,
+    headers: {accept: "text/plain"},
   });
-  if (!response.ok) throw new Error(`GTFS ${file} returned HTTP ${response.status}`);
-  return response.text();
+  if (text === null) throw new Error(`GTFS ${file} was not found`);
+  return text;
 }
 
 function mappingKey(row) {

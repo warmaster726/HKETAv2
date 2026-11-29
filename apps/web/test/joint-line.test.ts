@@ -39,18 +39,19 @@ const kmb = (
   serviceType: number,
   from: string,
   to: string,
+  code = "601",
 ): RouteEntry => ({
   operator: "KMB",
-  code: "601",
+  code,
   direction,
   serviceType,
   origin: names(from),
   destination: names(to),
 });
 
-const ctb = (direction: "O" | "I", variant: number | undefined, from: string, to: string): RouteEntry => ({
+const ctb = (direction: "O" | "I", variant: number | undefined, from: string, to: string, code = "601"): RouteEntry => ({
   operator: "CTB",
-  code: "601",
+  code,
   direction,
   variant,
   origin: names(from),
@@ -61,10 +62,10 @@ const journey = (
   operator: "KMB" | "CTB",
   direction: "O" | "I",
   stops: string,
-  extra: { serviceType?: number; variant?: number; from?: string; to?: string } = {},
+  extra: { serviceType?: number; variant?: number; from?: string; to?: string; code?: string } = {},
 ): JointJourney => ({
   operator,
-  code: "601",
+  code: extra.code ?? "601",
   direction,
   serviceType: extra.serviceType,
   variant: extra.variant,
@@ -77,8 +78,8 @@ const rows: RouteEntry[] = [
   kmb("O", 1, "Stop A", "Stop E"),
   kmb("O", 2, "Stop A", "Stop C"),
   kmb("I", 1, "Stop E", "Stop A"),
-  ctb("O", undefined, "Stop A", "Stop E"),
-  ctb("I", undefined, "Stop E", "Stop A"),
+  ctb("I", undefined, "Stop A", "Stop E"),
+  ctb("O", undefined, "Stop E", "Stop A"),
   ctb("I", 1, "Stop E", "Stop D"),
 ];
 
@@ -86,8 +87,8 @@ const journeys: JointJourney[] = [
   journey("KMB", "O", "ABCDE", { serviceType: 1 }),
   journey("KMB", "O", "ABC", { serviceType: 2 }),
   journey("KMB", "I", "EDCBA", { serviceType: 1 }),
-  journey("CTB", "O", "ABCDE"),
-  journey("CTB", "I", "EDCBA"),
+  journey("CTB", "I", "ABCDE"),
+  journey("CTB", "O", "EDCBA"),
   journey("CTB", "I", "EDC", { variant: 1 }),
 ];
 
@@ -216,14 +217,14 @@ describe("the switches of a joint number", () => {
      * on its own is an alternative, which is what it is.
      */
     const r8rows = [
-      kmb("O", 1, "Stop A", "Stop E"),
-      kmb("O", 2, "Stop A", "Stop E"),
-      ctb("O", undefined, "Stop A", "Stop E"),
+      kmb("O", 1, "Stop A", "Stop E", "R8"),
+      kmb("O", 2, "Stop A", "Stop E", "R8"),
+      ctb("O", undefined, "Stop A", "Stop E", "R8"),
     ];
     const r8journeys: JointJourney[] = [
-      journey("KMB", "O", "ADE", { serviceType: 1 }),
-      journey("KMB", "O", "ABCDE", { serviceType: 2 }),
-      journey("CTB", "O", "ABCDE"),
+      journey("KMB", "O", "ADE", { serviceType: 1, code: "R8" }),
+      journey("KMB", "O", "ABCDE", { serviceType: 2, code: "R8" }),
+      journey("CTB", "O", "ABCDE", { code: "R8" }),
     ];
     const buildR8 = (entry: RouteEntry) =>
       jointLineChoices({
@@ -266,14 +267,14 @@ describe("the switches of a joint number", () => {
      * alternative reads as if the alternative were the norm.
      */
     const r8rows = [
-      kmb("O", 1, "Stop A", "Stop E"),
-      kmb("O", 2, "Stop A", "Stop E"),
-      ctb("O", undefined, "Stop A", "Stop E"),
+      kmb("O", 1, "Stop A", "Stop E", "R8"),
+      kmb("O", 2, "Stop A", "Stop E", "R8"),
+      ctb("O", undefined, "Stop A", "Stop E", "R8"),
     ];
     const r8journeys: JointJourney[] = [
-      journey("KMB", "O", "ADE", { serviceType: 1 }),
-      journey("KMB", "O", "ABCDE", { serviceType: 2 }),
-      journey("CTB", "O", "ABCDE"),
+      journey("KMB", "O", "ADE", { serviceType: 1, code: "R8" }),
+      journey("KMB", "O", "ABCDE", { serviceType: 2, code: "R8" }),
+      journey("CTB", "O", "ABCDE", { code: "R8" }),
     ];
     for (const entry of r8rows) {
       const choices = jointLineChoices({
@@ -298,14 +299,14 @@ describe("the switches of a joint number", () => {
      * standard journey wears none.
      */
     const r8rows = [
-      kmb("O", 1, "Stop A", "Stop E"),
-      kmb("O", 2, "Stop A", "Stop E"),
-      ctb("O", undefined, "Stop A", "Stop E"),
+      kmb("O", 1, "Stop A", "Stop E", "R8"),
+      kmb("O", 2, "Stop A", "Stop E", "R8"),
+      ctb("O", undefined, "Stop A", "Stop E", "R8"),
     ];
     const r8journeys: JointJourney[] = [
-      journey("KMB", "O", "ADE", { serviceType: 1 }),
-      journey("KMB", "O", "ABCDE", { serviceType: 2 }),
-      journey("CTB", "O", "ABCDE"),
+      journey("KMB", "O", "ADE", { serviceType: 1, code: "R8" }),
+      journey("KMB", "O", "ABCDE", { serviceType: 2, code: "R8" }),
+      journey("CTB", "O", "ABCDE", { code: "R8" }),
     ];
     for (const entry of r8rows) {
       const choices = jointLineChoices({
@@ -408,14 +409,14 @@ describe("the switches of a joint number", () => {
       kmb("O", 2, "Stop A", "Stop C"),
       kmb("O", 3, "Stop A", "Stop D"),
       kmb("O", 9, "Stop A", "Stop F"),
-      ctb("O", undefined, "Stop A", "Stop E"),
+      ctb("I", undefined, "Stop A", "Stop E"),
     ];
     const manyJourneys = [
       journey("KMB", "O", "ABCDE", { serviceType: 1 }),
       journey("KMB", "O", "ABC", { serviceType: 2 }),
       journey("KMB", "O", "ABCD", { serviceType: 3 }),
       journey("KMB", "O", "ABCDEF", { serviceType: 9 }),
-      journey("CTB", "O", "ABCDE"),
+      journey("CTB", "I", "ABCDE"),
     ];
     const choicesFrom = (entry: RouteEntry) =>
       jointLineChoices({ entry, rows: jointRowsOf(manyRows, entry), journeys: manyJourneys, stopAt, lang: "en" })!;
@@ -440,10 +441,10 @@ describe("the switches of a joint number", () => {
   });
 
   it("gives a circular number no direction to switch to", () => {
-    const loopRows = [kmb("O", 1, "Stop A", "Stop A"), ctb("O", undefined, "Stop A", "Stop A")];
+    const loopRows = [kmb("O", 1, "Stop A", "Stop A", "110"), ctb("O", undefined, "Stop A", "Stop A", "110")];
     const loopJourneys = [
-      journey("KMB", "O", "ABCDA", { to: "Stop A (Circular)" }),
-      journey("CTB", "O", "ABCDA", { to: "Stop A" }),
+      journey("KMB", "O", "ABCDA", { to: "Stop A (Circular)", code: "110" }),
+      journey("CTB", "O", "ABCDA", { to: "Stop A", code: "110" }),
     ];
     const choices = jointLineChoices({
       entry: loopRows[0]!,
@@ -453,7 +454,8 @@ describe("the switches of a joint number", () => {
       lang: "en",
     })!;
     expect(choices.axisKind).toBe("loop");
-    expect(choices.journeys).toHaveLength(1);
+    expect(choices.journeys).toHaveLength(2);
+    expect(choices.journeys.every((journey) => journey.row.code === "110")).toBe(true);
   });
 
   it("is silent for a number only one company runs", () => {
