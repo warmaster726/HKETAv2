@@ -522,13 +522,13 @@ so the build cannot tell them apart and marks everything \`O\`. Two things follo
  *
  * What the app can charge at a kerb.
  *
- * The fare section is a different question from the rest of this audit: the data can be
- * perfectly mapped and still fail to price a line, because a minibus fare is published as a
- * table of *sections* — places, not stops. This reports what came out of
- * `data/gmb-fares.json`, so the answer to "why is this row showing no fare?" is written down
- * next to the mapping it depends on.
+ * The fare section is a different question from the rest of this audit. Flat tables are priced
+ * per stop; sectional tables are mapped only where every named boundary matches one unique,
+ * ordered stop in TD's native GeoJSON sequence. The section is under active coverage review and
+ * explicitly reports unresolved cases rather than using fuzzy or order-based guesses.
  */
 const FARES_FILE = join(ROOT, "data", "gmb-fares.json");
+const GMB_STOP_FARES_FILE = join(ROOT, "data", "gmb-stop-fares.json");
 let fareLines: string[] = [];
 if (existsSync(FARES_FILE)) {
   const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
@@ -546,30 +546,41 @@ if (existsSync(FARES_FILE)) {
   ).length;
   const flatPriced = Object.keys(flat).length;
   const sectional = Object.keys(lowest).length;
+  const stopData = existsSync(GMB_STOP_FARES_FILE)
+    ? JSON.parse(readFileSync(GMB_STOP_FARES_FILE, "utf8"))
+    : {};
+  const mapped = stopData.fares ?? {};
+  const mappedStops = Object.values(mapped).reduce(
+    (sum: number, row: any) => sum + (row.f ?? []).filter((fare: unknown) => typeof fare === "number" && fare > 0).length,
+    0,
+  );
   fareLines = [
+    "> **Sectional stop mapping — REWORK IN PROGRESS.** Snapshot counts below are generated-data",
+    "> coverage, not an independent accuracy audit or a complete TD stop-fare inventory.",
+    "",
     "| | count |",
     "|---|---|",
     `| Variants shipped | ${variants.length} |`,
-    `| Priced at every kerb (the operator's table holds one number) | ${flatPriced} |`,
-    `| Sectional — no per-kerb price, cheapest kept for the header | ${sectional} |`,
+    `| Flat table: one fare applies at every boarding stop | ${flatPriced} |`,
+    `| Sectional variants with a complete, unique stop map | ${Object.keys(mapped).length} |`,
+    `| Priced stop entries in those sectional maps | ${mappedStops} |`,
+    `| Sectional tables without a stop map (cheapest retained for header) | ${sectional - Object.keys(mapped).length} |`,
     `| No fare table on the page | ${unpriced.length} |`,
     `| Whole-route fare known | ${Object.keys(full).length} |`,
     `| Two TD publications disagree, dearer number shipped | ${differing} (${higher} of them the operator's page rather than TD's record) |`,
     `| Catalogue rows with no published fare at all | ${noPublished.length} (${rescued} priced from the operator's page) |`,
     "",
-    "A flat table means the fare does not depend on where the rider boards, so every stop of",
-    "the route costs it, and the stop row prints it like a franchised bus's section fare. A",
-    "sectional table does not: its rows are fare sections — \"Java Road\", \"After Aberdeen",
-    "Tunnel\" — and the page never says which stop each one starts at. Matching section names",
-    "to the operator's ordered stop list was measured before this was written down: of forty",
-    "sectional routes sampled, seven had every section match a stop in order. The other nine",
-    "in ten would have been priced by guesswork, so a sectional route's stop row prints no",
-    "fare at all and the route header carries its full fare and its cheapest (\"from $3.5\").",
+    "Flat fares are per-stop because every cell in the operator matrix is equal. Sectional",
+    "maps require each interior label to fit one stop name; first/last labels must fit the exact",
+    "route endpoints, with every boundary aligned in order. Repeated/broad labels and",
+    "direction or name mismatches remain unresolved; no stop-order interpolation is used.",
+    "The matched boundary names and TD stop IDs are stored in `data/gmb-stop-fares.json`.",
+    "Earlier exploratory fuzzy name-match counts are superseded and should not be used as",
+    "coverage claims. See `docs/logic-spec.md` §3a for the current rule and status.",
     "",
-    `The ${unpriced.length} variants with no table are not all silent pages: eight return an empty`,
-    "document and five print a page with no fare block (both directions of 78/78A are among",
-    "them). Their route record still carries a fare, so the app shows the route price without",
-    "claiming anything per stop.",
+    `The ${unpriced.length} variants with no usable fare table remain explicit in the artifact.`,
+    "Their route record may still carry a route-level fare, but it does not prove a stop-level",
+    "boarding price."
   ];
 } else {
   fareLines = ["`data/gmb-fares.json` is missing — run `npm run fares:gmb`."];
@@ -696,8 +707,13 @@ console.log(
 console.log(`folded: reverse ${reverseFolded.length}, same journey ${sameFolded.length}, other ${otherFolded.length}`);
 console.log(`stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, outside HK ${outsideHk.length}, coincident ${coincident.length}`);
 console.log(`eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`);
+const fareSummary = JSON.parse(readFileSync(FARES_FILE, "utf8"));
+const stopFareSummary = existsSync(GMB_STOP_FARES_FILE)
+  ? JSON.parse(readFileSync(GMB_STOP_FARES_FILE, "utf8"))
+  : { fares: {} };
 console.log(
-  `fares: ${Object.keys(JSON.parse(readFileSync(FARES_FILE, "utf8")).flat ?? {}).length} priced per stop`,
+  `fares: ${Object.keys(fareSummary.flat ?? {}).length} flat per-stop, ` +
+    `${Object.keys(stopFareSummary.fares ?? {}).length} mapped sectional routes`,
 );
 console.log(`report: ${REPORT}`);
 if (problems.length > 0) {

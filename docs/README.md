@@ -43,7 +43,7 @@ These documents preserve evidence from a particular run or source revision. Thei
 | [Citybus legacy pattern audit](citybus-patterns.md) | Historical desktop stop-table audit | Does not represent the current mobile-census input. Use `data-sources.md` for the active build path. |
 | [KMB duplicate audit](kmb-duplicates.md) | Generated live-feed snapshot | Counts and examples describe its recorded run, not a guarantee about current feed behavior. |
 | [Variant audit](variant-audit.md) | Generated catalogue snapshot | Re-run the documented audit for a new inventory; review its cache/network coverage. |
-| [Minibus audit](minibus-audit.md) | Source-isolation findings plus older ETA-catalogue sample | The source-ownership safeguard remains relevant; the old ETA-ID discrepancies are historical until freshly audited. |
+| [Minibus audit](minibus-audit.md) | Historical source-isolation/ETA findings plus a dated GMB fare-mapping snapshot | The source-ownership findings and current fare-mapping status are separate scopes; the old ETA-ID discrepancies remain historical until freshly audited. The sectional mapping is explicitly marked in progress. |
 | [Competitive analysis](competitive-analysis.md) | Dated product/market analysis | Competitor features and recommendations can change; recheck cited official sources before making a current claim. |
 | [Production scan report](../scan-report.md) | One-off browser/production scan | Historical observations only. It is not a current deployment check or a maintained behavior specification. |
 | [Logo guide](../brand/logo.html) | Brand asset/presentation reference | Use for logo work; it does not define app behavior. |
