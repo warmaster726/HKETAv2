@@ -207,8 +207,61 @@ if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
     ([key, row]) => flat[key] !== Math.max(row.table, row.published) || row.shown !== flat[key],
   );
   const counts = fares.counts ?? {};
+  const STOP_FARES = join(DATA, "gmb-stop-fares.json");
+  let mappedCount = 0;
+  let mappedPrices = 0;
+  if (!existsSyncSafe(STOP_FARES)) {
+    failures += 1;
+    rows.push("  ✗ data/gmb-stop-fares.json is missing");
+  } else {
+    try {
+      const stopData = JSON.parse(readFileSync(STOP_FARES, "utf8")) as {
+        fares?: Record<string, { ids?: string[]; f?: Array<number | null>; sections?: Array<{ name?: string; stopId?: string }> }>;
+      };
+      const mapped = stopData.fares ?? {};
+      const routeIndex = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile & {
+        gmbFares?: { byStop?: typeof mapped };
+      };
+      const mapKeys = Object.keys(mapped);
+      const unknown = mapKeys.filter((key) => !shipped.has(key));
+      const overlapMapped = mapKeys.filter((key) => key in flat);
+      const malformed: string[] = [];
+      for (const [key, row] of Object.entries(mapped)) {
+        const ids = row.ids ?? [];
+        const prices = row.f ?? [];
+        const sections = row.sections ?? [];
+        if (!shipped.has(key) || ids.length < 2 || ids.length !== prices.length || sections.length < 2 ||
+            ids.some((id) => typeof id !== "string" || id.length === 0) ||
+            prices.some((price) => price !== null && (typeof price !== "number" || price <= 0))) {
+          malformed.push(key);
+          continue;
+        }
+        let previous = -1;
+        let valid = true;
+        for (const [index, section] of sections.entries()) {
+          const boundary = ids.indexOf(section.stopId ?? "", previous + 1);
+          if (!section.name?.trim() || boundary <= previous ||
+              (index === 0 && boundary !== 0) ||
+              (index === sections.length - 1 && boundary !== ids.length - 1)) valid = false;
+          previous = boundary;
+        }
+        if (!valid) malformed.push(key);
+        mappedPrices += prices.filter((price) => typeof price === "number" && price > 0).length;
+      }
+      mappedCount = mapKeys.length;
+      if (unknown.length || overlapMapped.length || malformed.length ||
+          JSON.stringify(routeIndex.gmbFares?.byStop ?? {}) !== JSON.stringify(mapped)) {
+        failures += 1;
+        rows.push(`  ✗ GMB stop-fare map has ${unknown.length} unknown keys, ${overlapMapped.length} flat-route overlaps, ${malformed.length} malformed rows, or differs from routes.index.json`);
+      }
+    } catch (error) {
+      failures += 1;
+      rows.push(`  ✗ GMB stop-fare map check: ${error.message}`);
+    }
+  }
   rows.push(
-    `· Minibus fares: ${Object.keys(flat).length} priced per stop, ` +
+    `· Minibus fares: ${Object.keys(flat).length} flat priced per stop, ` +
+      `${mappedCount} validated sectional stop maps (${mappedPrices} priced stops), ` +
       `${Object.keys(lowest).length} sectional (cheapest only), ` +
       `${Object.keys(full).length} with a whole-route fare, of ${variants.length} variants; ` +
       `${unpriced.length} with no usable fare table`,

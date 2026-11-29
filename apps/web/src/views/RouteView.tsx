@@ -10,6 +10,7 @@ import {
   isCurrentEntry,
   gmbFlatFare,
   gmbFullFare,
+  gmbStopFare,
   lowestFare,
   patternNote,
   routeRowKey,
@@ -269,13 +270,11 @@ export function RouteView({
   const rawFareTable = fareBook[fareTableKey(entry.operator, entry.code, entry.direction, entry.routeId)];
   const fareTable = fareTableForDate(rawFareTable);
   /*
-   * A green minibus has no fare table in the franchised sense: the department prices it with
-   * one number per route — and, for some routes, a section table whose sections are places.
-   * For 455 of the 1,161 variants that table is flat, meaning every stop costs the same, and
-   * those are priced stop by stop. The rest are sectional (69: $14.5 at Cyberport, $7.0 at
-   * Java Road) and the department never says which stop a section starts at, so no per-stop
-   * figure is claimed: the column stays empty and the header carries the full fare and the
-   * cheapest fare in the table instead.
+   * A green minibus has no franchised-style stop fare table. TD publishes route totals and,
+   * for some routes, a named-section matrix. Flat matrices are already priced per stop. A
+   * sectional matrix is used here only when every named boundary aligns, in order, to a unique
+   * stop in TD's native route sequence; ambiguous routes stay unpriced per stop, while the
+   * header retains the route's full and cheapest fares.
    */
   const gmb = gmbFareBook();
   const gmbKey = entry.routeId !== undefined ? `${entry.routeId}|${entry.routeSeq ?? 0}` : null;
@@ -298,18 +297,30 @@ export function RouteView({
     entry.operator === "GMB"
       ? (gmbFullFare(gmb.full, entry.routeId, entry.routeSeq) ?? entry.fare ?? null)
       : (entry.operator === "NLB" ? fareTable?.full || null : entry.fare ?? null);
-  const fareAt = (stopId: string) =>
-    gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
+  const fareAt = (stopId: string) => {
+    const mapped = entry.operator === "GMB"
+      ? gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId)
+      : undefined;
+    return mapped !== undefined
+      ? mapped
+      : gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
+  };
   /*
    * A blank fare column means one of two things, and the route screen is the one place both
    * appear side by side: "nobody boards here" (KMB's tunnel interchanges and every line's
    * terminating stop, Citybus's drop-off-only tail) or "this journey has no published prices".
    * Telling them apart is the difference between an answer and a hole in the table.
    */
-  const fareStatusAt = (stopId: string) =>
-    gmbFlat !== null
-      ? "priced"
-      : boardingFareStatus(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
+  const fareStatusAt = (stopId: string) => {
+    const mapped = entry.operator === "GMB"
+      ? gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId)
+      : undefined;
+    return mapped !== undefined
+      ? (mapped === null ? "unpublished" : "priced")
+      : gmbFlat !== null
+        ? "priced"
+        : boardingFareStatus(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
+  };
 
   /*
    * Following one bus down the route.

@@ -262,6 +262,7 @@ export default function App() {
         gmbFareBook().flat,
         gmbFareBook().full,
         { holiday: isHolidayFareDay(now) },
+        gmbFareBook().byStop,
       ),
       loading: saved.loading,
       error: saved.error,

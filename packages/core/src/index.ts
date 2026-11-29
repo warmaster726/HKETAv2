@@ -118,6 +118,15 @@ export {
   type GmbFlatFares,
   type GmbFullFares,
 } from "./gmbFares.js";
+export {
+  gmbStopFare,
+  gmbStopFareKey,
+  mapGmbStopFareTable,
+  parseGmbFareTables,
+  selectGmbFareTable,
+  type GmbStopFareTable,
+  type GmbStopFares,
+} from "./gmbStopFares.js";
 
 export {
   LANGUAGES,

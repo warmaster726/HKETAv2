@@ -3,6 +3,7 @@ import {
   names,
   type FareBook,
   type GmbFlatFares,
+  type GmbStopFares,
   type GmbRegion,
   type Operator,
   type RawRouteRow,
@@ -285,6 +286,7 @@ interface RawRoutes {
     flat?: GmbFlatFares;
     lowest?: Record<string, number>;
     full?: Record<string, number>;
+    byStop?: GmbStopFares;
   };
   routes: RawRouteRow[];
 }
@@ -302,19 +304,20 @@ let fareBook: FareBook = {};
 /**
  * Minibus fares, from the same file.
  *
- * `flat` prices every stop of a route whose published table holds one number; `lowest` is the
- * cheapest fare of a route whose price depends on the journey, which the route header prints
- * as "from $3.5"; `full` is what the route costs end to end, which fills in where TD's route
- * file carries no fare at all. All three are keyed `routeId|routeSeq` — a printed number is
- * shared between regions, the numeric ids are not.
+ * `flat` prices every stop of a route whose published table holds one number; `byStop` holds
+ * validated sectional fares by TD stop id; `lowest` is the cheapest fare for the route header's
+ * "from" figure; and `full` is the end-to-end fare when the route file has none. Route-level
+ * values are keyed `routeId|routeSeq` — a printed number is shared between regions, the numeric
+ * ids are not.
  */
 export interface GmbFareBook {
   flat: GmbFlatFares;
   lowest: Record<string, number>;
   full: Record<string, number>;
+  byStop: GmbStopFares;
 }
 
-let gmbFares: GmbFareBook = { flat: {}, lowest: {}, full: {} };
+let gmbFares: GmbFareBook = { flat: {}, lowest: {}, full: {}, byStop: {} };
 
 export function stopFareBook(): FareBook {
   return fareBook;
@@ -340,6 +343,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       flat: raw.gmbFares?.flat ?? {},
       lowest: raw.gmbFares?.lowest ?? {},
       full: raw.gmbFares?.full ?? {},
+      byStop: raw.gmbFares?.byStop ?? {},
     };
     return raw.routes.map(expandRouteRow);
   };
