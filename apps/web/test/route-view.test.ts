@@ -19,28 +19,37 @@ beforeEach(() => {
       : {data:undefined,isLoading:false,isError:false}) as typeof useQuery);
 });
 
-it.each(['KMB','CTB'] as const)('omits the running-now sentence and its polling for %s without removing variant switches', operator => {
+it.each(['KMB','LWB','CTB','NLB','GMB'] as const)('uses compact numbered journeys for %s without running-state polling', operator => {
   const entry: RouteEntry = {
     operator,code:'5C',direction:'O',serviceType:1,
+    ...(operator === 'NLB' || operator === 'GMB' ? {routeId:1} : {}),
+    ...(operator === 'GMB' ? {routeSeq:1} : {}),
     origin:{en:'Origin',tc:'Origin',sc:null},destination:{en:'Destination',tc:'Destination',sc:null},
   };
-  const alternate: RouteEntry = {...entry,serviceType:2,variant:2,description:{en:'Test alternate',tc:'Test alternate',sc:null}};
+  const alternate: RouteEntry = {
+    ...entry,
+    ...(operator === 'KMB' || operator === 'LWB' ? {serviceType:2} : {variant:2}),
+    ...(operator === 'NLB' ? {special:true,routeId:2} : {}),
+    description:{en:'Test alternate',tc:'Test alternate',sc:null},
+  };
+  const selectedEntry = alternate;
   const index = {gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),stops:[],byKey:new Map()} as unknown as StopIndex;
   const html = renderToStaticMarkup(createElement(LanguageProvider,null,createElement(RouteView, {
-    entry,index,now:Date.parse('2026-11-01T20:00:00+08:00'),origin:{lat:22.3,lng:114.17},variants:[entry,alternate],operators:[operator],
+    entry:selectedEntry,index,now:Date.parse('2026-11-01T20:00:00+08:00'),origin:{lat:22.3,lng:114.17},variants:[entry,alternate],operators:[operator],
     directions:{O:entry,I:null},anchor:null,backLabel:'Stops',onBack:() => {},onSwitchDirection:() => {},
     onSwitchVariant:() => {},onOpenStop:() => {},onClearAnchor:() => {},
   })));
   expect(html).not.toContain('Running now:');
   expect(html).toContain('aria-label="Service option"');
-  // Every variant is selectable. The ordinary choice is the plain, non-violet "Standard" pill.
+  // Both operators use compact numbered choices; the selected item's full label remains below.
   const variantGroup = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
-  const standardPill = variantGroup.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? "";
-  expect(standardPill).not.toBe("");
-  expect(standardPill).not.toContain("bg-special-soft");
-  expect(variantGroup).toContain("Test alternate");
-  expect(variantGroup).toContain("break-words");
-  expect(variantGroup).not.toContain("truncate");
+  const visibleChoices = [...variantGroup.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
+    .map(([, content]) => content!.replace(/<[^>]*>/g, '').trim());
+  expect(visibleChoices).toEqual(["Pattern 1", "Pattern 2"]);
+  expect(variantGroup).toContain('aria-label="Pattern 2: Test alternate"');
+  expect(html).toContain("Selected pattern · Pattern 2");
+  expect(html).toContain("Test alternate");
+  expect(variantGroup).toContain("rounded-2xl");
   expect(vi.mocked(useQuery).mock.calls.some(([options]) => options.queryKey[0] === 'route-running')).toBe(false);
 });
 
@@ -239,7 +248,7 @@ const renderVariantSwitch = (variants: RouteEntry[]) => {
   })));
 };
 
-it('keeps a one-journey line simple and shows every journey when there is a choice', () => {
+it('keeps a one-journey line simple and numbers KMB journey choices', () => {
   const entry: RouteEntry = {
     operator:'KMB',code:'5C',direction:'O',serviceType:1,
     origin:{en:'Origin',tc:'Origin',sc:null},destination:{en:'Destination',tc:'Destination',sc:null},
@@ -250,13 +259,14 @@ it('keeps a one-journey line simple and shows every journey when there is a choi
   const html = renderVariantSwitch([entry,special]);
   expect(html).toContain('aria-label="Service option"');
   const variantGroup = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
-  const standardPill = variantGroup.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? '';
-  expect(standardPill).not.toBe('');
-  expect(standardPill).not.toContain('bg-special-soft');
-  expect(variantGroup).toContain('Special trip');
+  const visibleChoices = [...variantGroup.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
+    .map(([, content]) => content!.replace(/<[^>]*>/g, '').trim());
+  expect(visibleChoices).toEqual(['Pattern 1','Pattern 2']);
+  expect(variantGroup).toContain('aria-label="Pattern 2: Special trip"');
+  expect(variantGroup).toContain('bg-special-soft');
 });
 
-it('shows the ordinary option as a plain 正常班次 selector in Traditional Chinese', () => {
+it('numbers KMB journey choices in Traditional Chinese too', () => {
   const entry: RouteEntry = {
     operator:'KMB',code:'5C',direction:'O',serviceType:1,
     origin:{en:'Origin',tc:'起點',sc:null},destination:{en:'Destination',tc:'終點',sc:null},
@@ -265,9 +275,10 @@ it('shows the ordinary option as a plain 正常班次 selector in Traditional Ch
   vi.stubGlobal('localStorage',{getItem:()=> 'tc'});
   try {
     const html = renderVariantSwitch([entry,special]);
-    const standardPill = html.match(new RegExp('<button[^>]*>正常班次</button>'))?.[0] ?? '';
-    expect(standardPill).not.toBe('');
-    expect(standardPill).not.toContain('bg-special-soft');
+    const visibleChoices = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
+      .map(([, content]) => content!.replace(/<[^>]*>/g, '').trim())
+      .filter(label => label.startsWith('走線 '));
+    expect(visibleChoices).toEqual(['走線 1','走線 2']);
   } finally {
     vi.unstubAllGlobals();
   }
@@ -294,8 +305,45 @@ it('shows the standard option on a joint-line selector without marking it violet
     onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},onClearAnchor:()=>{},
   })));
   const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
-  const standardPill = group.match(/<button[^>]*>Standard<\/button>/)?.[0] ?? '';
-  expect(standardPill).not.toBe('');
+  const visibleChoices = [...group.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
+    .map(([, content]) => content!.replace(/<[^>]*>/g, '').trim());
+  expect(visibleChoices).toEqual(['Pattern 1','Pattern 2']);
+  expect(group).toContain('aria-label="Pattern 2: Special trip"');
+  expect(group).toContain('bg-special-soft');
+  const standardPill = group.match(/<button[^>]*>Pattern 1<\/button>/)?.[0] ?? '';
   expect(standardPill).not.toContain('bg-special-soft');
-  expect(group).toContain('Special trip');
+});
+
+it('numbers long joint Citybus pattern labels and shows the selected wording below the selector', () => {
+  const base: RouteEntry = {
+    operator:'CTB',code:'6',direction:'O',variant:undefined,
+    origin:{en:'Origin',tc:'起點',sc:null},destination:{en:'Destination',tc:'終點',sc:null},
+  };
+  const longLabel = 'Sunday and public-holiday service via the scenic coastal road';
+  const special: RouteEntry = {...base,variant:2,description:{en:longLabel,tc:'星期日及公眾假期經海旁路線',sc:null}};
+  const joint: JointLineChoices = {
+    axisKind:'bound',
+    axes:[{id:'axis',label:'Outbound',title:'Origin → Destination',active:true,row:special}],
+    journeys:[
+      {id:'standard',label:'Standard',special:false,reason:null,active:false,row:base},
+      {id:'p2',label:longLabel,special:true,reason:'pattern',active:true,row:special},
+    ],
+  };
+  const index = {gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),stops:[],byKey:new Map()} as unknown as StopIndex;
+  const html = renderToStaticMarkup(createElement(LanguageProvider,null,createElement(RouteView, {
+    entry:special,index,now:Date.parse('2026-11-01T20:00:00+08:00'),origin:{lat:22.3,lng:114.17},variants:[base,special],
+    operators:['KMB','CTB'],directions:{O:special,I:null},joint,anchor:null,backLabel:'Stops',onBack:()=>{},
+    onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},onClearAnchor:()=>{},
+  })));
+  const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '';
+  const buttonLabels = [...group.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
+    .map(([, content]) => content!.replace(/<[^>]*>/g, '').trim());
+  expect(buttonLabels).toEqual(['Pattern 1', 'Pattern 2']);
+  expect(html).toContain('Selected pattern · Pattern 2');
+  expect(html).toContain(longLabel);
+  const groupOpening = html.match(/<div role="group" aria-label="Service option"[^>]*>/)?.[0] ?? '';
+  const selectedPill = group.match(/<button[^>]*aria-label="Pattern 2:[^>]*>/)?.[0] ?? '';
+  expect(groupOpening).toContain('rounded-2xl');
+  expect(selectedPill).toContain('rounded-2xl');
+  expect(selectedPill).toContain('aria-label="Pattern 2: Sunday and public-holiday service via the scenic coastal road"');
 });

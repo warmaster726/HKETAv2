@@ -41,11 +41,10 @@ import type { Lang } from "../i18n.js";
  * realisations folded together). This file turns that into the two lists a switch needs, and
  * nothing else — no colours, no wording of its own, and no view state.
  *
- * What the rider gets: one list of journeys per number, each pill saying whether it is the
- * number's ordinary service or not, and a direction switch of two pills reading Outbound and
- * Inbound — ordinal labels, in the order the ledger lists the directions, so the same two pills
- * carry the same two words whichever company's page the rider arrived from. Where each one goes
- * is the page's own heading and the accessible names on the pills.
+ * What the rider gets: one numbered list of journeys per number, with the standard left plain
+ * and alternatives marked violet. The selected journey keeps its original description below
+ * the selector and in its accessible name. The direction switch uses Outbound/Inbound ordinal
+ * labels, so the same two pills read the same whichever company's page the rider arrived from.
  *
  * Whose bus a journey is does not belong on these pills. A switch is a question — *which bus do
  * I want to catch* — and the answer a rider needs is "the ordinary one" or "the short-working",
@@ -72,8 +71,8 @@ export interface JointAxisChoice {
 export interface JointJourneyChoice {
   id: string;
   /**
-   * The pill's words — "Standard" for the ordinary journey, otherwise the operator's
-   * description or the variant's own label.
+   * Original journey wording — shown for the selected journey and retained in the pill's
+   * accessible name when the selector is collapsed to numbered labels.
    */
   label: string;
   /** The violet sparkle: this is not the number's ordinary service. */

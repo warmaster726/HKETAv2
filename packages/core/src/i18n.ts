@@ -309,6 +309,8 @@ export const MESSAGES = {
   "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
   "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },
+  "route.pattern.number": { en: "Pattern {n}", tc: "走線 {n}" },
+  "route.pattern.selected": { en: "Selected pattern", tc: "已選走線" },
 
   /* ----------------------------------------------------------------- search -- */
   "search.placeholder": {

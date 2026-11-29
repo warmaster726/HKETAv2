@@ -49,13 +49,16 @@ import {
 import type { JointLineChoices } from "../data/jointLine.js";
 import { gmbFareBook, gmbRegionOf, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
+/** The selector shell and its active pills share one fixed corner radius. */
+const TOGGLE_RADIUS = "rounded-2xl";
+
 /** One group of switches: a segmented control drawn with theme tokens. */
 function ToggleGroup({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div
       role="group"
       aria-label={label}
-      className="flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-full border border-border bg-raised p-0.5"
+      className={`flex w-fit max-w-full flex-wrap items-center gap-0.5 ${TOGGLE_RADIUS} border border-border bg-raised p-0.5`}
     >
       {children}
     </div>
@@ -79,21 +82,27 @@ function TogglePill({
   mark = null,
   disabled = false,
   onClick,
+  ariaLabel,
+  title,
   children,
 }: {
   active: boolean;
   mark?: LineMark | null;
   disabled?: boolean;
   onClick: () => void;
+  ariaLabel?: string;
+  title?: string;
   children: React.ReactNode;
 }) {
   return (
     <button
       type="button"
       aria-pressed={active}
+      aria-label={ariaLabel}
+      title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`flex min-w-0 max-w-full flex-wrap items-center gap-1 rounded-full px-2.5 py-1 text-left text-[11px] font-semibold transition-colors ${
+      className={`flex min-w-0 max-w-full flex-wrap items-center gap-1 ${TOGGLE_RADIUS} px-2.5 py-1 text-left text-[11px] font-semibold transition-colors ${
         active
           ? mark
             ? "bg-special-soft text-special"
@@ -197,9 +206,28 @@ export function RouteView({
    * verdict now comes from the switch, which is what the rider is looking at.
    */
   const pressedJourney = joint?.journeys.find((journey) => journey.active) ?? null;
-  const marks =
-    joint && pressedJourney
-      ? journeyMark(pressedJourney, pressedJourney.row, lang)
+  const jointPatternSelector = Boolean(joint && joint.journeys.length > 1);
+  const routePatternSelector = !joint && variants.length > 1;
+  const patternSelector = jointPatternSelector || routePatternSelector;
+  const selectedJointPatternNumber = jointPatternSelector && pressedJourney
+    ? joint!.journeys.findIndex((journey) => journey.id === pressedJourney.id) + 1
+    : 0;
+  const selectedRoutePatternNumber = routePatternSelector
+    ? variants.findIndex((row) => isCurrentEntry(row, entry)) + 1
+    : 0;
+  const selectedPatternNumber = selectedJointPatternNumber || selectedRoutePatternNumber;
+  const selectedPatternLabel = selectedPatternNumber > 0
+    ? t("route.pattern.number", { n: selectedPatternNumber })
+    : "";
+  const selectedPatternName = jointPatternSelector
+    ? pressedJourney?.special ? pressedJourney.label : ""
+    : routePatternSelector ? journeyName(entry, variants, lang) : "";
+  const marks: LineMark[] = joint && pressedJourney
+    ? jointPatternSelector && pressedJourney.special
+      ? [{ reason: pressedJourney.reason ?? "pattern", text: selectedPatternLabel, special: true } as LineMark]
+      : journeyMark(pressedJourney, pressedJourney.row, lang)
+    : routePatternSelector && selectedPatternName
+      ? entryMarks(entry, variants, lang).map((mark) => ({ ...mark, text: selectedPatternLabel }))
       : entryMarks(entry, variants, lang);
   // A minibus is published under a region, and the region is part of its name — "新界區專線小巴"
   // tells a rider which of the three routes numbered 69 this page is.
@@ -510,20 +538,27 @@ export function RouteView({
 
                 {joint.journeys.length > 1 && (
                   <ToggleGroup label={t("stop.variant")}>
-                    {joint.journeys.map((journey) => (
-                      <TogglePill
-                        key={journey.id}
-                        active={journey.active}
-                        mark={
-                          journey.reason
-                            ? { reason: journey.reason, text: journey.label, special: true }
-                            : null
-                        }
-                        onClick={() => !journey.active && onSwitchVariant(journey.row)}
-                      >
-                        {journey.label}
-                      </TogglePill>
-                    ))}
+                    {joint.journeys.map((journey, index) => {
+                      const label = jointPatternSelector
+                        ? t("route.pattern.number", { n: index + 1 })
+                        : journey.label;
+                      return (
+                        <TogglePill
+                          key={journey.id}
+                          active={journey.active}
+                          ariaLabel={jointPatternSelector && journey.special
+                            ? `${label}: ${journey.label}`
+                            : undefined}
+                          title={jointPatternSelector && journey.special ? journey.label : undefined}
+                          mark={journey.reason
+                            ? { reason: journey.reason, text: label, special: true }
+                            : null}
+                          onClick={() => !journey.active && onSwitchVariant(journey.row)}
+                        >
+                          {label}
+                        </TogglePill>
+                      );
+                    })}
                   </ToggleGroup>
                 )}
               </>
@@ -556,9 +591,9 @@ export function RouteView({
                 )}
 
                 {/*
-                  When a line has choices, show every published journey. `journeyName` keeps
-                  named alternatives description-first, with the variant label as its fallback;
-                  the standard uses the historical selector-only label and remains unmarked.
+                  When a line has multiple journeys, every operator uses compact numbered
+                  choices. The selected journey's published wording is shown just below the
+                  controls and retained for accessibility.
                 */}
                 {variants.length > 1 && (
                   <ToggleGroup label={t("stop.variant")}>
@@ -571,19 +606,23 @@ export function RouteView({
                       for (const choice of choices) {
                         counts.set(choice.baseLabel, (counts.get(choice.baseLabel) ?? 0) + 1);
                       }
-                      return choices.map(({ row, name, baseLabel }) => {
-                        // Two pills reading the same is a pill nobody can act on; where the
-                        // operator reused one name, the destination is what differs.
-                        const label = name && (counts.get(baseLabel) ?? 0) > 1
-                          ? `${baseLabel} · ${displayName(pickName(row.destination, lang))}`
-                          : baseLabel;
+                      return choices.map(({ row, name, baseLabel }, index) => {
+                        // Operator descriptions can be a full sentence. Keep selectors
+                        // scannable, and show the selected journey's full wording below them.
+                        const label = routePatternSelector
+                          ? t("route.pattern.number", { n: index + 1 })
+                          : name && (counts.get(baseLabel) ?? 0) > 1
+                            ? `${baseLabel} · ${displayName(pickName(row.destination, lang))}`
+                            : baseLabel;
                         return (
                           <TogglePill
                             key={entryKey(row)}
                             active={isCurrentEntry(row, entry)}
+                            ariaLabel={routePatternSelector && name ? `${label}: ${name}` : undefined}
+                            title={routePatternSelector && name ? name : undefined}
                             // The standard is a readable choice, not a violet exception.
                             mark={name ? {
-                              reason: row.variant !== undefined ? "pattern" : "service",
+                              reason: row.operator === "CTB" || row.variant !== undefined ? "pattern" : "service",
                               text: label,
                               special: true,
                             } : null}
@@ -602,6 +641,16 @@ export function RouteView({
             )}
 
           </div>
+          {patternSelector && selectedPatternName && (
+            <div className="mt-2 rounded-xl bg-sunken px-3 py-2" aria-live="polite">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-faint">
+                {t("route.pattern.selected")} · {selectedPatternLabel}
+              </p>
+              <p className="mt-0.5 break-words text-[12px] leading-snug text-muted">
+                {selectedPatternName}
+              </p>
+            </div>
+          )}
           {/*
             Citybus runs some numbers as several patterns — same number, different hours or a
             different routeing — and its feed says nothing about which is which. The operator
