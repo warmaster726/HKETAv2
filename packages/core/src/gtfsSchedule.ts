@@ -103,6 +103,25 @@ function scheduleEndForObservation(
 }
 
 /**
+ * A relative allowance scales with the scheduled journey instead of pretending every route
+ * runs with the same absolute delay. Prefer the longest duration available for this service.
+ */
+function toleranceForService(
+  schedule: GtfsPatternSchedule,
+  service: GtfsServiceCalendar,
+): number | null {
+  const tripDurations = [
+    ...service.windows.map((window) => window.journeyDurationSeconds ?? 0),
+    ...(service.scheduledTrips ?? []).map((trip) => trip.terminalSeconds - trip.departureSeconds),
+    service.maxJourneyDurationSeconds ?? 0,
+  ].filter((duration) => Number.isFinite(duration) && duration > 0);
+  const journeySeconds = Math.max(0, ...tripDurations);
+  const fraction = Math.max(0, schedule.journeyToleranceFraction ?? 0);
+  if (fraction > 0 && journeySeconds <= 0 && (schedule.toleranceSeconds ?? 0) <= 0) return null;
+  return Math.max(0, schedule.toleranceSeconds ?? 0, Math.round(journeySeconds * fraction));
+}
+
+/**
  * Compare a native ETA with the official service profile at a reviewed route call.
  *
  * GTFS frequencies provide headway windows; trips without a frequency row provide exact
@@ -152,14 +171,16 @@ export function evaluateGtfsScheduleEvidence(
 
   const clock = clockInHongKong(observation.etaIso);
   if (!clock) return {fit: "not-applicable", basis: positionBasis};
-  const tolerance = Math.max(0, schedule.toleranceSeconds ?? 0);
   const sequence = atIntermediate ? observation.seq : undefined;
+  const toleranceByService = new Map(schedule.services.map((service) =>
+    [service, toleranceForService(schedule, service)]));
   const latestEnd = Math.max(0, ...schedule.services.map((service) =>
-    scheduleEndForObservation(service, atOrigin, atTerminal, sequence)));
+    scheduleEndForObservation(service, atOrigin, atTerminal, sequence) + (toleranceByService.get(service) ?? 0)));
   // GTFS permits service times past midnight (for example 25:10). Try the event's calendar
   // date and preceding service date, plus any further day the profile's trip duration requires.
   const lookbackDays = Math.min(3, Math.max(1, Math.ceil(latestEnd / SECONDS_PER_DAY)));
   let covered = false;
+  let evaluableService = false;
   let activeWindow = false;
   let usedStopTimeWindow = false;
   let usedRouteEnvelope = false;
@@ -168,13 +189,16 @@ export function evaluateGtfsScheduleEvidence(
     const serviceDate = shiftDate(clock.date, -back);
     const eventSeconds = clock.seconds + back * SECONDS_PER_DAY;
     for (const service of schedule.services) {
+      const serviceTolerance = toleranceByService.get(service);
       const serviceLatestEnd = scheduleEndForObservation(service, atOrigin, atTerminal, sequence);
       // A previous service date only covers a post-midnight ETA if its schedule could reach this
       // call by that clock time. A calendar from yesterday must not cover today's unrelated time.
-      if (back > 0 && eventSeconds > serviceLatestEnd + tolerance) continue;
+      if (back > 0 && eventSeconds > serviceLatestEnd + (serviceTolerance ?? 0)) continue;
       const hasCalendarRange = serviceDate >= service.startDate && serviceDate <= service.endDate;
       const exception = service.exceptions?.find((row) => row.date === serviceDate);
       if ((service.days.length > 0 && hasCalendarRange) || exception) covered = true;
+      if (serviceTolerance == null) continue;
+      evaluableService = true;
       if (serviceRunsOn(service, serviceDate) !== true) continue;
 
       const stopTimeWindow = atIntermediate
@@ -185,12 +209,12 @@ export function evaluateGtfsScheduleEvidence(
       if (atIntermediate && hasCompleteStopTimeWindow) {
         usedStopTimeWindow = true;
         for (const window of stopTimeWindow!.windows ?? []) {
-          if (eventSeconds >= window.startSeconds - tolerance &&
-              eventSeconds < window.endSeconds + tolerance) activeWindow = true;
+          if (eventSeconds >= window.startSeconds - serviceTolerance &&
+              eventSeconds < window.endSeconds + serviceTolerance) activeWindow = true;
         }
         for (const trip of stopTimeWindow!.scheduledTimes ?? []) {
-          if (eventSeconds >= trip.arrivalSeconds - tolerance &&
-              eventSeconds <= trip.departureSeconds + tolerance) activeWindow = true;
+          if (eventSeconds >= trip.arrivalSeconds - serviceTolerance &&
+              eventSeconds <= trip.departureSeconds + serviceTolerance) activeWindow = true;
         }
         // This service has complete per-stop timing, so do not broaden its evidence back out to
         // its origin-to-terminal envelope at this call.
@@ -204,18 +228,18 @@ export function evaluateGtfsScheduleEvidence(
             : service.maxJourneyDurationSeconds ?? 0;
         const start = atTerminal ? window.startSeconds + duration : window.startSeconds;
         const end = window.endSeconds + duration;
-        if (eventSeconds >= start - tolerance && eventSeconds < end + tolerance) activeWindow = true;
+        if (eventSeconds >= start - serviceTolerance && eventSeconds < end + serviceTolerance) activeWindow = true;
       }
 
       for (const trip of service.scheduledTrips ?? []) {
         if (atOrigin) {
-          if (eventSeconds >= trip.departureSeconds - tolerance &&
-              eventSeconds <= trip.departureSeconds + tolerance) activeWindow = true;
+          if (eventSeconds >= trip.departureSeconds - serviceTolerance &&
+              eventSeconds <= trip.departureSeconds + serviceTolerance) activeWindow = true;
         } else if (atTerminal) {
-          if (eventSeconds >= trip.terminalSeconds - tolerance &&
-              eventSeconds <= trip.terminalSeconds + tolerance) activeWindow = true;
-        } else if (eventSeconds >= trip.departureSeconds - tolerance &&
-            eventSeconds <= trip.terminalSeconds + tolerance) {
+          if (eventSeconds >= trip.terminalSeconds - serviceTolerance &&
+              eventSeconds <= trip.terminalSeconds + serviceTolerance) activeWindow = true;
+        } else if (eventSeconds >= trip.departureSeconds - serviceTolerance &&
+            eventSeconds <= trip.terminalSeconds + serviceTolerance) {
           // There are no invented per-call times here; this only says the time is feasible
           // somewhere between the scheduled origin departure and terminal arrival.
           activeWindow = true;
@@ -228,7 +252,7 @@ export function evaluateGtfsScheduleEvidence(
     : atTerminal ? "terminal-window"
     : usedStopTimeWindow && !usedRouteEnvelope ? "stop-window" : "route-envelope";
   const fit: GtfsScheduleFit = activeWindow ? "supported"
-    : covered ? "outside-window" : "not-applicable";
+    : covered && evaluableService ? "outside-window" : "not-applicable";
   return {fit, basis};
 }
 

@@ -15,10 +15,10 @@ const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json', i
 const catalogue = raw.routes.map(expandRouteRow);
 const names = (en: string) => ({en, tc: en, sc: null});
 
-function schedule(routeId: string, startSeconds: number): GtfsPatternSchedule {
+function schedule(routeId: string, startSeconds: number, operator: 'KMB' | 'CTB' = 'KMB'): GtfsPatternSchedule {
   return {
     source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId, directionId: '1',
-    origin: {operator: 'KMB', stopId: 'origin', sequence: 1},
+    origin: {operator, stopId: 'origin', sequence: 1},
     calls: [{sequence: 1, stopId: 'origin'}, {sequence: 2, stopId: 'middle'}, {sequence: 3, stopId: 'end'}],
     terminalSequence: 3, toleranceSeconds: 180,
     services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
@@ -43,7 +43,7 @@ function arrival(serviceType: 1 | 2, etaIso: string): Arrival {
   };
 }
 
-describe('GTFS is timetable evidence, never live vehicle identity', () => {
+describe('GTFS schedule evidence can resolve eligible Citybus pattern ambiguity, not live vehicle identity', () => {
   it('reports a unique timetable fit without resolving competing native patterns', () => {
     const ordinary = entry(1, 'ordinary', 6 * 3600);
     const special = entry(2, 'special', 8 * 3600);
@@ -62,7 +62,7 @@ describe('GTFS is timetable evidence, never live vehicle identity', () => {
     expect(entryForDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, [ordinary, special], null)).toBeNull();
   });
 
-  it('never resolves a shared candidate from intermediate stop-time windows or route envelopes', () => {
+  it('does not use KMB intermediate stop-time windows or route envelopes to resolve a shared candidate', () => {
     const ordinary = entry(1, 'ordinary', 6 * 3600);
     const special = entry(2, 'special', 8 * 3600);
     const first = {...arrival(1, '2026-11-02T06:30:00+08:00'), seq: 2, stop: {operator: 'KMB' as const, stopId: 'middle'}};
@@ -71,6 +71,35 @@ describe('GTFS is timetable evidence, never live vehicle identity', () => {
     expect(result.status).toBe('ambiguous');
     expect(result.entry).toBeNull();
     expect(result.gtfsEvidence?.recommended).toBeNull();
+  });
+
+  it('resolves a Citybus native-pattern ambiguity only when every schedule is evaluable and one alone is supported', () => {
+    const ordinary: RouteEntry = {
+      operator: 'CTB', code: 'TEST', direction: 'O', origin: names('Start'), destination: names('End'),
+      stops: ['origin', 'middle', 'end'], gtfsSchedule: schedule('ctb-standard', 6 * 3600, 'CTB'),
+    };
+    const special: RouteEntry = {
+      ...ordinary, variant: 1, gtfsSchedules: [
+        schedule('ctb-extra-1', 8 * 3600, 'CTB'),
+        schedule('ctb-extra-2', 10 * 3600, 'CTB'),
+      ],
+      gtfsSchedule: undefined,
+    };
+    const observation: Arrival = {
+      service: {kind: 'ctb', operator: 'CTB', route: 'TEST', direction: 'O'},
+      stop: {operator: 'CTB', stopId: 'origin'}, seq: 1, etaSeq: 1,
+      etaIso: '2026-11-02T06:30:00+08:00', destination: names('End'), remark: null,
+      state: 'live', dataTimestamp: null,
+    };
+    const result = resolveDeparture(observation, [ordinary, special]);
+    expect(result).toMatchObject({status: 'resolved', resolutionSource: 'td-gtfs', entry: ordinary,
+      candidates: [ordinary, special], gtfsEvidence: {recommended: ordinary, basis: 'origin-window'}});
+
+    const incomplete = {...special, gtfsSchedule: undefined, gtfsSchedules: undefined};
+    const noScheduleProof = resolveDeparture(observation, [ordinary, incomplete]);
+    expect(noScheduleProof.status).toBe('ambiguous');
+    expect(noScheduleProof.entry).toBeNull();
+    expect(noScheduleProof.gtfsEvidence?.recommended).toBeNull();
   });
 
   it('still resolves a unique official native pattern, regardless of the timetable window', () => {
@@ -83,11 +112,11 @@ describe('GTFS is timetable evidence, never live vehicle identity', () => {
     expect(result.gtfsEvidence).toBeUndefined();
   });
 
-  it('omits legacy dominant-candidate profiles from the current runtime route index', () => {
+  it('keeps KMB dominant-only profiles out while attaching eligible Citybus crosswalks', () => {
     const keys = ['KMB:5C:I:2', 'KMB:11:I:2', 'KMB:272A:O:1', 'KMB:272A:O:4', 'KMB:285A:I:2'];
     const rows = new Map(raw.routes.map(row => [`KMB:${row.code}:${row.dir}:${row.st ?? 1}`, row]));
     for (const key of keys) expect(rows.get(key)?.gtfs).toBeUndefined();
     expect(raw.routes.filter(row => row.o === 'KMB' && row.gtfs)).toHaveLength(1440);
-    expect(raw.routes.filter(row => row.o === 'CTB' && row.gtfs)).toHaveLength(720);
+    expect(raw.routes.filter(row => row.o === 'CTB' && row.gtfs)).toHaveLength(743);
   });
 });

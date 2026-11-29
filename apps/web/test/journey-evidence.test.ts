@@ -61,17 +61,17 @@ describe('official-response journey and call evidence',()=>{
       expect(entryForDeparture(test,routes,null)?.variant).toBe(variant);
     }
   });
-  it('12A resolves the final occurrence natively but leaves a shared start ambiguous despite schedule fit',()=>{
+  it('12A resolves the final occurrence natively and uses a unique supported schedule fit at the shared start',()=>{
     const parsed=ctb('CTB12A repeated','001157','12A');const lines=board(parsed);
     const final=lines.flatMap(l=>l.arrivals).find(a=>a.seq===12)!;
     expect(final.arrivalOnly).toBe(true);expect(final.resolution?.entry?.variant).toBe(2);
     expect(patternSeqIndex(routes)({operator:'CTB',route:'12A',direction:'O'},'001157',12)?.entry.variant).toBe(2);
     expect(entryForDeparture(final,routes,null)?.variant).toBe(2);
     const start=resolveDeparture(parsed.find(a=>a.seq===1)!,routes);
-    expect(start.status).toBe('ambiguous');expect(start.resolutionSource).toBeUndefined();
+    expect(start.status).toBe('resolved');expect(start.resolutionSource).toBe('td-gtfs');
     expect(start.candidates.map(entry=>entry.variant)).toEqual([undefined,1,2]);
-    expect(start.entry).toBeNull();
-    expect(start.gtfsEvidence).toMatchObject({status:'mixed',basis:'origin-window',candidateCount:3,evaluatedCount:3,recommended:null});
+    expect(start.entry?.variant).toBeUndefined();
+    expect(start.gtfsEvidence).toMatchObject({status:'mixed',basis:'origin-window',candidateCount:3,evaluatedCount:3,recommended:start.entry});
   });
   it('103 equal timestamps do not collapse consecutive poles or cross the selected-call window',()=>{
     const a=ctb('CTB103 call1','001115','103').filter(a=>a.service.kind==='ctb'&&a.service.direction==='O');

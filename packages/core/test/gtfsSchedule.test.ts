@@ -55,11 +55,15 @@ test('84M GTFS profiles are carried through the compact route catalogue with the
   assert.equal(type3.gtfsSchedule?.origin.stopId, '8569ED53DDB3A570');
 });
 
-test('a legacy ambiguous Citybus profile is unknown even though its old schedule record remains', () => {
-  assert.equal(ctb10Outbound.gtfsSchedule, undefined);
+test('a verified Citybus schedule profile is available with the journey-relative tolerance', () => {
+  const profiles = ctb10Outbound.gtfsSchedules?.length
+    ? ctb10Outbound.gtfsSchedules
+    : ctb10Outbound.gtfsSchedule ? [ctb10Outbound.gtfsSchedule] : [];
+  assert.ok(profiles.length > 0);
+  assert.ok(profiles.every(profile => profile.journeyToleranceFraction === 0.25));
 });
 
-test('Citybus timetable fits remain advisory and cannot disambiguate live ETA candidates', () => {
+test('one supported Citybus timetable fit resolves a shared live ETA pattern', () => {
   const schedule = (routeId: string, startSeconds: number): GtfsPatternSchedule => ({
     source: 'td-pt-headway-gtfs', revisionDate: '2026-11-10', routeId, directionId: '1',
     origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
@@ -68,9 +72,9 @@ test('Citybus timetable fits remain advisory and cannot disambiguate live ETA ca
       {sequence: 2, stopId: routeId === 'A' ? 'ctb-middle-a' : 'ctb-middle-b'},
       {sequence: 3, stopId: 'ctb-terminal'},
     ],
-    terminalSequence: 3, toleranceSeconds: 180,
+    terminalSequence: 3, journeyToleranceFraction: 0.25,
     services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
-      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900}],
+      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900, journeyDurationSeconds: 1800}],
       maxJourneyDurationSeconds: 1800}],
   });
   const ctbEntry = (routeId: string, startSeconds: number) => ({
@@ -92,12 +96,12 @@ test('Citybus timetable fits remain advisory and cannot disambiguate live ETA ca
     remark: null, state: 'live', seq: 1, dataTimestamp: null,
   };
   const result = resolveDeparture(observation, [a, b]);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.resolutionSource, undefined);
-  assert.equal(result.entry, null);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry, a);
   assert.deepEqual(result.candidates, [a, b]);
   assert.equal(result.gtfsEvidence?.status, 'mixed');
-  assert.equal(result.gtfsEvidence?.recommended, null);
+  assert.equal(result.gtfsEvidence?.recommended, a);
   assert.equal(result.gtfsEvidence?.supported[0], a);
   assert.equal(result.gtfsEvidence?.outsideWindow[0], b);
 });
@@ -118,6 +122,34 @@ test('origin windows include three minutes before the start and exclude the padd
   // The final evening row ends at 18:30; the +180-second edge is exclusive.
   assert.equal(fit('18:32:59'), 'supported');
   assert.equal(fit('18:33:00'), 'outside-window');
+});
+
+test('Citybus terminal windows use a 25 percent journey-duration tolerance and require duration evidence', () => {
+  const schedule: GtfsPatternSchedule = {
+    source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId: 'terminal', directionId: '1',
+    origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
+    calls: [{sequence: 1, stopId: 'ctb-origin'}, {sequence: 2, stopId: 'ctb-terminal'}],
+    terminalSequence: 2, journeyToleranceFraction: 0.25,
+    services: [{serviceId: 'weekday', days: [1], startDate: '20260101', endDate: '20991231',
+      windows: [{startSeconds: 21_600, endSeconds: 23_400, headwaySeconds: 900, journeyDurationSeconds: 1_200}],
+      maxJourneyDurationSeconds: 1_200}],
+  };
+  const at = (etaIso: string) => evaluateGtfsSchedule(schedule, {
+    stop: {operator: 'CTB', stopId: 'ctb-terminal'}, seq: 2, etaIso,
+  });
+  assert.equal(at('2026-11-02T06:14:59+08:00'), 'outside-window');
+  assert.equal(at('2026-11-02T06:15:00+08:00'), 'supported');
+  assert.equal(at('2026-11-02T06:54:59+08:00'), 'supported');
+  assert.equal(at('2026-11-02T06:55:00+08:00'), 'outside-window');
+
+  const noDuration: GtfsPatternSchedule = {...schedule, services: [{
+    serviceId: 'weekday', days: [1], startDate: '20260101', endDate: '20991231',
+    windows: [{startSeconds: 21_600, endSeconds: 23_400, headwaySeconds: 900}],
+  }]};
+  assert.equal(evaluateGtfsSchedule(noDuration, {
+    stop: {operator: 'CTB', stopId: 'ctb-terminal'}, seq: 2,
+    etaIso: '2026-11-02T06:30:00+08:00',
+  }), 'not-applicable');
 });
 
 test('ETAs are interpreted in Hong Kong local time and only the exact mapped origin call is eligible', () => {
@@ -574,7 +606,7 @@ test('intermediate envelope edges stay broad and extend overnight by the maximum
   assert.equal(fit('2026-11-03', '00:46:00'), 'outside-window');
 });
 
-test('an intermediate-envelope fit remains advisory for a shared Citybus pattern', () => {
+test('a unique intermediate route-envelope fit resolves a shared Citybus pattern', () => {
   const schedule = (routeId: string, startSeconds: number): GtfsPatternSchedule => ({
     source: 'td-pt-headway-gtfs', revisionDate: '2026-11-10', routeId, directionId: '1',
     origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
@@ -583,9 +615,9 @@ test('an intermediate-envelope fit remains advisory for a shared Citybus pattern
       {sequence: 2, stopId: 'ctb-shared-middle'},
       {sequence: 3, stopId: 'ctb-terminal'},
     ],
-    terminalSequence: 3, toleranceSeconds: 180,
+    terminalSequence: 3, journeyToleranceFraction: 0.25,
     services: [{serviceId: routeId, days: [1], startDate: '20260101', endDate: '20991231',
-      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900}],
+      windows: [{startSeconds, endSeconds: startSeconds + 3600, headwaySeconds: 900, journeyDurationSeconds: 1800}],
       maxJourneyDurationSeconds: 1800}],
   });
   const ordinary: RouteEntry = {
@@ -603,16 +635,16 @@ test('an intermediate-envelope fit remains advisory for a shared Citybus pattern
     remark: null, state: 'live', dataTimestamp: null,
   };
   const result = resolveDeparture(observation, [ordinary, alternate]);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.entry, null);
-  assert.equal(result.resolutionSource, undefined);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.entry, ordinary);
+  assert.equal(result.resolutionSource, 'td-gtfs');
   assert.deepEqual(result.candidates, [ordinary, alternate]);
   assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
   assert.equal(result.gtfsEvidence?.status, 'mixed');
-  assert.equal(result.gtfsEvidence?.recommended, null);
+  assert.equal(result.gtfsEvidence?.recommended, ordinary);
 });
 
-test('complete intermediate stop_times annotate but cannot disambiguate a shared native pattern', () => {
+test('a unique complete intermediate stop-time fit resolves a shared Citybus pattern', () => {
   const schedule = (routeId: string, startSeconds: number, callStart: number): GtfsPatternSchedule => ({
     source: 'td-pt-headway-gtfs', revisionDate: '2026-11-18', routeId, directionId: '1',
     origin: {operator: 'CTB', stopId: 'ctb-origin', sequence: 1},
@@ -644,13 +676,14 @@ test('complete intermediate stop_times annotate but cannot disambiguate a shared
     remark: null, state: 'live', dataTimestamp: null,
   };
   const result = resolveDeparture(observation, [ordinary, alternate]);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.resolutionSource, undefined);
-  assert.equal(result.entry, null);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry, ordinary);
   assert.deepEqual(result.candidates, [ordinary, alternate]);
   assert.equal(result.gtfsEvidence?.basis, 'stop-window');
   assert.equal(result.gtfsEvidence?.supported[0], ordinary);
   assert.equal(result.gtfsEvidence?.outsideWindow[0], alternate);
+  assert.equal(result.gtfsEvidence?.recommended, ordinary);
 });
 
 test('an intermediate-envelope fit cannot select one of two same-route 84M live candidates', () => {

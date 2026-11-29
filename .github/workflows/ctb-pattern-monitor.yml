@@ -1,0 +1,168 @@
+name: Citybus pattern monitor
+
+on:
+  schedule:
+    # Rebuild crosswalks from the latest published TD GTFS feed every hour.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Intentionally fail the gate to test issue creation and GitHub notifications'
+        required: false
+        type: boolean
+        default: false
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ctb-pattern-monitor.yml'
+      - 'data/routes.index.json'
+      - 'data/stops.index.json'
+      - 'packages/core/src/**'
+      - 'packages/core/test/gtfsSchedule.test.ts'
+      - 'scripts/audit-ctb-resolution.mts'
+      - 'scripts/build-ctb-gtfs-schedules.mts'
+      - 'scripts/lib/kmb-gtfs-schedules.mts'
+      - 'scripts/test/ctb-gtfs-schedules.test.mjs'
+      - 'apps/web/test/following-patterns.test.ts'
+      - 'apps/web/test/gtfs-pattern-evidence.test.ts'
+      - 'apps/web/test/journey-evidence.test.ts'
+      - 'package.json'
+      - 'package-lock.json'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ctb-pattern-monitor.yml'
+      - 'data/routes.index.json'
+      - 'data/stops.index.json'
+      - 'packages/core/src/**'
+      - 'packages/core/test/gtfsSchedule.test.ts'
+      - 'scripts/audit-ctb-resolution.mts'
+      - 'scripts/build-ctb-gtfs-schedules.mts'
+      - 'scripts/lib/kmb-gtfs-schedules.mts'
+      - 'scripts/test/ctb-gtfs-schedules.test.mjs'
+      - 'apps/web/test/following-patterns.test.ts'
+      - 'apps/web/test/gtfs-pattern-evidence.test.ts'
+      - 'apps/web/test/journey-evidence.test.ts'
+      - 'package.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: ctb-pattern-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Refresh and check Citybus GTFS pattern resolution
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Refresh Citybus schedules and run focused resolution checks
+        id: monitor
+        shell: bash
+        run: |
+          report="$RUNNER_TEMP/ctb-pattern-monitor.txt"
+          : > "$report"
+          failed=0
+
+          run_check() {
+            label="$1"
+            shift
+            echo "===== $label =====" | tee -a "$report"
+            "$@" >> "$report" 2>&1
+            code=$?
+            if [ "$code" -ne 0 ]; then
+              failed=1
+              echo "FAILED (exit $code): $label" | tee -a "$report"
+            else
+              echo "PASSED: $label" | tee -a "$report"
+            fi
+          }
+
+          run_check 'Refresh official TD Citybus GTFS crosswalk' npm run gtfs:ctb-schedules
+          if [ "$failed" -eq 0 ]; then
+            run_check 'Validate catalogue/profile resolution invariants' npm run audit:ctb-resolution
+            run_check 'Citybus crosswalk unit tests' node --import tsx --test scripts/test/ctb-gtfs-schedules.test.mjs
+            run_check 'Core GTFS schedule and departure-resolution tests' npx tsx --test packages/core/test/gtfsSchedule.test.ts
+            run_check 'Web Citybus resolution and following tests' bash -lc 'cd apps/web && npx vitest run test/following-patterns.test.ts test/gtfs-pattern-evidence.test.ts test/journey-evidence.test.ts'
+          fi
+
+          if [ "${{ inputs.simulate_failure }}" = "true" ]; then
+            echo "TEST MODE: intentionally forcing an alert to verify issue creation and notification routing." | tee -a "$report"
+            failed=1
+          fi
+
+          echo "failed=$([ "$failed" -eq 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "report_path=$report" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Create or update the open monitoring issue
+        if: steps.monitor.outputs.failed == 'true' && github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          REPORT_PATH: ${{ steps.monitor.outputs.report_path }}
+        with:
+          script: |
+            const fs = require('fs');
+            const title = '[Citybus pattern monitor] Resolution gate failed';
+            const report = fs.readFileSync(process.env.REPORT_PATH, 'utf8').slice(-45000);
+            const body = [
+              'The hourly Citybus GTFS pattern-resolution gate found an actionable failure.',
+              '',
+              `- Trigger: \`${context.eventName}\``,
+              `- Commit: \`${context.sha}\``,
+              `- Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              '',
+              'The gate refreshes the TD Citybus GTFS crosswalk, checks unresolved native-pattern mapping/profile invariants, then runs focused core and web resolution tests. Expected no-route/no-sequence-match coverage gaps are reported but do not fail the gate.',
+              '',
+              '<details><summary>Latest diagnostic output</summary>',
+              '',
+              '```text',
+              report,
+              '```',
+              '</details>',
+            ].join('\n');
+            const {owner, repo} = context.repo;
+            const open = await github.rest.issues.listForRepo({owner, repo, state: 'open', per_page: 100});
+            const existing = open.data.find(issue => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.update({owner, repo, issue_number: existing.number, body});
+              core.info(`Updated existing monitoring issue #${existing.number}.`);
+            } else {
+              const created = await github.rest.issues.create({owner, repo, title, body});
+              core.info(`Created monitoring issue #${created.data.number}.`);
+            }
+
+      - name: Close the monitoring issue after a clean run
+        if: steps.monitor.outputs.failed == 'false' && github.event_name != 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = '[Citybus pattern monitor] Resolution gate failed';
+            const {owner, repo} = context.repo;
+            const open = await github.rest.issues.listForRepo({owner, repo, state: 'open', per_page: 100});
+            const existing = open.data.find(issue => !issue.pull_request && issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number,
+                body: `The Citybus pattern-resolution gate passed at ${new Date().toISOString()}. Closing this alert. Run: ${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              });
+              await github.rest.issues.update({owner, repo, issue_number: existing.number, state: 'closed', state_reason: 'completed'});
+              core.info(`Closed resolved monitoring issue #${existing.number}.`);
+            }
+
+      - name: Fail the workflow gate if Citybus resolution checks failed
+        if: steps.monitor.outputs.failed == 'true'
+        run: exit 1
