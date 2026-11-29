@@ -114,7 +114,7 @@ describe('joint stop-row colour without a predicted bus', () => {
     expect(html).toContain('No prediction');
     expect(badgeCount(html)).toBe(2);
   });
-  const styles = {KMB:'bg-danger-soft text-danger', CTB:'bg-accent-soft text-accent'};
+  const styles = {KMB:'bg-danger-soft text-danger', CTB:'bg-ctb-soft text-ctb'};
   for (const stopOperator of ['KMB','CTB'] as const) {
     for (const mode of ['empty','no-time','expired'] as const) {
       it(`uses ${stopOperator}'s stop colour and no collapsed operator tag for ${mode} arrivals`, () => {
