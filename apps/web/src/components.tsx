@@ -266,8 +266,8 @@ export function LoadErrorCard({
 /* -------------------------------------------------------------------- brand --- */
 
 /**
- * HKETA's route mark: a simple connected path with a highlighted live-arrival point.
- * Brand tokens keep the mark legible in both appearances and at navigation-icon sizes.
+ * HKETA's live-transit mark: a clear vehicle front with a clock badge for arrival times.
+ * Theme tokens keep the silhouette legible in both appearances and at favicon scale.
  */
 export function LogoMark({ size = 26 }: { size?: number }) {
   const t = useT();
@@ -281,12 +281,16 @@ export function LogoMark({ size = 26 }: { size?: number }) {
       className="shrink-0"
     >
       <rect width="512" height="512" rx="120" fill="var(--brand-mark)" />
-      <rect x="144" y="142" width="44" height="228" rx="22" fill="var(--brand-mark-ink)" />
-      <rect x="144" y="142" width="224" height="44" rx="22" fill="var(--brand-mark-ink)" />
-      <rect x="324" y="142" width="44" height="172" rx="22" fill="var(--brand-mark-ink)" />
-      <circle cx="166" cy="366" r="30" fill="var(--brand-mark-ink)" />
-      <circle cx="346" cy="314" r="42" fill="var(--brand-signal)" />
-      <circle cx="346" cy="314" r="14" fill="var(--brand-mark)" />
+      <path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="var(--brand-mark-ink)" />
+      <rect x="151" y="153" width="210" height="127" rx="31" fill="var(--brand-mark)" />
+      <rect x="252" y="170" width="8" height="92" rx="4" fill="var(--brand-mark-ink)" />
+      <rect x="151" y="316" width="49" height="29" rx="14.5" fill="var(--brand-signal)" />
+      <rect x="312" y="316" width="49" height="29" rx="14.5" fill="var(--brand-signal)" />
+      <rect x="168" y="365" width="176" height="15" rx="7.5" fill="var(--brand-mark)" />
+      <circle cx="376" cy="133" r="68" fill="var(--brand-signal)" stroke="var(--brand-mark)" strokeWidth="16" />
+      <rect x="370" y="103" width="12" height="36" rx="6" fill="var(--brand-mark)" />
+      <polygon points="371,127 380,125 399,143 392,151" fill="var(--brand-mark)" />
+      <circle cx="376" cy="133" r="6" fill="var(--brand-mark)" />
     </svg>
   );
 }
