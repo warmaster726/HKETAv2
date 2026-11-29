@@ -344,9 +344,8 @@ export function LoadErrorCard({
 /* -------------------------------------------------------------------- brand --- */
 
 /**
- * The mark, drawn from the app's own tokens so it is correct in both themes: a white bus
- * front on an accent tile, with a windscreen and two wheels — five shapes, no lettering,
- * legible down to a 16 px favicon.
+ * HKETA's route mark: a simple connected path with a highlighted live-arrival point.
+ * Brand tokens keep the mark legible in both appearances and at navigation-icon sizes.
  */
 export function LogoMark({ size = 26 }: { size?: number }) {
   const t = useT();
@@ -359,11 +358,13 @@ export function LogoMark({ size = 26 }: { size?: number }) {
       aria-label={t("app.title")}
       className="shrink-0"
     >
-      <rect width="512" height="512" rx="116" fill="var(--accent)" />
-      <rect x="120" y="112" width="272" height="288" rx="62" fill="var(--accent-contrast)" />
-      <rect x="156" y="150" width="200" height="80" rx="26" fill="var(--accent)" />
-      <circle cx="194" cy="344" r="30" fill="var(--accent)" />
-      <circle cx="318" cy="344" r="30" fill="var(--accent)" />
+      <rect width="512" height="512" rx="120" fill="var(--brand-mark)" />
+      <rect x="144" y="142" width="44" height="228" rx="22" fill="var(--brand-mark-ink)" />
+      <rect x="144" y="142" width="224" height="44" rx="22" fill="var(--brand-mark-ink)" />
+      <rect x="324" y="142" width="44" height="172" rx="22" fill="var(--brand-mark-ink)" />
+      <circle cx="166" cy="366" r="30" fill="var(--brand-mark-ink)" />
+      <circle cx="346" cy="314" r="42" fill="var(--brand-signal)" />
+      <circle cx="346" cy="314" r="14" fill="var(--brand-mark)" />
     </svg>
   );
 }

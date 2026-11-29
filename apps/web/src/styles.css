@@ -15,17 +15,20 @@
 :root {
   color-scheme: light;
 
-  --surface: #f6f7f9;
-  --surface-raised: #ffffff;
-  --surface-sunken: #eef0f4;
-  --border: #dfe3ea;
-  --border-strong: #c6ccd6;
-  --text: #10151d;
-  --text-muted: #5b6473;
-  --text-faint: #8a93a1;
-  --accent: #1f6feb;
+  --surface: #f7f8f4;
+  --surface-raised: #fffefa;
+  --surface-sunken: #edf1ec;
+  --border: #dce4df;
+  --border-strong: #bdcbc4;
+  --text: #172321;
+  --text-muted: #56645f;
+  --text-faint: #78857f;
+  --accent: #174b47;
   --accent-contrast: #ffffff;
-  --accent-soft: #e7f0ff;
+  --accent-soft: #e5f0eb;
+  --brand-mark: #174b47;
+  --brand-mark-ink: #f5f7f2;
+  --brand-signal: #f2b95f;
   /*
    * The live/scheduled pair. Both are text colours on the raised surface, so both are
    * darkened until they clear 4.5:1 — a green that only reads as "green" at 3.9:1 is not
@@ -50,36 +53,42 @@
    */
   --nlb: #0f6f8f;
   --nlb-soft: #e2f3f8;
-  --shadow: 0 1px 2px rgb(16 21 29 / 0.06), 0 8px 24px -12px rgb(16 21 29 / 0.18);
-  --shadow-dropdown: 0 1px 2px rgb(16 21 29 / 0.08), 0 14px 36px -10px rgb(16 21 29 / 0.3);
+  --shadow: 0 1px 2px rgb(23 35 33 / 0.04), 0 10px 28px -16px rgb(23 35 33 / 0.2);
+  --shadow-dropdown: 0 1px 2px rgb(23 35 33 / 0.08), 0 18px 42px -14px rgb(23 35 33 / 0.26);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --surface: #0d1117;
-    --surface-raised: #161b23;
-    --surface-sunken: #11161d;
-    --border: #242c38;
-    --border-strong: #333d4c;
-    --text: #e8edf4;
-    --text-muted: #9aa5b4;
-    --text-faint: #6d7887;
-    --accent: #5b9dff;
-    --accent-contrast: #08121f;
-    --accent-soft: #16243a;
+    --surface: #0c1412;
+    --surface-raised: #14201d;
+    --surface-sunken: #101a18;
+    --border: #263630;
+    --border-strong: #3a4b43;
+    --text: #e7efea;
+    --text-muted: #a7b8ae;
+    --text-faint: #87978e;
+    --accent: #1d796f;
+    --accent-contrast: #ffffff;
+    --accent-soft: #1a302b;
+  --brand-mark: #a6dfcf;
+  --brand-mark-ink: #102521;
+  --brand-signal: #d88d30;
+    --brand-mark: #a6dfcf;
+    --brand-mark-ink: #102521;
+    --brand-signal: #d88d30;
     --live: #3ddc97;
-    --live-soft: #102b22;
+    --live-soft: #102a23;
     --warn: #f0b429;
-    --warn-soft: #2c2411;
+    --warn-soft: #302714;
     --danger: #ff6b5e;
-    --danger-soft: #2e1514;
+    --danger-soft: #321918;
     --special: #b79bff;
-    --special-soft: #241a3d;
+    --special-soft: #2a203e;
     --nlb: #62c6e0;
-    --nlb-soft: #0d2833;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
+    --nlb-soft: #102a30;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.32), 0 14px 36px -20px rgb(0 0 0 / 0.75);
     --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
   }
 }
@@ -87,28 +96,28 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --surface: #0d1117;
-  --surface-raised: #161b23;
-  --surface-sunken: #11161d;
-  --border: #242c38;
-  --border-strong: #333d4c;
-  --text: #e8edf4;
-  --text-muted: #9aa5b4;
-  --text-faint: #6d7887;
-  --accent: #5b9dff;
-  --accent-contrast: #08121f;
-  --accent-soft: #16243a;
+  --surface: #0c1412;
+  --surface-raised: #14201d;
+  --surface-sunken: #101a18;
+  --border: #263630;
+  --border-strong: #3a4b43;
+  --text: #e7efea;
+  --text-muted: #a7b8ae;
+  --text-faint: #87978e;
+  --accent: #1d796f;
+  --accent-contrast: #ffffff;
+  --accent-soft: #1a302b;
   --live: #3ddc97;
-  --live-soft: #102b22;
+  --live-soft: #102a23;
   --warn: #f0b429;
-  --warn-soft: #2c2411;
+  --warn-soft: #302714;
   --danger: #ff6b5e;
-  --danger-soft: #2e1514;
+  --danger-soft: #321918;
   --special: #b79bff;
-  --special-soft: #241a3d;
+  --special-soft: #2a203e;
   --nlb: #62c6e0;
-  --nlb-soft: #0d2833;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px -16px rgb(0 0 0 / 0.8);
+  --nlb-soft: #102a30;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.32), 0 14px 36px -20px rgb(0 0 0 / 0.75);
   --shadow-dropdown: 0 1px 2px rgb(0 0 0 / 0.5), 0 18px 44px -12px rgb(0 0 0 / 0.75);
 }
 
@@ -283,5 +292,50 @@
       animation-duration: 0.01ms !important;
       transition-duration: 0.01ms !important;
     }
+  }
+}
+
+
+/* HKETA v2 visual refresh — quiet surfaces, clear hierarchy, strong arrival contrast. */
+.app-topbar {
+  align-items: center;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.app-brand {
+  min-height: 3rem;
+}
+.app-brand h1 {
+  letter-spacing: -0.045em;
+}
+.search-field {
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 8px rgb(23 35 33 / 0.04);
+}
+.search-field:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.home-content > .location-card {
+  background: linear-gradient(135deg, var(--surface-raised) 45%, var(--accent-soft) 150%);
+  border-color: color-mix(in srgb, var(--accent) 16%, var(--border));
+  box-shadow: 0 8px 28px -20px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+.home-content > .location-card dl > div {
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 76%, transparent);
+}
+.home-content section {
+  border-radius: 1.25rem;
+}
+aside {
+  backdrop-filter: saturate(1.15);
+}
+@media (max-width: 639px) {
+  .app-topbar {
+    padding-bottom: 0.75rem;
+  }
+  .home-content > .location-card {
+    padding: 1rem;
   }
 }

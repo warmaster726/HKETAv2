@@ -506,7 +506,7 @@ export default function App() {
         }`}
       >
         <div
-          className={`mx-auto flex min-h-dvh w-full max-w-[34rem] flex-col gap-4 px-4 pb-8 pt-6 ${
+          className={`mx-auto flex min-h-dvh w-full max-w-[46rem] flex-col gap-5 px-5 pb-10 pt-5 md:pt-8 ${
             swipe.settling ? "transition-transform duration-200 ease-out" : ""
           }`}
           style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
@@ -516,7 +516,7 @@ export default function App() {
         language and appearance, never separated — move to their own line rather than
         squeezing the name of the app into two characters at a time.
       */}
-      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <header className="app-topbar flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <button
           ref={sidebarTriggerRef}
           type="button"
@@ -535,7 +535,7 @@ export default function App() {
           type="button"
           onClick={goHome}
           aria-label={t("app.home")}
-          className="-m-1 flex min-w-[10rem] flex-1 basis-40 items-center gap-2.5 rounded-xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="app-brand -m-1 flex min-w-[10rem] flex-1 basis-40 items-center gap-3 rounded-2xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
         >
           <LogoMark size={30} />
           <div>
