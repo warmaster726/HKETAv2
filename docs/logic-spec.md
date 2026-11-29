@@ -159,38 +159,33 @@ Rules:
    the same, and copying the table per variant would quadruple the payload to say the same
    thing. Where an operator does price a variant differently, the table follows the ordinary
    journey and the row claims no price of its own rather than inventing one.
-3. **A minibus fare comes from its TD publications; stop-level claims require a proven basis.**
-   Flat tables establish one fare at every stop. For a sectional table, a per-kerb fare is shown
-   only when the section boundaries can be aligned, in order, to unique stops in that variant's
-   TD GeoJSON sequence. The mapped amount is the fare from that boarding section to the table's
-   final section; it is not a claim that the fare is the same for every destination. Flat fares
-   are classified by `gmbFares.classifyGmbFares`; sectional maps are looked up by native
-   `routeId|routeSeq` and stop ID (`gmbStopFares.gmbStopFare`, `fares.serviceBoardingFare`).
+3. **A minibus fare is a native TD OD record, not a section-name guess.** The builder consumes TD's
+   `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, `STOP_GMB.xml` and `FARE_GMB.xml`. Each fare remains keyed by
+   native `routeId|routeSeq` and the source's 1-based `ON_SEQ` / `OFF_SEQ`; ordered stop IDs are
+   retained next to the matrix. No route-name or fare-section name matching participates in the
+   current pipeline. `data/gmb-fares.json:od` is the lossless fare matrix. The app's existing
+   boarding-fare interface receives a compatibility projection to the final stop (`byStop`).
+   `queryGmbOdFare` in `packages/core/src/gmbOdFares.ts` is prepared for future custom
+   boarding/alighting-stop queries, but is intentionally not loaded or called by the app yet.
+   It returns only an exact published OD cell, preserves zero fares, and reports ambiguity when
+   a repeated stop ID (such as on a loop) needs an explicit occurrence or sequence number.
 
-   3a. **Sectional mapping — REWORK IN PROGRESS (snapshot 2026-11-29).** TD's section labels
-   are place names rather than stop IDs. The `fares:gmb-stops` builder selects a direction table,
-   requires each interior full meaningful label to fit exactly one stop name; the first and
-   last labels must fit the exact first and last stops, respectively. All boundaries must align
-   monotonically. Broad/repeated
-   labels, unmatched names, missing tables, or ambiguous direction tables stay unresolved; the
-   builder does not use stop order or nearest/highest-similarity guesses to break ties. Boundary
-   names and matched stop IDs are retained in `data/gmb-stop-fares.json` for review. The current
-   snapshot maps 64 sectional variants (656 priced stop entries); it is not a complete coverage
-   claim or an official TD stop-ID fare list. Coverage and edge cases remain under review. Where
-   a sectional map is absent, the route retains its full and cheapest published figures; no fare
-   is averaged or interpolated across an unresolved boundary.
+   3a. **Native stop and fare coverage.** In the TD XML snapshot used for this build, all 1,164
+   route-direction keys have route-stop sequences and fares; all 98,146 fare rows reference a
+   valid pickup/alighting sequence, and all 4,773 referenced stop IDs have HK1980 coordinates.
+   The pickup/drop flags are validated (1=drop-off only, 2=pick-up only, 3=both). Coordinates
+   transform from HK1980 / EPSG:2326 to WGS84 using the published seven-parameter datum shift;
+   a comparison with TD's GeoJSON coordinates for the same stops differed by at most 0.075 m.
 
-   3b. **Where the two TD publications differ, the dearer number is the fare.** The operator's
-   page and TD's route record are written by different teams and for 63 variants they disagree
-   (404M's short working: $5.3 on the page, $6.4 in the record). Neither is wrong on its face,
-   so the fare shipped is the higher of the two: a rider quoted the cheaper of two official
-   prices can be charged more at the kerb, and one quoted the dearer cannot. (`gmbFullFareOf`)
+   3b. **Catalogue changes are explicit.** XML-to-GeoJSON route/stop sequences matched for all
+   1,164 variants in the validation snapshot. Relative to the prior local index, 12 native
+   variants were added and 9 prior variants no longer occur in the TD XML. The builder reports
+   those counts; absent variants are not silently retained or replaced with name-matched journeys.
+   TD's live GMB ETA integration is unchanged and continues to use `(routeId, routeSeq, stopId)`.
 
-   3c. **A special departure with no published fare is priced from the page alone.** TD's route
-   file leaves both directions of the 15A special departures unpriced; the operator's page
-   prints a table. One publication is enough when it is the only one, so those rows carry a
-   fare instead of a blank — and no route is left without a figure unless the page has no fare
-   block at all, which is the case for 13 variants.
+   The old page-scraped fare-table and name-alignment pipeline has been removed. A TD fare cell
+   of zero is retained as zero in the lossless OD matrix; it is not turned into a positive fare by
+   a fallback or inferred from another destination.
 
 ## 4. Jointly operated routes
 

@@ -113,8 +113,8 @@ export function fareRuns(table: FareTable | undefined): Array<[number, number]> 
 /**
  * The same lookup, straight off a service reference.
  *
- * Minibuses are looked up from their separately generated TD stop-fare map (or flat-route
- * book) because their native identity and section boundaries differ from franchised fare tables.
+ * Minibuses use the native XML OD matrix's final-destination projection (or flat-route
+ * fallback) because their fares are keyed by native routeId/routeSeq and stop IDs.
  */
 export function serviceBoardingFare(
   book: FareBook | undefined,
@@ -124,8 +124,8 @@ export function serviceBoardingFare(
   day?: FareDay,
   gmbStopFares?: GmbStopFares,
 ): number | null {
-  // Prefer the route's verified section-to-stop map. A null result is an explicit no-fare
-  // entry on a known stop, while undefined means no per-stop mapping exists for this route.
+  // Prefer the exact native stop projection. A null result is an explicit no-fare entry on a
+  // known stop, while undefined means there is no projection for that route identity.
   if (service.kind === "gmb") {
     const mapped = gmbStopFare(gmbStopFares, service.routeId, service.routeSeq, stopId);
     return mapped !== undefined ? mapped : gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
@@ -139,8 +139,8 @@ export interface LineFare {
   /** HKD, adult. */
   amount: number;
   /**
-   * `boarding` — the fare at this kerb, straight off a franchised fare table or a verified
-   *              GMB section-to-stop mapping (including a genuinely flat GMB table).
+   * `boarding` — the fare at this kerb, straight off a franchised fare table or the native
+   *              GMB final-destination projection (including a genuinely flat fare).
    * `route`    — the published price for the whole route when no verified stop-level fare is
    *              available, or when the operator publishes no table at all.
    */
@@ -160,10 +160,10 @@ export interface LineFare {
  *                       mention the stop, the answer is nothing — quoting the end-to-end fare
  *                       there would overcharge on paper, which is why this does not fall back
  *                       to `RouteEntry.fare` for a bus.
- *   green minibus       first use a verified TD section-to-stop mapping, when one exists; if
- *                       it does not, show the route's published fare as a route-level figure.
- *                       Where the route catalogue carries no price — a special departure TD's
- *                       route file leaves blank — the operator's fare page fills it (`gmbFull`).
+ *   green minibus       use the exact XML fare from this stop to the route sequence's final
+ *                       stop when available; otherwise show the published route-level fare.
+ *                       Native ON_SEQ/OFF_SEQ cells remain in `data/gmb-fares.json` for
+ *                       destination-aware consumers.
  *
  * The catalogue is passed in rather than read here: it is only needed for the minibus case, and
  * the board already holds it.

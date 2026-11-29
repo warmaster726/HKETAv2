@@ -12,12 +12,9 @@
  *   KMB/LWB  data.etabus.gov.hk/v1/transport/kmb/stop
  *            Bulk, CORS-enabled, 1.2 MB, ~6.8k stops. Easy path.
  *
- *   GMB      static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json
- *            20 MB GeoJSON, one Point feature PER ROUTE-STOP (13k features). It is
- *            gold: stop ids match the GMB ETA API exactly, and it also gives us the
- *            (routeId, routeSeq) -> route code + destination catalogue that the
- *            GMB ETA feed omits. Two gotchas: it starts with a UTF-8 BOM, and each
- *            stop repeats once per route, so it must be deduped.
+ *   GMB      DATA.GOV.HK structured ROUTE_GMB / RSTOP_GMB / STOP_GMB / FARE_GMB XML.
+ *            Native route/direction/stop identities and stop-level fares are retained;
+ *            STOP_GMB's HK1980 grid coordinates are converted to WGS84 using EPSG:2326.
  *
  *   CTB      NO bulk stop endpoint (GET /stop returns HTTP 422). The only way is to
  *            enumerate every route x direction, collect stop ids, then fetch each
@@ -42,6 +39,7 @@ import { fetchRawSourceJson, fetchRawSourceText } from "./lib/raw-source.mts";
 import { runtimeCtbGtfsSchedulePatterns, uniqueGtfsSchedulePatterns } from "./lib/kmb-gtfs-schedules.mts";
 import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mts";
 import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
+import { hk1980ToWgs84, loadTdGmbXml } from "./lib/td-gmb-xml.mts";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
@@ -59,6 +57,7 @@ import {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_DIR = join(ROOT, ".cache", "td");
 const OUT_FILE = join(ROOT, "data", "stops.index.json");
+const GMB_RECONCILIATION_FILE = join(ROOT, "data", "gmb-catalogue-reconciliation.json");
 /**
  * The route catalogue lives in its own file.
  *
@@ -69,7 +68,6 @@ const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 const KMB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "kmb-gtfs-schedules.json");
 const CTB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "ctb-gtfs-schedules.json");
 
-const TD_GMB = "https://static.data.gov.hk/td/routes-fares-geojson/JSON_GMB.json";
 /** When TD's minibus routes-and-fares file was last read, for the catalogue's provenance. */
 let tdBuiltAt = null;
 const GMB_BASE = "https://data.etagmb.gov.hk";
@@ -266,120 +264,113 @@ async function buildNlb() {
 }
 
 async function buildGmb() {
-  console.log("GMB: TD routes-fares GeoJSON (one Point per route-stop)");
-  const geo = await cachedDownload(TD_GMB);
-  /* The publication this run read: the file's own `lastUpdateDate` is per row, so the
-     dataset's freshness is its download time plus the newest row. */
+  console.log("GMB: TD structured routes, route-stops, stops and fare XML");
+  const xml = await loadTdGmbXml(process.argv.includes("--refresh-gmb-xml"));
   tdBuiltAt = new Date().toISOString();
-  const seen = new Map();
-  const routes = new Map();
-  /** Ordered stops per variant, used for direction and arrival-only final-call evidence. */
-  const sequences = new Map();
 
-  for (const feature of geo.features) {
-    const p = feature.properties;
-    const coords = feature.geometry?.coordinates;
-    if (!Array.isArray(coords) || coords.length < 2) continue;
-    const [lng, lat] = coords;
-    const id = String(p.stopId);
-
-    if (!seen.has(id)) {
-      seen.set(id, {
-        o: "GMB",
-        id,
-        n: compactNames(p.stopNameE, p.stopNameC, p.stopNameS),
-        lat,
-        lng,
-      });
-    }
-
-    // The ETA feed only knows (routeId, routeSeq) — this catalogue is how the UI
-    // turns those numbers back into "1" / "中環".
-    const key = `${p.routeId}:${p.routeSeq}`;
-    if (!routes.has(key)) {
-      routes.set(key, {
-        routeId: p.routeId,
-        routeSeq: p.routeSeq,
-        region: p.district,
-        code: p.routeNameE,
-        // Both termini: the ETA feed knows only (routeId, routeSeq), so this catalogue is
-        // the only place a minibus route can get a "from … to …" label.
-        orig: terminusNames(p.locStartNameE, p.locStartNameC, p.locStartNameS),
-        dest: terminusNames(p.locEndNameE, p.locEndNameC, p.locEndNameS),
-        // The published full fare. TD is the only source that carries it, and this file is
-        // already downloaded for the stops, so it costs nothing to keep. (No equivalent
-        // exists for the franchised buses: their feeds publish no fare and the TD fare
-        // files for them are not served.)
-        ...(Number.isFinite(Number(p.fullFare)) && Number(p.fullFare) > 0
-          ? { fare: Number(p.fullFare) }
-          : {}),
-      });
-    }
-    const sequence = sequences.get(key) ?? [];
-    sequence.push({ seq: Number(p.stopSeq) || 0, id, lat, lng });
-    sequences.set(key, sequence);
+  const stopCoordinates = new Map();
+  for (const row of xml.stops) {
+    const id = row.STOP_ID;
+    const [lng, lat] = hk1980ToWgs84(Number(row.X), Number(row.Y));
+    if (!id || stopCoordinates.has(id)) throw new Error(`Missing/duplicate TD GMB stop coordinate: ${id}`);
+    stopCoordinates.set(id, { lat, lng });
   }
 
-  /*
-   * Which way does each variant run?
-   *
-   * `route_seq` is not a service variant — it is the direction: 1 runs one way, 2 runs back,
-   * and both rows are labelled with the same termini, because TD names the *route*, not the
-   * bound. Left at that, the build marked everything "O" and the de-duplication step then
-   * folded each route's return trip into its outbound trip, so half of every two-way minibus
-   * route could not be opened at all.
-   *
-   * The stop sequence settles it: compare the ends. A variant that runs the same journey
-   * backwards is direction "I" and gets its termini the right way round; anything else (a
-   * genuinely different service under the same number) keeps its own names.
-   */
+  const sequences = new Map();
+  const stopsById = new Map();
+  for (const row of xml.routeStops) {
+    const routeId = Number(row.ROUTE_ID);
+    const routeSeq = Number(row.ROUTE_SEQ);
+    const stopSeq = Number(row.STOP_SEQ);
+    const stopId = String(row.STOP_ID ?? "");
+    const key = `${routeId}:${routeSeq}`;
+    const point = stopCoordinates.get(stopId);
+    if (!point || !Number.isSafeInteger(routeId) || !Number.isSafeInteger(routeSeq) || !Number.isSafeInteger(stopSeq) || !stopId) {
+      throw new Error(`Invalid TD GMB route-stop row: ${JSON.stringify(row)}`);
+    }
+    const sequence = sequences.get(key) ?? [];
+    sequence.push({ seq: stopSeq, id: stopId, ...point, pickDrop: Number(row.STOP_PICK_DROP) });
+    sequences.set(key, sequence);
+    if (!stopsById.has(stopId)) {
+      stopsById.set(stopId, {
+        o: "GMB", id: stopId,
+        n: compactNames(row.STOP_NAMEE, row.STOP_NAMEC, row.STOP_NAMES),
+        ...point,
+      });
+    }
+  }
+
+  // ROUTE_GMB describes route-level metadata. Direction rows are in RSTOP_GMB; route_seq
+  // is retained as TD's native direction identity in both the catalogue and ETA matching.
+  const routeBase = new Map();
+  for (const row of xml.routes) routeBase.set(String(row.ROUTE_ID), row);
+  const routes = [];
+  for (const [key, calls] of sequences) {
+    const [routeId, routeSeq] = key.split(":").map(Number);
+    const base = routeBase.get(String(routeId));
+    if (!base) throw new Error(`TD GMB route-stop sequence has no route metadata: ${key}`);
+    calls.sort((a, b) => a.seq - b.seq);
+    if (calls.some((call, index) => call.seq !== index + 1)) throw new Error(`Non-contiguous TD GMB stop sequence: ${key}`);
+    const fare = Number(base.FULL_FARE);
+    routes.push({
+      routeId, routeSeq, region: base.DISTRICT, code: base.ROUTE_NAMEE,
+      orig: terminusNames(base.LOC_START_NAMEE, base.LOC_START_NAMEC, base.LOC_START_NAMES),
+      dest: terminusNames(base.LOC_END_NAMEE, base.LOC_END_NAMEC, base.LOC_END_NAMES),
+      ...(Number.isFinite(fare) && fare > 0 ? { fare } : {}),
+    });
+  }
+
+  /* Infer the UI's inbound/outbound label from sequence orientation only. Native routeId and
+     routeSeq remain untouched for ETA lookups; route sequence is never reconstructed by name. */
   const byRoute = new Map();
-  for (const route of routes.values()) {
+  for (const route of routes) {
     const list = byRoute.get(route.routeId) ?? [];
     list.push(route);
     byRoute.set(route.routeId, list);
   }
-
   let returnDirections = 0;
   for (const list of byRoute.values()) {
-    if (list.length < 2) {
-      list[0].dir = "O";
-      continue;
-    }
-    // Oldest sequence first: it is the one whose termini are already the right way round.
     list.sort((a, b) => a.routeSeq - b.routeSeq);
-    const outbound = [...(sequences.get(`${list[0].routeId}:${list[0].routeSeq}`) ?? [])].sort(
-      (a, b) => a.seq - b.seq,
-    );
+    const outbound = sequences.get(`${list[0].routeId}:${list[0].routeSeq}`);
     for (const route of list) {
-      const stops = [...(sequences.get(`${route.routeId}:${route.routeSeq}`) ?? [])].sort(
-        (a, b) => a.seq - b.seq,
-      );
-      if (route !== list[0] && isReturnJourney(outbound, stops)) {
+      const calls = sequences.get(`${route.routeId}:${route.routeSeq}`);
+      if (route !== list[0] && isReturnJourney(outbound, calls)) {
         route.dir = "I";
-        const orig = route.orig;
-        route.orig = route.dest;
-        route.dest = orig;
+        [route.orig, route.dest] = [route.dest, route.orig];
         returnDirections += 1;
-      } else {
-        route.dir = "O";
-      }
+      } else route.dir = "O";
+      const end = endCall(calls.map((call) => call.id));
+      if (end) route.end = end;
     }
   }
+  await applyGmbOperatorNames(new Map(routes.map((route) => [`${route.routeId}:${route.routeSeq}`, route])));
 
-  console.log(
-    `  ${seen.size} unique stops, ${routes.size} route variants (${returnDirections} return directions)`,
-  );
-
-  for (const route of routes.values()) {
-    const calls = [...(sequences.get(`${route.routeId}:${route.routeSeq}`) ?? [])].sort((a, b) => a.seq - b.seq);
-    const end = endCall(calls.map(call => call.id));
-    if (end) route.end = end;
+  // Compare against the last committed catalogue, not a possibly already-refreshed working file.
+  // This makes additions/removals auditable and prevents a second run from hiding the delta.
+  let baseline;
+  try {
+    baseline = JSON.parse(execFileSync("git", ["show", "HEAD:data/stops.index.json"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+  } catch {
+    baseline = JSON.parse(await readFile(OUT_FILE, "utf8"));
   }
-
-  await applyGmbOperatorNames(routes);
-
-  return { stops: [...seen.values()], gmbRoutes: validatedGmbRoutes([...routes.values()]) };
+  const previous = baseline.gmbRoutes ?? [];
+  const currentKeys = new Set(routes.map((route) => `${route.routeId}:${route.routeSeq}`));
+  const previousKeys = new Set(previous.map((route) => `${route.routeId}:${route.routeSeq}`));
+  const removed = previous.filter((route) => !currentKeys.has(`${route.routeId}:${route.routeSeq}`));
+  const added = routes.filter((route) => !previousKeys.has(`${route.routeId}:${route.routeSeq}`));
+  const reconciliation = {
+    generatedAt: new Date().toISOString(),
+    baseline: "last committed data/stops.index.json",
+    source: "TD structured GMB XML",
+    xmlGenerated: xml.generated,
+    counts: { baselineVariants: previous.length, currentVariants: routes.length, added: added.length, absentFromXml: removed.length },
+    added: added.map(({ routeId, routeSeq, code, region }) => ({ routeId, routeSeq, code, region })),
+    absentFromXml: removed.map(({ routeId, routeSeq, code, region }) => ({ routeId, routeSeq, code, region })),
+  };
+  await writeFile(GMB_RECONCILIATION_FILE, `${JSON.stringify(reconciliation, null, 2)}\n`);
+  console.log(`  ${stopsById.size} unique stops, ${routes.length} variants (${returnDirections} return directions)`);
+  if (removed.length || added.length) console.log(`  catalogue reconciliation: ${added.length} added from TD XML; ${removed.length} former variants absent from TD XML`);
+  return { stops: [...stopsById.values()], gmbRoutes: validatedGmbRoutes(routes) };
 }
 
 /**
@@ -1243,23 +1234,16 @@ function applyFares(routes) {
 /* ------------------------------------------------------------- minibus fares -- */
 
 const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
-const GMB_STOP_FARES_FILE = join(ROOT, "data", "gmb-stop-fares.json");
 
 /**
- * Green minibus fares, as `scripts/build-gmb-fares.mts` read them off the department's pages.
+ * TD's official XML provides exact native-identity OD fare cells. The lossless matrix is
+ * carried alongside compatibility projections used by the current boarding-fare screen.
  *
- * Carried in the catalogue rather than fetched separately: it is 28 kB, the route screen
- * already needs the catalogue, and a second request for a fare table would delay the one
- * screen whose whole job is to price a stop.
- *
- *   flat    `routeId|routeSeq` -> one fare for every stop of the route (the table is flat)
- *   lowest  `routeId|routeSeq` -> the cheapest fare on a sectioned route, for "from $3.5"
- *   full    `routeId|routeSeq` -> what the whole route costs, for the header and for the
- *             special departures TD's route file leaves unpriced
- *   byStop  `routeId|routeSeq` -> TD stop ids and verified sectional fares, when every named
- *             fare-section boundary aligns uniquely to the native stop sequence
- *
- * Unresolved sectioned variants remain route-level only; they are never filled by a guess.
+ *   flat    `routeId|routeSeq` -> one fare if every published OD cell is identical
+ *   lowest  `routeId|routeSeq` -> cheapest published OD fare
+ *   full    `routeId|routeSeq` -> route-level FULL_FARE from ROUTE_GMB
+ *   byStop  `routeId|routeSeq` -> fare from each boardable stop to the journey's final stop
+ *   od      `routeId|routeSeq` -> stop ids plus every [ON_SEQ, OFF_SEQ, PRICE] cell
  */
 function buildGmbFares() {
   if (!existsSync(GMB_FARES_FILE)) {
@@ -1267,16 +1251,12 @@ function buildGmbFares() {
     return {};
   }
   const raw = JSON.parse(readFileSync(GMB_FARES_FILE, "utf8"));
-  const stopRaw = existsSync(GMB_STOP_FARES_FILE)
-    ? JSON.parse(readFileSync(GMB_STOP_FARES_FILE, "utf8"))
-    : {};
   return {
     flat: raw.flat ?? {},
     lowest: raw.lowest ?? {},
     full: raw.full ?? {},
-    byStop: stopRaw.fares ?? {},
+    byStop: raw.byStop ?? {},
     generatedAt: raw.generatedAt,
-    stopFaresGeneratedAt: stopRaw.generatedAt,
   };
 }
 
@@ -1541,14 +1521,13 @@ async function main() {
     // another way for the build to fail.
     const previous = JSON.parse(await readFile(ROUTES_FILE, "utf8"));
     const existingRoutes = previous.routes;
-    const kept = [...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)];
-    const routes = await boardingEndpoints(applyFares(
-      dedupeRoutes([...kept.filter((r) => r.o !== "CTB" || r.v === undefined), ...citybusVariantRows(kept)]),
-    ));
+    // Preserve every non-GMB catalogue row and stop-fare table byte-for-byte. A targeted
+    // minibus refresh must not refresh the independently sourced Citybus/KMB variants.
+    const routes = [...existingRoutes.filter((r) => r.o !== "GMB"), ...gmbCatalogue(gmbRoutes)];
     const routesBody = JSON.stringify({
       version: 2,
       generatedAt: new Date().toISOString(),
-      stopFares: { ...buildStopFares(routes), ...Object.fromEntries(Object.entries(previous.stopFares ?? {}).filter(([key]) => key.startsWith("NLB:"))) },
+      stopFares: previous.stopFares ?? {},
       gmbFares: buildGmbFares(),
       routes,
     });
@@ -1618,7 +1597,7 @@ async function main() {
 }
 
 main().then(() => {
-  execFileSync(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mts"), join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
+  execFileSync(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mjs"), join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
 }).catch((err) => {
   console.error(err);
   process.exit(1);
