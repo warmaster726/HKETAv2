@@ -8,7 +8,7 @@ The `Citybus pattern monitor` workflow (`.github/workflows/ctb-pattern-monitor.y
 - On demand through `workflow_dispatch`. Set `simulate_failure=true` only for an explicit alert-path test; it intentionally creates or updates the monitoring issue without changing the GTFS data.
 - On relevant pull requests and pushes to `main` that change the resolver, Citybus schedule builder, route/stop data, or focused tests.
 
-A pull request receives a failing check when the gate fails, but does not create a repository issue. Scheduled, manually dispatched, and main-branch runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**. The issue body is refreshed with the latest diagnostic output; a later clean run comments on and closes it.
+A pull request receives a failing check when the gate fails, but does not create a repository issue. Scheduled, manually dispatched, and main-branch runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**, assigned to the repository owner so they receive an issue-assignment notification (subject to GitHub notification settings). The issue body is refreshed with the latest diagnostic output; a later clean run comments on and closes it.
 
 ## Gate checks
 
