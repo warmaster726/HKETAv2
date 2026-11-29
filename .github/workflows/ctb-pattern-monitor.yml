@@ -110,7 +110,7 @@ jobs:
 
       - name: Create or update the open monitoring issue
         if: steps.monitor.outputs.failed == 'true' && github.event_name != 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         env:
           REPORT_PATH: ${{ steps.monitor.outputs.report_path }}
         with:
@@ -147,7 +147,7 @@ jobs:
 
       - name: Close the monitoring issue after a clean run
         if: steps.monitor.outputs.failed == 'false' && github.event_name != 'pull_request'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v8
         with:
           script: |
             const title = '[Citybus pattern monitor] Resolution gate failed';
