@@ -48,43 +48,6 @@ export const MESSAGES = {
   },
   "app.build": { en: "Build {version}", tc: "版本 {version}" },
   "app.loading": { en: "Loading…", tc: "載入中…" },
-  /*
-   * Said once per launch, on purpose: the app is being withdrawn, and a notice a reader can
-   * silence permanently is one that stops being read.
-   *
-   * This family is shown in BOTH languages at once rather than in the selected one, so every
-   * reader gets the whole announcement however the interface is set. That is a property of this
-   * notice, not a second translation table: both columns still live here and nowhere else, and
-   * the component asks for `en` and `tc` by name.
-   *
-   * The detail paragraphs state only what the code does, in the reader's words rather than the
-   * implementation's. Nothing is uploaded — the app makes no write request to any server — saved
-   * lines sit in this browser's IndexedDB and preferences in its localStorage, so "kept only in
-   * this browser" and "leave when you clear the data" are facts, not reassurance. Naming the
-   * storage APIs on screen would break the rule that public copy carries no implementation
-   * terms, and would tell a rider nothing they can act on.
-   */
-  "app.shutdownTitle": {
-    en: "This app will soon stop running",
-    tc: "應用程式即將停止服務",
-  },
-  "app.shutdownBody": {
-    en: "HKETA will be terminated from use soon. Thank you for your support.",
-    tc: "HKETA 即將終止提供服務。多謝一直以來的支持。",
-  },
-  "app.shutdownDetail1": {
-    en: "Service will end permanently, and this notice will appear each time the app is opened until then.",
-    tc: "服務將會永久結束。在此之前，每次開啟應用程式都會顯示此通知。",
-  },
-  "app.shutdownDetail2": {
-    en: "Nothing was ever sent to a server: your saved lines, your preferences and the data the app had already loaded are kept only in this browser, on this device. They leave when you clear this browser's data.",
-    tc: "應用程式從不向任何伺服器傳送資料：你收藏的路線、偏好設定，以及已載入的資料，都只保存在這部裝置的瀏覽器內。清除瀏覽器的資料時，這些內容便會一併移除。",
-  },
-  "app.shutdownDetail3": {
-    en: "For arrivals after that, the operators' own apps and pages are the alternatives — and they are where this app's arrival data has always come from.",
-    tc: "服務結束後，請改用各營運商自家的應用程式及網頁 — 本應用程式的到站資料本來亦以它們為來源。",
-  },
-
   /* ------------------------------------------------------------- navigation -- */
   "sidebar.navigation": { en: "Navigation", tc: "導覽" },
   "sidebar.pages": { en: "App pages", tc: "應用程式頁面" },

@@ -22,7 +22,7 @@ import {
 import { lineMarks } from "./lineLabels.js";
 import { useAutoLocation } from "./data/location.js";
 import { useTheme } from "./theme.js";
-import { LogoMark, SettingsBar, ShutdownNotice, TopProgress } from "./components.js";
+import { LogoMark, SettingsBar, TopProgress } from "./components.js";
 import { Sidebar } from "./Sidebar.js";
 import {
   clearStopIndexCache,
@@ -662,10 +662,6 @@ export default function App() {
           </button>
         </div>
       )}
-
-      {/* Unconditional, and outside every screen branch: the notice belongs to launching the
-          app, not to whichever screen the launch landed on. */}
-      <ShutdownNotice />
 
       <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
         <p>{t("app.footer")}</p>
