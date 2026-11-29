@@ -11,6 +11,7 @@ Use this page to find the right reference and to judge how current its claims ar
 | Change how a pattern is resolved | [GTFS pattern evidence § Resolution rules](gtfs-pattern-evidence.md#resolution-rules-normative) — the only place a resolution rule may be defined | `packages/core/src/departureResolution.ts`, `packages/core/src/gtfsSchedule.ts`, and their tests |
 | Refresh or validate operator data | [Data sources and maintenance](data-sources.md) | `package.json`, the named builder, and the generated files in `data/` |
 | Understand tests or CI | [Automatic testing](testing.md) | `package.json` and `.github/workflows/` |
+| Configure the production release gate | [Production deployment gates](deployment.md) | `.github/workflows/ci.yml`, GitHub branch protection, Cloudflare Workers Builds, and `wrangler.jsonc` |
 | Change language or accessibility wording | [English and Traditional Chinese](i18n.md) | `packages/core/src/i18n.ts` and language tests |
 | Check the deployed-country restriction | [Hong Kong access policy](geo-restriction.md) | `workers/api/`, `wrangler.jsonc`, and access tests |
 | Investigate a historical audit result | The relevant audit below | The audit's source date, coverage, generator, and current data |
