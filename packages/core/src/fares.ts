@@ -7,6 +7,8 @@ import {
 } from "@hkbus/domain";
 import type { GmbFlatFares, GmbFullFares } from "./gmbFares.js";
 import { gmbFlatFare, gmbFullFare } from "./gmbFares.js";
+import type { GmbStopFares } from "./gmbStopFares.js";
+import { gmbStopFare } from "./gmbStopFares.js";
 import type { Operator, RouteEntry, ServiceRef } from "./types.js";
 
 /**
@@ -111,9 +113,8 @@ export function fareRuns(table: FareTable | undefined): Array<[number, number]> 
 /**
  * The same lookup, straight off a service reference.
  *
- * Minibuses are excluded on purpose: TD's file prices a whole route with one `fullFare` and
- * publishes no sections, so there is nothing per stop to show and the line view already
- * shows the fare it has.
+ * Minibuses are looked up from their separately generated TD stop-fare map (or flat-route
+ * book) because their native identity and section boundaries differ from franchised fare tables.
  */
 export function serviceBoardingFare(
   book: FareBook | undefined,
@@ -121,12 +122,13 @@ export function serviceBoardingFare(
   stopId: string,
   gmbFares?: GmbFlatFares,
   day?: FareDay,
+  gmbStopFares?: GmbStopFares,
 ): number | null {
-  // A minibus has no fare table: it has one price, and every stop of the route costs it. That
-  // is only known to be true when the operator's own table is flat (see `gmbFares.ts`), so an
-  // unknown route stays null here and falls back to the route price at the call site.
+  // Prefer the route's verified section-to-stop map. A null result is an explicit no-fare
+  // entry on a known stop, while undefined means no per-stop mapping exists for this route.
   if (service.kind === "gmb") {
-    return gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
+    const mapped = gmbStopFare(gmbStopFares, service.routeId, service.routeSeq, stopId);
+    return mapped !== undefined ? mapped : gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
   }
   const key = fareTableKey(service.operator, service.route, service.direction, service.kind === "nlb" ? service.routeId : undefined);
   return ruleBoardingFare(book, key, stopId, day ?? {holiday: isHolidayFareDay(Date.now())}).fare;
@@ -137,12 +139,10 @@ export interface LineFare {
   /** HKD, adult. */
   amount: number;
   /**
-   * `boarding` — the fare at this kerb, straight off the operator's own table: a franchised
-   *              bus's section fare, or a minibus route whose published table is flat, where
-   *              the same number applies wherever the rider boards.
-   * `route`    — the published price for the whole route: a minibus whose fare depends on the
-   *              journey (TD publishes those as sections, never as stops), or a row whose
-   *              operator publishes no table at all.
+   * `boarding` — the fare at this kerb, straight off a franchised fare table or a verified
+   *              GMB section-to-stop mapping (including a genuinely flat GMB table).
+   * `route`    — the published price for the whole route when no verified stop-level fare is
+   *              available, or when the operator publishes no table at all.
    */
   basis: "boarding" | "route";
 }
@@ -160,12 +160,10 @@ export interface LineFare {
  *                       mention the stop, the answer is nothing — quoting the end-to-end fare
  *                       there would overcharge on paper, which is why this does not fall back
  *                       to `RouteEntry.fare` for a bus.
- *   green minibus       one price for the route, published on the route itself, with no
- *                       sections to look up. That price is what the rider pays, so it is
- *                       shown, and `basis` says it came from the route rather than the kerb.
+ *   green minibus       first use a verified TD section-to-stop mapping, when one exists; if
+ *                       it does not, show the route's published fare as a route-level figure.
  *                       Where the route catalogue carries no price — a special departure TD's
- *                       route file leaves blank — the operator's own fare page fills it
- *                       (`gmbFull`), so a minibus line is never left without a figure.
+ *                       route file leaves blank — the operator's fare page fills it (`gmbFull`).
  *
  * The catalogue is passed in rather than read here: it is only needed for the minibus case, and
  * the board already holds it.
@@ -178,10 +176,14 @@ export function serviceFareAtStop(
   gmbFares?: GmbFlatFares,
   gmbFull?: GmbFullFares,
   day?: FareDay,
+  gmbStopFares?: GmbStopFares,
 ): LineFare | null {
-  const boarding = serviceBoardingFare(book, service, stopId, gmbFares, day);
+  const boarding = serviceBoardingFare(book, service, stopId, gmbFares, day, gmbStopFares);
   if (boarding !== null) return { amount: boarding, basis: "boarding" };
   if (service.kind !== "gmb") return null;
+  // A mapped null means the operator matrix does not price this boarding point; do not
+  // substitute the whole-route fare and turn an explicit gap into an overquote.
+  if (gmbStopFare(gmbStopFares, service.routeId, service.routeSeq, stopId) === null) return null;
   // A minibus number can belong to more than one operator's route, so the numeric ids decide
   // which row this is — the code alone ("69") is shared across regions.
   const entry = routes.find(

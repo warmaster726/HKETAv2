@@ -12,16 +12,14 @@
  *                     sections costs the same — and some are not: 69 charges $14.5 from
  *                     Cyberport and $7.0 from Java Road for the same ride.
  *
- * The table is the only per-boarding-point evidence there is. It is *not* a per-stop table:
- * its rows are fare sections — "Central", "Queensway", "After Aberdeen Tunnel" — and the page
- * never says which stop each section starts at, so anchoring a section to a stop would be a
- * guess: of forty sectional routes sampled, seven had every section match a stop in order and
- * the rest named things like "After Aberdeen Tunnel" that no stop is called. What the table
- * does prove, without any guessing, is when the fare does not depend on where the rider
- * boards: if every cell holds one number, every stop of that route costs that number, whatever
- * the section. That is the case this module certifies — and the other case, where a single
- * per-stop number would be a claim the operator never made, it leaves alone: the stop row then
- * carries no price, and the route keeps its own "full fare" and "from" figures.
+ * The table is not a per-stop table: its rows are named fare sections — "Central", "Queensway",
+ * "After Aberdeen Tunnel" — rather than stop IDs. Flat tables prove the fare does not depend on
+ * where a rider boards and are certified here. Sectional tables can support stop-level fares only
+ * when a separate conservative mapper aligns every named boundary, in order, to one unique stop
+ * in TD's native sequence; missing, repeated, broad, or unmatched labels remain unresolved. The
+ * mapper is in `gmbStopFares.ts`, with its own tests and an auditable boundary list. Where no full
+ * alignment exists, the stop row stays blank and the route keeps its published "full fare" and
+ * "from" figures.
  *
  * Where the page and the route record disagree, the higher number is the fare. Two teams write
  * the two files and one of them lags, so neither is wrong on its face; a rider who is quoted
@@ -147,13 +145,11 @@ export type GmbFareKind =
 const sameFare = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
 /**
- * Decide whether this route's fare can be stated per stop.
+ * Classify the operator table and preserve its published route fare.
  *
- * Flat is the only safe answer: one number for every origin and destination in the operator's
- * own table means the fare does not depend on where you board, so every stop costs it. Where
- * the table lists more than one price, the fare depends on the journey and the page never
- * says which section a stop belongs to — so nothing is claimed, and the caller keeps showing
- * the route price it already had.
+ * This function certifies a flat per-stop fare only when all numeric cells agree. Sectional
+ * fares are left for the separate TD stop-sequence mapper; if that mapping cannot prove every
+ * boundary, the caller keeps showing the route price instead.
  *
  * The two publications are compared where they can be: `fullFare` in `JSON_GMB.json` and the
  * table on the route page are written by different teams and for a handful of routes they
