@@ -273,7 +273,7 @@ export function gmbResolver(index: StopIndex) {
 
 /** Keyed by build tag: a rebuilt catalogue invalidates the copy on the device. */
 const ROUTES_CACHE_KEY = `routes:index:v2:${__ROUTES_TAG__}`;
-const ROUTES_VERSION = 1;
+const ROUTES_VERSION = 2;
 const ROUTES_PATH = "/data/routes.index.json";
 
 interface RawRoutes {

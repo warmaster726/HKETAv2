@@ -26,8 +26,8 @@ export interface GtfsDepartureEvidence {
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /** Always null: a timetable cannot identify the live vehicle behind an ETA. */
-  recommended: null;
+  /** A unique supported same-operator pattern may be selected from a complete schedule comparison. */
+  recommended: RouteEntry | null;
   candidateCount: number;
   evaluatedCount: number;
 }
@@ -40,7 +40,7 @@ export interface DepartureResolution {
   /** The selected journey only when official native identity evidence is unique. */
   entry: RouteEntry | null;
   /** A unique source-backed native match; timetable records are never a resolver. */
-  resolutionSource?: 'native';
+  resolutionSource?: 'native' | 'td-gtfs';
   arrivalOnly: boolean;
   /** Supporting timetable evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
@@ -130,20 +130,33 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
 function gtfsEvidenceOf(
   candidates: readonly RouteEntry[],
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
+  allowResolution: boolean,
 ): GtfsDepartureEvidence | undefined {
   const scored = candidates.map((entry) => {
     const rows = observations.get(entry) ?? [];
-    const evaluations = rows.map((observation) => evaluateGtfsScheduleEvidence(entry.gtfsSchedule, observation));
-    const fits = evaluations.map((evaluation) => evaluation.fit);
-    const fit = fits.length > 0 && fits.every((value) => value === 'supported') ? 'supported'
-      : fits.length > 0 && fits.every((value) => value === 'outside-window') ? 'outside-window'
+    const schedules = entry.gtfsSchedules?.length
+      ? entry.gtfsSchedules
+      : entry.gtfsSchedule ? [entry.gtfsSchedule] : [];
+    const perObservation = rows.map((observation) => {
+      const evaluations = schedules.map((schedule) => evaluateGtfsScheduleEvidence(schedule, observation));
+      const fit = evaluations.some((evaluation) => evaluation.fit === 'supported') ? 'supported'
+        : evaluations.length > 0 && evaluations.every((evaluation) => evaluation.fit === 'outside-window')
+          ? 'outside-window' : 'not-applicable';
+      return {fit, evaluations};
+    });
+    const fit = perObservation.length > 0 && perObservation.every((row) => row.fit === 'supported') ? 'supported'
+      : perObservation.length > 0 && perObservation.every((row) => row.fit === 'outside-window') ? 'outside-window'
       : 'not-applicable';
-    return {entry, fit, evaluations};
+    return {entry, fit, evaluations: perObservation.flatMap((row) => row.evaluations)};
   });
   if (!scored.some((row) => row.fit !== 'not-applicable')) return undefined;
 
   const supported = scored.filter((row) => row.fit === 'supported').map((row) => row.entry);
   const outsideWindow = scored.filter((row) => row.fit === 'outside-window').map((row) => row.entry);
+  const complete = scored.every((row) => row.fit !== 'not-applicable');
+  const recommended = allowResolution && complete && supported.length === 1 && outsideWindow.length === scored.length - 1
+    ? supported[0]!
+    : null;
   const status: GtfsDepartureEvidence['status'] = scored.every((row) => row.fit === 'outside-window')
     ? 'outside-window'
     : scored.every((row) => row.fit === 'supported') ? 'supported' : 'mixed';
@@ -153,7 +166,7 @@ function gtfsEvidenceOf(
     : bases.includes('terminal-window') ? 'terminal-window' : 'origin-window';
 
   return {
-    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended: null,
+    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended,
     candidateCount: scored.length,
     evaluatedCount: scored.filter((row) => row.fit !== 'not-applicable').length,
   };
@@ -210,17 +223,22 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // Alternatives from distinct lines are not a pattern set; only a published joint-bound key
   // makes the KMB/LWB/CTB cross-operator observations comparable.
   const nativeEntry = complete && observationsShareLine && all.length === 1 ? all[0]! : null;
-  // Timetables may annotate an unresolved native ambiguity, but never select the live vehicle
-  // or replace a missing/ambiguous native identity. They remain schedule evidence only.
+  // A complete schedule comparison may resolve a Citybus pattern ambiguity, but not a missing
+  // candidate, cross-operator pairing, or the identity of the live vehicle itself.
   const gtfsEligible = !nativeEntry && complete && all.length > 1 && observationsShareLine;
-  const gtfsEvidence = gtfsEligible ? gtfsEvidenceOf(all, observationsByEntry) : undefined;
-  const entry = nativeEntry;
+  const gtfsEvidence = gtfsEligible
+    ? gtfsEvidenceOf(all, observationsByEntry,
+      arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB'))
+    : undefined;
+  const gtfsEntry = arrival.service.kind === 'ctb' ? gtfsEvidence?.recommended ?? null : null;
+  const entry = nativeEntry ?? gtfsEntry;
   return {
     siblings,
     status: !complete || !all.length ? 'unknown' : entry ? 'resolved' : 'ambiguous',
     candidates: all,
     entry,
-    ...(nativeEntry ? {resolutionSource: 'native' as const} : {}),
+    ...(nativeEntry ? {resolutionSource: 'native' as const}
+      : gtfsEntry ? {resolutionSource: 'td-gtfs' as const} : {}),
     arrivalOnly,
     ...(gtfsEvidence ? {gtfsEvidence} : {}),
   };

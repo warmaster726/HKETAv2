@@ -133,13 +133,15 @@ built.coverage.routeCatalogueAttached = attachedKeys.size;
 await mkdir(dirname(OUT), {recursive: true});
 await Promise.all([
   writeFile(OUT, `${JSON.stringify(built)}\n`),
-  writeFile(ROUTES_FILE, `${JSON.stringify({...routeIndex, generatedAt, routes: attachedRoutes})}\n`),
+  writeFile(ROUTES_FILE, `${JSON.stringify({...routeIndex, version: 2, generatedAt, routes: attachedRoutes})}\n`),
 ]);
-console.log(`GTFS Citybus crosswalk: ${built.coverage.mappedSchedules}/${built.coverage.cataloguePatterns} ` +
-  `patterns received a usable schedule profile (${built.coverage.uniqueSequence} unique sequence, ` +
-  `${built.coverage.dominantCandidate} dominant candidate); ${built.coverage.ambiguous} ambiguous, ` +
+console.log(`GTFS Citybus crosswalk: ${built.coverage.mapped}/${built.coverage.cataloguePatterns} ` +
+  `catalogue patterns received ${built.coverage.mappedSchedules} usable schedule profiles ` +
+  `(${built.coverage.uniqueSequence} unique sequence, ` +
+  `${built.coverage.dominantCandidate} dominant, ${built.coverage.equivalentSequence} equivalent); ` +
+  `${built.coverage.ambiguous} ambiguous, ` +
   `${built.coverage.noSequenceMatch} failed ordered-stop matching, ${built.coverage.noGtfsRoute} have no exact GTFS route code, ` +
   `${built.coverage.noUsableSchedule} matched stops but had no usable schedule times. ` +
   `${built.coverage.patternsWithTimedIntermediateCalls} patterns expose complete timed intermediate calls ` +
   `across ${built.coverage.timedIntermediateServiceWindows} service/call windows.`);
-console.log(`Attached ${attachedKeys.size} profiles; wrote ${Object.keys(built.patterns).length} schedules to ${OUT}`);
+console.log(`Attached ${attachedKeys.size} catalogue patterns; wrote ${built.coverage.mappedSchedules} profiles to ${OUT}`);

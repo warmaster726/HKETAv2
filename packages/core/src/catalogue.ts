@@ -37,8 +37,8 @@ export interface RawRouteRow {
   optionalStops?: string[];
   /** Citybus only: the operator's description of each pattern run in this direction. */
   patterns?: RoutePattern[];
-  /** Verified official GTFS schedule for this native pattern, when available. */
-  gtfs?: GtfsPatternSchedule;
+  /** Verified official GTFS schedule profile(s) for this native pattern, when available. */
+  gtfs?: GtfsPatternSchedule | GtfsPatternSchedule[];
   /** Anything the build learns to write after this table was last touched. */
   [extra: string]: unknown;
 }
@@ -92,6 +92,10 @@ export function expandRouteRow(raw: RawRouteRow): RouteEntry {
     // Absent and empty mean the same thing here: "the operator publishes none of this".
     if (value === undefined || value === null) continue;
     if (Array.isArray(value) && value.length === 0) continue;
+    if (rawKey === "gtfs" && Array.isArray(value)) {
+      entry.gtfsSchedules = value;
+      continue;
+    }
     entry[entryKey] = LOCALIZED.has(rawKey) ? toNames(value) : value;
   }
   return entry as unknown as RouteEntry;
