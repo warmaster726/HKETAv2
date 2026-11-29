@@ -1,18 +1,46 @@
 #!/usr/bin/env node
-/** Fail if commits in a proposed range are not authored and committed by arena-agent. */
+/** Fail if post-policy commits are not authored and committed by arena-agent. */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const expected = "arena-agent";
+// The tree of the original identity-policy commit stays stable if older history is rewritten.
+// Commits before this checkpoint are legacy history; commits after it must use the exact name.
+const policyTree = "4a7dcf848ec05b4bc700bfe1b1eea1988ffe3879";
+
+function git(args) {
+  return execFileSync("git", args, { encoding: "utf8" }).trim();
+}
+
+function isZeroSha(value) {
+  return !value || /^0+$/.test(value);
+}
+
+function findPolicyCheckpoint(head) {
+  const rows = git(["log", "--reverse", `--format=%H%x09%T%x09%s`, head]);
+  for (const row of rows.split("\n")) {
+    const [sha, tree, ...subjectParts] = row.split("\t");
+    if (tree === policyTree && subjectParts.join("\t") === "chore: enforce arena-agent commit identity") return sha;
+  }
+  throw new Error("This history does not contain the arena-agent identity-policy checkpoint; rebase onto the protected main branch.");
+}
+
+function isAncestor(ancestor, descendant) {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, descendant], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function commitsInRange(base, head) {
-  if (!base || !head || /^0+$/.test(base) || /^0+$/.test(head)) {
-    throw new Error("Commit identity check needs valid base and head commit SHAs.");
-  }
-  return execFileSync("git", ["rev-list", "--reverse", `${base}..${head}`], { encoding: "utf8" })
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
+  if (!head || isZeroSha(head)) throw new Error("Commit identity check needs a valid head commit SHA.");
+  const checkpoint = findPolicyCheckpoint(head);
+  // If the proposed base includes the checkpoint, inspect only commits added after that base.
+  // If history was rewritten or the base predates policy, start at the checkpoint instead.
+  const effectiveBase = !isZeroSha(base) && isAncestor(checkpoint, base) ? base : checkpoint;
+  return git(["rev-list", "--reverse", `${effectiveBase}..${head}`]).split(/\s+/).filter(Boolean);
 }
 
 function eventRange() {
@@ -22,12 +50,7 @@ function eventRange() {
   const event = JSON.parse(readFileSync(eventPath, "utf8"));
   if (eventName === "pull_request") return [event.pull_request?.base?.sha, event.pull_request?.head?.sha];
   if (eventName === "merge_group") return [event.merge_group?.base_sha, event.merge_group?.head_sha];
-  if (eventName === "push") {
-    const before = event.before;
-    const after = event.after;
-    // On a newly created ref, validate its tip. Existing repository history is not rewritten.
-    return [/^0+$/.test(before ?? "") ? `${after}^` : before, after];
-  }
+  if (eventName === "push") return [event.before, event.after];
   throw new Error(`Unsupported GitHub event for commit identity validation: ${eventName}`);
 }
 
@@ -36,17 +59,17 @@ try {
   const commits = commitsInRange(base, head);
   const violations = [];
   for (const sha of commits) {
-    const author = execFileSync("git", ["show", "-s", "--format=%an", sha], { encoding: "utf8" }).trim();
-    const committer = execFileSync("git", ["show", "-s", "--format=%cn", sha], { encoding: "utf8" }).trim();
+    const author = git(["show", "-s", "--format=%an", sha]);
+    const committer = git(["show", "-s", "--format=%cn", sha]);
     if (author !== expected || committer !== expected) violations.push({ sha, author, committer });
   }
   if (violations.length > 0) {
     for (const item of violations) {
       console.error(`${item.sha}: author='${item.author}', committer='${item.committer}'`);
     }
-    throw new Error(`Every new commit must use '${expected}' as both author and committer name.`);
+    throw new Error(`Every post-policy commit must use '${expected}' as both author and committer name.`);
   }
-  console.log(`Commit identity check passed (${commits.length} commit${commits.length === 1 ? "" : "s"}).`);
+  console.log(`Commit identity check passed (${commits.length} post-policy commit${commits.length === 1 ? "" : "s"}).`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;

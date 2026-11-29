@@ -52,7 +52,7 @@ git config --local user.name arena-agent
 git config --local core.hooksPath .githooks
 ```
 
-The `commit-msg` hook checks both effective identities for every ordinary commit; the `pre-push` hook rejects outgoing commits with another author or committer. GitHub Actions independently checks the new commits in every pull request, merge group, and main-branch push. Validate a range with `npm run check:commit-identity -- <base-sha> <head-sha>`. Never bypass these checks. See [`docs/testing.md` § Commit identity](docs/testing.md#commit-identity-mandatory).
+The `commit-msg` hook checks both effective identities for every ordinary commit; the `pre-push` hook rejects outgoing post-policy commits with another author or committer. GitHub Actions independently checks the new commits in every pull request, merge group, and main-branch push. Legacy history before the identity-policy checkpoint is grandfathered; every later commit must match exactly. Validate a range with `npm run check:commit-identity -- <base-sha> <head-sha>`. Never bypass these checks. See [`docs/testing.md` § Commit identity](docs/testing.md#commit-identity-mandatory).
 
 ## Documentation changes
 

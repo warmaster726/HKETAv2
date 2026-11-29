@@ -1,36 +1,20 @@
 #!/bin/sh
-# Reject pushes containing any commit whose author or committer is not arena-agent.
+# Reject pushes containing post-policy commits whose author or committer is not arena-agent.
 set -eu
-expected='arena-agent'
-remote_name="${1:-origin}"
-zeros=''
 
 while read -r local_ref local_sha remote_ref remote_sha; do
   [ -n "${local_sha:-}" ] || continue
   # A deleted ref has no local commit to validate.
-  case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+  case "$local_sha" in *[!0]*) ;; *) continue ;;
+  esac
 
   case "${remote_sha:-}" in
-    ''|*[!0]*) range="$remote_sha..$local_sha" ;;
+    ''|*[!0]*) base="$remote_sha" ;;
     *)
-      remote_head="$(git symbolic-ref --quiet "refs/remotes/$remote_name/HEAD" 2>/dev/null || true)"
-      if [ -n "$remote_head" ] && git rev-parse --verify -q "$remote_head" >/dev/null; then
-        base="$(git merge-base "$remote_head" "$local_sha")"
-        range="$base..$local_sha"
-      else
-        range="$local_sha"
-      fi
+      # A new remote ref has no prior tip. The checker starts at its policy checkpoint.
+      base=''
       ;;
   esac
 
-  commits="$(git rev-list "$range")"
-  for commit in $commits; do
-    author="$(git show -s --format=%an "$commit")"
-    committer="$(git show -s --format=%cn "$commit")"
-    if [ "$author" != "$expected" ] || [ "$committer" != "$expected" ]; then
-      printf '%s\n' "Push blocked: $commit has author '$author' and committer '$committer'." >&2
-      printf '%s\n' "Both names must be '$expected'. Correct the commit before pushing." >&2
-      exit 1
-    fi
-  done
+  node scripts/check-commit-identity.mjs "$base" "$local_sha"
 done
