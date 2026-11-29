@@ -6,6 +6,33 @@ either changes. Use the [documentation index](README.md) to find adjacent behavi
 
 Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses the Node 22 line.
 
+## Commit identity — mandatory
+
+Every new repository commit must use **`arena-agent` as both author name and committer name**.
+The current local checkout is configured with `user.name=arena-agent`; its existing noreply
+email is retained. Do not override either name with `--author`, `GIT_AUTHOR_NAME`, or
+`GIT_COMMITTER_NAME`.
+
+After cloning, install the repository identity and tracked enforcement hooks once:
+
+```bash
+git config --local user.name arena-agent
+git config --local core.hooksPath .githooks
+```
+
+The `.githooks/commit-msg` hook blocks commits whose effective author or committer name differs.
+The `.githooks/pre-push` hook checks every outgoing commit, including commits made with hooks
+bypassed. CI runs `scripts/check-commit-identity.mjs` over the pull-request, merge-group, or push
+range as a second gate. Do not use `--no-verify` or disable the hooks to bypass the policy. Existing
+history is not rewritten by this rule; it applies to new commits. The short operating rule is also
+in the repo [`AGENTS.md`](../AGENTS.md) and workspace `/home/user/AGENTS.md`.
+
+To check a range locally:
+
+```bash
+npm run check:commit-identity -- <base-sha> <head-sha>
+```
+
 ## Validation levels
 
 | Level | Where | Trigger | What it runs |
