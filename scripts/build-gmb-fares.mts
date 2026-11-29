@@ -2,9 +2,9 @@
 /**
  * Green minibus fares, per stop, where the operator's own table proves there is one.
  *
- * `data/fares.json` has no minibus section, and TD's `JSON_GMB.json` carries one number per
- * route variant (`fullFare`), so the app used to show a minibus route's price as a single
- * figure and leave every stop's fare column blank.
+ * `data/fares.json` has no minibus section, and TD's `JSON_GMB.json` carries one route-level
+ * number per variant (`fullFare`). The app uses that for the route summary; flat tables and
+ * fully verified section maps can additionally supply stop-level boarding fares.
  *
  * The department publishes more than that. Each route's page
  * (`h2-app-rr.hkemobility.gov.hk/ris_page/get_gmb_detail.php?route_id=…`) prints the
