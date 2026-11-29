@@ -1,15 +1,23 @@
 #!/bin/sh
 # Reject a commit unless Git's effective author and committer names are arena-agent.
 set -eu
-expected='arena-agent'
+expected_name='arena-agent'
+expected_email='297053741+arena-agent@users.noreply.github.com'
 
 check_identity() {
   variable="$1"
   identity="$(git var "$variable")"
   name="${identity%% <*}"
-  if [ "$name" != "$expected" ]; then
-    printf '%s\n' "Commit blocked: $variable name is '$name'; required name is '$expected'." >&2
-    printf '%s\n' "Set it with: git config --local user.name '$expected'" >&2
+  email_and_rest="${identity#*<}"
+  email="${email_and_rest%%>*}"
+  if [ "$name" != "$expected_name" ]; then
+    printf '%s\n' "Commit blocked: $variable name is '$name'; required name is '$expected_name'." >&2
+    printf '%s\n' "Set it with: git config --local user.name '$expected_name'" >&2
+    exit 1
+  fi
+  if [ "$email" != "$expected_email" ]; then
+    printf '%s\n' "Commit blocked: $variable email is '$email'; required GitHub-linked email is '$expected_email'." >&2
+    printf '%s\n' "Set it with: git config --local user.email '$expected_email'" >&2
     exit 1
   fi
 }
