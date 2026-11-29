@@ -21,10 +21,11 @@ git config --local core.hooksPath .githooks
 ```
 
 The `.githooks/commit-msg` hook blocks commits whose effective author or committer name differs.
-The `.githooks/pre-push` hook checks every outgoing commit, including commits made with hooks
-bypassed. CI runs `scripts/check-commit-identity.mjs` over the pull-request, merge-group, or push
-range as a second gate. Do not use `--no-verify` or disable the hooks to bypass the policy. Existing
-history is not rewritten by this rule; it applies to new commits. The short operating rule is also
+The `.githooks/pre-push` hook checks outgoing post-policy commits, including commits made with
+hooks bypassed. CI runs `scripts/check-commit-identity.mjs` over the pull-request, merge-group, or
+push range as a second gate. History before the identity-policy checkpoint is grandfathered; every
+commit after it must use the exact lowercase name. Do not use `--no-verify` or disable the hooks to
+bypass the policy. The short operating rule is also
 in the repo [`AGENTS.md`](../AGENTS.md) and workspace `/home/user/AGENTS.md`.
 
 To check a range locally:
