@@ -197,14 +197,15 @@ examples are unchanged; retained per-window values protect later feed revisions.
 There are two related but distinct steps:
 
 1. **Resolve one arrival or an explicitly linked set of alternatives.** `resolveDeparture` uses
-   native operator evidence first. A unique native pattern wins without GTFS evaluation. If native
-   evidence leaves multiple candidates and the observations form one complete, same-line candidate
-   set, GTFS may resolve it even when the set contains just **one ETA observation**. A precise
-   origin/terminal window or a complete exact intermediate stop-time window is strongest; a unique
-   route-envelope fit is weaker. The result records `resolutionSource: "td-gtfs"`, preserves the
-   native candidates and the evidence basis, and does not claim live-vehicle identity. Overlap,
-   missing evidence, or incomplete candidates leave the pattern unresolved. An ETA outside a
-   schedule range is retained.
+   native operator evidence first. A unique native pattern wins without GTFS evaluation. For
+   Citybus only, a complete same-line candidate set may be resolved by GTFS under PR-6, even when
+   it contains just **one ETA observation**. KMB/LWB are deliberately different: their GTFS profiles
+   can provide supporting fit evidence for an ambiguous set, but the resolver does not select a
+   KMB/LWB pattern from that evidence. Their `service_type` remains the native identity; an
+   explicitly grouped conflict across types remains ambiguous. Precise origin/terminal windows and
+   complete exact intermediate stop-time windows are strongest; a route-envelope fit is weaker.
+   No schedule fit proves live-vehicle identity. Overlap, missing evidence, or incomplete candidates
+   leave the pattern unresolved, and an ETA outside a schedule range is retained.
 2. **Reconcile exact copies across advertised patterns.** The web board groups same-line, same-feed
    reports by operator, route, direction, physical pole, exact ETA, state, data timestamp, and
    remark. It intentionally does not group on `seq`, `eta_seq`, destination, or arrival-only role:
@@ -214,27 +215,26 @@ There are two related but distinct steps:
    can be different buses. A known jointly operated bound can still be compared by the core resolver
    when the alternatives are explicitly linked under the same canonical joint line.
 
-   Copy suppression is stricter than ordinary pattern fallback: there must be one observation per
-   distinct pattern, applicable schedule evidence for every one, and exactly one supported pattern
-   with the others outside range. The board keeps the supported prediction under that best-fit
-   pattern and represents the suppressed copy with a **no-time / No prediction** entry. Multiple
-   observations in one pattern, missing schedule evidence, overlapping ranges, or two supported
-   patterns do not justify suppression. This copy-reconciliation rule does not gate the general
-   single-observation fallback in step 1.
+   KMB's duplicate grouping preserves the distinct native `service_type` observations as
+   alternatives. GTFS can classify them as supported, outside-window, or not-applicable, but even a
+   unique fit does not currently suppress the other KMB row or select a KMB pattern. Two or more
+   supported candidates are specifically an overlap, not a resolution. The hourly
+   [KMB GTFS overlap monitor](kmb-gtfs-overlap-monitor.md) reports those cases for review; it does
+   not change the stop board or the resolver.
 
-For example, KMB 80 can return the same 09:56:15 departure at World Wide Gardens as type 1 / call
-13 and type 2 / call 7, after the type-2 timetable window ends at 08:50. The intermediate envelope
-supports type 1 and excludes type 2, so type 1 becomes the best-fit route and Follow is available;
-this does not confirm the actual pattern. If only a native type-2 observation is present, the
-feed's own pattern identity is decisive: show **Special trip** and allow following even when GTFS
-does not show a scheduled trip in that window.
+For example, the KMB 80 fixture has the same 09:56:15 ETA at World Wide Gardens as type 1 / call
+13 and type 2 / call 7. A route-envelope fit may support one type and exclude the other, but the
+current KMB resolver deliberately keeps the linked copies ambiguous and does not offer Follow.
+This avoids treating a broad trip-feasibility envelope as proof that one record is the real bus. If
+only a native type-2 observation is present, its `service_type` is unique native evidence: show
+**Special trip** and allow following without consulting GTFS.
 
 The schedule coverage report names its source revision and reports no usable exact intermediate
-bus stop times for that snapshot. The resulting intermediate best-fit behavior therefore relies
-on a wide whole-route envelope in that snapshot; it can exclude candidates outside the feasible
-trip range but cannot prove a particular bus identity. A later refresh may add exact per-stop
-windows if the raw feed and verified crosswalk support them. Check the committed schedule artifacts
-and their revision metadata before treating any count or coverage statement as current.
+bus stop times for that snapshot. Intermediate KMB fits therefore commonly rely on a wide whole-route
+envelope: it may support schedule feasibility or rule out an impossible range, but it does not time
+this stop or identify the live bus. A later refresh may add exact per-stop windows if the raw feed
+and verified crosswalk support them. Check the committed schedule artifacts and their revision
+metadata before treating any count or coverage statement as current.
 
 ## Refresh
 

@@ -32,6 +32,7 @@ These pages explain current intended behavior or repeatable maintenance procedur
 | [Hong Kong access policy](geo-restriction.md) | Worker country gate, trust boundary, local verification | Worker code, `wrangler.jsonc`, and tests define the deployed behavior. |
 | [English and Traditional Chinese](i18n.md) | Translation ownership, published names, accessibility, language checks | Vocabulary and tests define the available strings and coverage; do not rely on stale key or route counts. |
 | [GTFS as supporting pattern evidence](gtfs-pattern-evidence.md) | Native-first resolution, schedule evidence, worked examples, limits | Resolution code and schedule artifacts are authoritative; exact profile counts and feed dates in the page are snapshots. |
+| [KMB GTFS overlap monitor](kmb-gtfs-overlap-monitor.md) | Hourly sharded live check for duplicate KMB ETA groups with multiple GTFS-supported patterns | Workflow and script define the active scope; overlap reports are diagnostic, not bus-identity claims or resolver decisions. |
 | [Citybus mobile API](citybus-mobile-api.md) | Current build-time role of the Citybus mobile census and retained discovery notes | The opening section and refresh commands describe the role; later crawl measurements and design proposals are explicitly historical. |
 
 ## Audits, snapshots, and analysis
