@@ -46,6 +46,7 @@
     "data:routes": "tsx scripts/build-stop-index.mts --routes-only",
     "gtfs:schedules": "tsx scripts/build-kmb-gtfs-schedules.mts",
     "gtfs:ctb-schedules": "tsx scripts/build-ctb-gtfs-schedules.mts",
+    "gtfs:ctb-revision-gate": "tsx scripts/feed-revision-gate.mts",
     "data:nlb": "tsx scripts/refresh-nlb.mts",
     "data:holidays": "tsx scripts/build-holidays.mts",
     "patterns:nlb": "tsx scripts/build-nlb-patterns.mts",
