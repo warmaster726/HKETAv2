@@ -2,17 +2,193 @@
 
 The `Citybus pattern monitor` workflow (`.github/workflows/ctb-pattern-monitor.yml`) is a blocking QA gate for Citybus GTFS-to-catalogue crosswalk regressions.
 
+## The two halves, and which one you configure
+
+| | Where it runs | What it decides | Configuration |
+|---|---|---|---|
+| **Scheduler** | Cloudflare Worker cron, `17 */2 * * *` | *Should we ask?* | optional — see [Do you need KV?](#do-you-need-kv) |
+| **Revision gate** | the workflow itself | *Did the feed move?* | none — a GitHub Actions cache |
+| **Evaluation** | the workflow itself | *Do the patterns still resolve?* | none |
+
+The expensive part — downloading the TD English headway feed (`stop_times.txt` alone was about 51 MB in the `2026-11-18` revision), rebuilding the crosswalk, running the tests — needs Node, the repository's test files and more CPU than a Worker invocation gets. So it never runs at the edge.
+
+The cheap question is "did the feed change?", and it only needs one request for a one-row CSV. **That decision runs in the workflow too**, not in the Worker: the durable baseline is a GitHub Actions cache entry, which means no Cloudflare KV namespace, no second account, and a baseline that is visible and auditable in the Actions UI. The Worker's only job is to make sure something asks periodically.
+
 ## When it runs
 
-- Hourly at minute 17 (`17 * * * *`) against the default branch.
-- On demand through `workflow_dispatch`. Set `simulate_failure=true` only for an explicit alert-path test; it intentionally creates or updates the monitoring issue without changing the GTFS data.
-- On relevant pull requests and pushes to `main` that change the resolver, Citybus schedule builder, route/stop data, or focused tests.
+- **Every two hours** the Worker's cron fires, probes the revision marker and — only if the revision advances past the one it last dispatched — calls GitHub's workflow-dispatch API.
+- **Every dispatch and manual run** re-checks the revision itself against the cached baseline. If the revision has not moved, the run stops before the refresh: about 30 seconds, no feed download, no tests.
+- **On demand** through the Actions tab. `force_evaluate=true` skips the revision check; `simulate_failure=true` deliberately fails the gate to test alerting.
+- **On relevant pull requests and pushes to `main`.** These always evaluate, because a code change is a reason to test even when the feed has not moved.
 
-A pull request receives a failing check when the gate fails, but does not create a repository issue. Scheduled, manually dispatched, and main-branch runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**, assigned to the repository owner so they receive an issue-assignment notification (subject to GitHub notification settings). The issue body is refreshed with the latest diagnostic output; a later clean run comments on and closes it.
+A pull request receives a failing check when the gate fails, but does not create a repository issue. Dispatched and manual runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**, assigned to the repository owner. The issue body is refreshed with the latest diagnostic output; a later clean run comments on and closes it.
+
+## Why not a GitHub cron
+
+GitHub cron does not run on its schedule under load. Measured on this repository over the 33 hours to 2026-12-01, a `17 * * * *` trigger produced **four** runs (gaps of 5.7 h, 12.1 h, 15.4 h), each about 35 s, and every one rebuilt the same unchanged artifact. The Worker schedule asks often; the workflow's revision gate keeps the expensive work to about one run a day.
+
+## Do you need KV?
+
+**No.** This was the open question, so here is the reasoning and the trade-off.
+
+The revision gate needs a durable store for one value: the last revision that was evaluated. KV was the first choice; it is now optional because the cache entry does the job.
+
+| | GitHub Actions cache (current) | Cloudflare KV (optional) |
+|---|---|---|
+| Stores the baseline | yes — `.cache/feed-watch/state.json` | yes — key `td-headway-revision` |
+| Required configuration | none | create a namespace, put its id in `wrangler.jsonc` |
+| Blocks `wrangler deploy` if unset | no | **yes** — Wrangler rejects an unresolved id |
+| Extra account/knowledge needed | none | Cloudflare dashboard |
+| Visible to review | yes, in the Actions log and cache UI | no |
+| Prevents duplicate runs while one is in flight | no | **yes** |
+| Prevents *missed* evaluations | yes | yes |
+
+The one thing KV does that the cache cannot is stop the Worker dispatching a second run while the first is still going. That window is small: the workflow's `concurrency` group serialises runs (`cancel-in-progress: false`), and a second dispatch queues behind the first rather than running beside it. The cost of a delayed duplicate is a queue slot; the cost of KV is a deploy-blocking binding. So KV is off by default.
+
+**Without the KV binding the Worker dispatches nothing at all.** It still probes and logs the revision every cycle, but it has no baseline, so it cannot tell "the revision moved" from "a run for this revision is already queued". Dispatching blind would start an evaluation every two hours — exactly the behaviour this change removed. If you want the schedule without KV, say so explicitly and the Worker can be switched to dispatch-on-change-of-observed-date; it is a one-line policy change, not a missing feature.
+
+### Enabling KV (optional, for run suppression)
+
+Only if you see duplicate dispatches in practice:
+
+1. **Cloudflare dashboard → Storage & Databases → KV → Create namespace.** Name it `feed-watch`. Copy the generated id.
+2. **Open `wrangler.jsonc`** and uncomment the `kv_namespaces` block at the end of the file, replacing `<namespace id from the dashboard>` with the id. Commit and merge that change.
+3. Cloudflare redeploys `main` on merge. The next cron cycle can now suppress duplicates.
+
+The Worker also needs `GITHUB_REPOSITORY` and `GITHUB_DISPATCH_TOKEN` before it dispatches anything at all — see below. Those are required for the schedule regardless of KV.
+
+## Configuration
+
+Everything here is done in a browser. No CLI is required, and none of it touches the repository.
+
+### Step 1 — a GitHub token the Worker can use
+
+The Worker needs its own credential; it cannot borrow a workflow's `GITHUB_TOKEN`.
+
+1. Go to **GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. **Repository access:** *Only select repositories* → `HKETAv2`.
+3. **Permissions → Repository permissions → Actions:** *Read and write*. This is the one that dispatches the workflow. Leave everything else at *No access*.
+4. **Expiration:** set a date you will remember. A lapsed token makes the trigger fail closed — it logs the failure every cycle and dispatches nothing — so put the renewal in the same place you track certificate renewals.
+5. Generate and copy the token. It is shown once.
+
+A classic token with `repo` and `workflow` scope also works but grants far more than needed.
+
+### Step 2 — add the token as a Worker secret
+
+**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Variables and Secrets → Add.**
+
+| Name | Type | Value |
+|---|---|---|
+| `GITHUB_DISPATCH_TOKEN` | **Secret** (Encrypt) | the token from step 1 |
+
+Use *Secret* so the dashboard never displays it again. Then **Save and deploy**.
+
+**Nothing else is a dashboard variable.** The repository and workflow names are committed in
+[`wrangler.jsonc`](../wrangler.jsonc) under `vars`, so they are reviewed and versioned like the
+code:
+
+| Variable | Source | Value |
+|---|---|---|
+| `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | `warmaster726/HKETAv2` |
+| `GITHUB_WORKFLOW_FILE` | `wrangler.jsonc` `vars` | `ctb-pattern-monitor.yml` |
+| `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | `main` |
+
+Do not set these in the dashboard as well. A committed value overrides the dashboard copy on the
+next deploy, with no log line saying so.
+
+#### Why `keep_vars` is in the configuration
+
+Wrangler treats `wrangler.jsonc` as the source of truth for plain environment variables: on every
+deploy it **deletes the vars it does not find there**, including ones added in the dashboard.
+Deployments here run from Cloudflare Workers Builds on each merge to `main`, so a dashboard-only
+variable survives until the next merge and then vanishes.
+
+`"keep_vars": true` is therefore set in [`wrangler.jsonc`](../wrangler.jsonc). It makes vars
+additive — the committed `vars` are still applied, and anything set in the dashboard is left
+alone. Secrets were never affected; a deploy does not delete them.
+
+The trade-off: a variable **removed** from `wrangler.jsonc` is no longer removed from the Worker, so
+delete it in the dashboard too. `scripts/test/wrangler-config.test.mjs` pins `keep_vars`, the
+committed vars, and the absence of any committed token.
+
+#### Changing a value for a branch test
+
+`GITHUB_WORKFLOW_REF` cannot be changed in the dashboard, because the committed `main` value wins.
+To test a branch before merging, either:
+
+- run the workflow by hand from the Actions tab with that branch selected, or
+- temporarily edit `vars` in `wrangler.jsonc` on the branch, deploy it, and revert before merging.
+  Do not merge a branch value.
+
+### Step 3 — confirm the cron trigger is deployed
+
+**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Triggers.** You should see a Cron Trigger — a Worker cron trigger, not a GitHub one:
+
+```
+17 */2 * * *    Cron Trigger
+```
+
+If it is missing, the deployed version predates this change; redeploy `main` (Workers Builds does this when the merge lands).
+
+### Step 4 — check that it works
+
+**Read the Worker's log.** **Workers & Pages → `hketa` → Logs** (real-time) shows one line per cron cycle:
+
+```text
+feed-watch cron="17 */2 * * *" at=2026-12-01T08:17:00.000Z outcome=first-observation revision=2026-11-18 previous=none dispatch=true :: No stored baseline; recording 2026-11-18 and evaluating once.
+```
+
+| `outcome` | Meaning | dispatch |
+|---|---|---|
+| `first-observation` | no baseline in KV; evaluates once | `true` |
+| `changed` | revision moved forward | `true` |
+| `unchanged` | same revision as last dispatch | `false` |
+| `older-revision` | the mirror served an older date; baseline kept | `false` |
+| `unreadable` | the marker was not a valid ISO date | `false` |
+| `unreachable` | the probe request failed | `false` |
+| `store-missing` | KV is not bound — expected in the default setup | `false` |
+
+`outcome=store-missing` with `dispatch=false` is the **expected default** when you have not enabled KV. It means the Worker probed the feed successfully and deliberately sent nothing. It is not an error.
+
+**Read the workflow run.** When a dispatch does happen, the run appears in **GitHub → Actions → Citybus pattern monitor**, triggered by the token owner. Open the run and read the summary table:
+
+| field | value |
+|---|---|
+| Requested by | `feed-revision` |
+| Dispatcher-observed revision | `2026-11-18` |
+| Dispatcher requested at | `…` |
+
+Then read the steps:
+
+- **Decide whether the feed revision moved** prints `outcome=… should_evaluate=…`. If it says `should_evaluate=false`, the next step prints *No evaluation: the feed revision has not moved* and the run ends green in about 30 seconds. That is a successful skip, not a failure.
+- **Refresh Citybus schedules and run focused resolution checks** only runs when evaluation was required (or on a pull request). It prints a `PASSED:`/`FAILED:` line per check.
+- **Record the evaluated revision** and **Save the feed-revision baseline** run only after a clean evaluation. If they are skipped, the evaluation either failed or was not required — either way the revision is *not* marked done, and the next trigger retries it.
+
+**Prove the whole path without waiting.** **Actions → Citybus pattern monitor → Run workflow → `force_evaluate` ✔ → Run workflow.** This skips the revision check and runs the evaluation immediately.
+
+## The branch trap
+
+`GITHUB_WORKFLOW_REF` is `main` in `wrangler.jsonc`, and GitHub reads `workflow_dispatch` inputs **from the ref it dispatches**. Two consequences:
+
+- Until this change is merged, `main`'s workflow declares the old input set. The Worker sends `force_evaluate`/`trigger`/`revision`/`requested_at`, and an undeclared input is refused with **HTTP 422 `Unexpected inputs provided to workflow`**. The cycle logs it and retries later; nothing is corrupted, but no run starts.
+- To exercise a branch before merging, run the workflow by hand from the Actions tab with that branch selected. Overriding the ref for the deployed Worker means temporarily editing `vars` in `wrangler.jsonc` on that branch — a dashboard override will not work, because the committed value wins on the next deploy.
+
+After the merge, `main` declares the inputs and the committed value is correct.
+
+## Where the state lives
+
+| State | Stored in | Written when | If lost |
+|---|---|---|---|
+| Last evaluated revision | `.cache/feed-watch/state.json`, saved as a GitHub Actions cache entry | after a clean evaluation only | one extra evaluation, never a missed one |
+| Last dispatched revision (optional) | KV key `td-headway-revision` | after GitHub accepts a dispatch | one duplicate dispatch |
+
+The baseline is deliberately advanced **only after a clean evaluation**. A failed refresh, a broken test or a cancelled run leaves it unchanged, so the next trigger retries instead of remembering a broken run as done. The record step also refuses to move the baseline backwards, which is what an older overlapping run would otherwise do.
+
+Action caches expire after about seven days of no reads. A miss costs one extra evaluation, and the run still writes a fresh entry, so the schedule self-heals.
 
 ## Gate checks
 
-Each run installs the locked dependencies, rebuilds the Citybus crosswalk from the latest published TD English GTFS feed, then checks:
+Each evaluating run installs the locked dependencies, rebuilds the Citybus crosswalk from the published TD English GTFS feed, then checks:
 
 1. Catalogue pattern mapping coverage agrees with the schedule artifact and route index.
 2. No catalogue-pattern crosswalk is left ambiguous after applying the approved unique, strict-dominant, and exact-equivalent rules.
@@ -23,4 +199,9 @@ Expected `no exact GTFS route` and `no ordered stop-sequence match` cases are su
 
 ## Scope and limitation
 
-This monitor checks the latest published schedule feed and the repository's current Citybus catalogue. It does not poll every live Citybus ETA, and it cannot detect unreported browser-only runtime incidents. A separate privacy-safe telemetry path would be needed to open issues from actual rider sessions; no such event sink is currently part of this app. The hourly refresh is the chosen low-noise fallback, with PR/push checks for immediate regression feedback.
+This monitor checks the latest published schedule feed and the repository's current Citybus catalogue. It does not poll every live Citybus ETA, and it cannot detect unreported browser-only runtime incidents. A separate privacy-safe telemetry path would be needed to open issues from actual rider sessions; no such event sink is currently part of this app.
+
+Two limits follow from the design and are not defects to work around:
+
+- **Revision detection is day-granular.** `DATA_LAST_UPDATED_DATE.csv` carries a date, not a timestamp or hash. Two publishes on one day are indistinguishable by this probe; the next day's revision still triggers, and a same-day republication is picked by the pull-request/push checks or a manual run with `force_evaluate`.
+- **A probe is not evidence.** A moved revision starts an evaluation; it is not proof that a pattern changed. An unchanged revision is not proof the shipped artifact is still correct. The gate's own checks remain the only source of truth.
