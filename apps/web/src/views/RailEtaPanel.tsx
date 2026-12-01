@@ -9,10 +9,10 @@ import {
   groupMtrArrivalsByDestination,
   lightRailArrivals,
   loadRailStationIndex,
-  mtrArrivalsFor,
-  mtrUnavailableBoundsFor,
+  mtrArrivalsAndBoundsFor,
   selectNearbyRailLocations,
   type LightRailTrainArrival,
+  type MtrScheduleResult,
   type MtrTrainArrival,
   type MtrUnavailableBound,
   type NearbyLightRailStop,
@@ -76,6 +76,11 @@ export function RailEtaPanel({
     [index],
   );
   const snapshot = scheduleQuery.data;
+  // One lookup per line instead of a linear scan of the snapshot for every line on screen.
+  const mtrByKey = useMemo(
+    () => new Map((snapshot?.mtr ?? []).map((result) => [`${result.stationCode}:${result.lineCode}`, result])),
+    [snapshot],
+  );
 
   return (
     <Card>
@@ -128,7 +133,7 @@ export function RailEtaPanel({
               <MtrStationSection
                 key={station.stationCode}
                 station={station}
-                snapshot={snapshot}
+                mtrByKey={mtrByKey}
                 loading={scheduleQuery.isPending}
                 defaultOpen
                 destinationNames={stationNames}
@@ -185,14 +190,14 @@ function mtrDeparturesPanelId(
 
 function MtrStationSection({
   station,
-  snapshot,
+  mtrByKey,
   loading,
   defaultOpen,
   destinationNames,
   lang,
 }: {
   station: NearbyMtrStation;
-  snapshot?: RailScheduleSnapshot;
+  mtrByKey: Map<string, MtrScheduleResult>;
   loading: boolean;
   defaultOpen: boolean;
   destinationNames: Map<string, RailName>;
@@ -228,15 +233,10 @@ function MtrStationSection({
       {sectionOpen && (
         <div className="border-t border-border">
           {station.lines.map((lineCode) => {
-            const result = snapshot?.mtr.find(
-              (item) => item.stationCode === station.stationCode && item.lineCode === lineCode,
-            );
-            const arrivals = result?.response
-              ? mtrArrivalsFor(result.response, lineCode, station.stationCode)
-              : [];
-            const unavailableBounds = result?.response
-              ? mtrUnavailableBoundsFor(result.response, lineCode, station.stationCode)
-              : null;
+            const result = mtrByKey.get(`${station.stationCode}:${lineCode}`);
+            const { arrivals, unavailableBounds } = result?.response
+              ? mtrArrivalsAndBoundsFor(result.response, lineCode, station.stationCode)
+              : { arrivals: [], unavailableBounds: null };
             const directions = (["UP", "DOWN"] as const).map((direction) => ({
               direction,
               arrivals: arrivals.filter((arrival) => arrival.direction === direction),
@@ -246,20 +246,24 @@ function MtrStationSection({
             );
             const lineInfo = MTR_LINE_PRESENTATION[lineCode];
             return (
-              <section key={lineCode} className="border-b border-border px-4 py-2 last:border-b-0">
-                <h3 className="flex items-center gap-1.5 text-xs font-semibold leading-4 text-text">
-                  {lineInfo && (
-                    <span
-                      aria-hidden="true"
-                      className="h-4 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: lineInfo.color }}
-                    />
-                  )}
-                  <span>
-                    {lineInfo
-                      ? t(lineInfo.message)
-                      : t("rail.lineUnknown", { code: lineCode })}
-                  </span>
+              <section
+                key={lineCode}
+                className="relative border-b border-border py-2 pl-6 pr-4 last:border-b-0"
+              >
+                {lineInfo && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-y-0 left-0 w-1"
+                    style={{ backgroundColor: lineInfo.color }}
+                  />
+                )}
+                <h3
+                  className="text-xs font-semibold leading-4"
+                  style={lineInfo ? { color: lineInfo.color } : undefined}
+                >
+                  {lineInfo
+                    ? t(lineInfo.message)
+                    : t("rail.lineUnknown", { code: lineCode })}
                 </h3>
                 {loading && !result ? (
                   <p className="mt-1 text-[11px] text-muted">{t("rail.loading")}</p>
