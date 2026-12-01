@@ -3,6 +3,7 @@ import {
   entryKey,
   runningServiceTypes,
   routeRowKey,
+  resolveDeparture,
   patternKey,
   uniqueStopsOf,
   ctbUrls,
@@ -130,6 +131,8 @@ export async function fetchRouteStops(
 export interface RouteTimeline {
   /** `OPERATOR:stopId:seq` → predicted arrivals at this particular call. */
   byCall: Map<string, number[]>;
+  /** Calls whose pole request failed, not successful requests with no ETA. */
+  failedCalls: Set<string>;
 }
 
 /**
@@ -256,8 +259,16 @@ export async function fetchRouteTimeline(
   rows: readonly RouteStopRow[],
   index: StopIndex,
   signal?: AbortSignal,
+  variants: readonly RouteEntry[] = [],
 ): Promise<RouteTimeline> {
   const byCall = new Map<string, number[]>();
+  const failedCalls = new Set<string>();
+  const selectedKey = entryKey(entry);
+  const competingCitybusPatterns = entry.operator === "CTB"
+    ? variants.filter(variant => variant.operator === "CTB" && variant.code === entry.code &&
+        variant.direction === entry.direction && entryKey(variant) !== selectedKey)
+    : [];
+  const citybusPatterns = [entry, ...competingCitybusPatterns];
   const keyOf = (stop: StopInfo) => `${stop.operator}:${stop.stopId}`;
 
   if (entry.operator === "KMB" || entry.operator === "LWB") {
@@ -276,7 +287,7 @@ export async function fetchRouteTimeline(
       const list = times.get(row.seq);
       if (list) byCall.set(routeRowKey(row), list);
     }
-    return { byCall };
+    return { byCall, failedCalls };
   }
 
   // A repeated call remains a distinct route row, but the feed is per pole: request it once.
@@ -290,13 +301,18 @@ export async function fetchRouteTimeline(
           const arrivals = await stopPredictions(entry, row.stop, index, signal);
           return { row, arrivals };
         } catch {
-          return { row, arrivals: [] as Arrival[] };
+          signal?.throwIfAborted();
+          return { row, arrivals: null };
         }
       }),
     );
     for (const { row, arrivals } of answers) {
       const calls = rows.filter(call => keyOf(call.stop) === keyOf(row.stop));
       for (const call of calls) {
+        if (arrivals === null) {
+          failedCalls.add(routeRowKey(call));
+          continue;
+        }
         // A published position is native call evidence even at a pole visited only once by
         // the selected pattern: another pattern can visit it at a different position. Only
         // unnumbered feeds may use a sole pole; never smear them across repeated calls.
@@ -306,7 +322,7 @@ export async function fetchRouteTimeline(
       }
     }
   }
-  return { byCall };
+  return { byCall, failedCalls };
 
   async function stopPredictions(
     route: RouteEntry,
@@ -315,16 +331,18 @@ export async function fetchRouteTimeline(
     abort?: AbortSignal,
   ): Promise<Arrival[]> {
     if (route.operator === "CTB") {
-      const payload = await getJson<{ data?: unknown[] }>(
+      const payload = await getJson<{ data?: unknown[]; failures?: string[] }>(
         `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(route.code)}`,
         abort,
       );
+      // The relay can report an upstream failure in a successful HTTP response.
+      if (payload.failures?.length || !Array.isArray(payload.data)) throw new Error("Citybus ETA lookup failed");
       const parsed = parseCtbStopEta(
         {
           type: "ETA",
           version: "2.0",
           generated_timestamp: new Date().toISOString(),
-          data: payload.data ?? [],
+          data: payload.data,
         },
         stop.stopId,
         route.code,
@@ -335,7 +353,8 @@ export async function fetchRouteTimeline(
             a.service.kind === "ctb" &&
             a.service.route === route.code &&
             a.service.direction === route.direction &&
-            a.etaIso,
+            a.etaIso &&
+            (!competingCitybusPatterns.length || resolveDeparture(a, citybusPatterns).entry === entry),
         );
     }
 

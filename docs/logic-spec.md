@@ -489,9 +489,10 @@ per-departure information remain unchanged.
 Following uses the tapped arrival's native journey: KMB/LWB direction and service type,
 NLB direction and `routeId`, or minibus `routeId` and `routeSeq`. A missing catalogue row keeps
 those identifiers in the fallback; it must not select another journey with the same number.
-Citybus's existing published stop-specific pattern selection is unchanged. Stop-list cache keys
-include `routeId`, sequence, service type, variant and any baked stop list. Timeline cache keys
-also identify the complete rendered call list, never just the printed route number.
+Citybus timeline observations on multi-pattern lines use the same resolver (`PR-1` through
+`PR-11`); only observations resolved to the selected pattern can contribute a time. Stop-list
+cache keys include `routeId`, sequence, service type, variant and any baked stop list. Timeline
+cache keys also identify the rendered call list and competing variants.
 
 #### Pattern resolution: operator-native first, GTFS fallback
 
@@ -533,19 +534,18 @@ same call requires reciprocal unique nearest timestamps and a runner-up margin o
 most three minutes; an isolated prediction allows at most one minute. Large, competing or
 crossing changes stay unmatched rather than silently rolling onto the next departure.
 
-Across calls, align full prediction windows monotonically in both directions. Prefer maximum
-observed overlap, accepting only a mandatory unique counterpart among those alignments;
-this is a **best-effort inference, not vehicle identity proof**. Previously matched call times
-can disambiguate subsequent snapshots through the same bounded continuity rule. Cross-call
-matching or gap backfill must not bypass a failed original-call continuity check. Missing or
-uncertain calls remain gaps without ending the entire direction; later compatible calls may
-still match. A gap with published candidates on both sides can be filled only by a unique
-published timestamp between those bounds. All displayed times come from the operator: no
-interpolated or average-speed ETAs and no per-route exceptions.
+Across calls, align full prediction windows monotonically in both directions. For a new
+match, require at least two aligned prediction pairs and a mandatory unique counterpart among
+all maximum-overlap alignments. Only then reject shifts as large as the nearby headway;
+headway must not break ties between possible departures. A
+single timestamp between two matched calls is not enough to fill a gap. Later calls with
+sufficient evidence can still match. Previously matched times may update through bounded
+same-call continuity, but cross-call matching must not bypass a failed continuity check.
+All displayed times come from the operator; no interpolated or average-speed ETAs.
 
-The line view shows matched times without approximation symbols or a best-effort explanation
-paragraph, as requested. Keep the per-time tooltip and accessible prediction status. Remember
-predictions already observed for earlier calls, labelling them **earlier predictions, not actual arrivals**.
+These checks reduce wrong-departure matches but cannot identify a physical vehicle. The banner
+explains that limitation, inferred times are visibly marked, and failed lookups are distinguished
+from missing predictions. Remember earlier observations as **earlier predictions, not actual arrivals**.
 Do not invent historical times for calls the app never matched. After the tapped call passes,
 continue from a recently matched upcoming call rather than switch to a later bus back at the
 original stop. A missing current anchor must not erase independently supported matches or
