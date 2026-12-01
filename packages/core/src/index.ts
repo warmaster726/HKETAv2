@@ -284,7 +284,7 @@ export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
 
 export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
 
-export {entriesAtCall, resolveDeparture, type DepartureResolution, type GtfsDepartureEvidence} from './departureResolution.js';
+export {entriesAtCall, resolveDeparture, type DepartureResolution, type FollowedDepartureContext, type GtfsDepartureEvidence} from './departureResolution.js';
 export {
   evaluateGtfsSchedule,
   evaluateGtfsScheduleEvidence,

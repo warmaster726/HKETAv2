@@ -8,6 +8,7 @@ import {
   cycleOperator,
   serviceBoardingFare,
   type Arrival,
+  type FollowedDepartureContext,
   type Operator,
   type RouteEntry,
   type StopAlternate,
@@ -74,6 +75,7 @@ export function StopDetailView({
   pinIdFor,
   onTogglePin,
   onTraceDeparture,
+  followedContext,
 }: {
   cluster: StopCluster;
   index: StopIndex;
@@ -88,6 +90,8 @@ export function StopDetailView({
   onTogglePin: (line: LineGroup) => void;
   /** Follow one automatically resolved departure down its route, in the line view. */
   onTraceDeparture: (line: LineGroup, arrival: Arrival, ordinal: string) => void;
+  /** Origin-confirmed departure context carried when this stop was opened from its line. */
+  followedContext?: FollowedDepartureContext;
 }) {
   const { lang } = useLanguage();
   const t = useT();
@@ -111,10 +115,10 @@ export function StopDetailView({
   // Annotate arrival-only calls at each native pole before scoped/joint merging.
   // Keep all rows and predictions, regardless of fare; unknown order stays unlabelled.
   const merged = useMemo(
-    () => scopedStopLines(plan, poleQueries.map(q => q.data), stopFareBook(), routes),
+    () => scopedStopLines(plan, poleQueries.map(q => q.data), stopFareBook(), routes, followedContext),
     // The fare book loads with the catalogue; both must trigger a fresh arrival-only check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [plan, routes, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
+    [plan, routes, followedContext, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
   );
   const lines = useMemo(() => sortLinesByNextArrival(merged, now), [merged, now]);
 
@@ -425,8 +429,9 @@ export function StopLineRow({
   // record, never a service type chosen from the filter. Live and scheduled timestamps are valid.
   const canTraceDeparture = (arrival: StopBoardArrival) => departureTimeForFollowing(arrival) !== null && (
     catalogue
-      ? !arrival.journeyAmbiguous && arrival.resolution?.status !== "ambiguous" && entryForDeparture(arrival, catalogue, line.destination) !== null
-      : arrival.resolution?.status !== "ambiguous" && !arrival.journeyAmbiguous
+      ? (arrival.resolution?.status === "resolved" || (!arrival.journeyAmbiguous && arrival.resolution?.status !== "ambiguous")) &&
+        entryForDeparture(arrival, catalogue, line.destination) !== null
+      : arrival.resolution?.status === "resolved" || (arrival.resolution?.status !== "ambiguous" && !arrival.journeyAmbiguous)
   );
 
   return (

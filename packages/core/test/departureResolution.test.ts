@@ -48,6 +48,46 @@ test('compact published final sequence distinguishes a repeated KMB/LWB or GMB t
     assert.equal(resolveDeparture(bus({service,stop:{operator,stopId:'A'},seq:12}),[{...entry,endCall:['A',true]}]).arrivalOnly,false);
   }
 });
+test('an origin-confirmed local departure ID resolves its exact fixed-time event at a mid-stop',()=>{
+  const fixedPattern=(serviceType:number,departureSeconds:number,routeId:string):RouteEntry=>{
+    const stops=serviceType===1?['A','M','N','Z']:['M','N','Z'];
+    return {
+    operator:'KMB',code:'SHORT',direction:'O',serviceType,origin:names(serviceType===1?'A':'M'),destination:names('Z'),
+    stops,
+    gtfsSchedule:{source:'td-pt-headway-gtfs',revisionDate:'2026-11-18',routeId,directionId:'1',
+      origin:{operator:'KMB',stopId:stops[0]!,sequence:1},
+      calls:stops.map((stopId,index)=>({sequence:index+1,stopId})),
+      terminalSequence:stops.length,toleranceSeconds:60,
+      services:[{serviceId:routeId,days:[1],startDate:'20260101',endDate:'20991231',windows:[],
+        scheduledTrips:[{departureSeconds,terminalSeconds:departureSeconds+3600}],maxJourneyDurationSeconds:3600}]},
+    };
+  };
+  const ordinary=fixedPattern(1,6*3600,'fixed-ordinary');
+  const shortWorking=fixedPattern(2,6*3600+60,'fixed-short-working');
+  const etaIso='2026-11-02T06:30:00+08:00';
+  const first=bus({service:{kind:'kmb',operator:'KMB',route:'SHORT',direction:'O',serviceType:1},
+    stop:{operator:'KMB',stopId:'N'},seq:3,etaIso});
+  const second={...first,service:{...first.service,serviceType:2} as Arrival['service'],seq:2};
+  const duplicated={...first,alternatives:[first,second],journeyAmbiguous:true};
+  const base=resolveDeparture(duplicated,[ordinary,shortWorking]);
+  assert.equal(base.status,'ambiguous');
+  assert.equal(base.gtfsEvidence?.supported.length,2);
+  const departureInstanceId='local-departure:confirmed-at-short-working-origin';
+  const context={departureInstanceId,entry:shortWorking,stop:{operator:'KMB',stopId:'N'},seq:2,callOrdinal:2,
+    atMs:Date.parse(etaIso)};
+  const linked=resolveDeparture(duplicated,[ordinary,shortWorking],context);
+  assert.equal(linked.status,'resolved');
+  assert.equal(linked.entry,shortWorking);
+  assert.equal(linked.resolutionSource,'local-follow');
+  assert.equal(linked.departureInstanceId,departureInstanceId);
+  // Context cannot be used to bless a different mid-stop event or a different stop.
+  const shifted={...duplicated,etaIso:'2026-11-02T06:30:01+08:00',alternatives:duplicated.alternatives!.map(row=>({...row,etaIso:'2026-11-02T06:30:01+08:00'}))};
+  assert.equal(resolveDeparture(shifted,[ordinary,shortWorking],context).status,'ambiguous');
+  const elsewhere={...duplicated,stop:{operator:'KMB' as const,stopId:'OTHER'},alternatives:duplicated.alternatives!.map(row=>({...row,stop:{operator:'KMB' as const,stopId:'OTHER'}}))};
+  assert.equal(resolveDeparture(elsewhere,[ordinary,shortWorking],context).status,'unknown');
+  assert.equal(resolveDeparture(duplicated,[ordinary,shortWorking],{...context,callOrdinal:1}).status,'ambiguous');
+});
+
 test('reconciled observations retain every native journey and require unanimous final-call evidence',()=>{
   const a=route(['A','B'],{operator:'KMB',serviceType:1});const b=route(['A','B','A'],{operator:'KMB',serviceType:2});
   const first=bus({service:{kind:'kmb',operator:'KMB',route:'TEST',direction:'O',serviceType:1},stop:{operator:'KMB',stopId:'B'},seq:2});

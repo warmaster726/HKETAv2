@@ -11,17 +11,23 @@ export interface FollowSession {
   anchorAtMs: number;
   anchorWindow: number[];
   memory: FollowMemory[];
+  /** Local tracked-departure token; not a vehicle or operator trip ID. */
+  departureInstanceId?: string;
 }
 export interface FollowedStop {
   seq: number;
   atMs: number | null;
   state: 'anchor' | 'inferred' | 'earlier' | 'no-prediction';
+  /** Present only when this prediction was linked to a confirmed pattern-origin anchor. */
+  departureInstanceId?: string;
 }
 export interface BestEffortOptions {
   now: number;
   /** When this snapshot was received; clock ticks must not renew old evidence. */
   observedAt: number;
   initialWindow?: readonly number[];
+  /** Assigned by the caller only for an exact departure at this pattern's first call. */
+  departureInstanceId?: string | null;
   previous?: FollowSession;
 }
 
@@ -115,12 +121,14 @@ export function followDepartureBestEffort(
   const result: FollowedStop[] = ordered.map(s => ({seq:s.seq,atMs:null,state:'no-prediction'}));
   const anchorIndex = ordered.findIndex(s => s.seq === anchorSeq);
   const previous = options.previous;
+  const departureInstanceId = options.departureInstanceId ?? previous?.departureInstanceId ?? undefined;
   let anchorAtMs = previous?.anchorAtMs ?? selectedAtMs;
   let anchorWindow = sorted(previous?.anchorWindow ?? options.initialWindow ?? [selectedAtMs]);
   const memory = new Map((previous?.memory ?? [])
     .filter(m => Math.abs(m.atMs-anchorAtMs) <= TRACE_HORIZON_MS && now-m.atMs <= TRACE_HORIZON_MS)
     .map(m => [m.seq,m]));
-  const finish = () => ({stops:result,session:{anchorAtMs,anchorWindow,memory:[...memory.values()]}});
+  const finish = () => ({stops:result,session:{anchorAtMs,anchorWindow,memory:[...memory.values()],
+    ...(departureInstanceId ? {departureInstanceId} : {})}});
   if (anchorIndex < 0 || !Number.isFinite(anchorAtMs) || !Number.isFinite(now)) return finish();
   const live = Number.isFinite(observedAt) && now-observedAt <= MINUTE;
   const windows = ordered.map(s => live
@@ -154,7 +162,8 @@ export function followDepartureBestEffort(
     }
   }
   const put = (i: number,time: number,state: FollowedStop['state']) => {
-    result[i] = {seq:ordered[i]!.seq,atMs:time,state};
+    result[i] = {seq:ordered[i]!.seq,atMs:time,state,
+      ...(departureInstanceId ? {departureInstanceId} : {})};
     if (state !== 'earlier') {
       memory.set(ordered[i]!.seq,{seq:ordered[i]!.seq,atMs:time,window:windows[i]!,seenAt:observedAt});
     }
