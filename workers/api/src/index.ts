@@ -23,6 +23,7 @@
  * `ctx.waitUntil` are things a Vite dev server does not have.
  */
 import { countryName, regionDecision } from "../../../packages/core/src/region.js";
+import {runKmbRuntimeDuplicateMonitor,notifyKmbRuntimeMonitor} from "./kmbRuntimeMonitor.js";
 import {
   CTB_BATCH_CONCURRENCY,
   EDGE_TTL_SECONDS,
@@ -41,6 +42,8 @@ interface Env {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
   ALLOWED_ORIGINS?: string;
+  /** Optional HTTPS endpoint for non-empty findings or incomplete scans. */
+  KMB_RUNTIME_MONITOR_WEBHOOK_URL?: string;
 }
 
 function corsHeaders(origin: string | null, env: Env): HeadersInit {
@@ -377,5 +380,39 @@ export default {
     if (env.ASSETS) return env.ASSETS.fetch(request);
 
     return json({ error: "not_found", hint: "assets binding missing" }, 404);
+  },
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil((async () => {
+      try {
+        const report = await runKmbRuntimeDuplicateMonitor(env);
+        console.log(JSON.stringify({
+          event:"kmb-runtime-duplicate-monitor",
+          scheduledTime:new Date(controller.scheduledTime).toISOString(),
+          cron:controller.cron,
+          status:report.status,
+          targetRouteTypes:report.targetRouteTypes,
+          unresolvedDuplicateCount:report.unresolvedDuplicateCount,
+          gtfsOverlapCount:report.gtfsOverlapCount,
+          coverage:report.routeEtaQueries,
+          routeStopFallbackQueries:report.routeStopFallbackQueries,
+          unmappedEtaRows:report.unmappedEtaRows,
+          failures:report.failures.length,
+          truncatedEvents:report.truncatedEvents,
+        }));
+        for (const event of report.events) console.warn(JSON.stringify({event:"kmb-runtime-unresolved-duplicate",...event}));
+        try {
+          await notifyKmbRuntimeMonitor(report,env.KMB_RUNTIME_MONITOR_WEBHOOK_URL);
+        } catch (error) {
+          console.error(JSON.stringify({event:"kmb-runtime-monitor-notification-failed",error:String(error)}));
+        }
+      } catch (error) {
+        console.error(JSON.stringify({
+          event:"kmb-runtime-duplicate-monitor-failed",
+          scheduledTime:new Date(controller.scheduledTime).toISOString(),
+          cron:controller.cron,
+          error:String(error),
+        }));
+      }
+    })());
   },
 };
