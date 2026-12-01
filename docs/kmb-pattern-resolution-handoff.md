@@ -4,6 +4,22 @@
 state to the next coding-agent session. This is an implementation handoff, not a live service
 inventory or a claim that every KMB pattern is mapped.
 
+## Current operating contract
+
+- Keep a KMB ETA's native `service_type` when KMB advertises it under only one pattern; do not
+  override it using GTFS, getschedule, or origin evidence. A confirmed local follow ID may only
+  carry that already-selected pattern to the exact downstream event defined by PR-13.
+- The KMB schedule-resolution exception is limited to an exact same-event ETA copied under at
+  least two distinct `service_type`s, as specified by PR-6 and PR-14. Overlaps or incomplete
+  evidence stay unresolved.
+- The hourly GitHub GTFS overlap workflow and the every-two-hour Worker runtime monitor are the
+  guardrails for duplicated ETA events. They are diagnostic monitors, not persistent vehicle
+  trackers and not proof that equal ETAs are one bus.
+- App-local follow IDs carry only a departure pattern that was already confirmed at the origin
+  to an exact matching downstream observation (PR-13). They are not a general KMB classifier.
+- Keep KMB getschedule timing evidence separate from official GTFS, and do not state its day-type
+  meanings as verified. The held 272A signatures and shared H candidate stay unassigned.
+
 ## Current change
 
 On branch `KMB-resolve`, the resolver now implements PR-14 in
