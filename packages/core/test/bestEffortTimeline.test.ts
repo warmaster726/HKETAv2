@@ -206,3 +206,36 @@ test('a partial refresh retains a recent call at its own stop without shifting i
   });
   assert.equal(expired.stops[1]?.atMs,null);
 });
+
+
+test('conservative following withholds isolated or shifted downstream predictions',()=>{
+  for (const data of [[[5],[9]], [[5,15],[15,25]], [[5,15],[9,19]]]) {
+    const result = followDepartureBestEffort(windows(data),1,at(5),{...options(),conservative:true});
+    assert.equal(result.stops[0]?.atMs,at(5));
+    assert.equal(result.stops[1]?.atMs,data[1]?.[0] === 9 && data[1].length === 2 ? at(9) : null);
+  }
+});
+
+test('conservative matching does not backfill an isolated ETA from chronological bounds alone',()=>{
+  const result = followDepartureBestEffort(windows([[5,15],[7],[9,19]]),1,at(5),{...options(),conservative:true});
+  assert.deepEqual(result.stops.map(stop=>stop.atMs),[at(5),null,at(9)]);
+});
+
+test('headway cannot break a tie with one or many later departures',()=>{
+  for (const extra of [1,2,3,6]) {
+    const downstream = Array.from({length:2+extra},(_,i)=>9+10*i);
+    const result = followDepartureBestEffort(windows([[5,15],downstream]),1,at(5),{
+      ...options(),conservative:true,
+    });
+    assert.equal(result.stops[1]?.atMs,null,`downstream window: ${downstream}`);
+    assert.equal(result.stops[1]?.state,'no-prediction');
+  }
+});
+
+test('conservative following can show the later ETA when the selected counterpart is unique',()=>{
+  const result = followDepartureBestEffort(windows([[5,15],[9,19]]),1,at(15),{
+    ...options(),conservative:true,
+  });
+  assert.equal(result.stops[1]?.atMs,at(19));
+  assert.equal(result.stops[1]?.state,'inferred');
+});
