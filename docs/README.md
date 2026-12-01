@@ -33,6 +33,7 @@ These pages explain current intended behavior or repeatable maintenance procedur
 | [English and Traditional Chinese](i18n.md) | Translation ownership, published names, accessibility, language checks | Vocabulary and tests define the available strings and coverage; do not rely on stale key or route counts. |
 | [GTFS as supporting pattern evidence](gtfs-pattern-evidence.md) | Native-first resolution, schedule evidence, worked examples, limits | Resolution code and schedule artifacts are authoritative; exact profile counts and feed dates in the page are snapshots. |
 | [KMB GTFS overlap monitor](kmb-gtfs-overlap-monitor.md) | Hourly sharded live check for duplicate KMB ETA groups with multiple GTFS-supported patterns | Workflow and script define the active scope; overlap reports are diagnostic, not bus-identity claims or resolver decisions. |
+| [KMB runtime duplicate monitor](kmb-runtime-duplicate-monitor.md) | Every-two-hour Cloudflare Worker scan for duplicate KMB ETA events left ambiguous or unknown by the production resolver | `wrangler.jsonc`, the Worker Scheduled Event, and the shared core resolver define the active monitor; logs are diagnostic, not vehicle-identity claims. |
 | [Citybus mobile API](citybus-mobile-api.md) | Current build-time role of the Citybus mobile census and retained discovery notes | The opening section and refresh commands describe the role; later crawl measurements and design proposals are explicitly historical. |
 
 ## Audits, snapshots, and analysis

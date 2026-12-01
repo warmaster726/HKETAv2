@@ -26,6 +26,7 @@ export { hongKongDay, isHolidayFareDay, isPublicHoliday } from "@hkbus/domain";
 
 export { diffPatternStops, patternAtStop } from "./patterns.js";
 export { evaluateKmbScheduleEvidence, type KmbScheduleEvidenceEvaluation, type KmbScheduleEvidenceFit } from "./kmbScheduleEvidence.js";
+export { findKmbRuntimeUnresolvedDuplicates, kmbGtfsOverlapTargets, type KmbGtfsOverlapTargets, type KmbRuntimeUnresolvedDuplicate } from "./kmbRuntimeDuplicates.js";
 
 export {
   expandRouteRow,

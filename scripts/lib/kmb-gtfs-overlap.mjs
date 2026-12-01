@@ -1,31 +1,5 @@
-import {resolveDeparture} from '../../packages/core/src/index.ts';
-
-/** Select only KMB route bounds with at least two published service types. */
-export function kmbGtfsOverlapTargets(rawRoutes) {
-  const bounds = new Map();
-  for (const row of rawRoutes) {
-    if (row.o !== 'KMB') continue;
-    const bound = `${row.code}:${row.dir}`;
-    const serviceType = row.st ?? 1;
-    const group = bounds.get(bound) ?? new Map();
-    group.set(serviceType, true);
-    bounds.set(bound, group);
-  }
-  const multiPatternBounds = [...bounds]
-    .filter(([, serviceTypes]) => serviceTypes.size > 1)
-    .map(([bound]) => bound)
-    .sort();
-  const boundSet = new Set(multiPatternBounds);
-  const routeTypes = [...new Set(rawRoutes
-    .filter(row => row.o === 'KMB' && boundSet.has(`${row.code}:${row.dir}`))
-    .map(row => `${row.code}:${row.st ?? 1}`))]
-    .map(key => {
-      const split = key.lastIndexOf(':');
-      return {route:key.slice(0,split), serviceType:Number(key.slice(split+1))};
-    })
-    .sort((a,b) => a.route.localeCompare(b.route) || a.serviceType-b.serviceType);
-  return {multiPatternBounds, routeTypes};
-}
+import {resolveDeparture, kmbGtfsOverlapTargets, findKmbRuntimeUnresolvedDuplicates} from '../../packages/core/src/index.ts';
+export {kmbGtfsOverlapTargets, findKmbRuntimeUnresolvedDuplicates};
 
 /**
  * Stable, balanced hourly sharding. A whole route code stays in one shard, so all service-type
