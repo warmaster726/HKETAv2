@@ -71,15 +71,12 @@
     "run_worker_first": true
   },
 
-  // Feed-change trigger for the Citybus pattern gate, replacing the GitHub Actions schedule.
-  //
-  // The schedule asks one cheap question every two hours: has the TD headway feed's revision
-  // date moved? The revision marker is a one-row CSV; the full evaluation it guards downloads
-  // roughly 51 MB of stop_times and runs the repository's tests, so it stays on GitHub Actions.
-  // On a change-only dispatch a `*/2` schedule costs about two workflow runs a day instead of
-  // twelve. See workers/api/src/feedWatch.ts and docs/ctb-pattern-monitor.md.
+  // Independent Cloudflare Worker Scheduled Events; the handler dispatches by `controller.cron`.
+  // Every two hours at minute 0, scan duplicate KMB ETA patterns against the production resolver.
+  // Every two hours at minute 17, probe the small TD feed revision marker for the Citybus gate.
+  // The larger Citybus evaluation remains in GitHub Actions. See both monitor docs.
   "triggers": {
-    "crons": ["17 */2 * * *"]
+    "crons": ["0 */2 * * *", "17 */2 * * *"]
   },
 
   // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by

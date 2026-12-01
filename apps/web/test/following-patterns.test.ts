@@ -6,7 +6,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {expandRouteRow,parseKmbStopEta,parseCtbStopEta,parseNlbStopEta,isSpecialVariant,isStandardVariant,type Arrival,type RouteEntry,type RawRouteRow,type ServiceRef} from '@hkbus/core';
 import {buildLines} from '@hkbus/domain';
 import {markArrivalOnly,scopedStopLines,type LineGroup} from '../src/data/lines.js';
-import {departureAnchorStopKey,departureForFollowing,departureTimeForFollowing,entryForDeparture} from '../src/data/departure.js';
+import {departureAnchorStopKey,departureForFollowing,departureTimeForFollowing,entryForDeparture,localDepartureInstanceIdAtPatternOrigin} from '../src/data/departure.js';
 import {nlbJourneysAt,type StopIndex} from '../src/data/stopIndex.js';
 import {lineMarks,entryMarks} from '../src/lineLabels.js';
 import {StopLineRow} from '../src/views/StopDetailView.js';
@@ -18,6 +18,54 @@ const sample=(name:string)=>samples.find((s:{case:string})=>s.case===name).paylo
 const names=(en:string)=>({en,tc:en,sc:null});
 const now=Date.parse('2026-11-10T09:38:40+08:00');
 const board=(arrivals:Arrival[],routes=catalogue)=>markArrivalOnly(buildLines({departures:arrivals}),undefined,routes);
+
+it('uses the origin-confirmed context in the stop-board pattern resolver for the exact mid-stop event',()=>{
+ const ordinary:RouteEntry={operator:'KMB',code:'CONTEXT',direction:'O',serviceType:1,stops:['A','M','Z'],origin:names('A'),destination:names('Z')};
+ const shortWorking:RouteEntry={...ordinary,serviceType:2};
+ const etaIso='2026-11-10T10:15:00+08:00';
+ const first:Arrival={service:{kind:'kmb',operator:'KMB',route:'CONTEXT',direction:'O',serviceType:1},
+  stop:{operator:'KMB',stopId:'M'},seq:2,etaSeq:1,etaIso,destination:names('Z'),remark:null,state:'live',dataTimestamp:null};
+ const second={...first,service:{...first.service,serviceType:2} as Arrival['service']};
+ const stop={operator:'KMB' as const,stopId:'M'};
+ const departureInstanceId='local-departure:origin-confirmed';
+ const result=scopedStopLines([{pole:stop,own:true,jointKeys:[]}],[[...buildLines({departures:[first,second]})]],undefined,
+  [ordinary,shortWorking],{departureInstanceId,entry:shortWorking,stop,seq:2,callOrdinal:2,atMs:Date.parse(etaIso)});
+ expect(result[0]?.arrivals[0]?.resolution).toMatchObject({status:'resolved',resolutionSource:'local-follow',
+  entry:shortWorking,departureInstanceId});
+});
+
+it('preserves an origin-confirmed local ID when following the same event from a mid-stop board',()=>{
+ const entry:RouteEntry={operator:'KMB',code:'MIDSTOP',direction:'O',serviceType:2,stops:['A','M','Z'],origin:names('A'),destination:names('Z')};
+ const departureInstanceId='local-departure:origin-confirmed';
+ const observation:Arrival={service:{kind:'kmb',operator:'KMB',route:'MIDSTOP',direction:'O',serviceType:2},
+  stop:{operator:'KMB',stopId:'M'},seq:2,etaSeq:1,etaIso:'2026-11-10T10:15:00+08:00',destination:names('Z'),remark:null,
+  state:'live',dataTimestamp:null,resolution:{status:'resolved',candidates:[entry],siblings:[entry],entry,
+   resolutionSource:'local-follow',departureInstanceId,arrivalOnly:false}};
+ expect(entryForDeparture(observation,[entry],null)).toBe(entry);
+ expect(departureForFollowing(observation,[entry],null)).toMatchObject({entry,departureInstanceId,arrival:{seq:2}});
+});
+
+it('assigns a local ID at a short-working pattern origin even when its first native call is mid-route',()=>{
+ const ordinary:RouteEntry={operator:'KMB',code:'SHORT',direction:'O',serviceType:1,origin:names('A'),destination:names('Z'),stops:['A','B','C','D']};
+ const shortWorking:RouteEntry={...ordinary,serviceType:2,origin:names('B'),stops:['B','C','D']};
+ const shortCalls=[
+  {seq:42,stop:{operator:'KMB',stopId:'B'}},
+  {seq:43,stop:{operator:'KMB',stopId:'C'}},
+  {seq:44,stop:{operator:'KMB',stopId:'D'}},
+ ];
+ const anchor={stopKey:'KMB:B',seq:42,atMs:now};
+ const id=localDepartureInstanceIdAtPatternOrigin(shortWorking,shortCalls,anchor);
+ expect(id).toMatch(/^local-departure:/);
+ const ordinaryCalls=[
+  {seq:1,stop:{operator:'KMB',stopId:'A'}},
+  {seq:2,stop:{operator:'KMB',stopId:'B'}},
+  {seq:3,stop:{operator:'KMB',stopId:'C'}},
+  {seq:4,stop:{operator:'KMB',stopId:'D'}},
+ ];
+ expect(localDepartureInstanceIdAtPatternOrigin(ordinary,ordinaryCalls,{...anchor,seq:2})).toBeNull();
+ expect(localDepartureInstanceIdAtPatternOrigin(shortWorking,shortCalls,{...anchor,seq:43})).toBeNull();
+ expect(localDepartureInstanceIdAtPatternOrigin(shortWorking,shortCalls,{...anchor,stopKey:'KMB:C'})).toBeNull();
+});
 function gtfsCopyAtOrigin(etaIso:string):Arrival{
  const standard:Arrival={service:{kind:'kmb',operator:'KMB',route:'84M',direction:'O',serviceType:1},
   stop:{operator:'KMB',stopId:'36D7B643B6B5680A'},seq:1,etaSeq:1,etaIso,destination:names('LOK FU'),remark:null,
@@ -67,15 +115,15 @@ it.each(['en','tc'])('automatically follows each actual 84M service type in %s',
  }
 });
 
-it.each(['en','tc'])('keeps copied KMB ETAs ambiguous even when GTFS windows appear unique in %s',lang=>{
+it.each(['en','tc'])('resolves copied KMB ETAs when GTFS uniquely supports one service type in %s',lang=>{
  const line=board(parseKmbStopEta(sample('KMB80 copied'),'17F010FBF594E572'))[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso)!;
- expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1},gtfsEvidence:{recommended:{serviceType:1}}});
  const ui=render(line,catalogue,lang);
- try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
+ try{expectNoPatternChooser();expect(followButtons().length).toBeGreaterThan(0);}finally{ui.close();}
 });
 
-it.each(['en','tc'] as const)('does not use a KMB 80 intermediate GTFS envelope to identify a live bus in %s',lang=>{
+it.each(['en','tc'] as const)('uses a unique KMB 80 intermediate GTFS envelope fit to identify the pattern in %s',lang=>{
  const etaIso='2026-11-19T09:56:15+08:00';
  const standard:Arrival={service:{kind:'kmb',operator:'KMB',route:'80',direction:'O',serviceType:1},
   stop:{operator:'KMB',stopId:'C7C1C12D89968698'},seq:13,etaSeq:1,etaIso,destination:names('KWUN TONG FERRY'),
@@ -83,9 +131,9 @@ it.each(['en','tc'] as const)('does not use a KMB 80 intermediate GTFS envelope 
  const special:Arrival={...standard,service:{...standard.service,serviceType:2},seq:7};
  const line=board([standard,special])[0]!;
  const arrival=line.arrivals.find(row=>row.etaIso===etaIso)!;
- expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
+ expect(arrival.resolution).toMatchObject({status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:1},gtfsEvidence:{recommended:{serviceType:1}}});
  const ui=render(line,catalogue,lang,Date.parse('2026-11-19T09:50:00+08:00'));
- try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
+ try{expectNoPatternChooser();expect(followButtons().length).toBeGreaterThan(0);}finally{ui.close();}
 });
 
 it.each(['en','tc'] as const)('resolves a shared Citybus ETA from one supported GTFS route envelope in %s',lang=>{
@@ -236,8 +284,8 @@ it('keeps LWB stop departures followable using the KMB route-stop namespace',()=
  }finally{ui.close();}
 });
 
-it('keeps the service-pattern ambiguity and disables following despite schedule evidence',()=>{
- const etaIso='2026-11-02T19:45:00+08:00';
+it('keeps all-outside KMB duplicate candidates ambiguous and disables following',()=>{
+ const etaIso='2026-11-02T18:45:00+08:00';
  const line=board([gtfsCopyAtOrigin(etaIso)])[0]!;
  const arrival=line.arrivals[0]!;
  expect(arrival.resolution).toMatchObject({status:'ambiguous',entry:null,gtfsEvidence:{recommended:null}});
@@ -245,20 +293,18 @@ it('keeps the service-pattern ambiguity and disables following despite schedule 
  try{expect(followButtons()).toHaveLength(0);}finally{ui.close();}
 });
 
-it('service filters cannot turn an ambiguous copied ETA into a followable departure',()=>{
+it('service filters retain a unique schedule-resolved pattern alongside a distinct-time native departure',()=>{
  const special=gtfsCopyAtOrigin('2026-11-02T19:45:00+08:00');
  const standard:Arrival={...special,service:{kind:'kmb',operator:'KMB',route:'84M',direction:'O',serviceType:1},
   alternatives:undefined,journeyAmbiguous:false,etaIso:'2026-11-02T08:00:00+08:00',destination:names('LOK FU')};
  const line=board([special,standard])[0]!;
- expect(line.arrivals.map(arrival=>entryForDeparture(arrival,catalogue,null)?.serviceType)).toEqual([1,undefined]);
+ expect(line.arrivals.map(arrival=>entryForDeparture(arrival,catalogue,null)?.serviceType)).toEqual([1,2]);
  const ui=render(line,catalogue,'en',Date.parse('2026-11-02T07:50:00+08:00'));
  try{
   expect(document.querySelector('[role="group"][aria-label="Service option"]')).toBeNull();
   const buttons=followButtons();
-  expect(buttons).toHaveLength(1);
-  act(()=>buttons[0]!.click());
-  const selected=ui.follow.mock.calls[0]![1] as Arrival;
-  expect(selected.service.kind==='kmb'&&selected.service.serviceType).toBe(1);
+  expect(buttons).toHaveLength(2);
+  expect(ui.follow).not.toHaveBeenCalled();
  }finally{ui.close();}
 });
 

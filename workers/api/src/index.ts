@@ -23,6 +23,7 @@
  * `ctx.waitUntil` are things a Vite dev server does not have.
  */
 import { countryName, regionDecision } from "../../../packages/core/src/region.js";
+import {runKmbRuntimeDuplicateMonitor,notifyKmbRuntimeMonitor} from "./kmbRuntimeMonitor.js";
 import {
   CTB_BATCH_CONCURRENCY,
   EDGE_TTL_SECONDS,
@@ -42,6 +43,8 @@ interface Env extends FeedTriggerEnv {
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
   ALLOWED_ORIGINS?: string;
+  /** Optional HTTPS endpoint for non-empty findings or incomplete scans. */
+  KMB_RUNTIME_MONITOR_WEBHOOK_URL?: string;
 }
 
 function corsHeaders(origin: string | null, env: Env): HeadersInit {
@@ -379,22 +382,59 @@ export default {
 
     return json({ error: "not_found", hint: "assets binding missing" }, 404);
   },
-
   /**
-   * Feed-change trigger for the Citybus pattern gate.
-   *
-   * A scheduled event has no request and no visitor country, so it reaches here without the
-   * region gate. It does one small probe and, only when the feed's revision moved, asks GitHub
-   * to start the evaluation workflow. See `feedWatch.ts` for why this is not done at the edge.
+   * Independent schedules share the Worker's Scheduled Event. Route by the configured cron so
+   * the KMB full scan runs only at minute 0 and the Citybus revision probe only at minute 17.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const result = await runFeedWatch(env, new Date(controller.scheduledTime));
-    const line = `feed-watch cron="${controller.cron}" at=${new Date(controller.scheduledTime).toISOString()} ` +
-      `outcome=${result.outcome} revision=${result.revision ?? "unknown"} previous=${result.previous ?? "none"} ` +
-      `dispatch=${result.dispatch} :: ${result.reason}`;
-    if (result.dispatch) console.log(line);
-    else console.warn(line);
-    // Keep the isolate warm only for work already started; there is none, so nothing is deferred.
+    const scheduledAt=new Date(controller.scheduledTime).toISOString();
+    if(controller.cron==="17 */2 * * *"){
+      try{
+        const result=await runFeedWatch(env,new Date(controller.scheduledTime));
+        const line=`feed-watch cron="${controller.cron}" at=${scheduledAt} `+
+          `outcome=${result.outcome} revision=${result.revision??"unknown"} previous=${result.previous??"none"} `+
+          `dispatch=${result.dispatch} :: ${result.reason}`;
+        if(result.dispatch)console.log(line);else console.warn(line);
+      }catch(error){
+        console.error(JSON.stringify({event:"feed-watch-failed",scheduledTime:scheduledAt,cron:controller.cron,error:String(error)}));
+      }
+      return;
+    }
+    if(controller.cron!=="0 */2 * * *"){
+      console.warn(JSON.stringify({event:"unknown-worker-schedule",scheduledTime:scheduledAt,cron:controller.cron}));
+      void ctx;
+      return;
+    }
+    try {
+      const report = await runKmbRuntimeDuplicateMonitor(env);
+      console.log(JSON.stringify({
+        event:"kmb-runtime-duplicate-monitor",
+        scheduledTime:scheduledAt,
+        cron:controller.cron,
+        status:report.status,
+        targetRouteTypes:report.targetRouteTypes,
+        unresolvedDuplicateCount:report.unresolvedDuplicateCount,
+        gtfsOverlapCount:report.gtfsOverlapCount,
+        coverage:report.routeEtaQueries,
+        routeStopFallbackQueries:report.routeStopFallbackQueries,
+        unmappedEtaRows:report.unmappedEtaRows,
+        failures:report.failures.length,
+        truncatedEvents:report.truncatedEvents,
+      }));
+      for (const event of report.events) console.warn(JSON.stringify({event:"kmb-runtime-unresolved-duplicate",...event}));
+      try {
+        await notifyKmbRuntimeMonitor(report,env.KMB_RUNTIME_MONITOR_WEBHOOK_URL);
+      } catch (error) {
+        console.error(JSON.stringify({event:"kmb-runtime-monitor-notification-failed",error:String(error)}));
+      }
+    } catch (error) {
+      console.error(JSON.stringify({
+        event:"kmb-runtime-duplicate-monitor-failed",
+        scheduledTime:scheduledAt,
+        cron:controller.cron,
+        error:String(error),
+      }));
+    }
     void ctx;
   },
 };

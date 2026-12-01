@@ -221,6 +221,32 @@ export interface GtfsPatternSchedule {
   services: GtfsServiceCalendar[];
 }
 
+/** One eligible KMB `getschedule` entry, kept separate from official GTFS evidence. */
+export interface KmbScheduleEvidenceEntry {
+  dayType: "MF" | "MS" | "S" | "D" | "H";
+  kind: "window" | "fixed";
+  /** Seconds after the local service day's midnight; may exceed 86,400. */
+  startSeconds: number;
+  endSeconds: number;
+  headway: string | null;
+  /** Original KMB text, retained for audit/debugging. */
+  time: string;
+  signature: string;
+}
+
+/** A pattern's mapped KMB-native schedule gap evidence (never represented as GTFS). */
+export type KmbScheduleStatus = "empty" | "timed-data-present";
+
+export interface KmbScheduleEvidenceProfile {
+  source: "kmb-getschedule";
+  capturedAt: string;
+  gtfsRevision: string;
+  originStopId: string;
+  /** True iff every eligible parseable getschedule entry for this pattern was uniquely mapped. */
+  coverageComplete: boolean;
+  entries: KmbScheduleEvidenceEntry[];
+}
+
 export interface RouteEntry {
   operator: Operator;
   code: string;
@@ -290,6 +316,10 @@ export interface RouteEntry {
   gtfsSchedules?: GtfsPatternSchedule[];
   /** Legacy single-profile input retained while route indexes migrate to `gtfsSchedules`. */
   gtfsSchedule?: GtfsPatternSchedule;
+  /** KMB getschedule timing completeness; `empty` means no parseable fixed/window timing. */
+  kmbScheduleStatus?: KmbScheduleStatus;
+  /** KMB getschedule gap evidence; deliberately distinct from official GTFS profiles. */
+  kmbScheduleEvidence?: KmbScheduleEvidenceProfile;
 }
 
 export type ArrivalState =

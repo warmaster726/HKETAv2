@@ -1,0 +1,43 @@
+name: KMB GTFS overlap monitor
+
+on:
+  schedule:
+    # Each hourly run scans the complete KMB route/service-type target set.
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kmb-gtfs-overlap-monitor-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Scan complete KMB target set
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Scan all duplicate KMB ETA candidates against GTFS
+        id: scan
+        run: >-
+          npm run audit:kmb-gtfs-overlap --
+          --all-targets
+          --output "$RUNNER_TEMP/kmb-gtfs-overlaps.json"
+
+      - name: Upload complete overlap report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kmb-gtfs-overlaps-${{ github.run_id }}
+          path: ${{ runner.temp }}/kmb-gtfs-overlaps.json
+          if-no-files-found: warn
+          retention-days: 14
