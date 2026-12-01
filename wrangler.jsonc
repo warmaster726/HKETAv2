@@ -56,14 +56,20 @@
     "crons": ["17 */2 * * *"]
   },
 
-  // Last-observed feed revision. One key, written only after a successful dispatch, so a
-  // failed dispatch is retried on the next cycle rather than parked until the next feed move.
-  "kv_namespaces": [
-    {
-      "binding": "FEED_WATCH",
-      "id": "REPLACE_WITH_FEED_WATCH_KV_NAMESPACE_ID"
-    }
-  ],
+  // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by
+  // the workflow, not here: the feed-revision decision runs in the workflow, so Cloudflare does
+  // not need to store it. KV only stops the Worker dispatching twice for one revision while runs
+  // overlap, i.e. it suppresses duplicate runs — not missed ones.
+  //
+  // With this block absent the Worker still probes each cycle and logs the revision, but it
+  // dispatches nothing and says so: without a baseline it cannot tell "new revision" from
+  // "already running", and dispatching blind would run the gate every two hours.
+  //
+  // To enable run suppression, create the namespace in the dashboard and uncomment, replacing the
+  // id. `npx wrangler deploy` fails while the id below does not exist.
+  // "kv_namespaces": [
+  //   { "binding": "FEED_WATCH", "id": "<namespace id from the dashboard>" }
+  // ],
 
   // Workers Builds invokes `wrangler preview` for non-production branches. Keep the
   // Preview's placement explicit and leave its pre-handler cache off for the same gate.
