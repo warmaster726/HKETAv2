@@ -70,6 +70,7 @@ it('keeps reachable predictions when an independent pole request fails', async (
   });
   const result=await fetchRouteTimeline(entry('CTB'),[row('CTB','bad',1),row('CTB','good',2)],index);
   expect(result.byCall.has('CTB:bad:1')).toBe(false);
+  expect(result.failedCalls).toEqual(new Set(['CTB:bad:1']));
   expect(result.byCall.get('CTB:good:2')).toEqual([Date.parse(iso('05'))]);
 });
 
@@ -91,4 +92,25 @@ it('keeps sparse KMB native sequence positions instead of shifting timestamps by
   expect([...result.byCall]).toEqual([
     ['KMB:first:1',[Date.parse(iso('01'))]],['KMB:last:4',[Date.parse(iso('11'))]],
   ]);
+});
+
+
+it('keeps only the selected Citybus pattern at a shared numbered call', async () => {
+  const selected = {...entry('CTB'), code:'TEST', stops:['shared','end-a']};
+  const alternate = {...selected, variant:1, stops:['shared','end-b'], destination:{en:'Different terminus',tc:'',sc:null}};
+  vi.spyOn(api,'getJson').mockResolvedValue(envelope([
+    {co:'CTB',route:'TEST',dir:'O',seq:1,eta:iso('05'),dest_en:'B'},
+    {co:'CTB',route:'TEST',dir:'O',seq:1,eta:iso('10'),dest_en:'Different terminus'},
+    {co:'CTB',route:'TEST',dir:'O',seq:1,eta:iso('15')},
+  ]));
+  const result = await fetchRouteTimeline(selected,[row('CTB','shared',1)],index,undefined,[selected,alternate]);
+  expect(result.byCall.get('CTB:shared:1')).toEqual([Date.parse(iso('05'))]);
+  expect(result.failedCalls.size).toBe(0);
+});
+
+it('reports a Citybus upstream failure carried inside a successful relay response', async () => {
+  vi.spyOn(api,'getJson').mockResolvedValue({data:[],failures:['1:timeout']});
+  const result = await fetchRouteTimeline(entry('CTB'),[row('CTB','bad',1)],index);
+  expect(result.failedCalls).toEqual(new Set(['CTB:bad:1']));
+  expect(result.byCall.size).toBe(0);
 });

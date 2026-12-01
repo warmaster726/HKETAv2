@@ -352,9 +352,10 @@ export function RouteView({
       })
     : null);
 
+  const variantKeys = variants.map(routeStopsKey);
   const timeline = useQuery({
-    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(",")],
-    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal),
+    queryKey: ["route-timeline", key, rows.map(routeRowKey).join(","), variantKeys],
+    queryFn: ({ signal }) => fetchRouteTimeline(entry, rows, index, signal, variants),
     enabled: Boolean(anchorRow) && rows.length > 0,
     staleTime: 15_000,
     // The bus is moving; a rider watching this screen should see the chain move with it.
@@ -362,7 +363,7 @@ export function RouteView({
   });
 
   // Remembered timestamps belong to this exact native call list, not just its row numbers.
-  const followKey = `${key}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${departureInstanceId ?? ''}`;
+  const followKey = `${key}:${JSON.stringify(variantKeys)}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${departureInstanceId ?? ''}`;
   const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
   const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
   const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
@@ -372,6 +373,7 @@ export function RouteView({
     })),
     anchorSeq, anchor.atMs, {
       now,
+      conservative: true,
       observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
       initialWindow: anchor.times,
       departureInstanceId,
@@ -383,6 +385,8 @@ export function RouteView({
     else followMemory.current = null;
   }, [followKey, followed]);
   const followingLoading = Boolean(anchor) && (isLoading || timeline.isFetching || timeline.isLoading);
+  const lookupFailed = (row: (typeof rows)[number]) => timeline.isError ||
+    (timelineUsable && timeline.data?.failedCalls?.has(routeRowKey(row)));
   const traced = new Map<number, FollowedStop>(followed?.stops.map(stop => [stop.seq,stop]) ?? []);
   const hasCurrentMatch = followed?.stops.some(stop => stop.atMs !== null && stop.state !== 'earlier');
   const predictionStatus = (state: FollowedStop["state"]) => t(
@@ -712,6 +716,7 @@ export function RouteView({
                     : "",
                 })}
               </p>
+              <p className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingEstimateNotice")}</p>
               {followingLoading && (
                 <p role="status" className="mt-2 flex items-center gap-2 text-[11px] text-muted">
                   <span aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none rounded-full border-2 border-accent border-t-transparent" />
@@ -789,7 +794,7 @@ export function RouteView({
                 type="button"
                 onClick={() => {
                   const match = traced.get(row.seq);
-                  const followedContext = departureInstanceId && match && match.departureInstanceId === departureInstanceId && match.atMs !== null
+                  const followedContext = !lookupFailed(row) && departureInstanceId && match && match.state !== "earlier" && match.departureInstanceId === departureInstanceId && match.atMs !== null
                     ? {departureInstanceId,entry,stop:row.stop,seq:row.seq,callOrdinal:position+1,atMs:match.atMs}
                     : undefined;
                   onOpenStop(row.stop,followedContext);
@@ -840,11 +845,13 @@ export function RouteView({
                 )}
                 {anchor && (
                   <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
-                    {beyondPrediction(row.seq)
+                    {lookupFailed(row) && <span className="block text-[10px] font-normal text-muted">{t("route.etaLookupFailed")}</span>}
+                    {beyondPrediction(row.seq) || (lookupFailed(row) && traced.get(row.seq)?.atMs == null)
                       ? "" // the divider above already said why
                       : traced.get(row.seq)?.atMs != null
                         ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
                             {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
+                            {traced.get(row.seq)!.state === 'inferred' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.inferredPredictionShort")}</span>}
                             {traced.get(row.seq)!.state === 'earlier' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.earlierPredictionShort")}</span>}
                             <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
                           </span>
