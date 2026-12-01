@@ -33,6 +33,25 @@ describe('official-response journey and call evidence',()=>{
     expect(entryForDeparture(bus,routes,null)?.serviceType).toBe(1);
     expect(dropCopies(line.arrivals)).toEqual(line.arrivals);
   });
+  it('resolves an R8 copied origin ETA from mapped GTFS candidates while retaining an unmapped KMB type',()=>{
+    const etaIso='2026-12-01T15:00:00+08:00';
+    const arrivals=[1,2,3].map(serviceType=>({
+      service:{kind:'kmb' as const,operator:'KMB' as const,route:'R8',direction:'O' as const,serviceType},
+      stop:{operator:'KMB' as const,stopId:'E0A5FA73176D78A8'},seq:1,etaSeq:1,etaIso,
+      destination:{en:'Lantau Link BBI (Circular)',tc:'青嶼幹線轉車站(循環線)',sc:null},
+      remark:{en:'Scheduled Bus',tc:'原定班次',sc:null},state:'scheduled' as const,
+      dataTimestamp:'2026-12-01T14:44:48+08:00',
+    }));
+    const line=board(arrivals)[0]!;
+    const bus=line.arrivals.find(row=>row.etaIso===etaIso)!;
+    expect(bus.alternatives?.map(row=>row.service.kind==='kmb'?row.service.serviceType:null)).toEqual([1,2,3]);
+    expect(bus.resolution).toMatchObject({
+      status:'resolved',resolutionSource:'td-gtfs',entry:{serviceType:2},
+      candidates:[{serviceType:1},{serviceType:2},{serviceType:3}],
+      gtfsEvidence:{recommended:{serviceType:2},unmapped:[{serviceType:3}]},
+    });
+    expect(entryForDeparture(bus,routes,null)?.serviceType).toBe(2);
+  });
   it('84M preserves different destinations instead of dropping the ordinary return under circular type 2',()=>{
     const lines=board(kmb('KMB84M Lok Fu','8569ED53DDB3A570'));
     expect(lines).toHaveLength(2);
