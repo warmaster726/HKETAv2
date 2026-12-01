@@ -52,6 +52,24 @@ Preview deployments from non-production branches are optional. If enabled, they 
 
 The repository handoff recorded that the previous Worker was deleted and the Workers Builds Git connection disconnected. Reconnect/restore those Cloudflare settings before expecting a push to `main` to deploy. A successful GitHub check alone does not restore or prove the Cloudflare connection.
 
+## Worker cron trigger and feed-watch bindings
+
+The deployed Worker carries one cron trigger, `17 */2 * * *`, declared under `triggers.crons` in
+[`wrangler.jsonc`](../wrangler.jsonc). Its `scheduled` handler probes the TD feed's revision marker
+and dispatches the Citybus pattern workflow only when the revision advances; it serves no page and
+does not run the evaluation itself.
+
+Two bindings must exist before scheduled evaluations arrive:
+
+- the `FEED_WATCH` KV namespace (replace the placeholder id in `wrangler.jsonc`), and
+- the `GITHUB_REPOSITORY` and `GITHUB_DISPATCH_TOKEN` Worker variables.
+
+Setup, the required token scope and the log line to expect are in
+[the monitor guide](ctb-pattern-monitor.md#configuration-required-before-the-schedule-works). A
+Worker deployed without them still serves the app; its scheduled handler logs that it cannot
+dispatch and sends nothing. `wrangler deploy --dry-run` validates that the cron trigger and the
+bindings parse, but it does not prove the namespace exists or the token works.
+
 ## What the CI job validates
 
 `.github/workflows/ci.yml` runs on pull requests to `main`, merge-queue candidates, and pushes to `main` using Node 22 from `.nvmrc`. It runs:

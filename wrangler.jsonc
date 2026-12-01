@@ -45,6 +45,26 @@
     "run_worker_first": true
   },
 
+  // Feed-change trigger for the Citybus pattern gate, replacing the GitHub Actions schedule.
+  //
+  // The schedule asks one cheap question every two hours: has the TD headway feed's revision
+  // date moved? The revision marker is a one-row CSV; the full evaluation it guards downloads
+  // roughly 51 MB of stop_times and runs the repository's tests, so it stays on GitHub Actions.
+  // On a change-only dispatch a `*/2` schedule costs about two workflow runs a day instead of
+  // twelve. See workers/api/src/feedWatch.ts and docs/ctb-pattern-monitor.md.
+  "triggers": {
+    "crons": ["17 */2 * * *"]
+  },
+
+  // Last-observed feed revision. One key, written only after a successful dispatch, so a
+  // failed dispatch is retried on the next cycle rather than parked until the next feed move.
+  "kv_namespaces": [
+    {
+      "binding": "FEED_WATCH",
+      "id": "REPLACE_WITH_FEED_WATCH_KV_NAMESPACE_ID"
+    }
+  ],
+
   // Workers Builds invokes `wrangler preview` for non-production branches. Keep the
   // Preview's placement explicit and leave its pre-handler cache off for the same gate.
   "previews": {
