@@ -16,6 +16,12 @@
   "main": "workers/api/src/index.ts",
   "compatibility_date": "2026-10-01",
 
+  // Cloudflare Workers Scheduled Event: every two hours, UTC. This replaces a
+  // GitHub Actions schedule for the runtime duplicate-pattern detector.
+  "triggers": {
+    "crons": ["0 */2 * * *"]
+  },
+
   // Retain the Durable Object history: v1 created the SQLite class and v2 removed it.
   // Dropping v1 makes Wrangler unable to replay the deleted_classes tombstone.
   "migrations": [

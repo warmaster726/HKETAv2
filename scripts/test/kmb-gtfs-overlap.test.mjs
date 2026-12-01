@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {
   findKmbGtfsOverlaps,
+  findKmbRuntimeUnresolvedDuplicates,
   kmbGtfsOverlapTargets,
   shardKmbGtfsOverlapTargets,
 } from '../lib/kmb-gtfs-overlap.mjs';
@@ -70,4 +71,20 @@ test('flags a duplicate ETA only when at least two of its candidate schedules su
 test('does not report a schedule-unique duplicate as a GTFS overlap', () => {
   const routes=[entry(1,6*3600),entry(2,8*3600)];
   assert.deepEqual(findKmbGtfsOverlaps([observation(1),observation(2)],routes),[]);
+});
+
+test('runtime monitor catches duplicate ETA patterns that remain ambiguous in production resolution', () => {
+  const routes=[entry(1,6*3600),entry(2,6*3600)];
+  const findings=findKmbRuntimeUnresolvedDuplicates([observation(1),observation(2)],routes);
+  assert.equal(findings.length,1);
+  assert.equal(findings[0].resolutionStatus,'ambiguous');
+  assert.deepEqual(findings[0].observedServiceTypes,[1,2]);
+  assert.deepEqual(findings[0].candidateServiceTypes,[1,2]);
+  assert.equal(findings[0].gtfsOverlap,true);
+  assert.deepEqual(findings[0].gtfsSupportedServiceTypes,[1,2]);
+});
+
+test('runtime monitor excludes duplicate ETA patterns already resolved by the production resolver', () => {
+  const routes=[entry(1,6*3600),entry(2,8*3600)];
+  assert.deepEqual(findKmbRuntimeUnresolvedDuplicates([observation(1),observation(2)],routes),[]);
 });
