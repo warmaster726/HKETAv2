@@ -123,10 +123,12 @@ a GitHub schedule. Scheduled evaluations are dispatched by the Cloudflare Worker
 dispatches the workflow only when the revision moves. The gate and its configuration are described
 in [the monitor guide](ctb-pattern-monitor.md).
 
-The trigger's own rules live in `packages/core/src/feedRevision.ts` and are pinned by
-`packages/core/test/feedRevision.test.ts`; the Worker handler is pinned by
-`apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. Neither test
-reaches the network.
+The decision rules live in `packages/core/src/feedRevision.ts` and are pinned by
+`packages/core/test/feedRevision.test.ts`. The durable side — reading the cached baseline,
+probing, and recording only after a clean evaluation — is `scripts/lib/feed-revision.mts`, pinned
+by `scripts/test/feed-revision.test.mjs`. The Worker handler is pinned by
+`apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. No test reaches
+the network, and the revision state is a cache file rather than a Cloudflare binding.
 
 ## What the gate cannot prove
 

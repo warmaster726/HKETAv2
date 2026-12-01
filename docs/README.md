@@ -33,7 +33,7 @@ These pages explain current intended behavior or repeatable maintenance procedur
 | [English and Traditional Chinese](i18n.md) | Translation ownership, published names, accessibility, language checks | Vocabulary and tests define the available strings and coverage; do not rely on stale key or route counts. |
 | [GTFS as supporting pattern evidence](gtfs-pattern-evidence.md) | Native-first resolution, schedule evidence, worked examples, limits | Resolution code and schedule artifacts are authoritative; exact profile counts and feed dates in the page are snapshots. |
 | [Citybus mobile API](citybus-mobile-api.md) | Current build-time role of the Citybus mobile census and retained discovery notes | The opening section and refresh commands describe the role; later crawl measurements and design proposals are explicitly historical. |
-| [Citybus pattern monitor](ctb-pattern-monitor.md) | The pattern-resolution QA gate, its Worker feed-change trigger, required KV/token configuration, and how alerts reach the issue tracker | `workers/api/src/feedWatch.ts`, `wrangler.jsonc` and the workflow file define the trigger; the gate's own checks are in the workflow and `scripts/audit-ctb-resolution.mts`. |
+| [Citybus pattern monitor](ctb-pattern-monitor.md) | The pattern-resolution QA gate, its Worker scheduler, the workflow's revision gate, dashboard-only configuration, and how alerts reach the issue tracker | `workers/api/src/feedWatch.ts`, `scripts/lib/feed-revision.mts`, `wrangler.jsonc` and the workflow file define the trigger; the gate's own checks are in the workflow and `scripts/audit-ctb-resolution.mts`. |
 
 ## Audits, snapshots, and analysis
 
