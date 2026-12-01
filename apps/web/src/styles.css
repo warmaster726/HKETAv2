@@ -299,8 +299,41 @@ aside {
   backdrop-filter: saturate(1.15);
 }
 @media (max-width: 639px) {
+  /* Keep the menu and wordmark together, with settings on a deliberate second row.
+     Flex wrapping could squeeze the brand/settings into a narrow sliver on small phones. */
   .app-topbar {
+    display: grid;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.5rem;
+    row-gap: 0.5rem;
     padding-bottom: 0.75rem;
+  }
+  .app-topbar > button:first-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .app-topbar .app-brand {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    flex: initial;
+    gap: 0.625rem;
+  }
+  .app-topbar .app-brand h1 {
+    font-size: 1.125rem;
+  }
+  .app-topbar .app-brand p {
+    font-size: 0.75rem;
+  }
+  .app-topbar .settings-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-end;
   }
   .home-content > .location-card {
     padding: 1rem;
