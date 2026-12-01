@@ -130,7 +130,7 @@ export function SettingsBar({
   onThemeChange: (v: ThemePreference) => void;
 }) {
   return (
-    <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+    <div className="settings-bar ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
       <LanguageSwitch />
       <ThemeSwitch value={theme} onChange={onThemeChange} />
     </div>
