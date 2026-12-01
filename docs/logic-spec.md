@@ -499,12 +499,13 @@ Resolve the operator's own route, direction, service type or variant, stop, sequ
 published destination evidence before consulting a schedule. If that native evidence uniquely
 identifies a matching pattern, keep it; GTFS must not veto or replace it.
 
-If native evidence leaves multiple candidate patterns on the same canonical line, GTFS schedule
-ranges may be used as fallback. This is allowed for a **single ETA observation** as well as for
-reconciled duplicate rows; duplicate ETA data is not a prerequisite. The candidates must be
-complete and comparable as one line. Known jointly operated KMB/LWB/Citybus bounds use their
-verified canonical joint key; unrelated routes, bounds, or operators must not be compared as
-pattern alternatives.
+Schedule fallback is operator-specific (PR-4/PR-6); do not generalize the Citybus single-observation
+case to KMB. For a KMB ETA advertised under one `service_type`, retain its native pattern rather
+than selecting a different one from schedule, getschedule, or origin evidence (PR-6). A confirmed
+local follow ID may only carry an already-selected pattern to the exact downstream event described
+by PR-13; it does not choose a different KMB pattern. Known jointly operated KMB/LWB/Citybus bounds
+use their verified canonical joint key; unrelated routes, bounds, or operators must not be compared
+as pattern alternatives.
 
 Only a unique, fully evaluated schedule fit can select a pattern. Overlapping ranges, missing
 schedule/call evidence, or incomplete candidate evidence leave the result ambiguous or unknown.

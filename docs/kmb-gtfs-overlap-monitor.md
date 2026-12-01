@@ -16,11 +16,16 @@ passed to the core GTFS evaluator. A report event requires **at least two distin
 patterns to be schedule-supported**. A single supported candidate is not reported by this monitor;
 incomplete or outside-window cases are likewise not this monitor's selected category.
 
-The monitor does not change the resolver. An overlap is a candidate ambiguity signal, not proof
-that the reports describe one physical bus: coincident scheduled departures and matching live
-predictions can occur. GTFS support is schedule evidence, not vehicle identity. In the current KMB
-profile snapshot, many intermediate calls rely on the lower-precision whole-route envelope; every
-reported event includes its evidence basis.
+The monitor does not change the resolver. It only considers exact same-event ETA groups observed
+under at least two distinct KMB `service_type`s, and reports a GTFS overlap when at least two
+patterns are supported. A KMB ETA advertised under one `service_type` remains native-first; this
+workflow does not reassign it. The two-hour Cloudflare Worker monitor separately reports exact
+duplicate events that the production resolver still leaves ambiguous or unknown.
+
+An overlap is a candidate ambiguity signal, not proof that the reports describe one physical bus:
+coincident scheduled departures and matching live predictions can occur. GTFS support is schedule
+evidence, not vehicle identity. In the current KMB profile snapshot, many intermediate calls rely
+on the lower-precision whole-route envelope; every reported event includes its evidence basis.
 
 ## Routine
 
