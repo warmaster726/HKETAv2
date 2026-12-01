@@ -73,28 +73,52 @@ The Worker needs its own credential; it cannot borrow a workflow's `GITHUB_TOKEN
 
 A classic token with `repo` and `workflow` scope also works but grants far more than needed.
 
-### Step 2 — tell the Worker about the repository and the token
+### Step 2 — add the token as a Worker secret
 
-**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Variables and Secrets.**
-
-Add two entries:
+**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Variables and Secrets → Add.**
 
 | Name | Type | Value |
 |---|---|---|
 | `GITHUB_DISPATCH_TOKEN` | **Secret** (Encrypt) | the token from step 1 |
-| `GITHUB_REPOSITORY` | Text | `warmaster726/HKETAv2` |
 
-Use *Secret* for the token so the dashboard never displays it again. `GITHUB_REPOSITORY` is not sensitive; *Text* is fine.
+Use *Secret* so the dashboard never displays it again. Then **Save and deploy**.
 
-Then **Save and deploy**. The Worker must be redeployed for new variables to take effect; the dashboard's save does this for you.
+**Nothing else is a dashboard variable.** The repository and workflow names are committed in
+[`wrangler.jsonc`](../wrangler.jsonc) under `vars`, so they are reviewed and versioned like the
+code:
 
-Optional variables, only if you need to change a default:
-
-| Name | Default | When to change it |
+| Variable | Source | Value |
 |---|---|---|
-| `GITHUB_WORKFLOW_FILE` | `ctb-pattern-monitor.yml` | never, unless the workflow is renamed |
-| `GITHUB_WORKFLOW_REF` | `main` | only to test a branch before merging — see the trap below |
-| `TD_GTFS_BASE` | `https://static.data.gov.hk/td/pt-headway-en` | only if TD moves the feed |
+| `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | `warmaster726/HKETAv2` |
+| `GITHUB_WORKFLOW_FILE` | `wrangler.jsonc` `vars` | `ctb-pattern-monitor.yml` |
+| `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | `main` |
+
+Do not set these in the dashboard as well. A committed value overrides the dashboard copy on the
+next deploy, with no log line saying so.
+
+#### Why `keep_vars` is in the configuration
+
+Wrangler treats `wrangler.jsonc` as the source of truth for plain environment variables: on every
+deploy it **deletes the vars it does not find there**, including ones added in the dashboard.
+Deployments here run from Cloudflare Workers Builds on each merge to `main`, so a dashboard-only
+variable survives until the next merge and then vanishes.
+
+`"keep_vars": true` is therefore set in [`wrangler.jsonc`](../wrangler.jsonc). It makes vars
+additive — the committed `vars` are still applied, and anything set in the dashboard is left
+alone. Secrets were never affected; a deploy does not delete them.
+
+The trade-off: a variable **removed** from `wrangler.jsonc` is no longer removed from the Worker, so
+delete it in the dashboard too. `scripts/test/wrangler-config.test.mjs` pins `keep_vars`, the
+committed vars, and the absence of any committed token.
+
+#### Changing a value for a branch test
+
+`GITHUB_WORKFLOW_REF` cannot be changed in the dashboard, because the committed `main` value wins.
+To test a branch before merging, either:
+
+- run the workflow by hand from the Actions tab with that branch selected, or
+- temporarily edit `vars` in `wrangler.jsonc` on the branch, deploy it, and revert before merging.
+  Do not merge a branch value.
 
 ### Step 3 — confirm the cron trigger is deployed
 
@@ -144,12 +168,12 @@ Then read the steps:
 
 ## The branch trap
 
-`GITHUB_WORKFLOW_REF` defaults to `main`, and GitHub reads `workflow_dispatch` inputs **from the ref it dispatches**. Two consequences:
+`GITHUB_WORKFLOW_REF` is `main` in `wrangler.jsonc`, and GitHub reads `workflow_dispatch` inputs **from the ref it dispatches**. Two consequences:
 
 - Until this change is merged, `main`'s workflow declares the old input set. The Worker sends `force_evaluate`/`trigger`/`revision`/`requested_at`, and an undeclared input is refused with **HTTP 422 `Unexpected inputs provided to workflow`**. The cycle logs it and retries later; nothing is corrupted, but no run starts.
-- To exercise a branch before merging, set `GITHUB_WORKFLOW_REF` to that branch name in **Settings → Variables and Secrets**, and use **Run workflow** with the branch selected in the Actions UI to test by hand.
+- To exercise a branch before merging, run the workflow by hand from the Actions tab with that branch selected. Overriding the ref for the deployed Worker means temporarily editing `vars` in `wrangler.jsonc` on that branch — a dashboard override will not work, because the committed value wins on the next deploy.
 
-After the merge, `main` declares the inputs and the default is correct. Remove any branch value you set.
+After the merge, `main` declares the inputs and the committed value is correct.
 
 ## Where the state lives
 
