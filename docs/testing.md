@@ -8,26 +8,24 @@ Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses t
 
 ## Commit identity — mandatory
 
-Every new repository commit must use **`arena-agent` as both author and committer name** and
-`297053741+arena-agent@users.noreply.github.com` as both emails. The account-linked noreply
-address lets GitHub attribute the commit to `arena-agent` rather than a generic bot. Do not
-override either identity with `--author`, `GIT_AUTHOR_*`, or `GIT_COMMITTER_*`.
+Real-world contributors and `arena-agent` are both valid author and committer identities. The
+only rejected identity is one containing the standalone token **`bot`** (case-insensitive) in its
+name or email. Configure Git with the identity you want attributed to your work; bot identities
+are not permitted.
 
-After cloning, install the repository identity and tracked enforcement hooks once:
+After cloning, enable the tracked enforcement hooks once:
 
 ```bash
-git config --local user.name arena-agent
-git config --local user.email '297053741+arena-agent@users.noreply.github.com'
 git config --local core.hooksPath .githooks
 ```
 
-The `.githooks/commit-msg` hook blocks commits whose effective author or committer name or email differs.
+The `.githooks/commit-msg` hook rejects bot identities for the effective author or committer.
 The `.githooks/pre-push` hook checks outgoing post-policy commits, including commits made with
 hooks bypassed. CI runs `scripts/check-commit-identity.mjs` over the pull-request, merge-group, or
 push range as a second gate. History before the identity-policy checkpoint is grandfathered; every
-commit after it must use the exact required name and account-linked email. Do not use `--no-verify` or disable the hooks to
-bypass the policy. The short operating rule is also
-in the repo [`AGENTS.md`](../AGENTS.md) and workspace `/home/user/AGENTS.md`.
+commit after it must have non-bot author and committer identities. Do not use `--no-verify` or
+disable the hooks to bypass the policy. The short operating rule is also in the repo
+[`AGENTS.md`](../AGENTS.md) and workspace `/home/user/AGENTS.md`.
 
 To check a range locally:
 

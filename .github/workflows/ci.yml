@@ -33,7 +33,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - name: Enforce arena-agent author and committer identity
+      - name: Reject bot author and committer identities
         run: npm run check:commit-identity
       - run: npm ci
       - name: Run full repository review gate
