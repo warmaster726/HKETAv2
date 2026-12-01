@@ -14,19 +14,22 @@ function option(name:string, fallback?:string):string|undefined {
   const inline=args.find(value=>value.startsWith(`${name}=`));
   return inline?.slice(name.length+1) ?? fallback;
 }
+const allTargetsMode=args.includes('--all-targets');
 const shardCount=Number(option('--shards','6'));
 const defaultShard=Math.floor(Date.now()/3_600_000)%shardCount;
 const shardIndex=Number(option('--shard',String(defaultShard)));
 const output=option('--output',join(process.env.RUNNER_TEMP ?? '/tmp','kmb-gtfs-overlaps.json'))!;
-if(!Number.isInteger(shardCount)||shardCount<1||!Number.isInteger(shardIndex)||shardIndex<0||shardIndex>=shardCount){
-  throw new Error('Use --shard N --shards N, with 0 <= N < shards.');
+if(!allTargetsMode&&(!Number.isInteger(shardCount)||shardCount<1||!Number.isInteger(shardIndex)||shardIndex<0||shardIndex>=shardCount)){
+  throw new Error('Use --shard N --shards N, with 0 <= N < shards, or --all-targets.');
 }
 
 const rawRoutes=(JSON.parse(readFileSync(join(ROOT,'data/routes.index.json'),'utf8')) as {routes:RawRouteRow[]}).routes;
 const catalogue:RouteEntry[]=rawRoutes.map(expandRouteRow);
 const gtfsMeta=JSON.parse(readFileSync(join(ROOT,'data/kmb-gtfs-schedules.json'),'utf8')) as {revisionDate:string};
 const targets=kmbGtfsOverlapTargets(rawRoutes);
-const shard=shardKmbGtfsOverlapTargets(targets,shardIndex,shardCount);
+const shard=allTargetsMode
+  ? {routeTypes:targets.routeTypes,multiPatternBounds:targets.multiPatternBounds}
+  : shardKmbGtfsOverlapTargets(targets,shardIndex,shardCount);
 const targetBoundSet=new Set(shard.multiPatternBounds);
 const codeTypeSet=new Set(shard.routeTypes.map(target=>`${target.route}:${target.serviceType}`));
 const entries=catalogue.filter(entry=>entry.operator==='KMB'&&codeTypeSet.has(`${entry.code}:${entry.serviceType??1}`));
@@ -135,7 +138,7 @@ const report={
   generatedAt:new Date().toISOString(),
   upstreamGeneratedAt:{earliest:timeValues.length?new Date(Math.min(...timeValues)).toISOString():null,latest:timeValues.length?new Date(Math.max(...timeValues)).toISOString():null},
   gtfsRevision:gtfsMeta.revisionDate,
-  shard:{index:shardIndex,count:shardCount,routeTypes:shard.routeTypes.length,routeCodes:[...new Set(shard.routeTypes.map(row=>row.route))].length,fullCatalogueRouteTypes:targets.routeTypes.length,fullCoverageEveryHours:shardCount},
+  scan:{mode:allTargetsMode?'complete':'shard',shardIndex:allTargetsMode?null:shardIndex,shardCount:allTargetsMode?1:shardCount,routeTypes:shard.routeTypes.length,routeCodes:[...new Set(shard.routeTypes.map(row=>row.route))].length,fullCatalogueRouteTypes:targets.routeTypes.length,fullCoverageEveryHours:allTargetsMode?1:shardCount},
   coverage:{routeEtaQueriesSucceeded:etaResults.filter(result=>result.ok).length,routeEtaQueriesFailed:etaResults.filter(result=>!result.ok).length,routeStopFallbackQueriesSucceeded:stopResults.filter(result=>result?.ok).length,routeStopFallbackQueriesFailed:stopResults.filter(result=>!result?.ok).length,returnedEtaRows,unmappedEtaRows,groupedArrivals:rawArrivals.length},
   overlaps:{total:overlaps.length,byState,byBasis:countByBasis,events:overlaps},
   failures,
@@ -143,7 +146,9 @@ const report={
 writeFileSync(output,`${JSON.stringify(report,null,2)}\n`);
 if(process.env.GITHUB_STEP_SUMMARY){
   const lines=[
-    `## KMB GTFS overlap monitor — shard ${shardIndex+1}/${shardCount}`,'',
+    allTargetsMode?'## KMB GTFS overlap monitor — complete target set':'## KMB GTFS overlap monitor — shard '+(shardIndex+1)+'/'+shardCount,'',
+    `- Coverage: ${shard.routeTypes.length}/${targets.routeTypes.length} route/service-type targets in this run.`,
+
     `- Route ETA queries: ${report.coverage.routeEtaQueriesSucceeded}/${shard.routeTypes.length}; fallback route-stop queries: ${report.coverage.routeStopFallbackQueriesSucceeded}/${fallbackPatterns.length}.`,
     `- Mapped ETA rows: ${rawArrivals.length}; unmapped rows: ${unmappedEtaRows}.`,
     `- GTFS-supported overlap events: **${overlaps.length}** (${byState.live} live, ${byState.scheduled} scheduled).`,
@@ -158,5 +163,5 @@ if(process.env.GITHUB_STEP_SUMMARY){
   if(failures.length) lines.push('','**Endpoint failures**',...failures.map(failure=>`- ${failure}`));
   appendFileSync(process.env.GITHUB_STEP_SUMMARY,`${lines.join('\n')}\n`);
 }
-console.log(JSON.stringify({shard:report.shard,coverage:report.coverage,overlaps:{total:overlaps.length,byState,byBasis:countByBasis},failures:failures.length,output},null,2));
+console.log(JSON.stringify({scan:report.scan,coverage:report.coverage,overlaps:{total:overlaps.length,byState,byBasis:countByBasis},failures:failures.length,output},null,2));
 if(failures.length) process.exitCode=1;

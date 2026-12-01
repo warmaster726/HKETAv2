@@ -1,4 +1,5 @@
 import {samePlace} from '@hkbus/domain';
+import {entryKey} from './variants.js';
 import {jointBoardingKey} from './poleEvidence.js';
 import {evaluateGtfsScheduleEvidence} from './gtfsSchedule.js';
 import type {Arrival, RouteEntry, ServiceRef} from './types.js';
@@ -32,6 +33,20 @@ export interface GtfsDepartureEvidence {
   evaluatedCount: number;
 }
 
+export interface FollowedDepartureContext {
+  /** App-local token minted only for a confirmed departure at its pattern's first call. */
+  departureInstanceId: string;
+  /** Exact native pattern selected at the first call. */
+  entry: RouteEntry;
+  /** Native stop and route-call sequence for this matched downstream prediction. */
+  stop: {operator: string; stopId: string};
+  seq: number;
+  /** One-based position in the exact pattern's own call list. */
+  callOrdinal: number;
+  /** Published ETA timestamp matched by the route-follow session. */
+  atMs: number;
+}
+
 export interface DepartureResolution {
   status: 'resolved' | 'ambiguous' | 'unknown';
   candidates: RouteEntry[];
@@ -39,8 +54,10 @@ export interface DepartureResolution {
   siblings: RouteEntry[];
   /** The selected journey only when official native identity evidence is unique. */
   entry: RouteEntry | null;
-  /** A unique source-backed native match; timetable records are never a resolver. */
-  resolutionSource?: 'native' | 'td-gtfs';
+  /** A unique source-backed match; local-follow means the exact event matched an origin-confirmed follow session. */
+  resolutionSource?: 'native' | 'td-gtfs' | 'local-follow';
+  /** Present when this exact observation was linked to an origin-confirmed local follow session. */
+  departureInstanceId?: string;
   arrivalOnly: boolean;
   /** Supporting timetable evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
@@ -59,6 +76,27 @@ function nativeKey(service: ServiceRef): string {
     case 'gmb': return `GMB:${service.routeId}:${service.routeSeq}`;
   }
 }
+function followedEntryFor(
+  candidates: readonly RouteEntry[],
+  observationsByEntry: ReadonlyMap<RouteEntry, readonly Arrival[]>,
+  context: FollowedDepartureContext | undefined,
+): RouteEntry | null {
+  if (!context?.departureInstanceId || !Number.isInteger(context.seq) || context.seq <= 0 ||
+      !Number.isInteger(context.callOrdinal) || context.callOrdinal <= 0 ||
+      !Number.isFinite(context.atMs)) return null;
+  const target = candidates.find(entry => entryKey(entry) === entryKey(context.entry));
+  if (!target) return null;
+  const namespace = (operator: string) => operator === 'LWB' ? 'KMB' : operator;
+  if (target.stops?.length && target.stops[context.callOrdinal - 1] !== context.stop.stopId) return null;
+  const linked = (observationsByEntry.get(target) ?? []).some(observation =>
+    nativeMatch(target, observation.service) &&
+    namespace(observation.stop.operator) === namespace(context.stop.operator) &&
+    observation.stop.stopId === context.stop.stopId &&
+    (target.stops?.length ? true : observation.seq === context.seq) &&
+    observation.etaIso !== null && Date.parse(observation.etaIso) === context.atMs);
+  return linked ? target : null;
+}
+
 function siblingKey(service: ServiceRef): string {
   return service.kind === 'gmb' ? `GMB:${service.routeId}`
     : `${service.operator === 'LWB' ? 'KMB' : service.operator}:${service.route}:${service.direction}`;
@@ -127,6 +165,25 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
   return Boolean(end && end[0] === stopId && !end[1] && end[2] !== undefined && seq <= end[2]);
 }
 
+function isKmbDuplicateServiceTypeSet(observations: readonly Arrival[]): boolean {
+  if (observations.length < 2) return false;
+  const first = observations[0]!;
+  if (first.service.kind !== 'kmb' || first.service.operator !== 'KMB' ||
+      (first.state !== 'live' && first.state !== 'scheduled') || !first.etaIso ||
+      first.stop.operator !== 'KMB') return false;
+  const types = new Set<number>();
+  for (const observation of observations) {
+    const service = observation.service;
+    if (service.kind !== 'kmb' || service.operator !== 'KMB' ||
+        service.route !== first.service.route || service.direction !== first.service.direction ||
+        (observation.state !== 'live' && observation.state !== 'scheduled') ||
+        observation.state !== first.state || observation.etaIso !== first.etaIso ||
+        observation.stop.operator !== first.stop.operator || observation.stop.stopId !== first.stop.stopId) return false;
+    types.add(service.serviceType);
+  }
+  return types.size > 1;
+}
+
 function gtfsEvidenceOf(
   candidates: readonly RouteEntry[],
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
@@ -176,7 +233,11 @@ function gtfsEvidenceOf(
  * Native advertisements are not vehicle identities. Reconciled observations contribute all
  * their candidates. Unknown/contradictory evidence never silently becomes the baseline.
  */
-export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntry[]): DepartureResolution {
+export function resolveDeparture(
+  arrival: Arrival,
+  catalogue: readonly RouteEntry[],
+  followedContext?: FollowedDepartureContext,
+): DepartureResolution {
   const index = indexFor(catalogue);
   const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
   const all: RouteEntry[] = [];
@@ -223,22 +284,37 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // Alternatives from distinct lines are not a pattern set; only a published joint-bound key
   // makes the KMB/LWB/CTB cross-operator observations comparable.
   const nativeEntry = complete && observationsShareLine && all.length === 1 ? all[0]! : null;
-  // A complete schedule comparison may resolve a Citybus pattern ambiguity, but not a missing
-  // candidate, cross-operator pairing, or the identity of the live vehicle itself.
-  const gtfsEligible = !nativeEntry && complete && all.length > 1 && observationsShareLine;
+  // A route-follow session can carry an origin-confirmed pattern to a later call, but only
+  // when this stop-board row is the exact same published ETA at the same native stop/call.
+  // This local linkage is neither a physical-bus claim nor a schedule-time estimate.
+  const followedEntry = complete && observationsShareLine
+    ? followedEntryFor(all,observationsByEntry,followedContext)
+    : null;
+  const localEntry = nativeEntry && followedEntry && nativeEntry !== followedEntry
+    ? null : followedEntry;
+  // A complete schedule comparison may resolve a Citybus pattern ambiguity, or an exact KMB
+  // ETA copied across distinct native service types. It may not resolve missing candidates,
+  // cross-operator pairings, unrelated KMB observations, or the identity of a live vehicle.
+  const gtfsEligible = !nativeEntry && !localEntry && complete && all.length > 1 && observationsShareLine;
+  const kmbDuplicateTypes = isKmbDuplicateServiceTypeSet(observations);
   const gtfsEvidence = gtfsEligible
     ? gtfsEvidenceOf(all, observationsByEntry,
-      arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB'))
+      (arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB')) ||
+      kmbDuplicateTypes)
     : undefined;
-  const gtfsEntry = arrival.service.kind === 'ctb' ? gtfsEvidence?.recommended ?? null : null;
-  const entry = nativeEntry ?? gtfsEntry;
+  const gtfsEntry = arrival.service.kind === 'ctb' || kmbDuplicateTypes
+    ? gtfsEvidence?.recommended ?? null
+    : null;
+  const entry = nativeEntry ?? localEntry ?? gtfsEntry;
   return {
     siblings,
     status: !complete || !all.length ? 'unknown' : entry ? 'resolved' : 'ambiguous',
     candidates: all,
     entry,
     ...(nativeEntry ? {resolutionSource: 'native' as const}
-      : gtfsEntry ? {resolutionSource: 'td-gtfs' as const} : {}),
+      : localEntry ? {resolutionSource: 'local-follow' as const}
+        : gtfsEntry ? {resolutionSource: 'td-gtfs' as const} : {}),
+    ...(localEntry ? {departureInstanceId: followedContext!.departureInstanceId} : {}),
     arrivalOnly,
     ...(gtfsEvidence ? {gtfsEvidence} : {}),
   };

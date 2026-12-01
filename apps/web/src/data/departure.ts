@@ -9,6 +9,11 @@ export function entryForDeparture(
   const service = arrival.service;
   const code = service.kind === 'gmb' ? (service.routeCode ?? '') : service.route;
   const resolved = resolveDeparture(arrival, catalogue);
+  // A route-follow context can carry a previously origin-confirmed pattern to this exact
+  // mid-stop event. Preserve that local resolution when the row is followed again; it remains
+  // scoped to the copied observation and makes no physical-vehicle claim.
+  if (arrival.resolution?.status === 'resolved' && arrival.resolution.resolutionSource === 'local-follow' &&
+      arrival.resolution.departureInstanceId && arrival.resolution.entry) return arrival.resolution.entry;
   if (resolved.entry) return resolved.entry;
   // An ambiguous advertisement has no single journey to follow. Do not open the baseline
   // and pretend its stop list is the tapped bus's route. Unknown catalogue entries retain
@@ -35,19 +40,40 @@ export function departureForFollowing(
   arrival: Arrival,
   catalogue: readonly RouteEntry[],
   fallbackOrigin: LocalizedNames | null,
-): {entry: RouteEntry; arrival: Arrival} | null {
+): {entry: RouteEntry; arrival: Arrival; departureInstanceId?: string} | null {
   const entry = entryForDeparture(arrival, catalogue, fallbackOrigin);
   if (!entry) return null;
   const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
   const selected = observations.find(observation =>
     resolveDeparture({...observation, alternatives: undefined}, catalogue).candidates
       .some(candidate => entryKey(candidate) === entryKey(entry)));
-  return {entry, arrival: selected ?? arrival};
+  const departureInstanceId = arrival.resolution?.departureInstanceId;
+  return {entry, arrival: selected ?? arrival,
+    ...(departureInstanceId ? {departureInstanceId} : {})};
 }
 
 /** Use the resolved route's stop namespace, not a shared-feed alias such as LWB. */
 export function departureAnchorStopKey(entry: RouteEntry, arrival: Arrival): string {
   return `${entry.operator}:${arrival.stop.stopId}`;
+}
+
+/**
+ * Create a local, session-level departure identifier only when the selected ETA is at the first
+ * call of this exact pattern. The first listed call is authoritative: a short-working pattern
+ * may begin at a stop that is mid-way along the ordinary route, and its call sequence need not
+ * start at 1. This identifies the app's followed departure, never a physical vehicle.
+ */
+export function localDepartureInstanceIdAtPatternOrigin(
+  entry: RouteEntry,
+  calls: readonly {seq:number;stop:{operator:string;stopId:string}}[],
+  anchor: {stopKey:string;seq:number|null;atMs:number},
+): string | null {
+  const first = [...calls].sort((a,b)=>a.seq-b.seq)[0];
+  if (!first || first.stop.operator !== entry.operator || anchor.seq !== first.seq || !Number.isFinite(anchor.atMs) ||
+      anchor.stopKey !== `${entry.operator}:${first.stop.stopId}`) return null;
+  // JSON tuple encoding avoids collisions from route names or stop IDs containing punctuation.
+  const identity = JSON.stringify([entryKey(entry),first.stop.operator,first.stop.stopId,first.seq,anchor.atMs]);
+  return `local-departure:${encodeURIComponent(identity)}`;
 }
 
 /**

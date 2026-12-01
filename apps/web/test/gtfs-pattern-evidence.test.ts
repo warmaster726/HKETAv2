@@ -43,8 +43,8 @@ function arrival(serviceType: 1 | 2, etaIso: string): Arrival {
   };
 }
 
-describe('GTFS schedule evidence can resolve eligible Citybus pattern ambiguity, not live vehicle identity', () => {
-  it('reports a unique timetable fit without resolving competing native patterns', () => {
+describe('GTFS schedule evidence resolves eligible Citybus and copied KMB pattern ambiguity, not live vehicle identity', () => {
+  it('resolves an exact KMB same-ETA service-type duplicate only on a unique timetable fit', () => {
     const ordinary = entry(1, 'ordinary', 6 * 3600);
     const special = entry(2, 'special', 8 * 3600);
     const eta = '2026-11-02T06:30:00+08:00';
@@ -54,23 +54,26 @@ describe('GTFS schedule evidence can resolve eligible Citybus pattern ambiguity,
     expect(evaluateGtfsSchedule(special.gtfsSchedule, second)).toBe('outside-window');
 
     const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, [ordinary, special]);
-    expect(result.status).toBe('ambiguous');
-    expect(result.entry).toBeNull();
-    expect(result.resolutionSource).toBeUndefined();
+    expect(result.status).toBe('resolved');
+    expect(result.entry).toBe(ordinary);
+    expect(result.resolutionSource).toBe('td-gtfs');
     expect(result.candidates).toEqual([ordinary, special]);
-    expect(result.gtfsEvidence).toMatchObject({status: 'mixed', recommended: null});
-    expect(entryForDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, [ordinary, special], null)).toBeNull();
+    expect(result.gtfsEvidence).toMatchObject({status: 'mixed', recommended: ordinary});
+    expect(entryForDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, [ordinary, special], null)).toBe(ordinary);
   });
 
-  it('does not use KMB intermediate stop-time windows or route envelopes to resolve a shared candidate', () => {
+  it('uses the shared Citybus schedule-evidence method for KMB intermediate route envelopes too', () => {
     const ordinary = entry(1, 'ordinary', 6 * 3600);
     const special = entry(2, 'special', 8 * 3600);
     const first = {...arrival(1, '2026-11-02T06:30:00+08:00'), seq: 2, stop: {operator: 'KMB' as const, stopId: 'middle'}};
     const second = {...arrival(2, first.etaIso!), seq: 2, stop: {operator: 'KMB' as const, stopId: 'middle'}};
     const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, [ordinary, special]);
-    expect(result.status).toBe('ambiguous');
-    expect(result.entry).toBeNull();
-    expect(result.gtfsEvidence?.recommended).toBeNull();
+    expect(result.status).toBe('resolved');
+    expect(result.entry).toBe(ordinary);
+    expect(result.resolutionSource).toBe('td-gtfs');
+    expect(result.gtfsEvidence?.basis).toBe('route-envelope');
+    expect(result.gtfsEvidence?.recommended).toBe(ordinary);
+    expect(entryForDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, [ordinary, special], null)).toBe(ordinary);
   });
 
   it('resolves a Citybus native-pattern ambiguity only when every schedule is evaluable and one alone is supported', () => {
