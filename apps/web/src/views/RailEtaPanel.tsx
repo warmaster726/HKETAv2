@@ -9,10 +9,10 @@ import {
   groupMtrArrivalsByDestination,
   lightRailArrivals,
   loadRailStationIndex,
-  mtrArrivalsAndBoundsFor,
+  mtrArrivalsFor,
+  mtrUnavailableBoundsFor,
   selectNearbyRailLocations,
   type LightRailTrainArrival,
-  type MtrScheduleResult,
   type MtrTrainArrival,
   type MtrUnavailableBound,
   type NearbyLightRailStop,
@@ -76,11 +76,6 @@ export function RailEtaPanel({
     [index],
   );
   const snapshot = scheduleQuery.data;
-  // One lookup per line instead of a linear scan of the snapshot for every line on screen.
-  const mtrByKey = useMemo(
-    () => new Map((snapshot?.mtr ?? []).map((result) => [`${result.stationCode}:${result.lineCode}`, result])),
-    [snapshot],
-  );
 
   return (
     <Card>
@@ -133,7 +128,7 @@ export function RailEtaPanel({
               <MtrStationSection
                 key={station.stationCode}
                 station={station}
-                mtrByKey={mtrByKey}
+                snapshot={snapshot}
                 loading={scheduleQuery.isPending}
                 defaultOpen
                 destinationNames={stationNames}
@@ -190,14 +185,14 @@ function mtrDeparturesPanelId(
 
 function MtrStationSection({
   station,
-  mtrByKey,
+  snapshot,
   loading,
   defaultOpen,
   destinationNames,
   lang,
 }: {
   station: NearbyMtrStation;
-  mtrByKey: Map<string, MtrScheduleResult>;
+  snapshot?: RailScheduleSnapshot;
   loading: boolean;
   defaultOpen: boolean;
   destinationNames: Map<string, RailName>;
@@ -233,10 +228,15 @@ function MtrStationSection({
       {sectionOpen && (
         <div className="border-t border-border">
           {station.lines.map((lineCode) => {
-            const result = mtrByKey.get(`${station.stationCode}:${lineCode}`);
-            const { arrivals, unavailableBounds } = result?.response
-              ? mtrArrivalsAndBoundsFor(result.response, lineCode, station.stationCode)
-              : { arrivals: [], unavailableBounds: null };
+            const result = snapshot?.mtr.find(
+              (item) => item.stationCode === station.stationCode && item.lineCode === lineCode,
+            );
+            const arrivals = result?.response
+              ? mtrArrivalsFor(result.response, lineCode, station.stationCode)
+              : [];
+            const unavailableBounds = result?.response
+              ? mtrUnavailableBoundsFor(result.response, lineCode, station.stationCode)
+              : null;
             const directions = (["UP", "DOWN"] as const).map((direction) => ({
               direction,
               arrivals: arrivals.filter((arrival) => arrival.direction === direction),

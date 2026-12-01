@@ -284,7 +284,14 @@ function mtrStationRecord(
 }
 
 /** Normalize one MTR line/station response while retaining both directions and all trains. */
-function parseMtrArrivals(station: Record<string, unknown>): MtrTrainArrival[] {
+export function mtrArrivalsFor(
+  response: MtrScheduleResponse | null | undefined,
+  lineCode: string,
+  stationCode: string,
+): MtrTrainArrival[] {
+  const station = mtrStationRecord(response, lineCode, stationCode);
+  if (!station) return [];
+
   const arrivals: MtrTrainArrival[] = [];
   for (const direction of ["UP", "DOWN"] as const) {
     const rows = station[direction];
@@ -304,16 +311,6 @@ function parseMtrArrivals(station: Record<string, unknown>): MtrTrainArrival[] {
   return arrivals;
 }
 
-export function mtrArrivalsFor(
-  response: MtrScheduleResponse | null | undefined,
-  lineCode: string,
-  stationCode: string,
-): MtrTrainArrival[] {
-  const station = mtrStationRecord(response, lineCode, stationCode);
-  if (!station) return [];
-  return parseMtrArrivals(station);
-}
-
 /**
  * Keep current-feed platform/destination metadata for a direction with no valid train ETA.
  *
@@ -321,10 +318,15 @@ export function mtrArrivalsFor(
  * that case the bound is still represented, but unknown platform/destination values stay blank
  * so the UI can mark them unavailable rather than borrowing a previous train's details.
  */
-function parseMtrUnavailableBounds(
-  station: Record<string, unknown>,
-  arrivals: readonly MtrTrainArrival[],
-): MtrUnavailableBound[] {
+export function mtrUnavailableBoundsFor(
+  response: MtrScheduleResponse | null | undefined,
+  lineCode: string,
+  stationCode: string,
+): MtrUnavailableBound[] | null {
+  const station = mtrStationRecord(response, lineCode, stationCode);
+  if (!station) return null;
+
+  const arrivals = mtrArrivalsFor(response, lineCode, stationCode);
   const noStationTime = [station.curr_time, station.sys_time]
     .some((value) => nonEmptyString(value) === "-");
   const unavailable: MtrUnavailableBound[] = [];
@@ -364,38 +366,6 @@ function parseMtrUnavailableBounds(
     }
   }
   return unavailable;
-}
-
-export function mtrUnavailableBoundsFor(
-  response: MtrScheduleResponse | null | undefined,
-  lineCode: string,
-  stationCode: string,
-): MtrUnavailableBound[] | null {
-  const station = mtrStationRecord(response, lineCode, stationCode);
-  if (!station) return null;
-  return parseMtrUnavailableBounds(station, parseMtrArrivals(station));
-}
-
-export interface MtrArrivalsAndBounds {
-  arrivals: MtrTrainArrival[];
-  unavailableBounds: MtrUnavailableBound[] | null;
-}
-
-/**
- * Both halves of one MTR line/station response, parsed in a single pass.
- *
- * The panel needs the trains and the no-ETA bounds for the same response; calling
- * `mtrArrivalsFor` and `mtrUnavailableBoundsFor` separately walked the feed twice.
- */
-export function mtrArrivalsAndBoundsFor(
-  response: MtrScheduleResponse | null | undefined,
-  lineCode: string,
-  stationCode: string,
-): MtrArrivalsAndBounds {
-  const station = mtrStationRecord(response, lineCode, stationCode);
-  if (!station) return { arrivals: [], unavailableBounds: null };
-  const arrivals = parseMtrArrivals(station);
-  return { arrivals, unavailableBounds: parseMtrUnavailableBounds(station, arrivals) };
 }
 
 /** Flatten a Light Rail response into per-platform trains, keeping special-route flags. */
@@ -440,38 +410,35 @@ export async function fetchRailScheduleSnapshot(
   );
   const lightRailRequests = locations.lightRail.map((stop) => ({ stationId: stop.stationId }));
 
-  // MTR and Light Rail are independent feeds: run them together so the panel waits for the
-  // slower of the two, not the sum of both.
-  const [mtr, lightRail] = await Promise.all([
-    Promise.all(
-      mtrRequests.map(async ({ stationCode, lineCode }): Promise<MtrScheduleResult> => {
-        try {
-          const response = await getJson<MtrScheduleResponse>(
-            mtrNextTrainUrl(lineCode, stationCode, lang),
-            signal,
-          );
-          return { stationCode, lineCode, response, failed: false };
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          return { stationCode, lineCode, response: null, failed: true };
-        }
-      }),
-    ),
-    Promise.all(
-      lightRailRequests.map(async ({ stationId }): Promise<LightRailScheduleResult> => {
-        try {
-          const response = await getJson<LightRailScheduleResponse>(
-            lightRailNextTrainUrl(stationId),
-            signal,
-          );
-          return { stationId, response, failed: false };
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          return { stationId, response: null, failed: true };
-        }
-      }),
-    ),
-  ]);
+  const mtr = await Promise.all(
+    mtrRequests.map(async ({ stationCode, lineCode }): Promise<MtrScheduleResult> => {
+      try {
+        const response = await getJson<MtrScheduleResponse>(
+          mtrNextTrainUrl(lineCode, stationCode, lang),
+          signal,
+        );
+        return { stationCode, lineCode, response, failed: false };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return { stationCode, lineCode, response: null, failed: true };
+      }
+    }),
+  );
+
+  const lightRail = await Promise.all(
+    lightRailRequests.map(async ({ stationId }): Promise<LightRailScheduleResult> => {
+      try {
+        const response = await getJson<LightRailScheduleResponse>(
+          lightRailNextTrainUrl(stationId),
+          signal,
+        );
+        return { stationId, response, failed: false };
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        return { stationId, response: null, failed: true };
+      }
+    }),
+  );
 
   if (signal?.aborted) throw new DOMException("Rail arrival request was cancelled", "AbortError");
 
