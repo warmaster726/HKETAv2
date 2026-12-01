@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
@@ -224,7 +224,7 @@ export default function App() {
   /** The same question for one bus, from the sequence the feed gave that bus. */
   const patternAt = useMemo(() => patternSeqIndex(routeCatalogue), [routeCatalogue]);
 
-  const pinRows: PinRow[] = pins.map((pin, i) => {
+  const pinRows = useMemo<PinRow[]>(() => pins.map((pin, i) => {
     const saved = savedLines[i]!;
     // What the catalogue knows about this pin's number and direction at this kerb.
     const pinLine = {
@@ -268,7 +268,7 @@ export default function App() {
       loading: saved.loading,
       error: saved.error,
     };
-  });
+  }), [pins, savedLines, routeCatalogue, alternateAt, patternAt, lang, t, now]);
 
   /**
    * Open the line view for a departure the rider tapped at a stop.
@@ -317,7 +317,9 @@ export default function App() {
 
 
   const trimmedQuery = query.trim();
-  const searching = trimmedQuery.length > 0;
+  // Keep input updates urgent while the larger catalogue search runs at a lower priority.
+  const deferredQuery = useDeferredValue(trimmedQuery);
+  const searching = deferredQuery.length > 0;
 
   /*
    * Two candidate pools, both of them deeper than the panel is tall.
@@ -329,12 +331,12 @@ export default function App() {
    * just outside the cut, where no later rule could recover them.
    */
   const routeHits = useMemo(
-    () => (searching ? searchRoutes(routeCatalogue, trimmedQuery, 24) : []),
-    [searching, routeCatalogue, trimmedQuery],
+    () => (searching ? searchRoutes(routeCatalogue, deferredQuery, 24) : []),
+    [searching, routeCatalogue, deferredQuery],
   );
   const stopHits = useMemo(
-    () => (searching && index ? searchStops(index.stops, trimmedQuery, position, 12) : []),
-    [searching, index, trimmedQuery, position],
+    () => (searching && index ? searchStops(index.stops, deferredQuery, position, 12) : []),
+    [searching, index, deferredQuery, position],
   );
 
   /* ---------------------------------------------------------------------- pins -- */
