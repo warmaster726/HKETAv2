@@ -88,10 +88,10 @@ it('shows exact GMB boarding fares beside route stops like franchised routes',()
 const referenceNow = Date.parse('2026-11-01T20:00:00+08:00');
 const minute = (n: number) => referenceNow + n * 60_000;
 function followingHtml({
-  upstream = [minute(1)], anchorWindow = [minute(5)], downstream = [minute(9)],
+  upstream = [minute(1),minute(11)], anchorWindow = [minute(5),minute(15)], downstream = [minute(9),minute(19)],
   now = referenceNow, updatedAt = now, failed = false, anchorKey = 'KMB:b', anchorSeq = 2 as number|null,
   loading = false, fetching = false, duplicate = false, selectedWindow = undefined as number[]|undefined,
-  stopNames = ['a','b','c'],
+  stopNames = ['a','b','c'], failedCalls = new Set<string>(),
 } = {}) {
   const rows = ['a','b',duplicate ? 'b' : 'c'].map((id,i) => ({seq:i+1,distanceM:0,
     stop:{operator:'KMB',stopId:id,name:{en:stopNames[i]!,tc:stopNames[i]!,sc:null},lat:22.3,lng:114.17}}));
@@ -99,7 +99,7 @@ function followingHtml({
   vi.mocked(useQuery).mockImplementation(((options: {queryKey: unknown[]}) =>
     options.queryKey[0] === 'route-stops'
       ? {data:{rows,published:3},isLoading:false,isError:false,dataUpdatedAt:updatedAt}
-      : {data:loading ? undefined : {byCall},isLoading:loading,isFetching:fetching,isError:failed,dataUpdatedAt:updatedAt}) as typeof useQuery);
+      : {data:loading ? undefined : {byCall,failedCalls},isLoading:loading,isFetching:fetching,isError:failed,dataUpdatedAt:updatedAt}) as typeof useQuery);
   const entry:RouteEntry={operator:'KMB',code:'1',direction:'O',serviceType:1,
     origin:{en:'a',tc:'',sc:null},destination:{en:'c',tc:'',sc:null}};
   const index={gmbByKey:new Map(),ctbByRoute:new Map(),nlbByRouteId:new Map(),byKey:new Map()} as unknown as StopIndex;
@@ -170,7 +170,7 @@ it('does not choose a lap when the tapped repeated pole has no published call se
 });
 
 it('does not display an earliest-time guess when a downstream window is ambiguous',()=>{
-  const html=followingHtml({downstream:[minute(9),minute(19)]});
+  const html=followingHtml({anchorWindow:[minute(5)],downstream:[minute(9),minute(19)]});
   expect(html).toContain('>20:05<');
   expect(html).not.toContain('>20:09<');
   expect(html).not.toContain('>20:19<');
@@ -195,6 +195,8 @@ it('shows more than the tapped row for an ordinary multi-bus prediction window',
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
   expect(html).toContain('not live bus tracking');
+  expect(html).toContain('>est.<');
+  expect(html).toContain('cannot confirm they are for the same bus');
   expect(html).not.toContain('>20:19<');
 });
 
@@ -383,4 +385,14 @@ it('numbers long joint Citybus pattern labels and shows the selected wording bel
   expect(groupOpening).toContain('rounded-2xl');
   expect(selectedPill).toContain('rounded-2xl');
   expect(selectedPill).toContain('aria-label="Pattern 2: Sunday and public-holiday service via the scenic coastal road"');
+});
+
+
+it('shows a failed downstream lookup separately from a successful empty window',()=>{
+  const empty = followingHtml({downstream:[]});
+  const failed = followingHtml({downstream:[],failedCalls:new Set(['KMB:c:3'])});
+  expect(empty).not.toContain('Update failed');
+  expect(failed).toContain('Update failed');
+  expect(failed).toContain('>20:05<');
+  expect(failed).not.toContain('>20:09<');
 });

@@ -29,6 +29,8 @@ export interface BestEffortOptions {
   /** Assigned by the caller only for an exact departure at this pattern's first call. */
   departureInstanceId?: string | null;
   previous?: FollowSession;
+  /** Reject weak cross-call links when presenting times for one selected departure. */
+  conservative?: boolean;
 }
 
 const MINUTE = 60_000;
@@ -67,8 +69,13 @@ export function refreshDepartureTime(
  * This is explicitly INFERRED: equal-size rolling windows are not vehicle identification.
  * No nearest-time travel guess is made here.
  */
+function adjacentHeadway(window: readonly number[], i: number): number {
+  return Math.min(i > 0 ? window[i]! - window[i-1]! : Infinity,
+    i+1 < window.length ? window[i+1]! - window[i]! : Infinity);
+}
+
 function windowMatch(
-  from: readonly number[], to: readonly number[], selected: number, forward: boolean,
+  from: readonly number[], to: readonly number[], selected: number, forward: boolean, conservative: boolean,
 ): number | null {
   const n = from.length, m = to.length;
   const allowed = (i: number,j: number) => {
@@ -94,6 +101,8 @@ function windowMatch(
     }
   }
   const optimum = prefix[n]![m]!;
+  // Two isolated ETAs in chronological order could be any two departures.
+  if (conservative && optimum < 2) return null;
   // Can an optimal alignment omit the selected departure? If so, leave this call unknown.
   for (let j=0; j<=m; j++) {
     if (prefix[selected]![j]! + suffix[selected+1]![j]! === optimum) return null;
@@ -104,7 +113,13 @@ function windowMatch(
       candidates.push(j);
     }
   }
-  return candidates.length === 1 ? candidates[0]! : null;
+  if (candidates.length !== 1) return null;
+  const match = candidates[0]!;
+  // Headway is a veto, not identity evidence. Pruning the alignment matrix by headway
+  // can hide valid alternatives (including a bus several places later in the window).
+  if (conservative && Math.abs(to[match]!-from[selected]!) >=
+      Math.min(adjacentHeadway(from,selected),adjacentHeadway(to,match))) return null;
+  return match;
 }
 
 /**
@@ -190,7 +205,7 @@ export function followDepartureBestEffort(
         // A remembered bus cannot be replaced by a new cross-call alignment after its
         // same-call continuity failed. That would silently turn a lost match into another bus.
         if (chosen === null && !old) {
-          const match = windowMatch(window,next,bus,step === 1);
+          const match = windowMatch(window,next,bus,step === 1,options.conservative ?? false);
           if (match !== null) chosen = next[match]!;
         }
         if (chosen === null || Math.abs(chosen-anchorAtMs) > TRACE_HORIZON_MS) continue;
@@ -200,7 +215,7 @@ export function followDepartureBestEffort(
       }
     }
     // Later matches can supply both chronological bounds for a previously uncertain gap.
-    for (let i=0; i<ordered.length; i++) {
+    for (let i=0; !options.conservative && i<ordered.length; i++) {
       if (i === anchorIndex || result[i]!.atMs !== null || !windows[i]!.length) continue;
       const old = memory.get(ordered[i]!.seq);
       // A known call that failed temporal continuity cannot be re-assigned by neighbours.
