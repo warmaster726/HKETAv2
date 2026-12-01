@@ -43,17 +43,15 @@ npm run review:app
 
 ## Commit identity — mandatory
 
-Every new commit in this repository must use **`arena-agent` as both the author and committer name**, and `297053741+arena-agent@users.noreply.github.com` as both emails so GitHub attributes it to the `arena-agent` account. Do not use `hkbus-eta bot`, a personal name, `--author`, or `GIT_AUTHOR_*` / `GIT_COMMITTER_*` overrides.
+Commit authors and committers may be real-world contributors or `arena-agent`; the only disallowed identity is one containing the standalone token **`bot`** (case-insensitive) in its name or email. Configure Git with the identity you want attributed to your work; do not use a bot identity.
 
-For each fresh clone, enable the tracked guard hooks and set the local identity before committing:
+For each fresh clone, enable the tracked guard hooks before committing:
 
 ```bash
-git config --local user.name arena-agent
-git config --local user.email '297053741+arena-agent@users.noreply.github.com'
 git config --local core.hooksPath .githooks
 ```
 
-The `commit-msg` hook checks both effective names and emails for every ordinary commit; the `pre-push` hook rejects outgoing post-policy commits with another author or committer identity. GitHub Actions independently checks the new commits in every pull request, merge group, and main-branch push. Legacy history before the identity-policy checkpoint is grandfathered; every later commit must match exactly. Validate a range with `npm run check:commit-identity -- <base-sha> <head-sha>`. Never bypass these checks. See [`docs/testing.md` § Commit identity](docs/testing.md#commit-identity-mandatory).
+The `commit-msg` hook rejects bot author or committer identities for ordinary commits; the `pre-push` hook checks outgoing post-policy commits, including commits made with hooks bypassed. GitHub Actions independently checks new commits in every pull request, merge group, and main-branch push. Legacy history before the identity-policy checkpoint is grandfathered; every later commit must have non-bot author and committer identities. Validate a range with `npm run check:commit-identity -- <base-sha> <head-sha>`. Never bypass these checks. See [`docs/testing.md` § Commit identity](docs/testing.md#commit-identity-mandatory).
 
 ## Documentation changes
 
