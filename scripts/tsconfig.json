@@ -10,6 +10,7 @@
   },
   "include": [
     "./audit-ctb-patterns.mts",
+    "./feed-revision-gate.mts",
     "./audit-ctb-standard.mts",
     "./audit-routes-listing.mts",
     "./build-ctb-fares.mts",
@@ -28,6 +29,7 @@
     "./refresh-nlb.mts",
     "./lib/boarding-endpoints.mts",
     "./lib/ctb-census.mts",
+    "./lib/feed-revision.mts",
     "./lib/gmb-catalogue.mts",
     "./lib/journey-labels.mts",
     "./lib/kmb-gtfs-schedules.mts",
