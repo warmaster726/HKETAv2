@@ -1,9 +1,10 @@
 name: Citybus pattern monitor
 
 on:
-  schedule:
-    # Rebuild crosswalks from the latest published TD GTFS feed every hour.
-    - cron: '17 * * * *'
+  # No `schedule:` trigger. The feed-change trigger lives in the Cloudflare Worker
+  # (workers/api/src/feedWatch.ts): it probes the TD revision marker every two hours and
+  # dispatches this workflow only when the revision moves. A cron here would evaluate on
+  # GitHub's clock regardless of whether the feed had changed.
   workflow_dispatch:
     inputs:
       simulate_failure:
@@ -11,6 +12,21 @@ on:
         required: false
         type: boolean
         default: false
+      trigger:
+        description: 'Where the run came from: schedule (feed watch) or manual. Logged only.'
+        required: false
+        type: string
+        default: manual
+      revision:
+        description: 'Feed revision the Worker observed. Informational: the gate re-reads the feed.'
+        required: false
+        type: string
+        default: ''
+      requested_at:
+        description: 'When the Worker dispatched this run, ISO 8601. Informational.'
+        required: false
+        type: string
+        default: ''
   pull_request:
     branches: [main]
     paths:
@@ -69,6 +85,15 @@ jobs:
           cache: npm
       - run: npm ci
 
+      - name: Record how this run was requested
+        shell: bash
+        run: |
+          # Informational only: the Worker's revision is what it saw before dispatching, and
+          # the refresh below re-reads the feed from scratch. Never treat it as evidence.
+          echo "Triggered by: ${{ inputs.trigger || github.event_name }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Worker-observed revision: ${{ inputs.revision || '(not supplied)' }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Worker requested at: ${{ inputs.requested_at || '(not supplied)' }}" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Refresh Citybus schedules and run focused resolution checks
         id: monitor
         shell: bash
@@ -119,11 +144,14 @@ jobs:
             const title = '[Citybus pattern monitor] Resolution gate failed';
             const report = fs.readFileSync(process.env.REPORT_PATH, 'utf8').slice(-45000);
             const body = [
-              'The hourly Citybus GTFS pattern-resolution gate found an actionable failure.',
+              'The Citybus GTFS pattern-resolution gate found an actionable failure.',
               '',
-              `- Trigger: \`${context.eventName}\``,
+              `- Trigger: \`${context.eventName}\`${context.payload.inputs?.trigger ? ` (\`${context.payload.inputs.trigger}\`)` : ''}`,
+              `- Worker-observed feed revision: \`${context.payload.inputs?.revision || 'not supplied'}\``,
               `- Commit: \`${context.sha}\``,
               `- Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              '',
+              'Scheduled evaluations are dispatched by the Cloudflare Worker feed watch when the TD `DATA_LAST_UPDATED_DATE.csv` revision advances, not by a GitHub cron. The worker-observed revision above is informational: the gate re-reads the feed itself.',
               '',
               'The gate refreshes the TD Citybus GTFS crosswalk, checks unresolved native-pattern mapping/profile invariants, then runs focused core and web resolution tests. Expected no-route/no-sequence-match coverage gaps are reported but do not fail the gate.',
               '',

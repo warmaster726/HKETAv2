@@ -115,6 +115,19 @@ signature. A run prints the counts it examined, so a silently empty audit is vis
 A production Vite build of the web app. It proves the bundle compiles; the Vite chunk-size warning
 is expected and is not a failure.
 
+## The Citybus pattern monitor is separate from the review gate
+
+The `Citybus pattern monitor` workflow is not part of `npm run review:app` and is not triggered by
+a GitHub schedule. Scheduled evaluations are dispatched by the Cloudflare Worker feed watch
+(`workers/api/src/feedWatch.ts`), which probes the TD feed's revision marker every two hours and
+dispatches the workflow only when the revision moves. The gate and its configuration are described
+in [the monitor guide](ctb-pattern-monitor.md).
+
+The trigger's own rules live in `packages/core/src/feedRevision.ts` and are pinned by
+`packages/core/test/feedRevision.test.ts`; the Worker handler is pinned by
+`apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. Neither test
+reaches the network.
+
 ## What the gate cannot prove
 
 - **The deployed site.** CI and the local gate build and test the repository. They do not deploy,

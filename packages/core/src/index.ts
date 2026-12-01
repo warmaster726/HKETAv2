@@ -295,3 +295,18 @@ export {
 } from './gtfsSchedule.js';
 
 export {nativeJourneyEntries} from "./departureResolution.js";
+
+export {
+  TD_FEED_REVISION_FILE,
+  TD_HEADWAY_GTFS_BASE,
+  MIN_DISPATCH_INTERVAL_MS,
+  decideFeedRevision,
+  dispatchAllowed,
+  emptyFeedWatchState,
+  feedRevisionUrl,
+  parseFeedRevisionDate,
+  parseFeedWatchState,
+  type FeedRevisionDecision,
+  type FeedRevisionOutcome,
+  type FeedWatchState,
+} from "./feedRevision.js";

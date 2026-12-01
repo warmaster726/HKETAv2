@@ -32,11 +32,12 @@ import {
   pool,
   relayTarget,
 } from "../../../packages/core/src/relay.js";
+import {runFeedWatch, type FeedTriggerEnv} from "./feedWatch.js";
 
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
 
-interface Env {
+interface Env extends FeedTriggerEnv {
   /** Static assets binding from wrangler.jsonc. */
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
@@ -377,5 +378,23 @@ export default {
     if (env.ASSETS) return env.ASSETS.fetch(request);
 
     return json({ error: "not_found", hint: "assets binding missing" }, 404);
+  },
+
+  /**
+   * Feed-change trigger for the Citybus pattern gate.
+   *
+   * A scheduled event has no request and no visitor country, so it reaches here without the
+   * region gate. It does one small probe and, only when the feed's revision moved, asks GitHub
+   * to start the evaluation workflow. See `feedWatch.ts` for why this is not done at the edge.
+   */
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const result = await runFeedWatch(env, new Date(controller.scheduledTime));
+    const line = `feed-watch cron="${controller.cron}" at=${new Date(controller.scheduledTime).toISOString()} ` +
+      `outcome=${result.outcome} revision=${result.revision ?? "unknown"} previous=${result.previous ?? "none"} ` +
+      `dispatch=${result.dispatch} :: ${result.reason}`;
+    if (result.dispatch) console.log(line);
+    else console.warn(line);
+    // Keep the isolate warm only for work already started; there is none, so nothing is deferred.
+    void ctx;
   },
 };
