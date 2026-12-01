@@ -16,6 +16,7 @@ import {
   routeRowKey,
   followDepartureBestEffort,
   type FollowSession,
+  type FollowedDepartureContext,
   type FollowedStop,
   type Operator,
   type RouteEntry,
@@ -47,6 +48,7 @@ import {
   fetchRouteTimeline,
   routeStopsKey,
 } from "../data/routes.js";
+import { localDepartureInstanceIdAtPatternOrigin } from "../data/departure.js";
 import type { JointLineChoices } from "../data/jointLine.js";
 import { gmbFareBook, gmbRegionOf, stopFareBook, type StopIndex } from "../data/stopIndex.js";
 
@@ -139,6 +141,8 @@ export interface DepartureAnchor {
   ordinal: string;
   /** Same native journey/call's prediction window at selection, excluding joint partners. */
   times?: readonly number[];
+  /** Existing origin-confirmed local ID carried in from a matched mid-stop event. */
+  departureInstanceId?: string;
 }
 
 export function RouteView({
@@ -186,7 +190,7 @@ export function RouteView({
   onBack: () => void;
   onSwitchDirection: (next: RouteEntry) => void;
   onSwitchVariant: (next: RouteEntry) => void;
-  onOpenStop: (stop: StopInfo) => void;
+  onOpenStop: (stop: StopInfo, followedContext?: FollowedDepartureContext) => void;
   /** What the back button returns to — the stop, line or list you came from. */
   backLabel: string;
   /** Present when the view was opened by tapping one departure at a stop. */
@@ -340,6 +344,13 @@ export function RouteView({
    */
   const anchorRow = anchor ? callAtStop(rows, anchor.stopKey, anchor.seq, true) : null;
   const anchorSeq = anchorRow?.seq ?? null;
+  // Only mint a session-local token when the tap resolves to this exact pattern's own first
+  // native call. Short workings naturally begin at a later sequence on the ordinary route.
+  const departureInstanceId = anchor?.departureInstanceId ?? (anchor && anchorSeq !== null
+    ? localDepartureInstanceIdAtPatternOrigin(entry, rows.map(row => ({seq:row.seq,stop:row.stop})), {
+        stopKey: anchor.stopKey, seq: anchorSeq, atMs: anchor.atMs,
+      })
+    : null);
 
   const timeline = useQuery({
     queryKey: ["route-timeline", key, rows.map(routeRowKey).join(",")],
@@ -351,7 +362,7 @@ export function RouteView({
   });
 
   // Remembered timestamps belong to this exact native call list, not just its row numbers.
-  const followKey = `${key}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}`;
+  const followKey = `${key}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${departureInstanceId ?? ''}`;
   const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
   const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
   const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
@@ -363,6 +374,7 @@ export function RouteView({
       now,
       observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
       initialWindow: anchor.times,
+      departureInstanceId,
       previous: followMemory.current?.key === followKey ? followMemory.current.session : undefined,
     },
   ) : null;
@@ -775,7 +787,13 @@ export function RouteView({
             <li>
               <button
                 type="button"
-                onClick={() => onOpenStop(row.stop)}
+                onClick={() => {
+                  const match = traced.get(row.seq);
+                  const followedContext = departureInstanceId && match && match.departureInstanceId === departureInstanceId && match.atMs !== null
+                    ? {departureInstanceId,entry,stop:row.stop,seq:row.seq,callOrdinal:position+1,atMs:match.atMs}
+                    : undefined;
+                  onOpenStop(row.stop,followedContext);
+                }}
                 className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken ${
                   row === anchorRow ? "bg-accent-soft" : ""
                 }`}

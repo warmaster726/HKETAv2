@@ -315,19 +315,125 @@ test('Sunday and public-holiday exceptions use the GTFS service calendar, not we
   assert.equal(evaluateGtfsSchedule(type2.gtfsSchedule, bus(2, '2026-02-17T06:00:00+08:00')), 'supported');
 });
 
-test('a unique GTFS fit leaves duplicate native patterns unresolved', () => {
-  const peak = bus(1, '2026-11-02T19:45:00+08:00');
-  const circular = bus(2, peak.etaIso!);
-  const result = resolveDeparture({...peak, alternatives: [peak, circular], journeyAmbiguous: true}, catalogue);
+test('a unique GTFS fit resolves an exact KMB ETA copied across different service types', () => {
+  for (const state of ['live', 'scheduled'] as const) {
+    const peak = {...bus(1, '2026-11-02T19:45:00+08:00'), state};
+    const circular = {...bus(2, peak.etaIso!), state};
+    const result = resolveDeparture({...peak, alternatives: [peak, circular], journeyAmbiguous: true}, catalogue);
+    assert.equal(result.status, 'resolved');
+    assert.equal(result.resolutionSource, 'td-gtfs');
+    assert.equal(result.entry?.serviceType, 2);
+    assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
+    assert.equal(result.gtfsEvidence?.status, 'mixed');
+    assert.equal(result.gtfsEvidence?.basis, 'origin-window');
+    assert.equal(result.gtfsEvidence?.recommended?.serviceType, 2);
+    assert.equal(result.gtfsEvidence?.supported[0]?.serviceType, 2);
+    assert.equal(result.gtfsEvidence?.outsideWindow[0]?.serviceType, 1);
+  }
+});
+
+test('an exact KMB duplicate may resolve among mapped profiles while retaining profileless candidates', () => {
+  const mapped = (serviceType: number, startSeconds: number) => ({
+    operator: 'KMB' as const, code: 'EMPTY', direction: 'O' as const, serviceType,
+    origin: names('Origin'), destination: names('Terminal'), stops: ['empty-origin', 'empty-terminal'],
+    gtfsSchedule: simpleSchedule('KMB', `EMPTY-${serviceType}`, ['empty-origin', 'empty-terminal'], startSeconds),
+  });
+  const type1 = mapped(1, 6 * 3600);
+  const type2 = mapped(2, 8 * 3600);
+  const profileless = {...mapped(3, 10 * 3600), gtfsSchedule: undefined};
+  const etaIso = '2026-11-02T06:30:00+08:00';
+  const observation = (serviceType: number): Arrival => ({
+    service: {kind: 'kmb', operator: 'KMB', route: 'EMPTY', direction: 'O', serviceType},
+    stop: {operator: 'KMB', stopId: 'empty-origin'}, seq: 1, etaSeq: 1, etaIso,
+    destination: names('Terminal'), remark: null, state: 'scheduled', dataTimestamp: null,
+  });
+  const first = observation(1);
+  const result = resolveDeparture({
+    ...first,
+    alternatives: [first, observation(2), observation(3)],
+    journeyAmbiguous: true,
+  }, [type1, type2, profileless]);
+
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry, type1);
+  assert.deepEqual(result.candidates, [type1, type2, profileless]);
+  assert.deepEqual(result.gtfsEvidence?.supported, [type1]);
+  assert.deepEqual(result.gtfsEvidence?.outsideWindow, [type2]);
+  assert.deepEqual(result.gtfsEvidence?.unmapped, [profileless]);
+  assert.equal(result.gtfsEvidence?.candidateCount, 3);
+  assert.equal(result.gtfsEvidence?.evaluatedCount, 2);
+});
+
+test('R8 exact origin copies resolve among its unique GTFS profiles while type 3 stays visible as unmapped', () => {
+  const r8 = (serviceType: number) => catalogue.find(row =>
+    row.operator === 'KMB' && row.code === 'R8' && row.direction === 'O' && row.serviceType === serviceType)!;
+  const type1 = r8(1);
+  const type2 = r8(2);
+  const type3 = r8(3);
+  assert.ok(type1.gtfsSchedule);
+  assert.ok(type2.gtfsSchedule);
+  assert.equal(type3.gtfsSchedule, undefined);
+  const etaIso = '2026-12-01T15:00:00+08:00';
+  const observation = (serviceType: number): Arrival => ({
+    service: {kind: 'kmb', operator: 'KMB', route: 'R8', direction: 'O', serviceType},
+    stop: {operator: 'KMB', stopId: 'E0A5FA73176D78A8'}, seq: 1, etaSeq: 1, etaIso,
+    destination: names('Lantau Link BBI (Circular)'), remark: null,
+    state: 'scheduled', dataTimestamp: null,
+  });
+  const first = observation(1);
+  const result = resolveDeparture({
+    ...first,
+    alternatives: [first, observation(2), observation(3)],
+    journeyAmbiguous: true,
+  }, catalogue);
+
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.entry, type2);
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.deepEqual(result.candidates, [type1, type2, type3]);
+  assert.deepEqual(result.gtfsEvidence?.supported, [type2]);
+  assert.deepEqual(result.gtfsEvidence?.outsideWindow, [type1]);
+  assert.deepEqual(result.gtfsEvidence?.unmapped, [type3]);
+});
+
+test('a mapped KMB profile that is not applicable at the event still blocks resolution', () => {
+  const mapped = (serviceType: number, routeId: string, startSeconds: number) => ({
+    operator: 'KMB' as const, code: 'NOTAPPLICABLE', direction: 'O' as const, serviceType,
+    origin: names('Origin'), destination: names('Terminal'), stops: ['na-origin', 'na-terminal'],
+    gtfsSchedule: simpleSchedule('KMB', routeId, ['na-origin', 'na-terminal'], startSeconds),
+  });
+  const type1 = mapped(1, 'NA-1', 6 * 3600);
+  const type2 = mapped(2, 'NA-2', 8 * 3600);
+  type2.gtfsSchedule.calls![0] = {sequence: 1, stopId: 'different-origin'};
+  const etaIso = '2026-11-02T06:30:00+08:00';
+  const observation = (serviceType: number): Arrival => ({
+    service: {kind: 'kmb', operator: 'KMB', route: 'NOTAPPLICABLE', direction: 'O', serviceType},
+    stop: {operator: 'KMB', stopId: 'na-origin'}, seq: 1, etaSeq: 1, etaIso,
+    destination: names('Terminal'), remark: null, state: 'live', dataTimestamp: null,
+  });
+  const first = observation(1);
+  const result = resolveDeparture({...first, alternatives: [first, observation(2)]}, [type1, type2]);
+
   assert.equal(result.status, 'ambiguous');
-  assert.equal(result.resolutionSource, undefined);
   assert.equal(result.entry, null);
-  assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
-  assert.equal(result.gtfsEvidence?.status, 'mixed');
-  assert.equal(result.gtfsEvidence?.basis, 'origin-window');
   assert.equal(result.gtfsEvidence?.recommended, null);
-  assert.equal(result.gtfsEvidence?.supported[0]?.serviceType, 2);
-  assert.equal(result.gtfsEvidence?.outsideWindow[0]?.serviceType, 1);
+  assert.deepEqual(result.gtfsEvidence?.unmapped, []);
+});
+
+test('KMB GTFS does not resolve non-identical or mixed-state alternative observations', () => {
+  const first = bus(1, '2026-11-02T19:45:00+08:00');
+  const later = bus(2, '2026-11-02T19:45:01+08:00');
+  const mismatch = resolveDeparture({...first, alternatives: [first, later]}, catalogue);
+  assert.equal(mismatch.status, 'ambiguous');
+  assert.equal(mismatch.entry, null);
+  assert.equal(mismatch.gtfsEvidence?.recommended, null);
+
+  const scheduled = {...bus(2, first.etaIso!), state: 'scheduled' as const};
+  const mixed = resolveDeparture({...first, alternatives: [first, scheduled]}, catalogue);
+  assert.equal(mixed.status, 'ambiguous');
+  assert.equal(mixed.entry, null);
+  assert.equal(mixed.gtfsEvidence?.recommended, null);
 });
 
 test('A31 fixed trips annotate timetable fit but do not resolve same-stop live candidates', () => {
@@ -368,7 +474,7 @@ test('A31 fixed trips annotate timetable fit but do not resolve same-stop live c
   assert.equal(ambiguous.gtfsEvidence?.recommended, null);
 });
 
-test('GTFS reports evening-window evidence but never chooses the live route pattern', () => {
+test('GTFS resolves a unique KMB evening fit but leaves all-outside candidates ambiguous', () => {
   const resolveAt = (time: string) => {
     const peak = bus(1, `2026-11-02T${time}+08:00`);
     const circular = bus(2, peak.etaIso!);
@@ -381,11 +487,11 @@ test('GTFS reports evening-window evidence but never chooses the live route patt
   assert.equal(gap.gtfsEvidence?.recommended, null);
 
   const atCircularStart = resolveAt('18:57:00');
-  assert.equal(atCircularStart.status, 'ambiguous');
-  assert.equal(atCircularStart.entry, null);
-  assert.equal(atCircularStart.resolutionSource, undefined);
+  assert.equal(atCircularStart.status, 'resolved');
+  assert.equal(atCircularStart.entry?.serviceType, 2);
+  assert.equal(atCircularStart.resolutionSource, 'td-gtfs');
   assert.equal(atCircularStart.gtfsEvidence?.status, 'mixed');
-  assert.equal(atCircularStart.gtfsEvidence?.recommended, null);
+  assert.equal(atCircularStart.gtfsEvidence?.recommended?.serviceType, 2);
 });
 
 test('a unique operator pattern bypasses GTFS even when its own window does not match', () => {
@@ -686,7 +792,7 @@ test('a unique complete intermediate stop-time fit resolves a shared Citybus pat
   assert.equal(result.gtfsEvidence?.recommended, ordinary);
 });
 
-test('an intermediate-envelope fit cannot select one of two same-route 84M live candidates', () => {
+test('a unique intermediate-envelope fit selects one of two same-route 84M live candidates', () => {
   const type1Call2 = type1.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const type2Call2 = type2.gtfsSchedule!.calls!.find(call => call.sequence === 2)!;
   const first = {
@@ -698,11 +804,11 @@ test('an intermediate-envelope fit cannot select one of two same-route 84M live 
     stop: {operator: 'KMB' as const, stopId: type2Call2.stopId},
   };
   const result = resolveDeparture({...first, alternatives: [first, second], journeyAmbiguous: true}, catalogue);
-  assert.equal(result.status, 'ambiguous');
-  assert.equal(result.resolutionSource, undefined);
-  assert.equal(result.entry, null);
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.resolutionSource, 'td-gtfs');
+  assert.equal(result.entry?.serviceType, 1);
   assert.deepEqual(result.candidates.map(row => row.serviceType), [1, 2]);
   assert.equal(result.gtfsEvidence?.basis, 'route-envelope');
   assert.equal(result.gtfsEvidence?.status, 'mixed');
-  assert.equal(result.gtfsEvidence?.recommended, null);
+  assert.equal(result.gtfsEvidence?.recommended?.serviceType, 1);
 });

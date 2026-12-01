@@ -72,8 +72,11 @@ test('the feed-watch variables are present and contain no secret', () => {
   assert.doesNotMatch(raw, /github_pat_|ghp_[A-Za-z0-9]{20,}/);
 });
 
-test('the cron trigger matches the two-hour schedule the docs claim', () => {
-  assert.deepEqual(config.triggers?.crons, ['17 */2 * * *']);
+test('Worker schedules KMB runtime monitoring and the Citybus feed watch independently every two hours', () => {
+  assert.deepEqual(config.triggers?.crons, ['0 */2 * * *', '17 */2 * * *']);
+  const worker = readFileSync(new URL('../../workers/api/src/index.ts', import.meta.url), 'utf8');
+  assert.match(worker, /controller\.cron\s*!==\s*"0 \*\/2 \* \* \*"/);
+  assert.match(worker, /controller\.cron\s*===\s*"17 \*\/2 \* \* \*"/);
 });
 
 test('no KV binding is enabled without a real namespace id', () => {
