@@ -52,31 +52,54 @@ Preview deployments from non-production branches are optional. If enabled, they 
 
 The repository handoff recorded that the previous Worker was deleted and the Workers Builds Git connection disconnected. Reconnect/restore those Cloudflare settings before expecting a push to `main` to deploy. A successful GitHub check alone does not restore or prove the Cloudflare connection.
 
-## Configuration is done in the dashboard, not the CLI
+## Configuration: secrets in the dashboard, everything else in the repository
 
-Nothing in this release path needs a local Wrangler login. `wrangler.jsonc` is committed and
-Cloudflare Workers Builds owns deployment, so the only things an operator sets by hand are Worker
-variables and secrets, in **Workers & Pages → `hketa` → Settings → Variables and Secrets**.
+No step in this release path needs a local Wrangler login. `wrangler.jsonc` is committed and
+Cloudflare Workers Builds owns deployment, so the split is:
 
-The deployed Worker carries one cron trigger, `17 */2 * * *`, declared under `triggers.crons` in
-[`wrangler.jsonc`](../wrangler.jsonc). Its `scheduled` handler probes the TD feed's revision marker
-and dispatches the Citybus pattern workflow; it serves no page and does not run the evaluation.
+- **Committed in [`wrangler.jsonc`](../wrangler.jsonc):** the cron trigger, the optional KV binding,
+  and the non-secret variables `GITHUB_REPOSITORY`, `GITHUB_WORKFLOW_FILE` and `GITHUB_WORKFLOW_REF`
+  under `vars`. Reviewed like code, and the same in every deploy.
+- **Set in Workers & Pages → `hketa` → Settings → Variables and Secrets:** the
+  `GITHUB_DISPATCH_TOKEN` secret, and nothing else by default.
 
-| Setting | Required? | Effect if missing |
-|---|---|---|
-| `GITHUB_DISPATCH_TOKEN` (secret) | **yes**, for the schedule | scheduled handler logs the missing variable and dispatches nothing |
-| `GITHUB_REPOSITORY` (text) | **yes**, for the schedule | same |
-| `FEED_WATCH` KV namespace | no | the Worker cannot suppress duplicate dispatches, so it dispatches nothing; the workflow's own revision gate still controls evaluation |
-| `GITHUB_WORKFLOW_REF` | no (defaults to `main`) | — |
+The deployed Worker carries one cron trigger, `17 */2 * * *`. Its `scheduled` handler probes the TD
+feed's revision marker and dispatches the Citybus pattern workflow; it serves no page and does not
+run the evaluation.
 
-The KV namespace is deliberately optional and its binding is **commented out** in `wrangler.jsonc`.
-An enabled binding with an unresolved id makes `wrangler deploy` fail, which would block Workers
-Builds; the workflow's cache-backed revision gate makes it unnecessary. Rationale and the opt-in
-steps are in [the monitor guide](ctb-pattern-monitor.md#do-you-need-kv). A Worker deployed without
-the variables still serves the app normally — only the schedule is inert.
+| Setting | Where | Required? | Effect if missing |
+|---|---|---|---|
+| `GITHUB_DISPATCH_TOKEN` | dashboard, secret | **yes**, for the schedule | scheduled handler logs the missing variable and dispatches nothing |
+| `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | yes | same |
+| `GITHUB_WORKFLOW_FILE` | `wrangler.jsonc` `vars` | no | defaults to the monitor workflow in code |
+| `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | no | defaults to `main` in code |
+| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no | the Worker cannot suppress duplicate dispatches, so it dispatches nothing; the workflow's revision gate still controls evaluation |
 
-`wrangler deploy --dry-run` in CI proves the cron trigger and any enabled bindings parse. It does
-not prove that the variables are set or that the token works; only a cron cycle's log line does.
+### `keep_vars` — the deployment-drift guard
+
+Wrangler treats the configuration file as the source of truth for plain environment variables and
+**deletes every var it does not find there on each deploy**. Because deployments run from Workers
+Builds on every merge to `main`, a variable added only in the dashboard survives until the next merge
+and then disappears.
+
+`"keep_vars": true` is set in [`wrangler.jsonc`](../wrangler.jsonc) so dashboard values are kept.
+The trade-off is that a var removed from the file is no longer removed from the Worker — delete it in
+the dashboard too. If the vars ever move wholly into the `vars` block, remove the flag first rather
+than leaving two sources of truth. `scripts/test/wrangler-config.test.mjs` pins the flag, the
+committed vars, the cron string, and the absence of any committed token, so a revert fails `npm test`
+instead of the schedule.
+
+### Bindings
+
+The KV namespace is deliberately optional and its binding is **commented out**: an enabled binding
+with an unresolved id makes `wrangler deploy` fail, which would block Workers Builds. The workflow's
+cache-backed revision gate makes KV unnecessary; rationale and the opt-in steps are in
+[the monitor guide](ctb-pattern-monitor.md#do-you-need-kv). A Worker deployed without the token still
+serves the app normally — only the schedule is inert.
+
+`wrangler deploy --dry-run` in CI proves the cron trigger, the committed vars and any enabled
+bindings parse. It does not prove the secret is set or that the token works; only a cron cycle's log
+line does.
 
 ## What the CI job validates
 

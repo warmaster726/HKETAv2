@@ -130,6 +130,10 @@ by `scripts/test/feed-revision.test.mjs`. The Worker handler is pinned by
 `apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. No test reaches
 the network, and the revision state is a cache file rather than a Cloudflare binding.
 
+`scripts/test/wrangler-config.test.mjs` pins the deployment configuration itself: `keep_vars` (a
+deploy deletes dashboard vars without it), the committed `vars`, the cron string, and the absence
+of any committed token. A revert of those settings fails `npm test` rather than the schedule.
+
 ## What the gate cannot prove
 
 - **The deployed site.** CI and the local gate build and test the repository. They do not deploy,
