@@ -8,7 +8,9 @@ The monitor loads the deployed route catalogue from the Worker `ASSETS` binding,
 
 Each group is passed to the same `findKmbRuntimeUnresolvedDuplicates` / `resolveDeparture` code used by the app. It reports only groups published under at least two KMB `service_type` values which the production resolver leaves `ambiguous` or `unknown`. The report indicates whether the existing GTFS overlap catch also saw multiple GTFS-supported candidates, and includes runtime candidate types, GTFS evidence, KMB gap support and coverage failures. A monitor finding is a pattern-resolution diagnostic, **not** proof that two ETAs are one physical bus.
 
-KMB getschedule gaps may add positive support. A getschedule miss never rules a pattern out; only complete GTFS evidence can exclude a candidate. The scan does not rewrite catalogue data or change runtime resolutions.
+This duplicate-event gate is the KMB scope boundary: if KMB advertises an ETA under only one `service_type`, the native KMB pattern is retained and no schedule, getschedule, origin, or line-follow heuristic reassigns it. The hourly GitHub GTFS overlap workflow and this Worker monitor are the existing guardrails for duplicated events; they diagnose overlaps but do not create a persistent cross-scan bus identity. The app's local follow ID carries a previously confirmed departure only to an exact matching downstream observation; it is not a general KMB classifier.
+
+KMB getschedule gaps may add positive support inside the exact duplicate-event resolution path. A getschedule miss never rules a pattern out; only complete GTFS evidence can exclude a candidate. The scan does not rewrite catalogue data or change runtime resolutions.
 
 ## Output and alerting
 
