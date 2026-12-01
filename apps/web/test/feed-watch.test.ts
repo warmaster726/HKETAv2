@@ -141,11 +141,20 @@ it('refuses to dispatch without configuration, and says which piece is missing',
   const noToken = await runFeedWatch({FEED_WATCH: memoryStore(), GITHUB_REPOSITORY: 'o/r'}, new Date());
   expect(noToken.dispatch).toBe(false);
   expect(noToken.reason).toContain('GITHUB_DISPATCH_TOKEN');
+});
 
-  const noStore = await runFeedWatch({...BASE_ENV}, new Date());
-  expect(noStore.dispatch).toBe(false);
-  expect(noStore.outcome).toBe('store-missing');
-  expect(noStore.reason).toContain('FEED_WATCH');
+it('still probes without KV, but dispatches nothing rather than running every two hours', async () => {
+  // KV is optional: the durable baseline lives in the workflow's Actions cache. Without it the
+  // Worker cannot tell "new revision" from "already running", so dispatching blind would reintroduce
+  // the hourly-cron problem. It reports the revision and stays quiet.
+  const calls = stubFetch({});
+  const result = await runFeedWatch({...BASE_ENV, FEED_WATCH: undefined}, new Date());
+  expect(result.dispatch).toBe(false);
+  expect(result.outcome).toBe('store-missing');
+  expect(result.revision).toBe('2026-11-18');
+  expect(result.reason).toContain('FEED_WATCH');
+  expect(result.reason).toContain('revision gate');
+  expect(calls.filter(call => call.url.includes('/actions/workflows/'))).toHaveLength(0);
 });
 
 it('a scheduled event never reaches the Hong Kong-only request gate', async () => {

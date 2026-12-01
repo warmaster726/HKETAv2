@@ -123,35 +123,40 @@ async function dispatchWorkflow(
  * every branch ends in a logged result.
  */
 export async function runFeedWatch(env: FeedTriggerEnv, now: Date = new Date()): Promise<FeedTriggerResult> {
+  // KV is optional. The evaluation's durable baseline lives in a GitHub Actions cache entry, so
+  // the Worker only needs somewhere to avoid dispatching twice for one revision. With no binding
+  // it cannot remember anything, and dispatching blind would start a run every two hours — worse
+  // than the cron this replaced — so it probes, logs, and sends nothing.
   const store = env.FEED_WATCH;
+
+  let stored: string | null = null;
+  if (store) {
+    try {
+      stored = await store.get(STATE_KEY);
+    } catch {
+      // A store read failure is not a reason to skip the probe; it only means no baseline here.
+      stored = null;
+    }
+  }
+  const state: FeedWatchState = parseFeedWatchState(stored);
+
+  const {text, error} = await readRevision(env);
+  const revision = parseFeedRevisionDate(text);
+
   if (!store) {
-    // The probe is still useful without a store (it reports the revision in the log), but no
-    // baseline means no change detection, and nothing may be dispatched from a state we cannot keep.
-    const {text, error} = await readRevision(env);
-    const revision = parseFeedRevisionDate(text);
     return {
       outcome: revision ? "store-missing" : "unreachable",
       dispatch: false,
       revision,
       previous: null,
       reason: revision
-        ? `Feed revision ${revision} read, but FEED_WATCH is not bound so no baseline can be kept.`
-        : `Feed revision unreadable (${error ?? "no date in response"}) and FEED_WATCH is not bound.`,
+        ? `Feed revision ${revision} read. FEED_WATCH is not bound, so this cycle cannot tell whether ` +
+          "the revision is already being evaluated and deliberately dispatches nothing. " +
+          "Bind the namespace, or rely on the workflow's own revision gate."
+        : `Feed revision unreadable (${error ?? "no date in response"}); FEED_WATCH is not bound.`,
     };
   }
 
-  let stored: string | null = null;
-  try {
-    stored = await store.get(STATE_KEY);
-  } catch (error) {
-    // A store read failure is not a reason to skip the probe; it only means no baseline.
-    stored = null;
-    void error;
-  }
-  const state: FeedWatchState = parseFeedWatchState(stored);
-
-  const {text, error} = await readRevision(env);
-  const revision = parseFeedRevisionDate(text);
   const decision = decideFeedRevision(state.lastEvaluatedRevision, revision);
 
   let dispatch = false;
