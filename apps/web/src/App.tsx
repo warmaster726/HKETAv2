@@ -16,6 +16,7 @@ import {
   warmSearchIndex,
   type Arrival,
   type RouteEntry,
+  type FollowedDepartureContext,
   type StopCluster,
   type StopInfo,
 } from "@hkbus/core";
@@ -82,7 +83,7 @@ function readSidebarExpanded(): boolean {
 
 type View =
   | { kind: "stops" }
-  | { kind: "stop"; cluster: StopCluster }
+  | { kind: "stop"; cluster: StopCluster; followedContext?: FollowedDepartureContext }
   | { kind: "route"; entry: RouteEntry; anchor?: DepartureAnchor | null };
 
 /** The nearby list — the one screen with nowhere further back to go. */
@@ -281,7 +282,7 @@ export default function App() {
     (line: LineGroup, arrival: Arrival, ordinal: string) => {
       const following = departureForFollowing(arrival, routeCatalogue, line.destination);
       if (!following) return;
-      const {entry, arrival: selected} = following;
+      const {entry, arrival: selected, departureInstanceId} = following;
       // Both a live ETA and a scheduled-only clock are valid temporal anchors. Do not require
       // real-time data just to open the same route-following view.
       const atMs = departureTimeForFollowing(selected);
@@ -296,6 +297,7 @@ export default function App() {
           atMs,
           ordinal,
           times: departurePredictionWindow(selected, line.arrivals),
+          ...(departureInstanceId ? {departureInstanceId} : {}),
         },
       });
     },
@@ -369,14 +371,15 @@ export default function App() {
 
   /** A stop anywhere becomes the same detail screen the nearby list opens. */
   const openStopAt = useCallback(
-    (stop: StopInfo) => {
+    (stop: StopInfo, followedContext?: FollowedDepartureContext) => {
       if (!index) return;
       const cluster = clusterForStop(index.stops, stop);
       push(
         cluster
-          ? { kind: "stop", cluster }
+          ? { kind: "stop", cluster, ...(followedContext ? {followedContext} : {}) }
           : {
               kind: "stop",
+              ...(followedContext ? {followedContext} : {}),
               cluster: {
                 id: `${stop.operator}:${stop.stopId}`,
                 name: stop.name,
@@ -614,6 +617,7 @@ export default function App() {
             pinIdFor={(line) => pinIdFor(line, view.cluster)}
             onTogglePin={(line) => void togglePin(line, view.cluster)}
             onTraceDeparture={traceDeparture}
+            followedContext={view.followedContext}
           />
         </Suspense>
       ) : (

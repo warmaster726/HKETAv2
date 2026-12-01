@@ -2,14 +2,9 @@ name: KMB GTFS overlap monitor
 
 on:
   schedule:
-    # One route-code shard per hour; all candidate bounds are covered every six hours.
+    # Each hourly run scans the complete KMB route/service-type target set.
     - cron: '23 * * * *'
   workflow_dispatch:
-    inputs:
-      shard:
-        description: 'Optional shard to run (0–5). Blank selects the current UTC-hour shard.'
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -20,9 +15,9 @@ concurrency:
 
 jobs:
   audit:
-    name: Scan one KMB route-code shard
+    name: Scan complete KMB target set
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v7
@@ -31,37 +26,18 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - name: Select hourly shard
-        id: shard
-        shell: bash
-        env:
-          REQUESTED_SHARD: ${{ inputs.shard }}
-        run: |
-          if [ -n "$REQUESTED_SHARD" ]; then
-            shard="$REQUESTED_SHARD"
-          else
-            hour="$(date -u +%H)"
-            shard=$((10#$hour % 6))
-          fi
-          case "$shard" in
-            0|1|2|3|4|5) ;;
-            *) echo "Shard must be 0 through 5" >&2; exit 2 ;;
-          esac
-          echo "value=$shard" >> "$GITHUB_OUTPUT"
-
-      - name: Scan duplicate KMB ETA candidates against GTFS
+      - name: Scan all duplicate KMB ETA candidates against GTFS
         id: scan
         run: >-
           npm run audit:kmb-gtfs-overlap --
-          --shard "${{ steps.shard.outputs.value }}"
-          --shards 6
+          --all-targets
           --output "$RUNNER_TEMP/kmb-gtfs-overlaps.json"
 
-      - name: Upload overlap details
+      - name: Upload complete overlap report
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: kmb-gtfs-overlaps-shard-${{ steps.shard.outputs.value }}-${{ github.run_id }}
+          name: kmb-gtfs-overlaps-${{ github.run_id }}
           path: ${{ runner.temp }}/kmb-gtfs-overlaps.json
           if-no-files-found: warn
           retention-days: 14

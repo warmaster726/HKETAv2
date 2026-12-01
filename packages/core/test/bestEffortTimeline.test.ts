@@ -7,6 +7,21 @@ const at=(n:number)=>T+n*60_000;
 const windows=(times:number[][])=>times.map((list,i)=>({seq:i+1,times:list.map(at)}));
 const options=(now=0)=>({now:at(now),observedAt:at(now)});
 
+test('local departure IDs persist through followed predictions and the in-memory session',()=>{
+  const id='local-departure:short-working-at-pattern-origin';
+  const result=followDepartureBestEffort([
+    {seq:42,times:[at(5)]},{seq:43,times:[at(9)]},{seq:44,times:[at(13)]},
+  ],42,at(5),{...options(),departureInstanceId:id});
+  assert.equal(result.session.departureInstanceId,id);
+  assert.equal(result.stops.find(stop=>stop.seq===42)?.departureInstanceId,id);
+  assert.ok(result.stops.some(stop=>stop.seq===43&&stop.departureInstanceId===id));
+  const next=followDepartureBestEffort([
+    {seq:42,times:[at(5.2)]},{seq:43,times:[at(9.2)]},{seq:44,times:[at(13.2)]},
+  ],42,at(5),{...options(),now:at(0.2),previous:result.session});
+  assert.equal(next.session.departureInstanceId,id);
+  assert.ok(next.stops.every(stop=>stop.atMs===null||stop.departureInstanceId===id));
+});
+
 test('best-effort windows show earlier and upcoming predictions instead of blanking a normal multi-bus chain',()=>{
   const data=windows([[5,15,25],[8,18,28],[12,22,32],[16,26,36],[20,30,40]]);
   const result=followDepartureBestEffort(data,3,at(22),options());
