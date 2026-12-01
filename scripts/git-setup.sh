@@ -2,16 +2,14 @@
 # Idempotent git configuration for this repo.
 #
 # Why this exists: the sandbox does not persist .git/config between turns, so the
-# remote URL and committer identity must be re-applied from files that DO persist.
+# remote URL must be re-applied from files that DO persist. Commit identity is left
+# to the user's normal Git configuration; repository hooks reject bot identities.
 # Run this at the start of any session before committing.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 git init -q 2>/dev/null || true
-git config user.name "hkbus-eta bot"
-git config user.email "bot@users.noreply.github.com"
-
 # The remote lives in .push-remote (gitignored) so the repo can be pointed at a
 # different destination without touching tracked files.
 if [[ -f .push-remote ]]; then

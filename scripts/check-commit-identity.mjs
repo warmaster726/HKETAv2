@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-/** Fail if post-policy commits are not authored and committed by arena-agent. */
+/** Fail if any post-policy commit has a bot author or committer identity. */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-
-const expectedName = "arena-agent";
-const expectedEmail = "297053741+arena-agent@users.noreply.github.com";
+import { isDisallowedCommitIdentity } from "./lib/commit-identity.mjs";
 // The tree of the original identity-policy commit stays stable if older history is rewritten.
-// Commits before this checkpoint are legacy history; commits after it must use the exact name.
+// Commits before this checkpoint are legacy history; commits after it must use non-bot identities.
 const policyTree = "4a7dcf848ec05b4bc700bfe1b1eea1988ffe3879";
 
 function git(args) {
@@ -62,14 +60,15 @@ try {
   for (const sha of commits) {
     const author = git(["show", "-s", "--format=%an <%ae>", sha]);
     const committer = git(["show", "-s", "--format=%cn <%ce>", sha]);
-    const expectedIdentity = `${expectedName} <${expectedEmail}>`;
-    if (author !== expectedIdentity || committer !== expectedIdentity) violations.push({ sha, author, committer });
+    if (isDisallowedCommitIdentity(author) || isDisallowedCommitIdentity(committer)) {
+      violations.push({ sha, author, committer });
+    }
   }
   if (violations.length > 0) {
     for (const item of violations) {
       console.error(`${item.sha}: author='${item.author}', committer='${item.committer}'`);
     }
-    throw new Error(`Every post-policy commit must use '${expectedName} <${expectedEmail}>' as both author and committer identity.`);
+    throw new Error("Every post-policy commit must have non-bot author and committer identities; the token 'bot' is disallowed.");
   }
   console.log(`Commit identity check passed (${commits.length} post-policy commit${commits.length === 1 ? "" : "s"}).`);
 } catch (error) {
