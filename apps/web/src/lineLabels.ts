@@ -156,13 +156,17 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     const description = arrival.service.kind === "nlb"
       ? arrival.routeDescription ?? null
       : arrival.routeDescription ?? line.description;
-    // A resolved minibus/NLB row has already been named (or left unnamed) from its whole
-    // published bound by `entryMarks`; reading the description again here would elect a second
-    // verdict from the bus alone and paint the bound's standard violet.
-    const service = resolved && arrival.service.kind !== "ctb"
+    // A resolved minibus row has already been named (or left unnamed) from its whole published
+    // bound by `entryMarks`; reading its catalogue description again would elect a second
+    // verdict from the bus alone. NLB differs: `routeVariantName` is per-departure even when
+    // its routeId resolves, so retain that tag on this arrival only, unless the resolved
+    // catalogue has already supplied the same words.
+    const service = resolved && arrival.service.kind !== "ctb" && arrival.service.kind !== "nlb"
       ? null
       : serviceMark(arrival.service, description, lang);
-    if (service) marks.push(service);
+    if (service && !(resolved && arrival.service.kind === "nlb" && marks.some(mark => mark.text === service.text))) {
+      marks.push(service);
+    }
     /*
      * This bus's own pattern, where its sequence places it on exactly one. It joins `naming`
      * when the kerb already said the same thing (the dedupe drops the second copy), and it is

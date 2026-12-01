@@ -22,6 +22,7 @@ import {
   type SelectedStop,
   type StopRef,
   type RouteEntry,
+  type FollowedDepartureContext,
 } from "@hkbus/core";
 import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import { getJson, relayBase } from "../api.js";
@@ -222,9 +223,10 @@ export function markArrivalOnly(
   lines: readonly LineGroup[],
   book: FareBook | undefined,
   routes: readonly RouteEntry[] = [],
+  followedContext?: FollowedDepartureContext,
 ): LineGroup[] {
   const finalFor = (arrival: StopBoardArrival): StopBoardArrival => {
-    const resolution = resolveDeparture(arrival, routes);
+    const resolution = resolveDeparture(arrival, routes, followedContext);
     // Explicit drop-off fare evidence remains a fallback, but must not override an earlier
     // visit to a repeated terminal or an unresolved final/through pattern ambiguity.
     const repeatedVisit = resolution.candidates.some(entry => {
@@ -256,7 +258,9 @@ export function markArrivalOnly(
  * This is deliberately a no-selection rule: schedule windows never suppress a row or choose
  * which live vehicle produced the shared ETA.
  */
-function groupDuplicateEtaAmbiguities(lines: readonly LineGroup[], routes: readonly RouteEntry[]): LineGroup[] {
+function groupDuplicateEtaAmbiguities(
+  lines: readonly LineGroup[], routes: readonly RouteEntry[], followedContext?: FollowedDepartureContext,
+): LineGroup[] {
   const groups = new Map<string, StopBoardArrival[]>();
   for (const line of lines) for (const parent of line.arrivals) {
     const observations = parent.alternatives?.length ? parent.alternatives as readonly StopBoardArrival[] : [parent];
@@ -281,7 +285,7 @@ function groupDuplicateEtaAmbiguities(lines: readonly LineGroup[], routes: reado
       const service = observation.service;
       if (service.kind === "kmb") return `${service.operator}:${service.route}:${service.direction}:${service.serviceType}`;
       if (service.kind !== "ctb") return "";
-      const candidates = resolveDeparture({...observation, alternatives: undefined, resolution: undefined}, routes)
+      const candidates = resolveDeparture({...observation, alternatives: undefined, resolution: undefined}, routes, followedContext)
         .candidates.map(entryKey).sort();
       return `${service.operator}:${service.route}:${service.direction}:${candidates.join("|")}`;
     }));
@@ -289,7 +293,7 @@ function groupDuplicateEtaAmbiguities(lines: readonly LineGroup[], routes: reado
     const alternatives = [...new Set(observations)];
     const first = alternatives[0];
     if (!first) continue;
-    const resolution = resolveDeparture({...first, alternatives, journeyAmbiguous: true, resolution: undefined}, routes);
+    const resolution = resolveDeparture({...first, alternatives, journeyAmbiguous: true, resolution: undefined}, routes, followedContext);
     const group = {alternatives, resolution};
     for (const observation of alternatives) replacements.set(observation, group);
   }
@@ -337,6 +341,7 @@ export function scopedStopLines(
   answers: readonly (LineGroup[] | undefined)[],
   book?: FareBook,
   routes: readonly RouteEntry[] = [],
+  followedContext?: FollowedDepartureContext,
 ): LineGroup[] {
   // LWB uses the KMB stop-ID namespace; keep its company label without rejecting its feed.
   const nativeOperator = (operator: string) => operator === "LWB" ? "KMB" : operator;
@@ -344,7 +349,7 @@ export function scopedStopLines(
     const matching = (answer ?? []).filter(line =>
       nativeOperator(line.stop.operator) === nativeOperator(query.pole.operator) && line.stop.stopId === query.pole.stopId &&
       line.arrivals.every(a => nativeOperator(a.stop.operator) === nativeOperator(query.pole.operator) && a.stop.stopId === query.pole.stopId));
-    return markArrivalOnly(groupDuplicateEtaAmbiguities(matching, routes), book, routes);
+    return markArrivalOnly(groupDuplicateEtaAmbiguities(matching, routes, followedContext), book, routes, followedContext);
   };
   const own = plan.flatMap((query, index) => query.own ? atPole(query, answers[index]) : []);
   // The planner already proves the published boarding-call match. A live own feed may

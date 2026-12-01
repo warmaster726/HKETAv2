@@ -1,6 +1,8 @@
 import {samePlace} from '@hkbus/domain';
+import {entryKey} from './variants.js';
 import {jointBoardingKey} from './poleEvidence.js';
 import {evaluateGtfsScheduleEvidence} from './gtfsSchedule.js';
+import {evaluateKmbScheduleEvidence} from './kmbScheduleEvidence.js';
 import type {Arrival, RouteEntry, ServiceRef} from './types.js';
 
 /** Resolve a native call against published order, including every occurrence of a stop ID. */
@@ -26,10 +28,40 @@ export interface GtfsDepartureEvidence {
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /** A unique supported same-operator pattern may be selected from a complete schedule comparison. */
+  /** KMB duplicate-event candidates omitted from comparison because they have no eligible GTFS profile. */
+  unmapped: RouteEntry[];
+  /** A unique supported same-operator pattern may be selected from a complete eligible comparison. */
+  recommended: RouteEntry | null;
+  /** Total native candidates, including KMB candidates omitted from comparison. */
+  candidateCount: number;
+  /** Candidates with a determinate GTFS fit (`supported` or `outside-window`). */
+  evaluatedCount: number;
+}
+
+export interface KmbDepartureEvidence {
+  source: 'kmb-getschedule';
+  status: 'supported' | 'mixed';
+  basis: 'origin-window';
+  supported: RouteEntry[];
+  excludedByGtfs: RouteEntry[];
+  unresolved: RouteEntry[];
   recommended: RouteEntry | null;
   candidateCount: number;
   evaluatedCount: number;
+}
+
+export interface FollowedDepartureContext {
+  /** App-local token minted only for a confirmed departure at its pattern's first call. */
+  departureInstanceId: string;
+  /** Exact native pattern selected at the first call. */
+  entry: RouteEntry;
+  /** Native stop and route-call sequence for this matched downstream prediction. */
+  stop: {operator: string; stopId: string};
+  seq: number;
+  /** One-based position in the exact pattern's own call list. */
+  callOrdinal: number;
+  /** Published ETA timestamp matched by the route-follow session. */
+  atMs: number;
 }
 
 export interface DepartureResolution {
@@ -39,11 +71,15 @@ export interface DepartureResolution {
   siblings: RouteEntry[];
   /** The selected journey only when official native identity evidence is unique. */
   entry: RouteEntry | null;
-  /** A unique source-backed native match; timetable records are never a resolver. */
-  resolutionSource?: 'native' | 'td-gtfs';
+  /** A unique source-backed match; local-follow means the exact event matched an origin-confirmed follow session. */
+  resolutionSource?: 'native' | 'td-gtfs' | 'kmb-getschedule' | 'local-follow';
+  /** Present when this exact observation was linked to an origin-confirmed local follow session. */
+  departureInstanceId?: string;
   arrivalOnly: boolean;
-  /** Supporting timetable evidence; it never erases the original native candidates. */
+  /** Supporting official GTFS evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
+  /** KMB gap support, with non-matches left unresolved unless GTFS rules them out. */
+  kmbScheduleEvidence?: KmbDepartureEvidence;
 }
 
 interface CatalogueIndex {
@@ -59,6 +95,27 @@ function nativeKey(service: ServiceRef): string {
     case 'gmb': return `GMB:${service.routeId}:${service.routeSeq}`;
   }
 }
+function followedEntryFor(
+  candidates: readonly RouteEntry[],
+  observationsByEntry: ReadonlyMap<RouteEntry, readonly Arrival[]>,
+  context: FollowedDepartureContext | undefined,
+): RouteEntry | null {
+  if (!context?.departureInstanceId || !Number.isInteger(context.seq) || context.seq <= 0 ||
+      !Number.isInteger(context.callOrdinal) || context.callOrdinal <= 0 ||
+      !Number.isFinite(context.atMs)) return null;
+  const target = candidates.find(entry => entryKey(entry) === entryKey(context.entry));
+  if (!target) return null;
+  const namespace = (operator: string) => operator === 'LWB' ? 'KMB' : operator;
+  if (target.stops?.length && target.stops[context.callOrdinal - 1] !== context.stop.stopId) return null;
+  const linked = (observationsByEntry.get(target) ?? []).some(observation =>
+    nativeMatch(target, observation.service) &&
+    namespace(observation.stop.operator) === namespace(context.stop.operator) &&
+    observation.stop.stopId === context.stop.stopId &&
+    (target.stops?.length ? true : observation.seq === context.seq) &&
+    observation.etaIso !== null && Date.parse(observation.etaIso) === context.atMs);
+  return linked ? target : null;
+}
+
 function siblingKey(service: ServiceRef): string {
   return service.kind === 'gmb' ? `GMB:${service.routeId}`
     : `${service.operator === 'LWB' ? 'KMB' : service.operator}:${service.route}:${service.direction}`;
@@ -127,16 +184,39 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
   return Boolean(end && end[0] === stopId && !end[1] && end[2] !== undefined && seq <= end[2]);
 }
 
+function isKmbDuplicateServiceTypeSet(observations: readonly Arrival[]): boolean {
+  if (observations.length < 2) return false;
+  const first = observations[0]!;
+  if (first.service.kind !== 'kmb' || first.service.operator !== 'KMB' ||
+      (first.state !== 'live' && first.state !== 'scheduled') || !first.etaIso ||
+      first.stop.operator !== 'KMB') return false;
+  const types = new Set<number>();
+  for (const observation of observations) {
+    const service = observation.service;
+    if (service.kind !== 'kmb' || service.operator !== 'KMB' ||
+        service.route !== first.service.route || service.direction !== first.service.direction ||
+        (observation.state !== 'live' && observation.state !== 'scheduled') ||
+        observation.state !== first.state || observation.etaIso !== first.etaIso ||
+        observation.stop.operator !== first.stop.operator || observation.stop.stopId !== first.stop.stopId) return false;
+    types.add(service.serviceType);
+  }
+  return types.size > 1;
+}
+
 function gtfsEvidenceOf(
   candidates: readonly RouteEntry[],
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
   allowResolution: boolean,
+  excludeUnmapped: boolean,
 ): GtfsDepartureEvidence | undefined {
   const scored = candidates.map((entry) => {
     const rows = observations.get(entry) ?? [];
     const schedules = entry.gtfsSchedules?.length
       ? entry.gtfsSchedules
       : entry.gtfsSchedule ? [entry.gtfsSchedule] : [];
+    if (excludeUnmapped && entry.operator === 'KMB' && schedules.length === 0) {
+      return {entry, fit: 'unmapped' as const, evaluations: []};
+    }
     const perObservation = rows.map((observation) => {
       const evaluations = schedules.map((schedule) => evaluateGtfsScheduleEvidence(schedule, observation));
       const fit = evaluations.some((evaluation) => evaluation.fit === 'supported') ? 'supported'
@@ -149,12 +229,14 @@ function gtfsEvidenceOf(
       : 'not-applicable';
     return {entry, fit, evaluations: perObservation.flatMap((row) => row.evaluations)};
   });
-  if (!scored.some((row) => row.fit !== 'not-applicable')) return undefined;
+  const evaluated = scored.filter((row) => row.fit === 'supported' || row.fit === 'outside-window');
+  if (!evaluated.length) return undefined;
 
   const supported = scored.filter((row) => row.fit === 'supported').map((row) => row.entry);
   const outsideWindow = scored.filter((row) => row.fit === 'outside-window').map((row) => row.entry);
+  const unmapped = scored.filter((row) => row.fit === 'unmapped').map((row) => row.entry);
   const complete = scored.every((row) => row.fit !== 'not-applicable');
-  const recommended = allowResolution && complete && supported.length === 1 && outsideWindow.length === scored.length - 1
+  const recommended = allowResolution && complete && supported.length === 1 && outsideWindow.length === evaluated.length - 1
     ? supported[0]!
     : null;
   const status: GtfsDepartureEvidence['status'] = scored.every((row) => row.fit === 'outside-window')
@@ -166,9 +248,43 @@ function gtfsEvidenceOf(
     : bases.includes('terminal-window') ? 'terminal-window' : 'origin-window';
 
   return {
-    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended,
+    source: 'td-gtfs', status, basis, supported, outsideWindow, unmapped, recommended,
     candidateCount: scored.length,
-    evaluatedCount: scored.filter((row) => row.fit !== 'not-applicable').length,
+    evaluatedCount: evaluated.length,
+  };
+}
+
+/** KMB gaps can add positive support; only complete GTFS profiles can rule out a candidate. */
+function kmbScheduleEvidenceOf(
+  candidates: readonly RouteEntry[],
+  observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
+  gtfsEvidence: GtfsDepartureEvidence | undefined,
+): KmbDepartureEvidence | undefined {
+  if (!candidates.some(entry => entry.operator === 'KMB' && entry.kmbScheduleEvidence)) return undefined;
+  const scored = candidates.map(entry => {
+    const profile = entry.operator === 'KMB' ? entry.kmbScheduleEvidence : undefined;
+    const rows = observations.get(entry) ?? [];
+    const kmbSupported = Boolean(profile && rows.some(row =>
+      evaluateKmbScheduleEvidence(profile,row).fit === 'supported'));
+    const gtfsOutside = gtfsEvidence?.outsideWindow.includes(entry) ?? false;
+    const supported = kmbSupported && !gtfsOutside;
+    return {entry,supported,excludedByGtfs:gtfsOutside && !kmbSupported};
+  });
+  const supported = scored.filter(row => row.supported).map(row => row.entry);
+  const excludedByGtfs = scored.filter(row => row.excludedByGtfs).map(row => row.entry);
+  const unresolved = scored.filter(row => !row.supported && !row.excludedByGtfs).map(row => row.entry);
+  const recommended = supported.length === 1 && excludedByGtfs.length === candidates.length - 1 && unresolved.length === 0
+    ? supported[0]! : null;
+  return {
+    source:'kmb-getschedule',
+    status:recommended ? 'supported' : 'mixed',
+    basis:'origin-window',
+    supported,
+    excludedByGtfs,
+    unresolved,
+    recommended,
+    candidateCount:candidates.length,
+    evaluatedCount:supported.length+excludedByGtfs.length,
   };
 }
 
@@ -176,7 +292,11 @@ function gtfsEvidenceOf(
  * Native advertisements are not vehicle identities. Reconciled observations contribute all
  * their candidates. Unknown/contradictory evidence never silently becomes the baseline.
  */
-export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntry[]): DepartureResolution {
+export function resolveDeparture(
+  arrival: Arrival,
+  catalogue: readonly RouteEntry[],
+  followedContext?: FollowedDepartureContext,
+): DepartureResolution {
   const index = indexFor(catalogue);
   const observations = arrival.alternatives?.length ? arrival.alternatives : [arrival];
   const all: RouteEntry[] = [];
@@ -223,23 +343,47 @@ export function resolveDeparture(arrival: Arrival, catalogue: readonly RouteEntr
   // Alternatives from distinct lines are not a pattern set; only a published joint-bound key
   // makes the KMB/LWB/CTB cross-operator observations comparable.
   const nativeEntry = complete && observationsShareLine && all.length === 1 ? all[0]! : null;
-  // A complete schedule comparison may resolve a Citybus pattern ambiguity, but not a missing
-  // candidate, cross-operator pairing, or the identity of the live vehicle itself.
-  const gtfsEligible = !nativeEntry && complete && all.length > 1 && observationsShareLine;
+  // A route-follow session can carry an origin-confirmed pattern to a later call, but only
+  // when this stop-board row is the exact same published ETA at the same native stop/call.
+  // This local linkage is neither a physical-bus claim nor a schedule-time estimate.
+  const followedEntry = complete && observationsShareLine
+    ? followedEntryFor(all,observationsByEntry,followedContext)
+    : null;
+  const localEntry = nativeEntry && followedEntry && nativeEntry !== followedEntry
+    ? null : followedEntry;
+  // A complete schedule comparison may resolve a Citybus ambiguity. For an exact KMB copied
+  // event, candidates with no eligible GTFS profile are excluded from the comparison but remain
+  // in the native candidate list; a profile that exists but cannot evaluate this call is not
+  // excluded. Neither path establishes the identity of a live vehicle.
+  const gtfsEligible = !nativeEntry && !localEntry && complete && all.length > 1 && observationsShareLine;
+  const kmbDuplicateTypes = isKmbDuplicateServiceTypeSet(observations);
   const gtfsEvidence = gtfsEligible
     ? gtfsEvidenceOf(all, observationsByEntry,
-      arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB'))
+      (arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB')) ||
+      kmbDuplicateTypes,
+      kmbDuplicateTypes)
     : undefined;
-  const gtfsEntry = arrival.service.kind === 'ctb' ? gtfsEvidence?.recommended ?? null : null;
-  const entry = nativeEntry ?? gtfsEntry;
+  const gtfsEntry = arrival.service.kind === 'ctb' || kmbDuplicateTypes
+    ? gtfsEvidence?.recommended ?? null
+    : null;
+  const kmbScheduleEvidence = !nativeEntry && !localEntry && !gtfsEntry && complete && all.length > 1 &&
+    observationsShareLine && kmbDuplicateTypes
+    ? kmbScheduleEvidenceOf(all,observationsByEntry,gtfsEvidence)
+    : undefined;
+  const kmbScheduleEntry = kmbScheduleEvidence?.recommended ?? null;
+  const entry = nativeEntry ?? localEntry ?? gtfsEntry ?? kmbScheduleEntry;
   return {
     siblings,
     status: !complete || !all.length ? 'unknown' : entry ? 'resolved' : 'ambiguous',
     candidates: all,
     entry,
     ...(nativeEntry ? {resolutionSource: 'native' as const}
-      : gtfsEntry ? {resolutionSource: 'td-gtfs' as const} : {}),
+      : localEntry ? {resolutionSource: 'local-follow' as const}
+        : gtfsEntry ? {resolutionSource: 'td-gtfs' as const}
+          : kmbScheduleEntry ? {resolutionSource: 'kmb-getschedule' as const} : {}),
+    ...(localEntry ? {departureInstanceId: followedContext!.departureInstanceId} : {}),
     arrivalOnly,
     ...(gtfsEvidence ? {gtfsEvidence} : {}),
+    ...(kmbScheduleEvidence ? {kmbScheduleEvidence} : {}),
   };
 }

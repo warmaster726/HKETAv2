@@ -58,6 +58,8 @@ const FIELD_OF: Record<string, string> = {
   desc: "description",
   fare: "fare",
   patterns: "patterns",
+  kmbStatus: "kmbScheduleStatus",
+  kmbSchedule: "kmbScheduleEvidence",
   v: "variant",
   stops: "stops",
   onlyStops: "onlyStops",
@@ -91,6 +93,21 @@ test("every field the build writes arrives on the entry", { skip }, () => {
     }
   }
   assert.ok(checked > 20_000, `expected the whole catalogue to be checked, compared ${checked}`);
+});
+
+test("KMB getschedule gap profiles survive the generated route-index expansion", { skip }, () => {
+  const mapped = rows.filter(row => row.o === "KMB" && row.kmbSchedule);
+  assert.equal(mapped.length, 76);
+  assert.equal(mapped.reduce((sum,row) => sum + (row.kmbSchedule?.entries.length ?? 0),0),354);
+  const assessed = rows.filter(row => row.o === "KMB" && row.kmbStatus);
+  assert.equal(assessed.length,164);
+  assert.equal(assessed.filter(row => row.kmbStatus === "empty").length,86);
+  assert.equal(rows.find(row => row.o === "KMB" && row.code === "34" && row.dir === "I" && row.st === 2)?.kmbStatus,"empty");
+  for (const row of mapped) {
+    const entry = expandRouteRow(row);
+    assert.equal(entry.kmbScheduleEvidence?.source,"kmb-getschedule");
+    assert.equal(entry.kmbScheduleEvidence?.originStopId,row.kmbSchedule?.originStopId);
+  }
 });
 
 test("a Citybus pattern arrives with everything that identifies it", { skip }, () => {

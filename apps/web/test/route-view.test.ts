@@ -234,10 +234,15 @@ it.each(['en','tc'] as const)('renders every published NLB partial-service flag 
         entry,index,now:referenceNow,origin:{lat:22.3,lng:114.17},variants:[entry],operators:['NLB'],directions:{O:entry,I:null},
         anchor:null,backLabel:'Stops',onBack:()=>{},onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},
       })));
-      const expected=rows.filter(row=>entry.optionalStops?.includes(row.stop.stopId)).length;
-      const actual=html.split(`>${wording}<`).length-1;
-      expect(actual,`NLB ${entry.code}, native journey ${entry.routeId}`).toBe(expected);
-      total+=actual;
+      const renderedRows=html.split("</li>").filter(row=>row.includes('<li><button type="button"')).map(row=>`${row}</li>`);
+      expect(renderedRows,`NLB ${entry.code}, native journey ${entry.routeId}`).toHaveLength(rows.length);
+      for(let i=0;i<rows.length;i++){
+        const stopId=rows[i]!.stop.stopId;
+        const expected=entry.optionalStops?.includes(stopId) ?? false;
+        const actual=renderedRows[i]!.includes(`>${wording}</p>`);
+        expect(actual,`NLB ${entry.code}, journey ${entry.routeId}, stop ${stopId}`).toBe(expected);
+        if(actual) total++;
+      }
     }
     expect(total).toBe(57);
   }finally{vi.unstubAllGlobals();}
