@@ -33,11 +33,12 @@ import {
   pool,
   relayTarget,
 } from "../../../packages/core/src/relay.js";
+import {runFeedWatch, type FeedTriggerEnv} from "./feedWatch.js";
 
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
 
-interface Env {
+interface Env extends FeedTriggerEnv {
   /** Static assets binding from wrangler.jsonc. */
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
@@ -381,38 +382,59 @@ export default {
 
     return json({ error: "not_found", hint: "assets binding missing" }, 404);
   },
+  /**
+   * Independent schedules share the Worker's Scheduled Event. Route by the configured cron so
+   * the KMB full scan runs only at minute 0 and the Citybus revision probe only at minute 17.
+   */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil((async () => {
-      try {
-        const report = await runKmbRuntimeDuplicateMonitor(env);
-        console.log(JSON.stringify({
-          event:"kmb-runtime-duplicate-monitor",
-          scheduledTime:new Date(controller.scheduledTime).toISOString(),
-          cron:controller.cron,
-          status:report.status,
-          targetRouteTypes:report.targetRouteTypes,
-          unresolvedDuplicateCount:report.unresolvedDuplicateCount,
-          gtfsOverlapCount:report.gtfsOverlapCount,
-          coverage:report.routeEtaQueries,
-          routeStopFallbackQueries:report.routeStopFallbackQueries,
-          unmappedEtaRows:report.unmappedEtaRows,
-          failures:report.failures.length,
-          truncatedEvents:report.truncatedEvents,
-        }));
-        for (const event of report.events) console.warn(JSON.stringify({event:"kmb-runtime-unresolved-duplicate",...event}));
-        try {
-          await notifyKmbRuntimeMonitor(report,env.KMB_RUNTIME_MONITOR_WEBHOOK_URL);
-        } catch (error) {
-          console.error(JSON.stringify({event:"kmb-runtime-monitor-notification-failed",error:String(error)}));
-        }
-      } catch (error) {
-        console.error(JSON.stringify({
-          event:"kmb-runtime-duplicate-monitor-failed",
-          scheduledTime:new Date(controller.scheduledTime).toISOString(),
-          cron:controller.cron,
-          error:String(error),
-        }));
+    const scheduledAt=new Date(controller.scheduledTime).toISOString();
+    if(controller.cron==="17 */2 * * *"){
+      try{
+        const result=await runFeedWatch(env,new Date(controller.scheduledTime));
+        const line=`feed-watch cron="${controller.cron}" at=${scheduledAt} `+
+          `outcome=${result.outcome} revision=${result.revision??"unknown"} previous=${result.previous??"none"} `+
+          `dispatch=${result.dispatch} :: ${result.reason}`;
+        if(result.dispatch)console.log(line);else console.warn(line);
+      }catch(error){
+        console.error(JSON.stringify({event:"feed-watch-failed",scheduledTime:scheduledAt,cron:controller.cron,error:String(error)}));
       }
-    })());
+      return;
+    }
+    if(controller.cron!=="0 */2 * * *"){
+      console.warn(JSON.stringify({event:"unknown-worker-schedule",scheduledTime:scheduledAt,cron:controller.cron}));
+      void ctx;
+      return;
+    }
+    try {
+      const report = await runKmbRuntimeDuplicateMonitor(env);
+      console.log(JSON.stringify({
+        event:"kmb-runtime-duplicate-monitor",
+        scheduledTime:scheduledAt,
+        cron:controller.cron,
+        status:report.status,
+        targetRouteTypes:report.targetRouteTypes,
+        unresolvedDuplicateCount:report.unresolvedDuplicateCount,
+        gtfsOverlapCount:report.gtfsOverlapCount,
+        coverage:report.routeEtaQueries,
+        routeStopFallbackQueries:report.routeStopFallbackQueries,
+        unmappedEtaRows:report.unmappedEtaRows,
+        failures:report.failures.length,
+        truncatedEvents:report.truncatedEvents,
+      }));
+      for (const event of report.events) console.warn(JSON.stringify({event:"kmb-runtime-unresolved-duplicate",...event}));
+      try {
+        await notifyKmbRuntimeMonitor(report,env.KMB_RUNTIME_MONITOR_WEBHOOK_URL);
+      } catch (error) {
+        console.error(JSON.stringify({event:"kmb-runtime-monitor-notification-failed",error:String(error)}));
+      }
+    } catch (error) {
+      console.error(JSON.stringify({
+        event:"kmb-runtime-duplicate-monitor-failed",
+        scheduledTime:scheduledAt,
+        cron:controller.cron,
+        error:String(error),
+      }));
+    }
+    void ctx;
   },
 };

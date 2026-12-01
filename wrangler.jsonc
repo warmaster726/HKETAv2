@@ -16,10 +16,30 @@
   "main": "workers/api/src/index.ts",
   "compatibility_date": "2026-10-01",
 
-  // Cloudflare Workers Scheduled Event: every two hours, UTC. This replaces a
-  // GitHub Actions schedule for the runtime duplicate-pattern detector.
-  "triggers": {
-    "crons": ["0 */2 * * *"]
+  // Keep the feed-watch variables set in the dashboard.
+  //
+  // Wrangler treats this file as the source of truth for plain environment variables: on deploy
+  // it deletes every var it does not find here, including ones set in Workers & Pages → Settings.
+  // `GITHUB_REPOSITORY` is configured there (see docs/ctb-pattern-monitor.md), so without this
+  // flag a deploy from `main` would remove it and silently stop the pattern schedule.
+  // `keep_vars` makes the configuration additive for vars; secrets are never deleted by a deploy.
+  //
+  // The trade-off is that a variable removed from this file is no longer removed from the Worker;
+  // delete it in the dashboard as well. If these values ever move into the `vars` block below,
+  // delete this flag first, or the two sources will disagree about which one wins.
+  "keep_vars": true,
+
+  // Non-secret Worker variables. Everything here is readable by anyone with the repository, so
+  // the dispatch token stays a dashboard secret and never appears in this file.
+  //
+  // Do NOT also set these in the dashboard: a committed value overrides the dashboard copy on the
+  // next deploy, and the override happens without any log line saying so.
+  "vars": {
+    // Owner/repository whose workflow the feed-watch trigger dispatches.
+    "GITHUB_REPOSITORY": "warmaster726/HKETAv2",
+    // Two defaults that are worth pinning in review rather than leaving implicit in the code.
+    "GITHUB_WORKFLOW_FILE": "ctb-pattern-monitor.yml",
+    "GITHUB_WORKFLOW_REF": "main"
   },
 
   // Retain the Durable Object history: v1 created the SQLite class and v2 removed it.
@@ -50,6 +70,29 @@
     // network-location check applies consistently before static files are served.
     "run_worker_first": true
   },
+
+  // Independent Cloudflare Worker Scheduled Events; the handler dispatches by `controller.cron`.
+  // Every two hours at minute 0, scan duplicate KMB ETA patterns against the production resolver.
+  // Every two hours at minute 17, probe the small TD feed revision marker for the Citybus gate.
+  // The larger Citybus evaluation remains in GitHub Actions. See both monitor docs.
+  "triggers": {
+    "crons": ["0 */2 * * *", "17 */2 * * *"]
+  },
+
+  // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by
+  // the workflow, not here: the feed-revision decision runs in the workflow, so Cloudflare does
+  // not need to store it. KV only stops the Worker dispatching twice for one revision while runs
+  // overlap, i.e. it suppresses duplicate runs — not missed ones.
+  //
+  // With this block absent the Worker still probes each cycle and logs the revision, but it
+  // dispatches nothing and says so: without a baseline it cannot tell "new revision" from
+  // "already running", and dispatching blind would run the gate every two hours.
+  //
+  // To enable run suppression, create the namespace in the dashboard and uncomment, replacing the
+  // id. `npx wrangler deploy` fails while the id below does not exist.
+  // "kv_namespaces": [
+  //   { "binding": "FEED_WATCH", "id": "<namespace id from the dashboard>" }
+  // ],
 
   // Workers Builds invokes `wrangler preview` for non-production branches. Keep the
   // Preview's placement explicit and leave its pre-handler cache off for the same gate.

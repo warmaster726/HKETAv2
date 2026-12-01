@@ -1,13 +1,35 @@
 name: Citybus pattern monitor
 
 on:
-  schedule:
-    # Rebuild crosswalks from the latest published TD GTFS feed every hour.
-    - cron: '17 * * * *'
+  # No `schedule:` trigger. Something has to ask "did the feed change?" between runs, and that
+  # question is small enough for the Cloudflare Worker's cron (workers/api/src/feedWatch.ts),
+  # which dispatches this workflow. The feed-revision decision itself lives in the workflow
+  # (`npm run gtfs:ctb-revision-gate`), so its state is a cached file here rather than a
+  # Cloudflare KV namespace: one less account, one less binding, and the state is auditable.
   workflow_dispatch:
     inputs:
       simulate_failure:
         description: 'Intentionally fail the gate to test issue creation and GitHub notifications'
+        required: false
+        type: boolean
+        default: false
+      trigger:
+        description: 'Where the run came from: schedule (feed watch) or manual. Logged only.'
+        required: false
+        type: string
+        default: manual
+      revision:
+        description: 'Feed revision the dispatcher observed. Informational: the run re-reads the feed.'
+        required: false
+        type: string
+        default: ''
+      requested_at:
+        description: 'When the dispatcher requested this run, ISO 8601. Informational.'
+        required: false
+        type: string
+        default: ''
+      force_evaluate:
+        description: 'Evaluate even if the feed revision has not moved since the last evaluation'
         required: false
         type: boolean
         default: false
@@ -22,6 +44,9 @@ on:
       - 'scripts/audit-ctb-resolution.mts'
       - 'scripts/build-ctb-gtfs-schedules.mts'
       - 'scripts/lib/kmb-gtfs-schedules.mts'
+      - 'scripts/lib/feed-revision.mts'
+      - 'scripts/feed-revision-gate.mts'
+      - 'scripts/test/feed-revision.test.mjs'
       - 'scripts/test/ctb-gtfs-schedules.test.mjs'
       - 'apps/web/test/following-patterns.test.ts'
       - 'apps/web/test/gtfs-pattern-evidence.test.ts'
@@ -39,6 +64,9 @@ on:
       - 'scripts/audit-ctb-resolution.mts'
       - 'scripts/build-ctb-gtfs-schedules.mts'
       - 'scripts/lib/kmb-gtfs-schedules.mts'
+      - 'scripts/lib/feed-revision.mts'
+      - 'scripts/feed-revision-gate.mts'
+      - 'scripts/test/feed-revision.test.mjs'
       - 'scripts/test/ctb-gtfs-schedules.test.mjs'
       - 'apps/web/test/following-patterns.test.ts'
       - 'apps/web/test/gtfs-pattern-evidence.test.ts'
@@ -49,10 +77,13 @@ on:
 permissions:
   contents: read
   issues: write
+  # The revision gate below reads the cached baseline and the feed; the cache itself is reached
+  # with the GITHUB_TOKEN the actions/cache actions mint for themselves, not with these scopes.
 
 concurrency:
   group: ctb-pattern-monitor-${{ github.ref }}
   cancel-in-progress: false
+  # Never cancel a run mid-evaluation: it holds the cache save that records the revision as done.
 
 jobs:
   gate:
@@ -69,8 +100,54 @@ jobs:
           cache: npm
       - run: npm ci
 
+      - name: Record how this run was requested
+        shell: bash
+        run: |
+          # Informational only: the dispatcher's revision is what it saw before asking, and the
+          # refresh below re-reads the feed from scratch. Never treat it as evidence.
+          echo "| field | value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Dispatcher-observed revision | \`${{ inputs.revision || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+
+      # The baseline is the only state this job needs, and a cache entry is a durable store with
+      # no binding, no namespace and no second account. `restore-keys` lets a cached entry be found
+      # even though the key contains the run id; the newest match wins.
+      - name: Restore the feed-revision baseline
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/feed-watch
+          key: feed-watch-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            feed-watch-
+
+      - name: Decide whether the feed revision moved
+        id: revision
+        if: github.event_name != 'pull_request'
+        shell: bash
+        run: |
+          if [ "${{ inputs.force_evaluate }}" = "true" ]; then
+            echo "Force-evaluate requested: skipping the revision gate."
+            echo "should_evaluate=true" >> "$GITHUB_OUTPUT"
+            echo "revision=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          npm run gtfs:ctb-revision-gate -- gate
+
+      - name: Evaluation not required
+        if: github.event_name != 'pull_request' && steps.revision.outputs.should_evaluate == 'false'
+        shell: bash
+        run: |
+          echo "### No evaluation: the feed revision has not moved" >> "$GITHUB_STEP_SUMMARY"
+          echo "Revision \`${{ steps.revision.outputs.revision || 'unknown' }}\` is already the one last" >> "$GITHUB_STEP_SUMMARY"
+          echo "evaluated. Nothing was refreshed and no test ran." >> "$GITHUB_STEP_SUMMARY"
+          echo "feed-revision-gate: revision ${{ steps.revision.outputs.revision || 'unknown' }} already evaluated; nothing to do."
+
       - name: Refresh Citybus schedules and run focused resolution checks
         id: monitor
+        if: github.event_name == 'pull_request' || steps.revision.outputs.should_evaluate == 'true'
         shell: bash
         run: |
           report="$RUNNER_TEMP/ctb-pattern-monitor.txt"
@@ -108,6 +185,21 @@ jobs:
           echo "report_path=$report" >> "$GITHUB_OUTPUT"
           exit 0
 
+      # Only a clean evaluation advances the baseline, so a failed refresh or a broken test is
+      # retried on the next trigger instead of being remembered as done. A cache entry saved by a
+      # run is not visible to that same run, which is why restore and save are separate steps.
+      - name: Record the evaluated revision
+        if: github.event_name != 'pull_request' && steps.monitor.outputs.failed == 'false' && !cancelled()
+        shell: bash
+        run: npm run gtfs:ctb-revision-gate -- record "${{ steps.revision.outputs.revision }}"
+
+      - name: Save the feed-revision baseline
+        if: github.event_name != 'pull_request' && steps.monitor.outputs.failed == 'false' && !cancelled()
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/feed-watch
+          key: feed-watch-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Create or update the open monitoring issue
         if: steps.monitor.outputs.failed == 'true' && github.event_name != 'pull_request'
         uses: actions/github-script@v8
@@ -119,11 +211,14 @@ jobs:
             const title = '[Citybus pattern monitor] Resolution gate failed';
             const report = fs.readFileSync(process.env.REPORT_PATH, 'utf8').slice(-45000);
             const body = [
-              'The hourly Citybus GTFS pattern-resolution gate found an actionable failure.',
+              'The Citybus GTFS pattern-resolution gate found an actionable failure.',
               '',
-              `- Trigger: \`${context.eventName}\``,
+              `- Trigger: \`${context.eventName}\`${context.payload.inputs?.trigger ? ` (\`${context.payload.inputs.trigger}\`)` : ''}`,
+              `- Worker-observed feed revision: \`${context.payload.inputs?.revision || 'not supplied'}\``,
               `- Commit: \`${context.sha}\``,
               `- Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              '',
+              'Scheduled evaluations are dispatched by the Cloudflare Worker feed watch when the TD `DATA_LAST_UPDATED_DATE.csv` revision advances, not by a GitHub cron. The worker-observed revision above is informational: the gate re-reads the feed itself.',
               '',
               'The gate refreshes the TD Citybus GTFS crosswalk, checks unresolved native-pattern mapping/profile invariants, then runs focused core and web resolution tests. Expected no-route/no-sequence-match coverage gaps are reported but do not fail the gate.',
               '',
