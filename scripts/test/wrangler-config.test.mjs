@@ -1,0 +1,94 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+/**
+ * The deployment configuration is code.
+ *
+ * `wrangler.jsonc` decides what the deployed Worker actually receives, and two of its settings
+ * have already caused a silent outage class:
+ *
+ *   - Wrangler treats the file as the source of truth for plain vars and deletes every dashboard
+ *     var it does not find here. `keep_vars` was added after a deploy from `main` removed the
+ *     dashboard copy of `GITHUB_REPOSITORY`, which stops the Citybus pattern schedule.
+ *   - An enabled KV binding with an unresolved id makes `wrangler deploy` fail outright, which
+ *     blocks Workers Builds. The placeholder id is why the binding is commented out.
+ *
+ * These assertions are about the committed file, so a future edit that reintroduces either
+ * failure fails `npm test` instead of the deploy.
+ */
+
+const raw = readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
+
+/** Strip `//` line comments, respecting string literals, so the file can be parsed as JSON. */
+function parseJsonc(text) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (inString) {
+      out += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') { inString = true; out += char; continue; }
+    if (char === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1;
+      out += '\n';
+      continue;
+    }
+    out += char;
+  }
+  return JSON.parse(out);
+}
+
+const config = parseJsonc(raw);
+
+test('the configuration parses and keeps the documented deploy entry point', () => {
+  assert.equal(config.name, 'hketa');
+  assert.equal(config.main, 'workers/api/src/index.ts');
+  assert.equal(config.assets.binding, 'ASSETS');
+  // The Hong Kong gate depends on every request reaching the Worker first.
+  assert.equal(config.assets.run_worker_first, true);
+  assert.equal(config.cache.enabled, false);
+});
+
+test('keep_vars is enabled so a deploy cannot delete dashboard variables', () => {
+  // Without this, `npx wrangler deploy` deletes any plain var it does not find in this file.
+  // `GITHUB_REPOSITORY` is set in the dashboard, so a deploy would silently stop the schedule.
+  assert.equal(config.keep_vars, true);
+});
+
+test('the feed-watch variables are present and contain no secret', () => {
+  assert.equal(config.vars?.GITHUB_REPOSITORY, 'warmaster726/HKETAv2');
+  assert.equal(config.vars?.GITHUB_WORKFLOW_FILE, 'ctb-pattern-monitor.yml');
+  assert.equal(config.vars?.GITHUB_WORKFLOW_REF, 'main');
+  // The token is a dashboard secret. A committed value would be published to every reader.
+  assert.equal(Object.hasOwn(config.vars ?? {}, 'GITHUB_DISPATCH_TOKEN'), false);
+  assert.doesNotMatch(raw, /GITHUB_DISPATCH_TOKEN\s*:/);
+  assert.doesNotMatch(raw, /github_pat_|ghp_[A-Za-z0-9]{20,}/);
+});
+
+test('the cron trigger matches the two-hour schedule the docs claim', () => {
+  assert.deepEqual(config.triggers?.crons, ['17 */2 * * *']);
+});
+
+test('no KV binding is enabled without a real namespace id', () => {
+  // Wrangler refuses an unresolved id, so an enabled placeholder blocks every deploy. The feed
+  // baseline lives in an Actions cache; KV is opt-in and must arrive with a real id.
+  const namespaces = config.kv_namespaces ?? [];
+  for (const namespace of namespaces) {
+    assert.equal(namespace.binding, 'FEED_WATCH');
+    assert.match(namespace.id, /^[0-9a-f]{32}$/, 'KV namespace id must be a real 32-hex id');
+    assert.doesNotMatch(raw, /REPLACE_WITH_/);
+  }
+});
+
+test('the file does not point the second source of truth at a branch', () => {
+  // GITHUB_WORKFLOW_REF is pinned to main. A branch name here would ship a testing setting to
+  // production; testing a branch is a dashboard-only override.
+  assert.equal(config.vars.GITHUB_WORKFLOW_REF, 'main');
+});
