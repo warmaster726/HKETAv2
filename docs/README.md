@@ -42,6 +42,7 @@ These documents preserve evidence from a particular run or source revision. Thei
 | Page | Type | How to use it |
 |---|---|---|
 | [GTFS schedule coverage](gtfs-schedule-coverage.md) | Feed-revision coverage report | Use its crosswalk methodology as context; check the committed schedule files and their revision metadata for today's artifact. |
+| [KMB profileless-pattern resolution handoff](kmb-pattern-resolution-handoff.md) | Current implementation handoff | Branch-scoped notes and scan context; validate against the normative PR-14 rule, current source, and tests before reusing its snapshot counts. |
 | [Citybus legacy pattern audit](citybus-patterns.md) | Historical desktop stop-table audit | Does not represent the current mobile-census input. Use `data-sources.md` for the active build path. |
 | [KMB duplicate audit](kmb-duplicates.md) | Generated live-feed snapshot | Counts and examples describe its recorded run, not a guarantee about current feed behavior. |
 | [Variant audit](variant-audit.md) | Generated catalogue snapshot | Re-run the documented audit for a new inventory; review its cache/network coverage. |

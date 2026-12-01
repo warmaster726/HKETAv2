@@ -27,9 +27,13 @@ export interface GtfsDepartureEvidence {
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
   outsideWindow: RouteEntry[];
-  /** A unique supported same-operator pattern may be selected from a complete schedule comparison. */
+  /** KMB duplicate-event candidates omitted from comparison because they have no eligible GTFS profile. */
+  unmapped: RouteEntry[];
+  /** A unique supported same-operator pattern may be selected from a complete eligible comparison. */
   recommended: RouteEntry | null;
+  /** Total native candidates, including KMB candidates omitted from comparison. */
   candidateCount: number;
+  /** Candidates with a determinate GTFS fit (`supported` or `outside-window`). */
   evaluatedCount: number;
 }
 
@@ -188,12 +192,16 @@ function gtfsEvidenceOf(
   candidates: readonly RouteEntry[],
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
   allowResolution: boolean,
+  excludeUnmapped: boolean,
 ): GtfsDepartureEvidence | undefined {
   const scored = candidates.map((entry) => {
     const rows = observations.get(entry) ?? [];
     const schedules = entry.gtfsSchedules?.length
       ? entry.gtfsSchedules
       : entry.gtfsSchedule ? [entry.gtfsSchedule] : [];
+    if (excludeUnmapped && entry.operator === 'KMB' && schedules.length === 0) {
+      return {entry, fit: 'unmapped' as const, evaluations: []};
+    }
     const perObservation = rows.map((observation) => {
       const evaluations = schedules.map((schedule) => evaluateGtfsScheduleEvidence(schedule, observation));
       const fit = evaluations.some((evaluation) => evaluation.fit === 'supported') ? 'supported'
@@ -206,12 +214,14 @@ function gtfsEvidenceOf(
       : 'not-applicable';
     return {entry, fit, evaluations: perObservation.flatMap((row) => row.evaluations)};
   });
-  if (!scored.some((row) => row.fit !== 'not-applicable')) return undefined;
+  const evaluated = scored.filter((row) => row.fit === 'supported' || row.fit === 'outside-window');
+  if (!evaluated.length) return undefined;
 
   const supported = scored.filter((row) => row.fit === 'supported').map((row) => row.entry);
   const outsideWindow = scored.filter((row) => row.fit === 'outside-window').map((row) => row.entry);
+  const unmapped = scored.filter((row) => row.fit === 'unmapped').map((row) => row.entry);
   const complete = scored.every((row) => row.fit !== 'not-applicable');
-  const recommended = allowResolution && complete && supported.length === 1 && outsideWindow.length === scored.length - 1
+  const recommended = allowResolution && complete && supported.length === 1 && outsideWindow.length === evaluated.length - 1
     ? supported[0]!
     : null;
   const status: GtfsDepartureEvidence['status'] = scored.every((row) => row.fit === 'outside-window')
@@ -223,9 +233,9 @@ function gtfsEvidenceOf(
     : bases.includes('terminal-window') ? 'terminal-window' : 'origin-window';
 
   return {
-    source: 'td-gtfs', status, basis, supported, outsideWindow, recommended,
+    source: 'td-gtfs', status, basis, supported, outsideWindow, unmapped, recommended,
     candidateCount: scored.length,
-    evaluatedCount: scored.filter((row) => row.fit !== 'not-applicable').length,
+    evaluatedCount: evaluated.length,
   };
 }
 
@@ -292,14 +302,16 @@ export function resolveDeparture(
     : null;
   const localEntry = nativeEntry && followedEntry && nativeEntry !== followedEntry
     ? null : followedEntry;
-  // A complete schedule comparison may resolve a Citybus pattern ambiguity, or an exact KMB
-  // ETA copied across distinct native service types. It may not resolve missing candidates,
-  // cross-operator pairings, unrelated KMB observations, or the identity of a live vehicle.
+  // A complete schedule comparison may resolve a Citybus ambiguity. For an exact KMB copied
+  // event, candidates with no eligible GTFS profile are excluded from the comparison but remain
+  // in the native candidate list; a profile that exists but cannot evaluate this call is not
+  // excluded. Neither path establishes the identity of a live vehicle.
   const gtfsEligible = !nativeEntry && !localEntry && complete && all.length > 1 && observationsShareLine;
   const kmbDuplicateTypes = isKmbDuplicateServiceTypeSet(observations);
   const gtfsEvidence = gtfsEligible
     ? gtfsEvidenceOf(all, observationsByEntry,
       (arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB')) ||
+      kmbDuplicateTypes,
       kmbDuplicateTypes)
     : undefined;
   const gtfsEntry = arrival.service.kind === 'ctb' || kmbDuplicateTypes
