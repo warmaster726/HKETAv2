@@ -25,6 +25,7 @@ export { isStale, shortVersion } from "./version.js";
 export { hongKongDay, isHolidayFareDay, isPublicHoliday } from "@hkbus/domain";
 
 export { diffPatternStops, patternAtStop } from "./patterns.js";
+export { evaluateKmbScheduleEvidence, type KmbScheduleEvidenceEvaluation, type KmbScheduleEvidenceFit } from "./kmbScheduleEvidence.js";
 
 export {
   expandRouteRow,
@@ -42,6 +43,9 @@ export type {
   GtfsScheduledTrip,
   GtfsServiceCalendar,
   GtfsStopTimeWindow,
+  KmbScheduleEvidenceEntry,
+  KmbScheduleEvidenceProfile,
+  KmbScheduleStatus,
   GmbRegion,
   Heading,
   LocalizedNames,
@@ -284,7 +288,7 @@ export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
 
 export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
 
-export {entriesAtCall, resolveDeparture, type DepartureResolution, type FollowedDepartureContext, type GtfsDepartureEvidence} from './departureResolution.js';
+export {entriesAtCall, resolveDeparture, type DepartureResolution, type FollowedDepartureContext, type GtfsDepartureEvidence, type KmbDepartureEvidence} from './departureResolution.js';
 export {
   evaluateGtfsSchedule,
   evaluateGtfsScheduleEvidence,

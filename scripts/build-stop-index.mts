@@ -66,6 +66,7 @@ const GMB_RECONCILIATION_FILE = join(ROOT, "data", "gmb-catalogue-reconciliation
  */
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
 const KMB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "kmb-gtfs-schedules.json");
+const KMB_GETSCHEDULE_GAP_FILLS_FILE = join(ROOT, "data", "kmb-getschedule-gap-fills.json");
 const CTB_GTFS_SCHEDULES_FILE = join(ROOT, "data", "ctb-gtfs-schedules.json");
 
 /** When TD's minibus routes-and-fares file was last read, for the catalogue's provenance. */
@@ -1448,6 +1449,55 @@ async function boardingEndpoints(routes) {
     });
     const missing = Object.keys(uniquePatterns).filter(key => !matched.has(key));
     if (missing.length) console.warn(`KMB GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+  }
+  if (existsSync(KMB_GETSCHEDULE_GAP_FILLS_FILE)) {
+    const evidence = JSON.parse(readFileSync(KMB_GETSCHEDULE_GAP_FILLS_FILE, "utf8"));
+    if (evidence.version !== 1 || evidence.source !== "kmb-getschedule" || !evidence.patterns || !evidence.assessments ||
+        typeof evidence.capturedAt !== "string" || typeof evidence.gtfsRevision !== "string") {
+      throw new Error("KMB getschedule gap-fill data has an unsupported shape or missing provenance");
+    }
+    const matched = new Set();
+    const matchedAssessments = new Set();
+    const signatures = new Set();
+    enriched = enriched.map(row => {
+      if (row.o !== "KMB") return row;
+      const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
+      const assessment = evidence.assessments[key];
+      if (!assessment || !["empty", "timed-data-present"].includes(assessment.scheduleStatus) ||
+          !/^[A-F0-9]{16}$/i.test(assessment.originStopId ?? "") ||
+          assessment.identityBasis !== "KMB-announced-ETA route/direction/serviceType") {
+        throw new Error(`Invalid or missing KMB schedule assessment for ${key}`);
+      }
+      matchedAssessments.add(key);
+      const assessedRow = { ...row, kmbStatus: assessment.scheduleStatus };
+      const profile = evidence.patterns[key];
+      if (!profile) return assessedRow;
+      if (!Array.isArray(profile.entries) || !profile.entries.length ||
+          typeof profile.coverageComplete !== "boolean" ||
+          !/^[A-F0-9]{16}$/i.test(profile.originStopId ?? "") ||
+          !profile.entries.every(entry => ["MF", "MS", "S", "D", "H"].includes(entry.dayType) &&
+            ["window", "fixed"].includes(entry.kind) && Number.isInteger(entry.startSeconds) &&
+            Number.isInteger(entry.endSeconds) && typeof entry.signature === "string")) {
+        throw new Error(`Invalid KMB getschedule entries for ${key}`);
+      }
+      for (const entry of profile.entries) {
+        if (signatures.has(entry.signature)) throw new Error(`Duplicate KMB getschedule signature assigned twice: ${entry.signature}`);
+        signatures.add(entry.signature);
+      }
+      matched.add(key);
+      return { ...assessedRow, kmbSchedule: {
+        source: "kmb-getschedule",
+        capturedAt: evidence.capturedAt,
+        gtfsRevision: evidence.gtfsRevision,
+        originStopId: profile.originStopId,
+        coverageComplete: profile.coverageComplete,
+        entries: profile.entries,
+      } };
+    });
+    const missing = Object.keys(evidence.patterns).filter(key => !matched.has(key));
+    if (missing.length) throw new Error(`KMB getschedule gap-fill mappings did not match a catalogue row: ${missing.join(", ")}`);
+    const missingAssessments = Object.keys(evidence.assessments).filter(key => !matchedAssessments.has(key));
+    if (missingAssessments.length) throw new Error(`KMB getschedule assessments did not match a catalogue row: ${missingAssessments.join(", ")}`);
   }
   if (existsSync(CTB_GTFS_SCHEDULES_FILE)) {
     const schedules = JSON.parse(readFileSync(CTB_GTFS_SCHEDULES_FILE, "utf8"));

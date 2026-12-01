@@ -1,5 +1,5 @@
 import { names } from "./normalize.js";
-import type { GtfsPatternSchedule, LocalizedNames, Operator, RouteEntry, RoutePattern } from "./types.js";
+import type { GtfsPatternSchedule, KmbScheduleEvidenceProfile, KmbScheduleStatus, LocalizedNames, Operator, RouteEntry, RoutePattern } from "./types.js";
 
 /**
  * One row of `data/routes.index.json`, as the build writes it.
@@ -39,6 +39,10 @@ export interface RawRouteRow {
   patterns?: RoutePattern[];
   /** Verified official GTFS schedule profile(s) for this native pattern, when available. */
   gtfs?: GtfsPatternSchedule | GtfsPatternSchedule[];
+  /** KMB timetable timing completeness, including patterns with no parseable timing. */
+  kmbStatus?: KmbScheduleStatus;
+  /** Eligible KMB getschedule gaps; never folded into the GTFS profile field. */
+  kmbSchedule?: KmbScheduleEvidenceProfile;
   /** Anything the build learns to write after this table was last touched. */
   [extra: string]: unknown;
 }
@@ -64,6 +68,8 @@ const FIELDS = {
   fare: "fare",
   patterns: "patterns",
   gtfs: "gtfsSchedule",
+  kmbStatus: "kmbScheduleStatus",
+  kmbSchedule: "kmbScheduleEvidence",
   v: "variant",
   special: "special",
   stops: "stops",
