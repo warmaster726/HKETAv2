@@ -72,8 +72,8 @@ PR-14's mapping condition. No event-level scan artifact was committed.
 
 ## Next-session checks
 
-1. Review the committed diff and commit on `KMB-resolve`; preserve the required `arena-agent`
-   author/committer identity and `.githooks`.
+1. Verify commit `dd9a32d` is present on `KMB-resolve` and retain the required `arena-agent`
+   author/committer identity and `.githooks` for subsequent commits.
 2. Rerun a full-scope case-level audit using the updated resolver and report separate counts for
    newly resolved events, profileless candidates retained, mapped-but-not-applicable cases,
    overlaps, all-outside cases, and unmapped ETA rows.
