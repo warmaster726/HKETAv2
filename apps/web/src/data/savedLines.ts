@@ -1,9 +1,9 @@
 import {samePlace} from "@hkbus/domain";
 import {useMemo} from "react";
 import {useQueries, useQueryClient, type QueryClient, type UseQueryResult} from "@tanstack/react-query";
-import {CTB_BATCH_CONCURRENCY, CTB_MAX_ROUTES, UPSTREAM_TIMEOUT_MS, serviceKey, type Pin, type ServiceRef, type StopRef} from "@hkbus/core";
+import {CTB_BATCH_CONCURRENCY, CTB_MAX_ROUTES, UPSTREAM_TIMEOUT_MS, serviceKey, type Pin, type RouteEntry, type ServiceRef, type StopRef} from "@hkbus/core";
 import {getJson} from "../api.js";
-import {fetchLineAtStop, type LineGroup} from "./lines.js";
+import {fetchLineAtStop, groupDuplicateEtaAmbiguities, type LineGroup} from "./lines.js";
 import type {StopIndex} from "./stopIndex.js";
 
 export interface SavedFeed { lines: LineGroup[]; failedRoutes: string[] }
@@ -100,12 +100,34 @@ export function savedStopOptions(client: QueryClient, stop: StopRef, index: Stop
 function savedServiceKey(service: ServiceRef): string {
   return serviceKey(service.kind === "kmb" && service.operator === "LWB" ? {...service, operator: "KMB"} : service);
 }
-export function savedLineState(pin: Pin, query: Pick<UseQueryResult<SavedFeed>, "data" | "isPending" | "isError" | "failureReason" | "error"> | undefined, directoryReady: boolean, directoryFailed = false) {
+
+/*
+ * `useSavedLines` maps every pin, and pins at one stop share the same feed array. Grouping is
+ * pure but not free, so cache it per feed/catalogue pair instead of repeating it per pin.
+ */
+const groupedLinesCache = new WeakMap<readonly LineGroup[], {routes: readonly RouteEntry[]; lines: LineGroup[]}>();
+function groupedLinesFor(lines: readonly LineGroup[] | undefined, routes: readonly RouteEntry[]): readonly LineGroup[] | undefined {
+  if (!lines || !routes.length) return lines;
+  const cached = groupedLinesCache.get(lines);
+  if (cached?.routes === routes) return cached.lines;
+  const grouped = groupDuplicateEtaAmbiguities(lines, routes);
+  groupedLinesCache.set(lines, {routes, lines: grouped});
+  return grouped;
+}
+
+export function savedLineState(pin: Pin, query: Pick<UseQueryResult<SavedFeed>, "data" | "isPending" | "isError" | "failureReason" | "error"> | undefined, directoryReady: boolean, directoryFailed = false, routes: readonly RouteEntry[] = []) {
   const partial = (query?.failureReason ?? query?.error) instanceof SavedPartialError;
   const route = pin.service.kind === "gmb" ? pin.service.routeCode : pin.service.route;
   const failedRoute = Boolean(route && query?.data?.failedRoutes.includes(route));
+  /*
+   * The saved board must see the same duplicate groups as the stop board. Without this, a
+   * copied KMB/CTB ETA would look like one natively-resolved row here while the stop screen
+   * correctly kept it ambiguous, and the two boards would disagree about the entries.
+   */
+  const lines = query?.data?.lines;
+  const grouped = groupedLinesFor(lines, routes);
   return {
-    line: query?.data?.lines.find(line => (!pin.destination || samePlace(line.destination, pin.destination)) &&
+    line: grouped?.find(line => (!pin.destination || samePlace(line.destination, pin.destination)) &&
       (savedServiceKey(line.service) === savedServiceKey(pin.service) || (line.arrivals ?? []).some(arrival =>
         (arrival.alternatives ?? [arrival]).some(candidate => savedServiceKey(candidate.service) === savedServiceKey(pin.service))))) ?? null,
     loading: !directoryFailed && (!directoryReady || !query || query.isPending),
@@ -113,10 +135,10 @@ export function savedLineState(pin: Pin, query: Pick<UseQueryResult<SavedFeed>, 
   };
 }
 
-export function useSavedLines(pins: readonly Pin[], index: StopIndex | undefined, directoryFailed = false) {
+export function useSavedLines(pins: readonly Pin[], index: StopIndex | undefined, directoryFailed = false, routes: readonly RouteEntry[] = []) {
   const client = useQueryClient();
   const stops = useMemo(() => uniqueSavedStops(pins), [pins]);
   const queries = useQueries({queries: stops.map(stop => savedStopOptions(client, stop, index))});
   const byStop = new Map(stops.map((stop, i) => [JSON.stringify(savedStopKey(stop)), queries[i]!]));
-  return pins.map(pin => savedLineState(pin, byStop.get(JSON.stringify(savedStopKey(pin.stop))), Boolean(index), directoryFailed));
+  return pins.map(pin => savedLineState(pin, byStop.get(JSON.stringify(savedStopKey(pin.stop))), Boolean(index), directoryFailed, routes));
 }

@@ -15,6 +15,7 @@ import {
   parseGmbStopEta,
   parseNlbStopEta,
   parseKmbStopEta,
+  serviceKey,
   type Arrival,
   type FareBook,
   type LocalizedNames,
@@ -24,7 +25,7 @@ import {
   type RouteEntry,
   type FollowedDepartureContext,
 } from "@hkbus/core";
-import { buildLines, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
+import { buildLines, onePerTime, type JointTable, type LineRow, type ListedLine } from "@hkbus/domain";
 import { getJson, relayBase } from "../api.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "./stopIndex.js";
 
@@ -38,6 +39,12 @@ export type StopBoardArrival = Arrival & {
   arrivalOnly?: boolean;
   /** Synthetic no-time call left when GTFS resolves copied pattern predictions. */
   gtfsNoPrediction?: boolean;
+  /**
+   * Presentation-only: one announced pattern restored from an unresolved duplicate group.
+   * The group's `resolution`/`alternatives` stay attached so following remains disabled; only
+   * the label is read from this entry's own native pattern.
+   */
+  announcedPattern?: boolean;
 };
 export type LineGroup = LineRow<StopBoardArrival>;
 
@@ -258,7 +265,7 @@ export function markArrivalOnly(
  * This is deliberately a no-selection rule: schedule windows never suppress a row or choose
  * which live vehicle produced the shared ETA.
  */
-function groupDuplicateEtaAmbiguities(
+export function groupDuplicateEtaAmbiguities(
   lines: readonly LineGroup[], routes: readonly RouteEntry[], followedContext?: FollowedDepartureContext,
 ): LineGroup[] {
   const groups = new Map<string, StopBoardArrival[]>();
@@ -304,6 +311,152 @@ function groupDuplicateEtaAmbiguities(
     const group = observations.map(observation => replacements.get(observation)).find(Boolean);
     return group ? {...parent, alternatives: group.alternatives, resolution: group.resolution, journeyAmbiguous: true} : parent;
   })}));
+}
+
+/** Stable identity of one native ETA observation, for duplicate grouping and presentation. */
+function observationKey(arrival: Arrival): string {
+  return JSON.stringify([
+    serviceKey(arrival.service),
+    arrival.stop.operator,
+    arrival.stop.stopId,
+    arrival.seq,
+    arrival.etaSeq,
+    arrival.etaIso,
+    arrival.state,
+    arrival.destination.en,
+    arrival.destination.tc,
+    arrival.arrivalOnly === true,
+    arrival.dataTimestamp,
+    arrival.remark?.en ?? "",
+    arrival.remark?.tc ?? "",
+  ]);
+}
+
+function uniqueObservations(observations: readonly StopBoardArrival[]): StopBoardArrival[] {
+  const seen = new Set<string>();
+  const out: StopBoardArrival[] = [];
+  for (const observation of observations) {
+    const key = observationKey(observation);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(observation);
+  }
+  return out;
+}
+
+/**
+ * Resolve the whole duplicate group, not just the representative that survived folding.
+ * A local-follow resolution is session context and cannot be recomputed here.
+ */
+function duplicateGroupResolution(
+  arrival: StopBoardArrival,
+  alternatives: readonly StopBoardArrival[],
+  catalogue: readonly RouteEntry[],
+): ReturnType<typeof resolveDeparture> | undefined {
+  if (arrival.resolution?.resolutionSource === "local-follow") return arrival.resolution;
+  if (!catalogue.length) return arrival.resolution;
+  const first = alternatives[0]!;
+  return resolveDeparture(
+    { ...first, alternatives, journeyAmbiguous: true, resolution: undefined },
+    catalogue,
+  );
+}
+
+/** The same physical feed record across native patterns, as grouped by the stop-board resolver. */
+function duplicateEtaKey(arrival: Arrival): string {
+  const service = arrival.service;
+  const line = service.kind === "kmb" || service.kind === "ctb"
+    ? `${service.operator}:${service.route}:${service.direction}`
+    : "";
+  return JSON.stringify([
+    line,
+    arrival.stop.operator,
+    arrival.stop.stopId,
+    arrival.etaIso,
+    arrival.state,
+    arrival.dataTimestamp,
+    arrival.remark?.en ?? "",
+    arrival.remark?.tc ?? "",
+  ]);
+}
+
+/** KMB announces `service_type`; a Citybus pattern is identified by its native call candidates. */
+function duplicateIdentity(arrival: Arrival, catalogue: readonly RouteEntry[]): string {
+  const service = arrival.service;
+  if (service.kind === "kmb") {
+    return `${service.operator}:${service.route}:${service.direction}:${service.serviceType}`;
+  }
+  if (service.kind !== "ctb") return "";
+  const candidates = catalogue.length
+    ? resolveDeparture({ ...arrival, alternatives: undefined, resolution: undefined }, catalogue)
+      .candidates.map(entryKey).sort()
+    : [];
+  return `${service.operator}:${service.route}:${service.direction}:${candidates.join("|")}`;
+}
+
+/**
+ * One row per actual ETA when the pattern is resolved; otherwise every announced entry.
+ *
+ * `onePerTime` and `dropCopies` keep a duplicated ETA to one displayed row. That is right when
+ * the shared resolution identifies one pattern: the row speaks for the resolved journey. When
+ * the pattern stays ambiguous or unknown, one row would hide the only evidence the rider has —
+ * which pattern each published record announced — so the native observations are restored and
+ * flagged for announced-pattern labels. The group's resolution and alternatives stay attached,
+ * so following and filtering keep treating the entries as one unresolved observation.
+ *
+ * The grouping is repeated here rather than assumed from `groupDuplicateEtaAmbiguities`, so
+ * every caller (stop board, saved board, tests) gets the same answer even when it hands over
+ * raw feed rows.
+ */
+export function presentArrivals(
+  arrivals: readonly StopBoardArrival[],
+  catalogue: readonly RouteEntry[] = [],
+): StopBoardArrival[] {
+  const collapsed = onePerTime(arrivals);
+  const groups = new Map<string, StopBoardArrival[]>();
+  for (const arrival of collapsed) {
+    if (!arrival.etaIso) continue;
+    if (arrival.service.kind !== "kmb" && arrival.service.kind !== "ctb") continue;
+    const key = duplicateEtaKey(arrival);
+    groups.set(key, [...(groups.get(key) ?? []), arrival]);
+  }
+
+  const out: StopBoardArrival[] = [];
+  const emitted = new Set<string>();
+  for (const arrival of collapsed) {
+    const groupKey = arrival.etaIso && (arrival.service.kind === "kmb" || arrival.service.kind === "ctb")
+      ? duplicateEtaKey(arrival)
+      : null;
+    const rows = groupKey ? groups.get(groupKey) ?? [arrival] : [arrival];
+    const observations = uniqueObservations(rows.flatMap(row =>
+      row.alternatives?.length ? [...row.alternatives] as StopBoardArrival[] : [row]));
+    const duplicate = observations.length > 1 &&
+      observations.every(observation => observation.service.kind === "kmb" || observation.service.kind === "ctb") &&
+      new Set(observations.map(observation => duplicateIdentity(observation, catalogue))).size > 1;
+    if (!duplicate || !groupKey) {
+      out.push(arrival);
+      continue;
+    }
+    const resolution = duplicateGroupResolution(arrival, observations, catalogue);
+    if (resolution?.status === "resolved") {
+      out.push(arrival);
+      continue;
+    }
+    if (emitted.has(groupKey)) continue;
+    emitted.add(groupKey);
+    for (const observation of observations) {
+      out.push({
+        ...observation,
+        alternatives: observations,
+        resolution,
+        journeyAmbiguous: true,
+        arrivalOnly: arrival.arrivalOnly,
+        gtfsNoPrediction: arrival.gtfsNoPrediction,
+        announcedPattern: true,
+      });
+    }
+  }
+  return out;
 }
 
 export function mergePoleLines(perMember: LineGroup[][]): LineGroup[] {
