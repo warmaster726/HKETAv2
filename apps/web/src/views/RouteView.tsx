@@ -851,7 +851,6 @@ export function RouteView({
                       : traced.get(row.seq)?.atMs != null
                         ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
                             {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
-                            {traced.get(row.seq)!.state === 'inferred' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.inferredPredictionShort")}</span>}
                             {traced.get(row.seq)!.state === 'earlier' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.earlierPredictionShort")}</span>}
                             <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
                           </span>
