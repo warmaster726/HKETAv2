@@ -32,9 +32,8 @@ import {
   duplicatedNames,
   toneClasses,
 } from "../ui.js";
-import type { LineGroup } from "../data/lines.js";
+import { presentArrivals, type LineGroup } from "../data/lines.js";
 import { departureTimeForFollowing, entryForDeparture } from "../data/departure.js";
-import { onePerTime } from "@hkbus/domain";
 import { lineMarks, unclaimedMarks, type LineMark, type LineMarks } from "../lineLabels.js";
 import { pickName, useLanguage, useT, type MessageKey, type Translate } from "../i18n.js";
 
@@ -364,22 +363,21 @@ export function StopsView({
                * service it is.
                */
               const marks = row.marks;
-              // Same rule as the stop screen: a bus that has left is not a countdown, so a
-              // saved line cannot sit on yesterday's time either.
-              const arrivals = line ? upcomingOnly(line.arrivals, now) : [];
               /*
-               * One row per bus, not one row per listing.
-               *
-               * KMB answers a stop for 5C under service_type 1 and 2 with identical times, so
-               * the board could count down to the same vehicle twice ("3 min, 3 min"). The
-               * stop screen has collapsed those pairs for a long time; this list did not, and
-               * the rule now lives once, in `onePerTime`.
+               * One row per bus, not one row per listing. A resolved duplicate stays one entry;
+               * an unresolved one is restored to every announced pattern, exactly as on the
+               * stop screen, so both boards answer with the same entries.
                */
-              const departures = onePerTime(arrivals);
+              const presented = line ? presentArrivals(line.arrivals, routes) : [];
+              // A bus that has left is not a countdown: a saved line cannot sit on yesterday's
+              // time either. The presented list is already collapsed/expanded, so filtering is
+              // the only step left.
+              const arrivals = upcomingOnly(presented, now);
+              const departures = arrivals;
               const nextArrivalOnly = departures[0]?.arrivalOnly ?? line?.arrivalOnly ?? false;
               /* Each surviving bus keeps its own labels: the marks were read per arrival. */
               const marksOf = (arrival: (typeof arrivals)[number]): LineMark[] => {
-                const index = arrivals.indexOf(arrival);
+                const index = presented.indexOf(arrival);
                 return index >= 0 ? (marks.departures[index] ?? []) : line ? lineMarks({...line,arrivals:[arrival]}, {lang}).departures[0] ?? [] : [];
               };
               /**
