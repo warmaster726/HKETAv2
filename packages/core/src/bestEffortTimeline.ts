@@ -17,7 +17,11 @@ export interface FollowSession {
 export interface FollowedStop {
   seq: number;
   atMs: number | null;
-  state: 'anchor' | 'inferred' | 'earlier' | 'no-prediction';
+  /**
+   * `anchor` is the call the rider tapped. `inferred` is the same departure at a later call.
+   * `no-prediction` is a call the current evidence cannot attribute to this departure.
+   */
+  state: 'anchor' | 'inferred' | 'no-prediction';
   /** Present only when this prediction was linked to a confirmed pattern-origin anchor. */
   departureInstanceId?: string;
 }
@@ -29,8 +33,6 @@ export interface BestEffortOptions {
   /** Assigned by the caller only for an exact departure at this pattern's first call. */
   departureInstanceId?: string | null;
   previous?: FollowSession;
-  /** Reject weak cross-call links when presenting times for one selected departure. */
-  conservative?: boolean;
 }
 
 const MINUTE = 60_000;
@@ -65,17 +67,14 @@ export function refreshDepartureTime(
 }
 
 /**
- * Favour maximum observed window overlap, requiring a mandatory unique selected counterpart.
- * This is explicitly INFERRED: equal-size rolling windows are not vehicle identification.
- * No nearest-time travel guess is made here.
+ * A forced counterpart among every maximum-overlap, order-preserving window alignment.
+ *
+ * Unlike a pairwise "closest time" guess, this only answers when the same published time is
+ * the counterpart in *every* best way to line the two calls up. It is strong evidence when it
+ * answers, and deliberately silent when it cannot distinguish two buses.
  */
-function adjacentHeadway(window: readonly number[], i: number): number {
-  return Math.min(i > 0 ? window[i]! - window[i-1]! : Infinity,
-    i+1 < window.length ? window[i+1]! - window[i]! : Infinity);
-}
-
-function windowMatch(
-  from: readonly number[], to: readonly number[], selected: number, forward: boolean, conservative: boolean,
+function forcedMatch(
+  from: readonly number[], to: readonly number[], selected: number, forward: boolean,
 ): number | null {
   const n = from.length, m = to.length;
   const allowed = (i: number,j: number) => {
@@ -101,8 +100,6 @@ function windowMatch(
     }
   }
   const optimum = prefix[n]![m]!;
-  // Two isolated ETAs in chronological order could be any two departures.
-  if (conservative && optimum < 2) return null;
   // Can an optimal alignment omit the selected departure? If so, leave this call unknown.
   for (let j=0; j<=m; j++) {
     if (prefix[selected]![j]! + suffix[selected+1]![j]! === optimum) return null;
@@ -113,20 +110,86 @@ function windowMatch(
       candidates.push(j);
     }
   }
-  if (candidates.length !== 1) return null;
-  const match = candidates[0]!;
-  // Headway is a veto, not identity evidence. Pruning the alignment matrix by headway
-  // can hide valid alternatives (including a bus several places later in the window).
-  if (conservative && Math.abs(to[match]!-from[selected]!) >=
-      Math.min(adjacentHeadway(from,selected),adjacentHeadway(to,match))) return null;
-  return match;
+  return candidates.length === 1 ? candidates[0]! : null;
+}
+
+/** A five-minute lead over the runner-up means the alternative is another bus, not our pace. */
+const DECISIVE_PACE_MS = 5 * MINUTE;
+
+interface ChainChoice {
+  time: number;
+  /** How much better this candidate matches the departure's own pace than the runner-up. */
+  margin: number;
 }
 
 /**
- * Useful, labelled best-effort following with remembered predictions before the bus and
- * refreshed matches ahead. Emit only operator-published timestamps. Past values are earlier
- * PREDICTIONS, never asserted arrival records. Missing/ambiguous calls stay gaps without
- * blanking the rest of the route. Journey/call identity and session reset belong to the caller.
+ * The next published time for the same departure when the windows cannot force one answer.
+ *
+ * Operators publish the next two or three buses at a call in arrival order. A bus keeps its
+ * place in that queue while it travels, so the same queue position (rank) is the first signal.
+ * A bus ahead may finish its run, which moves this departure one place forward; a bus that
+ * starts mid-route may join ahead of it. The previous segment's own travel time therefore
+ * decides between candidates when several remain: the same bus reaches the next call about as
+ * long after this one as it took to reach this one. Rank only breaks a tie, with a lower rank
+ * (an ahead bus finished) preferred over an unexplained newcomer. The chosen value is always
+ * one of the operator's own timestamps.
+ */
+function continueChain(
+  previousWindow: readonly number[], previousIndex: number, next: readonly number[],
+  previousGap: number | null,
+): ChainChoice | null {
+  if (previousIndex < 0 || previousIndex >= previousWindow.length) return null;
+  const previousTime = previousWindow[previousIndex]!;
+  const allowed = next
+    .map((time,index) => ({time,index}))
+    .filter(candidate => candidate.time >= previousTime);
+  if (allowed.length === 0) return null;
+  const rankDistance = (candidate: {index: number}) => Math.abs(candidate.index-previousIndex);
+  const prefer = (a: {time:number;index:number}, b: {time:number;index:number}) => {
+    if (a.index === b.index) return a.time < b.time ? a : b;
+    return a.index < b.index ? a : b;
+  };
+  if (Number.isFinite(previousGap)) {
+    const scored = allowed.map(candidate => ({
+      ...candidate,
+      score: Math.abs(candidate.time-previousTime-previousGap!),
+    }));
+    const ranked = [...scored].sort((a,b) => a.score-b.score);
+    const bestScore = ranked[0]!.score;
+    const best = scored.filter(candidate => candidate.score === bestScore);
+    const chosen = best.reduce((a,b) => {
+      const distanceA = rankDistance(a), distanceB = rankDistance(b);
+      if (distanceA !== distanceB) return distanceA < distanceB ? a : b;
+      if (a.index !== b.index) return a.index < b.index ? a : b;
+      return a.time < b.time ? a : b;
+    });
+    return {time:chosen.time, margin:(ranked[1]?.score ?? Infinity)-bestScore};
+  }
+  const exact = allowed.find(candidate => candidate.index === previousIndex);
+  if (exact) return {time:exact.time,margin:Infinity};
+  const chosen = allowed.reduce((best,candidate) => rankDistance(candidate) !== rankDistance(best)
+    ? (rankDistance(candidate) < rankDistance(best) ? candidate : best)
+    : prefer(candidate,best));
+  return {time:chosen.time,margin:Infinity};
+}
+
+/**
+ * Follow the tapped departure forward through the published calls.
+ *
+ * Every emitted value is an operator-published timestamp for that call; nothing is interpolated
+ * or averaged. The chain starts at the tapped call and moves downstream only:
+ *
+ * 1. the tapped call's own prediction may update through bounded same-call continuity;
+ * 2. a call already matched in this session updates the same way, and a failed continuity check
+ *    leaves that call a gap instead of installing another bus there;
+ * 3. a new call keeps the departure's queue position and recent pace when that pace is
+ *    decisive, and otherwise takes a forced unique window alignment; when neither forces an
+ *    answer, the queue position follows the pace.
+ *
+ * A gap at one call never blanks the calls after it: the next call continues from the last call
+ * that was resolved. Predictions the bus has already passed are not emitted at all, so the page
+ * shows no earlier or later departure as if it were this bus. Past evidence is never renewed;
+ * memory exists only to keep an upcoming chain alive across refreshes and after the tap passes.
  */
 export function followDepartureBestEffort(
   stops: readonly StopPredictions[], anchorSeq: number, selectedAtMs: number, options: BestEffortOptions,
@@ -140,104 +203,131 @@ export function followDepartureBestEffort(
   let anchorAtMs = previous?.anchorAtMs ?? selectedAtMs;
   let anchorWindow = sorted(previous?.anchorWindow ?? options.initialWindow ?? [selectedAtMs]);
   const memory = new Map((previous?.memory ?? [])
-    .filter(m => Math.abs(m.atMs-anchorAtMs) <= TRACE_HORIZON_MS && now-m.atMs <= TRACE_HORIZON_MS)
+    .filter(m => Number.isFinite(m.atMs) && m.atMs >= now-DEPARTURE_GRACE_MS &&
+      Math.abs(m.atMs-anchorAtMs) <= TRACE_HORIZON_MS)
     .map(m => [m.seq,m]));
-  const finish = () => ({stops:result,session:{anchorAtMs,anchorWindow,memory:[...memory.values()],
-    ...(departureInstanceId ? {departureInstanceId} : {})}});
+  const finish = () => ({
+    stops: result,
+    session: {
+      anchorAtMs, anchorWindow,
+      memory: [...memory.values()].filter(m => m.atMs >= now-DEPARTURE_GRACE_MS),
+      ...(departureInstanceId ? {departureInstanceId} : {}),
+    },
+  });
   if (anchorIndex < 0 || !Number.isFinite(anchorAtMs) || !Number.isFinite(now)) return finish();
   const live = Number.isFinite(observedAt) && now-observedAt <= MINUTE;
+  // Only current, unexpired predictions can answer a call. A clock tick cannot revive old data.
   const windows = ordered.map(s => live
     ? sorted(s.times).filter(t => t >= now-DEPARTURE_GRACE_MS) : []);
-  // Keep the actual selection, but do not print it as a current ETA after it disappears.
-  if (!memory.has(anchorSeq)) {
-    memory.set(anchorSeq,{seq:anchorSeq,atMs:anchorAtMs,window:anchorWindow,seenAt:observedAt});
-  }
+
+  /*
+   * Where the chain starts.
+   *
+   * While the tapped departure is still ahead, the tapped call is the anchor and its prediction
+   * may move by the bounded same-call rule. Once it has passed, the next remembered call carries
+   * the chain forward; this is the same bus a few minutes into its run, not a new bus at the
+   * stop it already left.
+   */
   let pivot = -1, pivotTime: number | null = null;
   if (anchorAtMs >= now-DEPARTURE_GRACE_MS) {
-    pivotTime = refreshDepartureTime(anchorAtMs,anchorWindow,windows[anchorIndex]!);
-    if (pivotTime !== null) {
+    const refreshed = refreshDepartureTime(anchorAtMs,anchorWindow,windows[anchorIndex]!);
+    if (refreshed !== null) {
       pivot = anchorIndex;
-      anchorAtMs = pivotTime;
+      pivotTime = refreshed;
+      anchorAtMs = refreshed;
       anchorWindow = windows[anchorIndex]!;
     }
   }
-  // Once the tapped call passes, use recent upcoming evidence, not a later bus at that call.
   if (pivot < 0) {
-    const seeds = [...memory.values()].filter(m =>
-      m.atMs >= now-DEPARTURE_GRACE_MS && now-m.seenAt <= 3*MINUTE &&
-      (anchorAtMs >= now-DEPARTURE_GRACE_MS || m.seq > anchorSeq),
-    ).sort((a,b) => Math.abs(a.seq-anchorSeq)-Math.abs(b.seq-anchorSeq));
+    const seeds = [...memory.values()]
+      .filter(m => m.seq > anchorSeq && m.atMs >= now-DEPARTURE_GRACE_MS &&
+        now-m.seenAt <= 3*MINUTE)
+      .sort((a,b) => a.atMs-b.atMs || a.seq-b.seq);
     for (const seed of seeds) {
-      const i = ordered.findIndex(s => s.seq === seed.seq);
-      if (i < 0) continue;
-      const match = refreshDepartureTime(seed.atMs,seed.window,windows[i]!);
-      if (match !== null && Math.abs(match-anchorAtMs) <= TRACE_HORIZON_MS) {
-        pivot = i; pivotTime = match; break;
-      }
+      const index = ordered.findIndex(s => s.seq === seed.seq);
+      if (index < 0) continue;
+      const refreshed = refreshDepartureTime(seed.atMs,seed.window,windows[index]!);
+      if (refreshed === null) continue;
+      pivot = index;
+      pivotTime = refreshed;
+      break;
     }
   }
-  const put = (i: number,time: number,state: FollowedStop['state']) => {
-    result[i] = {seq:ordered[i]!.seq,atMs:time,state,
-      ...(departureInstanceId ? {departureInstanceId} : {})};
-    if (state !== 'earlier') {
-      memory.set(ordered[i]!.seq,{seq:ordered[i]!.seq,atMs:time,window:windows[i]!,seenAt:observedAt});
-    }
+
+  const put = (index: number,time: number,state: FollowedStop['state']) => {
+    if (!Number.isFinite(time) || time < now-DEPARTURE_GRACE_MS) return;
+    result[index] = {
+      seq:ordered[index]!.seq,atMs:time,state,
+      ...(departureInstanceId ? {departureInstanceId} : {}),
+    };
+    memory.set(ordered[index]!.seq,{
+      seq:ordered[index]!.seq,atMs:time,window:windows[index]!,seenAt:observedAt,
+    });
   };
+
   if (pivot >= 0 && pivotTime !== null) {
-    put(pivot,pivotTime,pivot === anchorIndex && pivotTime === selectedAtMs ? 'anchor' : 'inferred');
-    for (const step of [1,-1]) {
-      let window = windows[pivot]!, bus = window.indexOf(pivotTime);
-      for (let i=pivot+step; i>=0 && i<ordered.length; i+=step) {
-        // The original call already failed its continuity check: cross-call inference must
-        // not bypass that limit and silently install a later bus back at the tapped stop.
-        if (i === anchorIndex) continue;
-        const old = memory.get(ordered[i]!.seq);
-        // Never replace an earlier prediction with another bus's future ETA at the same call.
-        if (old && old.atMs < now-DEPARTURE_GRACE_MS) continue;
-        const next = windows[i]!;
-        if (!next.length) continue;
-        let chosen: number | null = null;
-        if (old && now-old.seenAt <= 3*MINUTE) {
-          chosen = refreshDepartureTime(old.atMs,old.window,next);
-        }
-        const bound = window[bus]!;
-        if (chosen !== null && (step === 1 ? chosen < bound : chosen > bound)) chosen = null;
-        // A remembered bus cannot be replaced by a new cross-call alignment after its
-        // same-call continuity failed. That would silently turn a lost match into another bus.
-        if (chosen === null && !old) {
-          const match = windowMatch(window,next,bus,step === 1,options.conservative ?? false);
-          if (match !== null) chosen = next[match]!;
-        }
-        if (chosen === null || Math.abs(chosen-anchorAtMs) > TRACE_HORIZON_MS) continue;
-        put(i,chosen,'inferred');
-        window = next;
-        bus = next.indexOf(chosen);
-      }
-    }
-    // Later matches can supply both chronological bounds for a previously uncertain gap.
-    for (let i=0; !options.conservative && i<ordered.length; i++) {
-      if (i === anchorIndex || result[i]!.atMs !== null || !windows[i]!.length) continue;
+    let window = windows[pivot]!;
+    let index = window.indexOf(pivotTime);
+    if (index < 0) index = 0;
+    // The departure's own pace over this call list; the first unknown step falls back to rank.
+    let gap: number | null = null;
+    let resolvedAt = pivot;
+    put(pivot,pivotTime,pivot === anchorIndex ? 'anchor' : 'inferred');
+    for (let i=pivot+1; i<ordered.length; i++) {
+      const next = windows[i]!;
+      if (!next.length) continue;
+      // A skipped call widens the elapsed time but not the expected one-segment pace.
+      const steps = i-resolvedAt;
       const old = memory.get(ordered[i]!.seq);
-      // A known call that failed temporal continuity cannot be re-assigned by neighbours.
-      if (old) continue;
-      const left = result.slice(0,i).reverse().find(s => s.atMs !== null)?.atMs;
-      const right = result.slice(i+1).find(s => s.atMs !== null)?.atMs;
-      if (left == null || right == null) continue;
-      const candidates = windows[i]!.filter(t =>
-        t >= left && t <= right && Math.abs(t-anchorAtMs) <= TRACE_HORIZON_MS);
-      if (candidates.length === 1) put(i,candidates[0]!,'inferred');
+      if (old && now-old.seenAt <= 3*MINUTE) {
+        const refreshed = refreshDepartureTime(old.atMs,old.window,next);
+        // A known call whose own continuity failed must not silently take another bus.
+        if (refreshed === null || refreshed < window[index]!) continue;
+        put(i,refreshed,'inferred');
+        gap = (refreshed-window[index]!)/steps;
+        window = next;
+        index = next.indexOf(refreshed);
+        resolvedAt = i;
+        continue;
+      }
+      const forced = forcedMatch(window,next,index,true);
+      const forcedTime = forced !== null && next[forced]! >= window[index]! ? next[forced]! : null;
+      const chain = continueChain(window,index,next,gap);
+      /*
+       * A departure that continues its own pace by a decisive margin is preferred over a window
+       * alignment: when buses enter or leave the middle of a route, the alignment can pair this
+       * call with a bus that was not even in the previous window. Otherwise the alignment, which
+       * considers every bus in both windows at once, is the better answer.
+       */
+      let chosen: number | null = null;
+      if (chain !== null && (gap === null || chain.margin >= DECISIVE_PACE_MS)) {
+        chosen = chain.time;
+      } else {
+        chosen = forcedTime ?? chain?.time ?? null;
+      }
+      if (chosen === null || chosen-anchorAtMs > TRACE_HORIZON_MS) continue;
+      gap = (chosen-window[index]!)/steps;
+      put(i,chosen,'inferred');
+      window = next;
+      index = next.indexOf(chosen);
+      resolvedAt = i;
     }
-  }
-  for (let i=0; i<ordered.length; i++) {
-    if (result[i]!.atMs !== null) continue;
-    const old = memory.get(ordered[i]!.seq);
-    // Keep recent evidence in its original cell, explicitly historical; never renew seenAt.
-    const wasMatched = previous?.memory.some(m => m.seq === old?.seq && Number.isFinite(m.seenAt));
-    if (old && now-old.atMs <= TRACE_HORIZON_MS && (
-      old.atMs < now-DEPARTURE_GRACE_MS ||
-      (wasMatched && now-old.seenAt <= 3*MINUTE)
-    )) {
-      put(i,old.atMs,'earlier');
+    /*
+     * A call the chain could not resolve on its own is still the same bus when exactly one of
+     * its published times falls between the nearest resolved calls on either side. That is
+     * elimination, not interpolation: the value is the operator's own timestamp.
+     */
+    for (let i=pivot+1; i<ordered.length; i++) {
+      if (result[i]!.atMs !== null || !windows[i]!.length) continue;
+      const old = memory.get(ordered[i]!.seq);
+      if (old && now-old.seenAt <= 3*MINUTE) continue;
+      const left = result.slice(pivot,i).reverse().find(stop => stop.atMs !== null)?.atMs;
+      if (left == null) continue;
+      const right = result.slice(i+1).find(stop => stop.atMs !== null)?.atMs ?? null;
+      const candidates = windows[i]!.filter(time =>
+        time >= left && (right == null || time <= right) &&
+        time-anchorAtMs <= TRACE_HORIZON_MS);
+      if (candidates.length === 1) put(i,candidates[0]!,'inferred');
     }
   }
   return finish();
