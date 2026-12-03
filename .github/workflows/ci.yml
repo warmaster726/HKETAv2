@@ -1,24 +1,23 @@
 name: CI
 
-# GitHub owns the merge gates. Cloudflare Workers Builds owns deployment from main.
-# Protect main with a required pull request and the `CI / Full review (Node 22)` check;
-# Workers Builds does not wait for GitHub Actions checks on its own.
+# Run the full review gate on every pull request and every branch push. Cloudflare Workers
+# Builds owns production deployment from main and may create previews for non-production branches.
+# Protect main with a required pull request and the `CI / Full review (Node 22)` check; Workers
+# Builds does not wait for GitHub Actions checks on its own.
 
 on:
   pull_request:
-    branches: [main]
   merge_group:
     types: [checks_requested]
   push:
-    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Cancel stale PR/merge-queue runs, but let every main-branch result finish.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Cancel stale PR and non-production branch runs; let main-branch results finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref != 'refs/heads/main') }}
 
 jobs:
   review:
