@@ -146,7 +146,7 @@ it('labels the expired original selection as an earlier prediction, not a curren
   const html=followingHtml({now:minute(9)});
   expect(html).toContain('There are not enough current arrival times');
   expect(html).toContain('>20:05<');
-  expect(html).toContain('Earlier estimate — not a record of when the bus arrived');
+  expect(html).toContain('Earlier prediction — not a record of when the bus arrived');
   expect(html).not.toContain('>20:09<');
 });
 
@@ -182,7 +182,7 @@ it('updates the tapped ETA when its captured window supports a bounded predictio
   expect(html).toContain('Following the 20:05 departure');
   expect(html).toContain('>20:07<');
   expect(html).toContain('>20:09<');
-  expect(html).toContain('Estimated from arrival times');
+  expect(html).toContain('Matched from arrival times');
   expect(html).not.toContain('≈');
   expect(html).not.toContain('Best-effort following:');
   expect(html).not.toContain('Hover a time for its status.');
@@ -195,8 +195,10 @@ it('shows more than the tapped row for an ordinary multi-bus prediction window',
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
   expect(html).toContain('not live bus tracking');
-  expect(html).toContain('>est.<');
-  expect(html).toContain('cannot confirm they are for the same bus');
+  expect(html).not.toContain('>est.<');
+  expect(html).not.toContain('Estimated');
+  expect(html).not.toContain('est.');
+  expect(html).toContain('may not be for the same bus');
   expect(html).not.toContain('>20:19<');
 });
 
