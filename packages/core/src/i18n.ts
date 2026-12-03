@@ -262,14 +262,13 @@ export const MESSAGES = {
   },
   "route.followingFrom": { en: " from {stop}", tc: "（{stop} 開出）" },
   "route.inferredPrediction": {en:"Matched from arrival times — not live bus tracking",tc:"根據到站時間配對 — 並非巴士實時定位"},
-  "route.followingEstimateNotice": {en:"Times at other stops may not be for the same bus.",tc:"其他車站的時間未必屬於同一輛巴士。"},
+  "route.followingEstimateNotice": {en:"Times ahead follow this departure’s current predictions.",tc:"前方各站的時間跟隨此班次的即時預報。"},
   "route.etaLookupFailed": {en:"Update failed",tc:"更新失敗"},
-  "route.earlierPredictionShort": {en:"earlier",tc:"先前預測"},
   "route.selectedPrediction": {en:"Arrival prediction — not live bus tracking",tc:"到站預測 — 並非巴士實時定位"},
-  "route.earlierPrediction": {en:"Earlier prediction — not a record of when the bus arrived",tc:"較早的預測 — 並非巴士實際到站紀錄"},
+  "route.noFollowPrediction": {en:"No current prediction for this departure",tc:"此班次暫無即時預報"},
   "route.followingUnavailable": {
-    en: "There are not enough current arrival times to follow this bus reliably. Earlier predictions are still shown; open a stop to see the latest arrivals.",
-    tc: "目前到站時間不足，未能可靠追蹤這班車。先前的預測仍會顯示；可開啟車站查看最新班次。",
+    en: "There are not enough current arrival times to follow this bus reliably. Open a stop to see the latest arrivals.",
+    tc: "目前到站時間不足，未能可靠追蹤這班車。可開啟車站查看最新班次。",
   },
   "route.stopTracing": { en: "Stop", tc: "停止" },
   "route.tracing": { en: "Tracing…", tc: "追蹤中…" },
@@ -285,14 +284,6 @@ export const MESSAGES = {
   "route.stopsMissing": {
     en: "Stop information for this route is not available right now. Try again later.",
     tc: "此路線的車站資料暫時無法顯示，請稍後再試。",
-  },
-  "route.noEarlier": {
-    en: "No reliable arrival estimate is available before this stop. Open a stop to check current arrivals.",
-    tc: "此站之前暫無可靠的到站估算。可開啟車站查看最新班次。",
-  },
-  "route.noLater": {
-    en: "No reliable arrival estimate is available after this stop. Open a stop to check current arrivals.",
-    tc: "此站之後暫無可靠的到站估算。可開啟車站查看最新班次。",
   },
   "route.youTapped": { en: "You tapped this stop", tc: "你點按的車站" },
   "route.distanceUnknown": { en: "distance unavailable", tc: "無法顯示距離" },

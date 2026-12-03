@@ -39,7 +39,7 @@ The same-origin Citybus relay is available in Vite development. For the combined
 - Starts from the rider's location or a searched stop, then requests only the selected stop group. Operators and physical poles remain separate unless the published data supports combining them.
 - Shows arrivals, scheduled times, no-signal states, saved lines, published boarding fares, route variants, and service descriptions without inventing a fare or a missing route.
 - Resolves a pattern from operator-native evidence first. GTFS schedule ranges are a fallback only when native evidence leaves a same-line ambiguity; this can apply to one ETA row and is not gated on duplicate rows.
-- Follows a selected departure with **best-effort prediction matching** over published stops. A prediction chain is not GPS tracking, and uncertain calls remain unknown rather than being invented.
+- Follows a selected departure **forward** with best-effort prediction matching over published stops. A prediction chain is not GPS tracking, uncertain calls remain unknown rather than being invented, and the view does not substitute a later departure for the one being followed.
 - Includes an installable web-app manifest and icons. Offline service-worker support, background push, a floating picture-in-picture window, and native desktop widgets are not implemented.
 
 Detailed behavior and limitations belong in the [logic specification](docs/logic-spec.md), not in this overview.
