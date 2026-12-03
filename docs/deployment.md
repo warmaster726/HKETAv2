@@ -1,6 +1,6 @@
 # Production deployment gates
 
-**Role:** maintained operating guide for the production release path. GitHub Actions validates and gates merges; Cloudflare Workers Builds builds and deploys the production Worker. The workflow files and Cloudflare project settings determine what actually runs.
+**Role:** maintained operating guide for production releases and non-production branch feedback. GitHub Actions runs the full review gate on all branch pushes and pull requests; Cloudflare Workers Builds deploys production from `main` and can publish non-production previews when enabled in the Cloudflare project settings. The workflow files and Cloudflare settings together determine what actually runs.
 
 ## Release path
 
@@ -12,7 +12,7 @@ Pull request to main
   → Cloudflare Workers Builds deploys production
 ```
 
-The GitHub workflow does not deploy and needs no Cloudflare API token. Workers Builds does not wait for GitHub Actions by itself: the GitHub rule protecting `main` is what stops an unchecked commit from reaching the production branch. The CI run on a `main` push is post-merge visibility; it is not the pre-deployment gate.
+The GitHub workflow does not deploy and needs no Cloudflare API token. Workers Builds does not wait for GitHub Actions by itself: the GitHub rule protecting `main` is what stops an unchecked commit from reaching the production branch. The CI run on a `main` push is post-merge visibility; it is not the pre-deployment gate. Non-production branch previews, if enabled, are also independent of this GitHub check and must be treated as unreviewed builds.
 
 ## GitHub setup — required
 
@@ -48,9 +48,17 @@ Workers Builds must be connected to the repository in Cloudflare. Configure:
 
 The build command generates `apps/web/dist`, which is the static asset directory in [`wrangler.jsonc`](../wrangler.jsonc). Wrangler deploys that asset bundle and the Worker together. Keep the GitHub workflow as the quality gate; do not add a second GitHub Actions deployment workflow or Cloudflare credentials to GitHub Actions.
 
-Preview deployments from non-production branches are optional. If enabled, they are not covered by the production `main` ruleset and must be treated as untrusted preview builds; disable them if every Worker deployment must be preceded by a passing GitHub check.
+### Re-enable non-production preview deployments
 
-The repository handoff recorded that the previous Worker was deleted and the Workers Builds Git connection disconnected. Reconnect/restore those Cloudflare settings before expecting a push to `main` to deploy. A successful GitHub check alone does not restore or prove the Cloudflare connection.
+The repository's GitHub CI is configured to run the full review on every branch push and pull request. To restore preview **deployments**, also enable them in the Cloudflare dashboard; this cannot be switched on by a repository commit:
+
+1. Open the `hketa` Workers Builds project and its **Builds & deployments** settings.
+2. Keep **Production branch** set to `main`.
+3. Enable preview builds/deployments for **all non-production branches** (or the equivalent “all branches except production” option).
+4. Keep the root build command `npm run build` and deploy command `npx wrangler deploy` for previews as well.
+5. Push a test commit to a non-production branch and confirm both GitHub's `CI / Full review (Node 22)` and the corresponding Cloudflare preview build complete. Confirm the preview URL serves the app and uses the preview host rather than the production hostname.
+
+`wrangler.jsonc` already defines the preview placement/cache behavior, but that block does **not** enable Workers Builds branch previews. The preview build is not gated on the GitHub Actions result, so treat every branch preview as untrusted and do not put secrets or production-only data in it. If Cloudflare's build integration is disconnected, reconnect it before expecting any branch to deploy. A successful GitHub check alone does not prove the Cloudflare connection or preview deployment.
 
 ## Configuration: secrets in the dashboard, everything else in the repository
 
@@ -63,9 +71,7 @@ Cloudflare Workers Builds owns deployment, so the split is:
 - **Set in Workers & Pages → `hketa` → Settings → Variables and Secrets:** the
   `GITHUB_DISPATCH_TOKEN` secret, and nothing else by default.
 
-The deployed Worker carries one cron trigger, `17 */2 * * *`. Its `scheduled` handler probes the TD
-feed's revision marker and dispatches the Citybus pattern workflow; it serves no page and does not
-run the evaluation.
+The deployed Worker carries two cron triggers: `0 */2 * * *` for the KMB runtime duplicate monitor and `17 */2 * * *` for the Citybus feed-revision probe. The latter dispatches the Citybus pattern workflow; the evaluation itself remains in GitHub Actions.
 
 | Setting | Where | Required? | Effect if missing |
 |---|---|---|---|

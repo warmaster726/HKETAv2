@@ -38,7 +38,7 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
 | Layer-focused checks | this checkout | During feature work | Run the tests and audits that cover the changed behavior for fast feedback |
-| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | Pull requests to `main`, merge queue, pushes to `main` | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
+| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
 | Full regression review | this checkout | Same gate as CI, or before integration | `npm run review:app` — all suites, data checks, route audit and build |
 
 Focused local checks remain useful during development; they are not substitutes for the required
