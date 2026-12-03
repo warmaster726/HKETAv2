@@ -137,8 +137,38 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
   const own = line.service.kind === "kmb" && line.arrivals.length ? null : serviceMark(line.service, line.description, lang);
 
   const departures = line.arrivals.map((arrival) => {
-    const resolution = arrival.resolution ?? (sources.catalogue ? resolveDeparture(arrival, sources.catalogue) : undefined);
+    const announced = (arrival as Arrival & {announcedPattern?: boolean}).announcedPattern === true;
+    const resolution = announced
+      ? undefined
+      : (arrival.resolution ?? (sources.catalogue ? resolveDeparture(arrival, sources.catalogue) : undefined));
     const marks: LineMark[] = resolution ? [] : [...naming];
+    if (announced) {
+      /*
+       * A restored duplicate entry speaks for its own announced native pattern. The shared
+       * resolution stays on the arrival for follow/filter semantics, but it must not flatten
+       * the labels back to a consensus: the whole point of showing every entry is that each
+       * one names the pattern its own feed record announced.
+       */
+      const native = sources.catalogue
+        ? resolveDeparture({...arrival, alternatives: undefined, resolution: undefined, journeyAmbiguous: false}, sources.catalogue)
+        : undefined;
+      if (native?.entry) {
+        marks.push(...entryMarks(native.entry, boundOf(native.entry, native.siblings), lang));
+      } else {
+        const ownService = serviceMark(arrival.service, arrival.routeDescription ?? line.description, lang);
+        if (ownService) marks.push(ownService);
+        if (sources.patternAt && arrival.seq != null) {
+          const pattern = sources.patternAt({operator:arrival.service.operator,route:arrival.service.kind === "gmb" ? arrival.service.routeCode ?? undefined : arrival.service.route,direction:"direction" in arrival.service ? arrival.service.direction : undefined}, arrival.stop.stopId, arrival.seq);
+          if (pattern) {
+            const mark = patternMarkOf(pattern, lang, sources.catalogue);
+            if (mark) marks.push(mark);
+          }
+        }
+      }
+      const note = departureMark(arrival, lang);
+      if (note) marks.push(note);
+      return unique(marks);
+    }
     const resolved = resolution?.entry;
     if (resolved?.operator === "CTB" && resolved.variant !== undefined) {
       const pattern = patternMarkOf(

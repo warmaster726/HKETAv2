@@ -23,6 +23,7 @@ import { onePerTime, sortLinesByNextArrival } from "@hkbus/domain";
 import {
   scopedStopLines,
   fetchPoleLines,
+  presentArrivals,
   type LineGroup,
   type StopBoardArrival,
 } from "../data/lines.js";
@@ -313,9 +314,15 @@ export function StopLineRow({
   const tone = toneClasses(display.tone);
   const later = collapsed.slice(1, MAX_LISTED_DEPARTURES)
     .filter((arrival) => departureTimeForFollowing(arrival) !== null);
+  /*
+   * The expanded list is one entry per actual ETA when the shared pattern is resolved. When it
+   * is not, `presentArrivals` restores every announced pattern, so the rider sees all the
+   * entries the operator published instead of one ambiguous representative.
+   */
+  const presented = presentArrivals(arrivals, catalogue);
   // Rows with no usable timestamp ("no prediction" placeholders) would fill the expanded list
   // with identical lines. Live ETAs and scheduled-only clock times are both followable anchors.
-  const withTime = arrivals.filter((arrival) => departureTimeForFollowing(arrival) !== null);
+  const withTime = presented.filter((arrival) => departureTimeForFollowing(arrival) !== null);
 
   /*
    * The violet labels, one list per departure, each naming the attribute it speaks about.
@@ -324,13 +331,13 @@ export function StopLineRow({
    * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
    * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  const marks = lineMarks({ ...line, arrivals }, { alternate, patternAt, catalogue, lang });
-  const specials = new Set(arrivals.filter((_,i) => marks.departures[i]?.some(mark => mark.special)));
+  const marks = lineMarks({ ...line, arrivals: presented }, { alternate, patternAt, catalogue, lang });
+  const specials = new Set(presented.filter((_,i) => marks.departures[i]?.some(mark => mark.special)));
   const hasSpecialDeparture = withTime.some(arrival => specials.has(arrival));
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: StopBoardArrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
-    const index = arrivals.indexOf(arrival);
+    const index = presented.indexOf(arrival);
     return index >= 0 ? (marks.departures[index] ?? []) : lineMarks({...line,arrivals:[arrival]}, {alternate,patternAt,catalogue,lang}).departures[0] ?? [];
   };
   const nextMarks = marksOf(first);
@@ -382,6 +389,9 @@ export function StopLineRow({
    */
   const [variant, setVariant] = useState<number | null>(null);
   const serviceTypesFor = (arrival: StopBoardArrival): number[] => {
+    // A restored duplicate entry is its own announced pattern: filtering to that pattern must
+    // show this entry, not every candidate the unresolved group still carries as evidence.
+    if (arrival.announcedPattern) return [arrivalServiceType(arrival)];
     // Reconciliation can retain several native service types for one displayed bus. If the
     // timetable or call sequence has already resolved that bus, only the resolved type is a
     // real filter match; the discarded candidates must not create a redundant chip or make
@@ -393,10 +403,10 @@ export function StopLineRow({
     const candidates = arrival.alternatives?.length ? arrival.alternatives : [arrival];
     return [...new Set(candidates.map(arrivalServiceType))].sort((a, b) => a - b);
   };
-  // Freeze the collapsed records before applying a view filter. Otherwise filtering away one
+  // Freeze the presented records before applying a view filter. Otherwise filtering away one
   // copied service can erase the evidence that made its remaining counterpart ambiguous, or
   // merge a different subset into a row that cannot be followed.
-  const collapsedWithTime = collapseByTime(withTime);
+  const collapsedWithTime = withTime;
   const typesByArrival = new Map(collapsedWithTime.map(arrival => [arrival, serviceTypesFor(arrival)]));
   const noPredictionTypes = arrivals.filter(arrival => arrival.gtfsNoPrediction).flatMap(serviceTypesFor);
   const types = [...new Set([

@@ -33,7 +33,7 @@ import {
   gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
-import {markArrivalOnly, type LineGroup} from "./data/lines.js";
+import {markArrivalOnly, presentArrivals, type LineGroup} from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
 import {
   departureAnchorStopKey,
@@ -211,7 +211,7 @@ export default function App() {
 
   /* ---------------------------------------------------------------- saved lines */
 
-  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index);
+  const savedLines = useSavedLines(pins, index, indexQuery.isError && !index, routeCatalogue);
 
   /*
    * Which Citybus pattern calls at a kerb, from the catalogue.
@@ -233,6 +233,9 @@ export default function App() {
       direction: "direction" in pin.service ? pin.service.direction : undefined,
     };
     const line = saved.line ? markArrivalOnly([saved.line],stopFareBook(),routeCatalogue)[0]! : null;
+    // The saved board presents the same duplicate groups as the stop screen: one entry when
+    // the pattern resolves, every announced entry when it does not.
+    const presented = line ? presentArrivals(line.arrivals, routeCatalogue) : [];
     return {
       pinId: pin.id,
       line,
@@ -243,7 +246,7 @@ export default function App() {
           service: pin.service,
           stop: { stopId: pin.stop.stopId },
           description: line?.description ?? null,
-          arrivals: line?.arrivals ?? [],
+          arrivals: presented,
         },
         {
           catalogue: routeCatalogue,
