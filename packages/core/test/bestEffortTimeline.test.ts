@@ -22,19 +22,19 @@ test('local departure IDs persist through followed predictions and the in-memory
   assert.ok(next.stops.every(stop=>stop.atMs===null||stop.departureInstanceId===id));
 });
 
-test('best-effort windows show earlier and upcoming predictions instead of blanking a normal multi-bus chain',()=>{
+test('traces the followed bus continuously through a normal multi-bus chain',()=>{
   const data=windows([[5,15,25],[8,18,28],[12,22,32],[16,26,36],[20,30,40]]);
   const result=followDepartureBestEffort(data,3,at(22),options());
-  assert.deepEqual(result.stops.map(s=>s.atMs),[15,18,22,26,30].map(at));
-  assert.deepEqual(result.stops.map(s=>s.state),['inferred','inferred','anchor','inferred','inferred']);
+  assert.deepEqual(result.stops.map(s=>s.atMs),[null,null,22,26,30].map(value=>value===null?null:at(value)));
+  assert.deepEqual(result.stops.map(s=>s.state),['no-prediction','no-prediction','anchor','inferred','inferred']);
 });
 
-test('the anchor may update and continue both directions with clearly inferred times',()=>{
+test('the anchor may update and continue forward with clearly inferred times',()=>{
   const result=followDepartureBestEffort(windows([[1.5,11.5],[5.5,15.5],[9.5,19.5]]),2,at(5),{
     ...options(),initialWindow:[at(5),at(15)],
   });
-  assert.deepEqual(result.stops.map(s=>s.atMs),[1.5,5.5,9.5].map(at));
-  assert.equal(result.stops[1]?.state,'inferred');
+  assert.deepEqual(result.stops.map(s=>s.atMs),[null,5.5,9.5].map(value=>value===null?null:at(value)));
+  assert.equal(result.stops[1]?.state,'anchor');
   assert.equal(result.session.anchorAtMs,at(5.5));
 });
 
@@ -57,19 +57,20 @@ test('temporal refresh rejects ties, large drift and the next bus rather than ro
   assert.equal(refreshDepartureTime(at(5),[at(5)],[at(5.5)]),at(5.5));
 });
 
-test('a missing call does not end all subsequent information',()=>{
+test('a missing call does not end subsequent information',()=>{
   const result=followDepartureBestEffort(windows([[0],[],[9]]),1,T,options());
   assert.deepEqual(result.stops.map(s=>s.atMs),[T,null,at(9)]);
 });
 
-test('an uncertain call is revisited after a later match provides chronological bounds',()=>{
+test('a call with several buses is resolved from the nearest chronological evidence',()=>{
   const result=followDepartureBestEffort(windows([[0],[2,12],[9]]),1,T,options());
   assert.deepEqual(result.stops.map(s=>s.atMs),[T,at(2),at(9)]);
 });
 
-test('low-confidence forks stay gaps when no other evidence distinguishes the buses',()=>{
+test('a low-confidence fork continues the departure instead of dropping the middle stop',()=>{
   const result=followDepartureBestEffort(windows([[0],[2,12]]),1,T,options());
-  assert.equal(result.stops[1]?.atMs,null);
+  assert.deepEqual(result.stops.map(s=>s.atMs),[T,at(2)]);
+  assert.equal(result.stops[1]?.state,'inferred');
 });
 
 test('recent matched call memory resolves a later ambiguous prediction window',()=>{
@@ -81,14 +82,20 @@ test('recent matched call memory resolves a later ambiguous prediction window',(
   assert.equal(second.stops[1]?.state,'inferred');
 });
 
-test('past calls remain visible as earlier predictions and an upcoming match continues the trace',()=>{
+test('calls before the tap never carry this departure and are never labelled earlier',()=>{
+  const result=followDepartureBestEffort(windows([[1],[5],[9],[13]]),2,at(5),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[null,at(5),at(9),at(13)]);
+  assert.deepEqual(result.stops.map(stop=>stop.state),['no-prediction','anchor','inferred','inferred']);
+});
+
+test('after the tap has passed, a remembered upcoming call continues the same run',()=>{
   const first=followDepartureBestEffort(windows([[1],[5],[9],[13]]),2,at(5),options());
   const second=followDepartureBestEffort(windows([[21],[25],[9.5],[13.5]]),2,at(5),{
     ...options(9),previous:{...first.session,memory:first.session.memory.map(m=>({...m,seenAt:at(7)}))},
   });
-  assert.deepEqual(second.stops.map(s=>s.atMs),[1,5,9.5,13.5].map(at));
-  assert.deepEqual(second.stops.map(s=>s.state),['earlier','earlier','inferred','inferred']);
-  assert.equal(second.session.anchorAtMs,at(5),'do not change the original call to the later 20:25 bus');
+  assert.deepEqual(second.stops.map(s=>s.atMs),[null,null,9.5,13.5].map(value=>value===null?null:at(value)));
+  assert.deepEqual(second.stops.map(s=>s.state),['no-prediction','no-prediction','inferred','inferred']);
+  assert.equal(second.session.anchorAtMs,at(5),'the selected departure keeps its original identity');
 });
 
 test('missing current anchor data does not erase supported upcoming call matches',()=>{
@@ -96,8 +103,7 @@ test('missing current anchor data does not erase supported upcoming call matches
   const second=followDepartureBestEffort(windows([[],[9.2],[13.2]]),1,at(5),{
     ...options(1),previous:first.session,
   });
-  assert.equal(second.stops[0]?.atMs,at(5));
-  assert.equal(second.stops[0]?.state,'earlier');
+  assert.equal(second.stops[0]?.atMs,null);
   assert.deepEqual(second.stops.slice(1).map(s=>s.atMs),[9.2,13.2].map(at));
 });
 
@@ -112,7 +118,7 @@ test('stale or failed current snapshots cannot supply current ETA cells',()=>{
     const next=followDepartureBestEffort(windows([[21],[25],[29]]),2,at(5),{
       now:at(9),observedAt,previous:first.session,
     });
-    assert.deepEqual(next.stops.map(s=>s.state),['earlier','earlier','no-prediction']);
+    assert.deepEqual(next.stops.map(s=>s.state),['no-prediction','no-prediction','no-prediction']);
   }
 });
 
@@ -129,11 +135,10 @@ test('expired future-match memory cannot re-acquire a later bus',()=>{
   const next=followDepartureBestEffort(windows([[21],[9.2],[13.2]]),1,at(1),{
     ...options(5),previous:first.session,
   });
-  assert.equal(next.stops[0]?.state,'earlier');
-  assert.ok(next.stops.slice(1).every(s=>s.atMs===null));
+  assert.ok(next.stops.every(s=>s.atMs===null));
 });
 
-test('remembered earlier predictions expire at the 90-minute horizon',()=>{
+test('remembered predictions expire at the 90-minute horizon',()=>{
   const first=followDepartureBestEffort(windows([[1],[5],[9]]),2,at(5),options());
   const next=followDepartureBestEffort(windows([[],[],[]]),2,at(5),{
     ...options(100),previous:first.session,
@@ -141,101 +146,102 @@ test('remembered earlier predictions expire at the 90-minute horizon',()=>{
   assert.ok(next.stops.every(s=>s.atMs===null));
 });
 
-test('all inferred values are published timestamps and remain ordered around a valid pivot',()=>{
+test('all emitted values are the operator’s published timestamps and stay ordered',()=>{
   const data=windows([[3,13,23],[6,16,26],[10,20,30]]);
   const result=followDepartureBestEffort(data,2,at(16),options());
   const times=result.stops.flatMap(s=>s.atMs===null?[]:[s.atMs]);
-  assert.deepEqual(times,[13,16,20].map(at));
+  assert.deepEqual(times,[16,20].map(at));
   for(const stop of result.stops)if(stop.atMs!==null)assert.ok(data.find(s=>s.seq===stop.seq)!.times.includes(stop.atMs));
+  for(let i=1;i<times.length;i++)assert.ok(times[i]!>=times[i-1]!);
 });
 
-test('full-window matching agrees with exhaustive maximum-overlap alignments in both directions',()=>{
-  const subsets=Array.from({length:15},(_,mask)=>[0,1,2,3].filter(i=>(mask+1)&(1<<i)));
-  for(const from of subsets)for(const to of subsets)for(const forward of [true,false]){
-    const paths:[number,number][][]=[];
-    const visit=(i:number,j:number,path:[number,number][])=>{
-      paths.push(path);
-      for(let a=i;a<from.length;a++)for(let b=j;b<to.length;b++){
-        if(forward?to[b]!>=from[a]!:to[b]!<=from[a]!)visit(a+1,b+1,[...path,[a,b]]);
-      }
-    };
-    visit(0,0,[]);
-    const maximum=Math.max(...paths.map(p=>p.length));
-    const optimal=paths.filter(p=>p.length===maximum);
-    for(let selected=0;selected<from.length;selected++){
-      const matches=new Set(optimal.map(path=>path.find(([i])=>i===selected)?.[1]??null));
-      const expected=matches.size===1&&!matches.has(null)?at(to[[...matches][0]!]!):null;
-      const data=forward?windows([from,to]):windows([to,from]);
-      const result=followDepartureBestEffort(data,forward?1:2,at(from[selected]!),options(-1));
-      assert.equal(result.stops[forward?1:0]?.atMs,expected,
-        JSON.stringify({from,to,forward,selected}));
-    }
-  }
+test('a long segment whose travel time exceeds the headway still continues the chain',()=>{
+  const result=followDepartureBestEffort(windows([[5,15],[25,35]]),1,at(5),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(5),at(25)]);
 });
 
-
-test('downstream continuity and gap backfill cannot bypass a failed original-call drift limit',()=>{
-  const first=followDepartureBestEffort(windows([[1],[5],[9]]),2,at(5),options());
-  const next=followDepartureBestEffort(windows([[1.2],[7],[9.2]]),2,at(5),{
-    ...options(0.5),previous:first.session,
-  });
-  assert.deepEqual(next.stops.map(s=>s.atMs),[at(1.2),at(5),at(9.2)]);
-  assert.equal(next.stops[1]?.state,'earlier');
-  assert.equal(next.session.anchorAtMs,at(5));
+test('single-prediction windows still continue the same bus',()=>{
+  const result=followDepartureBestEffort(windows([[5],[9],[13]]),1,at(5),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(5),at(9),at(13)]);
 });
 
-test('refresh cannot replace a known call with a later bus via cross-call inference',()=>{
+test('the second bus stays the second bus at every downstream call',()=>{
+  const data=windows([[5,15,25],[8,18,28],[12,22,32],[16,26,36]]);
+  const result=followDepartureBestEffort(data,1,at(15),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(15),at(18),at(22),at(26)]);
+  assert.deepEqual(result.stops.map(s=>s.state),['anchor','inferred','inferred','inferred']);
+});
+
+test('the third bus stays the third bus at every downstream call',()=>{
+  const data=windows([[5,15,25],[8,18,28],[12,22,32],[16,26,36]]);
+  const result=followDepartureBestEffort(data,1,at(25),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(25),at(28),at(32),at(36)]);
+});
+
+test('an ambiguous downstream window follows the same queue position, never the nearest bus',()=>{
+  assert.deepEqual(followDepartureBestEffort(windows([[5,15],[9,19]]),1,at(5),options()).stops.map(s=>s.atMs),[at(5),at(9)]);
+  assert.deepEqual(followDepartureBestEffort(windows([[5,15],[9,19]]),1,at(15),options()).stops.map(s=>s.atMs),[at(15),at(19)]);
+});
+
+test('every downstream stop with published times is covered, and nothing before the tap is',()=>{
+  const buses=3, stops=12, headway=10;
+  const data=windows(Array.from({length:stops},(_,stop)=>Array.from({length:buses},(_,bus)=>5+stop*4+bus*headway)));
+  const followed=followDepartureBestEffort(data,4,at(5+3*4+headway),options());
+  assert.equal(followed.stops.slice(0,3).every(stop=>stop.atMs===null),true);
+  assert.equal(followed.stops.slice(3).every(stop=>stop.atMs!==null),true);
+  const times=followed.stops.slice(3).map(stop=>stop.atMs!);
+  for(let i=1;i<times.length;i++)assert.ok(times[i]!>times[i-1]!);
+  assert.deepEqual(times,Array.from({length:stops-3},(_,index)=>at(5+(index+3)*4+headway)));
+});
+
+test('a failed continuity check stays a gap instead of taking another bus at that call',()=>{
   const first=followDepartureBestEffort(windows([[5],[9],[13]]),1,at(5),options());
   const next=followDepartureBestEffort(windows([[5.2],[19],[13.2]]),1,at(5),{
     ...options(1),previous:first.session,
   });
-  assert.deepEqual(next.stops.map(s=>s.atMs),[5.2,9,13.2].map(at));
-  assert.equal(next.stops[1]?.state,'earlier');
+  assert.deepEqual(next.stops.map(s=>s.atMs),[at(5.2),null,at(13.2)]);
+  assert.equal(next.stops[1]?.state,'no-prediction');
   assert.equal(next.session.memory.find(m=>m.seq===2)?.seenAt,T);
 });
 
-test('a partial refresh retains a recent call at its own stop without shifting it downstream',()=>{
+test('a partial refresh keeps later calls moving while an empty call stays empty',()=>{
   const first=followDepartureBestEffort(windows([[5],[9],[13]]),1,at(5),options());
   const next=followDepartureBestEffort(windows([[5.2],[],[13.2]]),1,at(5),{
     ...options(1),previous:first.session,
   });
-  assert.deepEqual(next.stops.map(s=>s.atMs),[5.2,9,13.2].map(at));
-  assert.equal(next.stops[1]?.state,'earlier');
-  const expired=followDepartureBestEffort(windows([[5.2],[],[13.2]]),1,at(5),{
+  assert.deepEqual(next.stops.map(s=>s.atMs),[at(5.2),null,at(13.2)]);
+  const later=followDepartureBestEffort(windows([[5.2],[],[13.2]]),1,at(5),{
     ...options(4),previous:next.session,
   });
-  assert.equal(expired.stops[1]?.atMs,null);
+  assert.deepEqual(later.stops.map(s=>s.atMs),[at(5.2),null,at(13.2)]);
 });
 
-
-test('conservative following withholds isolated or shifted downstream predictions',()=>{
-  for (const data of [[[5],[9]], [[5,15],[15,25]], [[5,15],[9,19]]]) {
-    const result = followDepartureBestEffort(windows(data),1,at(5),{...options(),conservative:true});
-    assert.equal(result.stops[0]?.atMs,at(5));
-    assert.equal(result.stops[1]?.atMs,data[1]?.[0] === 9 && data[1].length === 2 ? at(9) : null);
-  }
-});
-
-test('conservative matching does not backfill an isolated ETA from chronological bounds alone',()=>{
-  const result = followDepartureBestEffort(windows([[5,15],[7],[9,19]]),1,at(5),{...options(),conservative:true});
-  assert.deepEqual(result.stops.map(stop=>stop.atMs),[at(5),null,at(9)]);
-});
-
-test('headway cannot break a tie with one or many later departures',()=>{
-  for (const extra of [1,2,3,6]) {
-    const downstream = Array.from({length:2+extra},(_,i)=>9+10*i);
-    const result = followDepartureBestEffort(windows([[5,15],downstream]),1,at(5),{
-      ...options(),conservative:true,
-    });
-    assert.equal(result.stops[1]?.atMs,null,`downstream window: ${downstream}`);
-    assert.equal(result.stops[1]?.state,'no-prediction');
-  }
-});
-
-test('conservative following can show the later ETA when the selected counterpart is unique',()=>{
-  const result = followDepartureBestEffort(windows([[5,15],[9,19]]),1,at(15),{
-    ...options(),conservative:true,
+test('past predictions are never retained in the session or re-emitted later',()=>{
+  const first=followDepartureBestEffort(windows([[1],[5],[9]]),2,at(5),options());
+  assert.ok(first.session.memory.every(m=>m.atMs>=at(0)-3*60_000));
+  const next=followDepartureBestEffort(windows([[21],[25],[29]]),2,at(5),{
+    ...options(9),previous:first.session,
   });
-  assert.equal(result.stops[1]?.atMs,at(19));
-  assert.equal(result.stops[1]?.state,'inferred');
+  assert.ok(next.stops.every(stop=>stop.atMs===null));
+  assert.ok(next.session.memory.every(m=>m.atMs>=at(9)-3*60_000));
+});
+
+test('a bus finishing ahead moves the followed departure up a rank without losing it',()=>{
+  const result=followDepartureBestEffort(windows([[5,15,25],[8,18,28],[22,32]]),1,at(15),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(15),at(18),at(22)]);
+  assert.deepEqual(result.stops.map(s=>s.state),['anchor','inferred','inferred']);
+});
+
+test('buses entering and leaving a window never move the followed departure onto a later bus',()=>{
+  const result=followDepartureBestEffort(windows([
+    [22.56,32.78,40.95],
+    [6.79,25.15,35.37],
+    [9.82,38.39,46.56],
+  ]),1,at(32.78),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[32.78,35.37,38.39].map(at));
+});
+
+test('a gap between matched calls does not inflate the expected one-segment pace',()=>{
+  const result=followDepartureBestEffort(windows([[5],[],[19],[24,34]]),1,at(5),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(5),null,at(19),at(24)]);
 });
