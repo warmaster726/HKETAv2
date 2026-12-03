@@ -525,38 +525,50 @@ If they cannot (including NLB's sequence-less batch feed), leave those calls unp
 of copying one pole's times to both laps. A repeated tapped stop requires an exact published
 sequence; a sole native-stop match still wins over differing ETA/list sequence numbers.
 
-The line view uses **best-effort matching**, selected by the user, to show useful previous and
-upcoming call information. The heading retains the original selection, while the selected
-call's current prediction may update. Capture only the tapped native journey/call's prediction
-window, never the other company's joint arrivals or another service type. A refresh at the
-same call requires reciprocal unique nearest timestamps and a runner-up margin of at least
-15 seconds or the drift itself. Drift is limited to 45% of the neighbouring headway and at
-most three minutes; an isolated prediction allows at most one minute. Large, competing or
-crossing changes stay unmatched rather than silently rolling onto the next departure.
+The line view uses **best-effort matching**, selected by the user, to carry the tapped departure
+forward through the remaining calls. The heading retains the original selection, while the
+selected call's current prediction may update. Capture only the tapped native journey/call's
+prediction window, never the other company's joint arrivals or another service type. A refresh
+at the same call requires reciprocal unique nearest timestamps and a runner-up margin of at least
+15 seconds or the drift itself. Drift is limited to 45% of the neighbouring headway and at most
+three minutes; an isolated prediction allows at most one minute. Large, competing or crossing
+changes stay unmatched rather than silently rolling onto the next departure.
 
-Across calls, align full prediction windows monotonically in both directions. For a new
-match, require at least two aligned prediction pairs and a mandatory unique counterpart among
-all maximum-overlap alignments. Only then reject shifts as large as the nearby headway;
-headway must not break ties between possible departures. A
-single timestamp between two matched calls is not enough to fill a gap. Later calls with
-sufficient evidence can still match. Previously matched times may update through bounded
-same-call continuity, but cross-call matching must not bypass a failed continuity check.
-All displayed times come from the operator; no interpolated or average-speed ETAs.
+The chain runs **forward from the tapped call only**. Calls the bus has already served carry no
+followed time, are never printed as an earlier prediction, and never receive a later bus as a
+substitute. A downstream call first updates through the bounded same-call continuity above from
+the previous snapshot. If that check fails, a previously known call stays a gap; it must not be
+replaced by another bus. A newly matched call compares two independent readings of the same
+evidence. Operators publish the next buses at a call in arrival order, and a bus keeps its place
+while it travels, so the departure's queue position and its recent segment pace are one reading.
+The mandatory unique counterpart among all maximum-overlap, order-preserving window alignments is
+the other. A queue position that continues the departure's own pace by a decisive five-minute
+margin wins, because window alignment can pair a call with a bus that only entered the window at
+this stop. Otherwise the forced counterpart decides; when neither forces an answer, the queue
+position follows the pace, preferring the same rank, then a lower rank (an ahead bus finished
+before this departure). Every candidate must be no earlier than the previous resolved call. The
+chosen value is one of the operator's own timestamps; no value is interpolated, averaged, or
+speed-estimated.
 
-These checks reduce wrong-departure matches but cannot identify a physical vehicle. The banner
-explains that limitation, inferred times are visibly marked, and failed lookups are distinguished
-from missing predictions. Remember earlier observations as **earlier predictions, not actual arrivals**.
-Do not invent historical times for calls the app never matched. After the tapped call passes,
-continue from a recently matched upcoming call rather than switch to a later bus back at the
-original stop. A missing current anchor must not erase independently supported matches or
-remembered earlier predictions. Ambiguous repeated visits still require native call evidence.
+A gap at one call never blanks the calls after it: the next call continues from the last call
+that was resolved. Every downstream call with a compatible published time is therefore covered,
+and only genuine missing evidence — a failed lookup, an empty window, a prediction beyond the
+90-minute horizon, or no candidate after the last resolved call — remains a gap. No
+earlier/later departure label or dividing notice is drawn. These matches infer one physical bus
+from the operator's published order; they are not GPS tracking. Each time keeps its tooltip and
+accessible status, and failed lookups are distinguished from missing predictions.
+
+After the tapped call passes, continue from a recently matched upcoming call rather than switch
+to a later bus back at the original stop. A missing current anchor must not erase independently
+supported matches. Ambiguous repeated visits still require native call evidence.
 
 Timeline answers older than one minute or in a failed-query state do not supply current ETAs.
-Clock ticks do not renew evidence age. Remembered non-anchor future matches can seed continuity
-for at most three minutes; earlier predictions are retained for at most the existing 90-minute horizon.
-Reset this memory when the native journey, tapped call or selected departure changes. Fares,
-stop grouping, joint-feed scope and stop-row plate behaviour remain unchanged. The stricter
-trace primitive remains available, but is not the line view's selected best-effort mode.
+Clock ticks do not renew evidence age. Remembered future matches can seed continuity for at most
+three minutes and are retained for at most the 90-minute horizon; predictions that have passed
+are dropped from both the result and memory. Reset this memory when the native journey, tapped
+call or selected departure changes. Fares, stop grouping, joint-feed scope and stop-row plate
+behaviour remain unchanged. The stricter trace primitive remains available, but is not the line
+view's selected best-effort mode.
 
 ### 5.6 The violet appears wherever a row about that line appears
 

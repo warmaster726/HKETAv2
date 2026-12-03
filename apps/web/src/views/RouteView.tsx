@@ -328,10 +328,11 @@ export function RouteView({
    * Following one bus down the route.
    *
    * The rider tapped a departure; what they want to know is when that same bus reaches the
-   * rest of the stops. These prediction feeds provide no stable vehicle identity, so this asks each stop for its
-   * own predictions (one call for KMB, one per stop for the others, cached) and lets
-   * best-effort matching use full windows and remembered predictions, in both directions.
-   * Inferred and earlier predictions are labelled; uncertain calls remain gaps.
+   * rest of the stops. These prediction feeds provide no stable vehicle identity, so this asks
+   * each stop for its own predictions (one call for KMB, one per stop for the others, cached)
+   * and keeps the tapped departure's place in every call's queue of arriving buses. The chain
+   * runs forward from the tapped call only: calls the bus has already served are not shown as
+   * this departure's ETA, and a later bus is never substituted for it.
    */
   /*
    * Which stop of *this* list the tap was at.
@@ -373,7 +374,6 @@ export function RouteView({
     })),
     anchorSeq, anchor.atMs, {
       now,
-      conservative: true,
       observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
       initialWindow: anchor.times,
       departureInstanceId,
@@ -388,26 +388,13 @@ export function RouteView({
   const lookupFailed = (row: (typeof rows)[number]) => timeline.isError ||
     (timelineUsable && timeline.data?.failedCalls?.has(routeRowKey(row)));
   const traced = new Map<number, FollowedStop>(followed?.stops.map(stop => [stop.seq,stop]) ?? []);
-  const hasCurrentMatch = followed?.stops.some(stop => stop.atMs !== null && stop.state !== 'earlier');
+  const hasCurrentMatch = followed?.stops.some(stop => stop.atMs !== null);
   const predictionStatus = (state: FollowedStop["state"]) => t(
-    state === "earlier" ? "route.earlierPrediction"
-      : state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction",
+    state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction",
   );
-  /*
-   * Where the operator stops predicting.
-   *
-   * The feeds list only the next two or three buses per stop, which for a long route is about
-   * twenty-five minutes of insight. Past that the bus is simply beyond what anyone has
-   * published yet, so those rows get a single dividing line instead of twenty dashes.
-   */
-  const tracedSeqs = rows.filter((row) => traced.get(row.seq)?.atMs != null).map((row) => row.seq);
-  const firstTraced = tracedSeqs.length > 0 ? Math.min(...tracedSeqs) : null;
-  const lastTraced = tracedSeqs.length > 0 ? Math.max(...tracedSeqs) : null;
-  const earlierUnknown = anchor && firstTraced !== null && (rows[0]?.seq ?? 0) < firstTraced;
 
-  /** Past the ends of what the operator publishes, where the divider speaks instead of a dash. */
-  const beyondPrediction = (seq: number) =>
-    (lastTraced !== null && seq > lastTraced) || (firstTraced !== null && seq < firstTraced);
+  /** The tapped call is the start of the followed run; nothing before it belongs to this bus. */
+  const followsCall = (seq: number) => Boolean(anchor) && anchorSeq !== null && seq >= anchorSeq;
 
   const anchorLabel = anchor ? clockOf(new Date(anchor.atMs).toISOString()) : "";
   const anchorName = anchorRow?.stop.name ?? null;
@@ -771,30 +758,17 @@ export function RouteView({
         )}
 
         <ul aria-busy={followingLoading} className="divide-y divide-border">
-          {earlierUnknown && (
-            <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
-              {t("route.noEarlier", { operator: operatorNames([entry.operator], false, lang, entry.code) })}
-            </li>
-          )}
           {rows.map((row, position) => (
             // A loop calls its terminus twice, so the row's identity is the call — `routeRowKey`
             // — and not the stop. Keyed by stop, the two Chi Fu rows of 37B were one identity to
             // React, which then duplicated the child it could not tell apart: once per switch.
             <Fragment key={routeRowKey(row)}>
-            {anchor &&
-              lastTraced !== null &&
-              row.seq > lastTraced &&
-              (position === 0 || (rows[position - 1]?.seq ?? 0) <= lastTraced) && (
-                <li className="bg-sunken px-4 py-2 text-[11px] font-medium text-muted">
-                  {t("route.noLater", { operator: operatorNames([entry.operator], false, lang, entry.code) })}
-                </li>
-              )}
             <li>
               <button
                 type="button"
                 onClick={() => {
                   const match = traced.get(row.seq);
-                  const followedContext = !lookupFailed(row) && departureInstanceId && match && match.state !== "earlier" && match.departureInstanceId === departureInstanceId && match.atMs !== null
+                  const followedContext = !lookupFailed(row) && departureInstanceId && match && match.departureInstanceId === departureInstanceId && match.atMs !== null
                     ? {departureInstanceId,entry,stop:row.stop,seq:row.seq,callOrdinal:position+1,atMs:match.atMs}
                     : undefined;
                   onOpenStop(row.stop,followedContext);
@@ -843,20 +817,27 @@ export function RouteView({
                     </span>
                   )
                 )}
-                {anchor && (
+                {followsCall(row.seq) && (
                   <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
                     {lookupFailed(row) && <span className="block text-[10px] font-normal text-muted">{t("route.etaLookupFailed")}</span>}
-                    {beyondPrediction(row.seq) || (lookupFailed(row) && traced.get(row.seq)?.atMs == null)
-                      ? "" // the divider above already said why
-                      : traced.get(row.seq)?.atMs != null
-                        ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
-                            {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
-                            {traced.get(row.seq)!.state === 'earlier' && <span className="ml-1 text-[10px] font-normal text-muted">{t("route.earlierPredictionShort")}</span>}
-                            <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
-                          </span>
+                    {traced.get(row.seq)?.atMs != null
+                      ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
+                          {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
+                          <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
+                        </span>
+                      : lookupFailed(row)
+                        ? ""
                         : followingLoading
                           ? <span aria-hidden="true" className="inline-block h-3 w-10 animate-pulse motion-reduce:animate-none rounded bg-sunken" />
-                          : "—"}
+                          : (
+                            <span
+                              className="text-muted"
+                              title={t("route.noFollowPrediction")}
+                              aria-label={t("route.noFollowPrediction")}
+                            >
+                              —
+                            </span>
+                          )}
                   </span>
                 )}
                 <Chevron />
