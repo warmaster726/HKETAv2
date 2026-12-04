@@ -71,8 +71,19 @@ export function useSwipeBack(enabled: boolean, onBack: () => void): SwipeBack {
   useEffect(() => {
     if (!enabled) return;
 
+    const cancelSwipe = () => {
+      const s = state.current;
+      if (!s.tracking) return;
+      if (s.locked) finish(false);
+      else s.tracking = false;
+    };
+
     const onStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) return;
+      // A second finger turns the interaction into a pinch, not navigation.
+      if (event.touches.length !== 1) {
+        cancelSwipe();
+        return;
+      }
       const touch = event.touches[0]!;
       if (touch.clientX > EDGE_PX) return;
       const s = state.current;
@@ -90,6 +101,10 @@ export function useSwipeBack(enabled: boolean, onBack: () => void): SwipeBack {
     const onMove = (event: TouchEvent) => {
       const s = state.current;
       if (!s.tracking) return;
+      if (event.touches.length !== 1) {
+        cancelSwipe();
+        return;
+      }
       const touch = event.touches[0];
       if (!touch) return;
       const dx = touch.clientX - s.startX;
@@ -132,12 +147,12 @@ export function useSwipeBack(enabled: boolean, onBack: () => void): SwipeBack {
     document.addEventListener("touchstart", onStart, { passive: true });
     document.addEventListener("touchmove", onMove, { passive: false });
     document.addEventListener("touchend", onEnd);
-    document.addEventListener("touchcancel", onEnd);
+    document.addEventListener("touchcancel", cancelSwipe);
     return () => {
       document.removeEventListener("touchstart", onStart);
       document.removeEventListener("touchmove", onMove);
       document.removeEventListener("touchend", onEnd);
-      document.removeEventListener("touchcancel", onEnd);
+      document.removeEventListener("touchcancel", cancelSwipe);
       window.clearTimeout(state.current.timer);
     };
   }, [enabled, finish]);
