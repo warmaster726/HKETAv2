@@ -1,5 +1,5 @@
 import { upcomingOnly } from "./normalize.js";
-import { JOINT_BOUNDS, JOINT_ROUTES } from "./data/jointRoutes.js";
+import { runtimeReferenceTables } from "./referenceData.js";
 import type { LocalizedNames, Operator, ServiceRef } from "./types.js";
 
 /* ------------------------------------------------------------- joint routes --- */
@@ -96,7 +96,7 @@ export function jointPartnerBound(
   direction: "O" | "I",
 ): "O" | "I" | null {
   if (!route) return null;
-  const pairs = JOINT_BOUNDS.get(route.toUpperCase());
+  const pairs = runtimeReferenceTables().jointBounds.get(route.toUpperCase());
   if (!pairs) return null;
   const kmbSide = operator === "KMB" || operator === "LWB";
   if (!kmbSide && operator !== "CTB") return null;
@@ -162,7 +162,7 @@ export function isJointGroup(lines: readonly { service: ServiceRef }[]): boolean
  */
 export function jointOperatorsForRoute(route: string | null | undefined): Operator[] {
   if (!route) return [];
-  return JOINT_ROUTES.has(route.toUpperCase()) ? ["KMB", "CTB"] : [];
+  return runtimeReferenceTables().jointRoutes.has(route.toUpperCase()) ? ["KMB", "CTB"] : [];
 }
 
 /**

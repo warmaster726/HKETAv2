@@ -84,6 +84,13 @@
     "enabled": false
   },
 
+  // Runtime reference-data snapshots. The namespace is private to this Worker binding;
+  // browsers can only read through the region-gated API routes below.
+  // The namespace was created with `npx wrangler kv namespace create REFERENCE_DATA`.
+  "kv_namespaces": [
+    { "binding": "REFERENCE_DATA", "id": "68a88d6990b54e7a9d659d4a29aab273" }
+  ],
+
   "assets": {
     "directory": "./apps/web/dist",
     "binding": "ASSETS",

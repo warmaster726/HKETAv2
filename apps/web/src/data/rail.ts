@@ -1,6 +1,10 @@
 import { haversineMeters } from "@hkbus/core";
 import type { Lang } from "../i18n.js";
 import { getJson } from "../api.js";
+import { isRailStationIndex } from "./railSchema.js";
+import type { LightRailStop, MtrRailStation, RailStationIndex } from "./railTypes.js";
+export { isRailStationIndex } from "./railSchema.js";
+export type { LightRailStop, MtrRailStation, RailName, RailStationIndex } from "./railTypes.js";
 
 export const RAIL_RADIUS_M = 1_000;
 export const MAX_MTR_STATIONS = 2;
@@ -9,36 +13,6 @@ export const MAX_LIGHT_RAIL_STOPS = 3;
 const RAIL_INDEX_PATH = `/data/rail-stations.index.json?v=${__RAIL_TAG__}`;
 const MTR_NEXT_TRAIN_BASE = "https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php";
 const LIGHT_RAIL_NEXT_TRAIN_BASE = "https://rt.data.gov.hk/v1/transport/mtr/lrt/getSchedule";
-
-export interface RailName {
-  en: string;
-  tc: string;
-}
-
-export interface MtrRailStation {
-  stationCode: string;
-  name: RailName;
-  lat: number;
-  lng: number;
-  /** Every MTR line served at this station, not only the line used for selection. */
-  lines: string[];
-}
-
-export interface LightRailStop {
-  stationId: string;
-  name: RailName;
-  lat: number;
-  lng: number;
-  /** Every Light Rail route published for this stop. */
-  routes: string[];
-}
-
-export interface RailStationIndex {
-  schemaVersion: 1;
-  sources: Record<string, unknown>;
-  mtrStations: MtrRailStation[];
-  lightRailStops: LightRailStop[];
-}
 
 export type NearbyMtrStation = MtrRailStation & { distanceM: number };
 export type NearbyLightRailStop = LightRailStop & { distanceM: number };
@@ -112,50 +86,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const nonEmptyString = (value: unknown): string =>
   typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
-
-function isName(value: unknown): value is RailName {
-  return isRecord(value) && typeof value.en === "string" && typeof value.tc === "string";
-}
-
-function isMtrStation(value: unknown): value is MtrRailStation {
-  return (
-    isRecord(value) &&
-    typeof value.stationCode === "string" &&
-    isName(value.name) &&
-    typeof value.lat === "number" &&
-    typeof value.lng === "number" &&
-    Array.isArray(value.lines) &&
-    value.lines.length > 0 &&
-    value.lines.every((line) => typeof line === "string")
-  );
-}
-
-function isLightRailStop(value: unknown): value is LightRailStop {
-  return (
-    isRecord(value) &&
-    typeof value.stationId === "string" &&
-    isName(value.name) &&
-    typeof value.lat === "number" &&
-    typeof value.lng === "number" &&
-    Array.isArray(value.routes) &&
-    value.routes.length > 0 &&
-    value.routes.every((route) => typeof route === "string")
-  );
-}
-
-function isRailStationIndex(value: unknown): value is RailStationIndex {
-  return (
-    isRecord(value) &&
-    value.schemaVersion === 1 &&
-    isRecord(value.sources) &&
-    Array.isArray(value.mtrStations) &&
-    value.mtrStations.length === 97 &&
-    value.mtrStations.every(isMtrStation) &&
-    Array.isArray(value.lightRailStops) &&
-    value.lightRailStops.length === 68 &&
-    value.lightRailStops.every(isLightRailStop)
-  );
-}
 
 /** Load the small, build-tagged official coordinate index shipped with the app. */
 export async function loadRailStationIndex(signal?: AbortSignal): Promise<RailStationIndex> {
