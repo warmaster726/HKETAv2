@@ -36,11 +36,11 @@ function existsSyncSafe(path) {
   }
 }
 
-/** The date a file says it was built, whichever field it uses. */
-function builtAt(path) {
+/** A file's recorded build or source-capture date, whichever field it uses. */
+function artifactDate(path) {
   try {
     const raw = JSON.parse(readFileSync(path, "utf8"));
-    const stamp = raw.generatedAt ?? raw.tdBuiltAt ?? raw.source?.fetchedAt ?? null;
+    const stamp = raw.generatedAt ?? raw.tdBuiltAt ?? raw.capturedAt ?? raw.source?.fetchedAt ?? raw.source?.capturedAt ?? null;
     if (!stamp) return null;
     const at = new Date(stamp);
     return Number.isNaN(at.getTime()) ? null : at;
@@ -56,7 +56,7 @@ for (const name of readdirSync(DATA).sort()) {
   const path = join(DATA, name);
   const size = statSync(path).size;
   const documented = doc.includes(`data/${name}`);
-  const at = builtAt(path);
+  const at = artifactDate(path);
   const days = at ? Math.floor((Date.now() - at.getTime()) / 86_400_000) : null;
 
   if (!documented) {
@@ -67,7 +67,7 @@ for (const name of readdirSync(DATA).sort()) {
   if (!at) {
     rows.push(`· data/${name} — ${(size / 1024).toFixed(0)} kB, no build date recorded`);
   } else {
-    rows.push(`· data/${name} — ${(size / 1024).toFixed(0)} kB, built ${at.toISOString().slice(0, 10)} (${days} days ago)`);
+    rows.push(`· data/${name} — ${(size / 1024).toFixed(0)} kB, dated ${at.toISOString().slice(0, 10)} (${days} days ago)`);
     if (strict && days > 365) {
       failures += 1;
       rows.push(`  ✗ older than a year`);

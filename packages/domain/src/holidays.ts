@@ -1,3 +1,5 @@
+import holidayCalendar from "./data/public-holidays.json" with { type: "json" };
+
 /**
  * Hong Kong's general holidays — the government's own calendar.
  *
@@ -12,59 +14,49 @@
  * Beyond the last date in this list the app falls back to Sunday-only, which is what NLB charges
  * on any day that is not a Sunday only a few times a year — and it never invents a holiday.
  */
-const PUBLIC_HOLIDAYS: ReadonlySet<string> = new Set([
-  "2025-01-01", // The first day of January
-  "2025-01-29", // Lunar New Year’s Day
-  "2025-01-30", // The second day of Lunar New Year
-  "2025-01-31", // The third day of Lunar New Year
-  "2025-04-04", // Ching Ming Festival
-  "2025-04-18", // Good Friday
-  "2025-04-19", // The day following Good Friday
-  "2025-04-21", // Easter Monday
-  "2025-05-01", // Labour Day
-  "2025-05-05", // The Birthday of the Buddha
-  "2025-05-31", // Tuen Ng Festival
-  "2025-07-01", // Hong Kong Special Administrative Region Establishment Day
-  "2025-10-01", // National Day
-  "2025-10-07", // The day following the Chinese Mid-Autumn Festival
-  "2025-10-29", // Chung Yeung Festival
-  "2025-12-25", // Christmas Day
-  "2025-12-26", // The first weekday after Christmas Day
-  "2026-01-01", // The first day of January
-  "2026-02-17", // Lunar New Year’s Day
-  "2026-02-18", // The second day of Lunar New Year
-  "2026-02-19", // The third day of Lunar New Year
-  "2026-04-03", // Good Friday
-  "2026-04-04", // The day following Good Friday
-  "2026-04-06", // The day following Ching Ming Festival
-  "2026-04-07", // The day following Easter Monday
-  "2026-05-01", // Labour Day
-  "2026-05-25", // The day following the Birthday of the Buddha
-  "2026-06-19", // Tuen Ng Festival
-  "2026-07-01", // Hong Kong Special Administrative Region Establishment Day
-  "2026-09-26", // The day following the Chinese Mid-Autumn Festival
-  "2026-10-01", // National Day
-  "2026-10-19", // The day following Chung Yeung Festival
-  "2026-12-25", // Christmas Day
-  "2026-12-26", // The first weekday after Christmas Day
-  "2027-01-01", // The first day of January
-  "2027-02-06", // Lunar New Year's Day
-  "2027-02-08", // The third day of Lunar New Year
-  "2027-02-09", // The fourth day of Lunar New Year
-  "2027-03-26", // Good Friday
-  "2027-03-27", // The day following Good Friday
-  "2027-03-29", // Easter Monday
-  "2027-04-05", // Ching Ming Festival
-  "2027-05-01", // Labour Day
-  "2027-05-13", // The Birthday of the Buddha
-  "2027-06-09", // Tuen Ng Festival
-  "2027-07-01", // Hong Kong Special Administrative Region Establishment Day
-  "2027-09-16", // The day following the Chinese Mid-Autumn Festival
-  "2027-10-01", // National Day
-  "2027-10-08", // Chung Yeung Festival
-  "2027-12-25", // Christmas Day
-  "2027-12-27", // The first weekday after Christmas Day
-]);
+interface PublicHolidaySourceData {
+  schemaVersion: 1;
+  source: string;
+  capturedAt: string | null;
+  holidays: string[];
+}
+
+const PUBLIC_HOLIDAY_DATA = holidayCalendar as PublicHolidaySourceData;
+const DEFAULT_PUBLIC_HOLIDAYS: ReadonlySet<string> = new Set(PUBLIC_HOLIDAY_DATA.holidays);
+
+/** Source-fetch time recorded by `npm run data:holidays`; null means not recorded. */
+export const PUBLIC_HOLIDAY_CAPTURED_AT: string | null = PUBLIC_HOLIDAY_DATA.capturedAt;
+
+/** The data-only calendar currently active in this runtime; code owns how dates are interpreted. */
+let PUBLIC_HOLIDAYS: ReadonlySet<string> = DEFAULT_PUBLIC_HOLIDAYS;
+
+/** The data-only calendar as a sorted list, suitable for runtime snapshot publication. */
+export function publicHolidayDates(): string[] {
+  return [...PUBLIC_HOLIDAYS].sort();
+}
+
+/** Replace the dates only; the Hong Kong time-zone and Sunday rules stay in application code. */
+export function configurePublicHolidayDates(days: readonly string[]): void {
+  const normalized = days.map((day) => day.trim());
+  if (normalized.length === 0 || normalized.some((day) => !/^\d{4}-\d{2}-\d{2}$/.test(day))) {
+    throw new Error("Public holiday calendar must contain ISO YYYY-MM-DD dates");
+  }
+  if (new Set(normalized).size !== normalized.length) {
+    throw new Error("Public holiday calendar contains duplicate dates");
+  }
+  for (const day of normalized) {
+    const parsed = new Date(`${day}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day) {
+      throw new Error(`Invalid public holiday date: ${day}`);
+    }
+  }
+  PUBLIC_HOLIDAYS = new Set(normalized);
+}
+
+/** Restore the shipped fallback after a rejected runtime snapshot or in isolated tests. */
+export function resetPublicHolidayDates(): void {
+  PUBLIC_HOLIDAYS = DEFAULT_PUBLIC_HOLIDAYS;
+}
 
 /** The date in Hong Kong, as `YYYY-MM-DD` — the day the fare belongs to, not the UTC day. */
 export function hongKongDay(now: number | Date): string {
