@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
@@ -53,6 +53,7 @@ import { pickName, useLanguage, useT } from "./i18n.js";
 import { useNavigationStack } from "./navigation.js";
 import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
+import { dismissBootSplash } from "./bootSplash.js";
 
 // These are deeper navigation screens; keep their code out of the initial nearby-list chunk.
 const StopDetailView = lazy(() =>
@@ -92,6 +93,12 @@ type View =
 const ROOT: View = { kind: "stops" };
 
 export default function App() {
+  // The splash in index.html covers the blank first paint; the first committed render is the
+  // moment the real screen exists behind it, so hand over here rather than on a timer. It is
+  // a layout effect, not a passive one, so the fade starts before the browser paints the
+  // still-visible splash again. (Idempotent: StrictMode runs it twice in development.)
+  useLayoutEffect(dismissBootSplash, []);
+
   useReferenceSnapshotSync(true);
   const { pref, setPref } = useTheme();
   const { lang } = useLanguage();
