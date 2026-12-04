@@ -37,6 +37,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ctb-pattern-monitor.yml'
+      - 'data/ctb-gtfs-schedules.json'
       - 'data/routes.index.json'
       - 'data/stops.index.json'
       - 'packages/core/src/**'
@@ -57,6 +58,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ctb-pattern-monitor.yml'
+      - 'data/ctb-gtfs-schedules.json'
       - 'data/routes.index.json'
       - 'data/stops.index.json'
       - 'packages/core/src/**'
@@ -128,16 +130,13 @@ jobs:
         if: github.event_name != 'pull_request'
         shell: bash
         run: |
-          if [ "${{ inputs.force_evaluate }}" = "true" ]; then
-            echo "Force-evaluate requested: skipping the revision gate."
-            echo "should_evaluate=true" >> "$GITHUB_OUTPUT"
-            echo "revision=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
+          # Always read the marker, including on forced runs, so a successful evaluation can
+          # record the revision it actually checked. The job condition below lets force bypass
+          # only the unchanged-revision skip.
           npm run gtfs:ctb-revision-gate -- gate
 
       - name: Evaluation not required
-        if: github.event_name != 'pull_request' && steps.revision.outputs.should_evaluate == 'false'
+        if: github.event_name == 'workflow_dispatch' && steps.revision.outputs.should_evaluate == 'false' && !inputs.force_evaluate
         shell: bash
         run: |
           echo "### No evaluation: the feed revision has not moved" >> "$GITHUB_STEP_SUMMARY"
@@ -147,7 +146,9 @@ jobs:
 
       - name: Refresh Citybus schedules and run focused resolution checks
         id: monitor
-        if: github.event_name == 'pull_request' || steps.revision.outputs.should_evaluate == 'true'
+        # PRs always validate code changes; relevant main pushes do too, even when the feed
+        # revision is unchanged. Only dispatches use the feed revision as the skip criterion.
+        if: github.event_name == 'pull_request' || github.event_name == 'push' || steps.revision.outputs.should_evaluate == 'true' || inputs.force_evaluate
         shell: bash
         run: |
           report="$RUNNER_TEMP/ctb-pattern-monitor.txt"

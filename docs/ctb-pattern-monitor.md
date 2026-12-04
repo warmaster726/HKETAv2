@@ -16,10 +16,10 @@ The cheap question is "did the feed change?", and it only needs one request for 
 
 ## When it runs
 
-- **Every two hours** the Worker's cron fires, probes the revision marker and — only if the revision advances past the one it last dispatched — calls GitHub's workflow-dispatch API.
-- **Every dispatch and manual run** re-checks the revision itself against the cached baseline. If the revision has not moved, the run stops before the refresh: about 30 seconds, no feed download, no tests.
-- **On demand** through the Actions tab. `force_evaluate=true` skips the revision check; `simulate_failure=true` deliberately fails the gate to test alerting.
-- **On relevant pull requests and pushes to `main`.** These always evaluate, because a code change is a reason to test even when the feed has not moved.
+- **With `FEED_WATCH` KV bound**, the Worker's cron fires every two hours, probes the revision marker and dispatches only when the revision advances past the last dispatched one. **Without that binding** (the default), it probes and logs but dispatches nothing.
+- **Worker dispatches and ordinary manual runs** re-check the revision against the cached baseline. If it has not moved, the run stops before refresh: no GTFS download and no focused tests.
+- **Forced manual runs** (`force_evaluate=true`) still read the revision marker, but bypass the unchanged-revision skip. That lets a successful forced evaluation record the revision it actually checked. `simulate_failure=true` deliberately fails the gate to test alerting.
+- **Relevant pull requests and pushes to `main`** always evaluate, because code or data changes are a reason to test even when the feed has not moved.
 
 A pull request receives a failing check when the gate fails, but does not create a repository issue. Dispatched and manual runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**, assigned to the repository owner. The issue body is refreshed with the latest diagnostic output; a later clean run comments on and closes it.
 
