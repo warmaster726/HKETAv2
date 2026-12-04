@@ -7,9 +7,12 @@ import { fileURLToPath } from "node:url";
 // below is dev-specific. See packages/core/src/relay.ts.
 import {
   CTB_BATCH_CONCURRENCY,
+  CTB_BATCH_DEADLINE_MS,
+  RELAY_MAX_BODY_BYTES,
   UPSTREAM_TIMEOUT_MS,
   ctbEtaUrl,
   ctbStopEtaQuery,
+  isRelayableContentType,
   pool,
   relayTarget,
 } from "../../packages/core/src/relay.js";
@@ -107,9 +110,14 @@ function devRelayPlugin(): Plugin {
       };
 
       // Batched Citybus stop lookup: mirrors the Worker's /api/stop-eta so the
-      // stop-detail view behaves identically in dev and production.
+      // stop-detail view behaves identically in dev and production — including the
+      // overall deadline, the skipped-route reporting and the all-failed 502.
       server.middlewares.use("/api/stop-eta", (req, res) => {
         void (async () => {
+          if (req.method !== "GET" && req.method !== "HEAD") {
+            res.setHeader("allow", "GET, HEAD");
+            return send(res, 405, { error: "method_not_allowed" });
+          }
           const parsed = new URL(req.url ?? "", "http://localhost");
           const query = ctbStopEtaQuery(parsed.searchParams);
           if ("error" in query) return send(res, 400, { error: query.error });
@@ -117,9 +125,18 @@ function devRelayPlugin(): Plugin {
 
           const rows: unknown[] = [];
           const failures: string[] = [];
+          const deadline = Date.now() + CTB_BATCH_DEADLINE_MS;
           await pool(routes, CTB_BATCH_CONCURRENCY, async (route) => {
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+              failures.push(`${route}:skipped`);
+              return;
+            }
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), Math.min(UPSTREAM_TIMEOUT_MS, remaining));
             try {
               const r = await fetch(ctbEtaUrl(stop, route), {
+                signal: controller.signal,
                 headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev)" },
               });
               if (r.ok) {
@@ -130,15 +147,29 @@ function devRelayPlugin(): Plugin {
               }
             } catch {
               failures.push(`${route}:timeout`);
+            } finally {
+              clearTimeout(timer);
             }
           });
 
+          if (failures.length === routes.length) {
+            return send(res, 502, { error: "upstream_error", stop, requested: routes.length, failures });
+          }
           send(res, 200, { stop, requested: routes.length, failures, data: rows });
         })();
       });
 
       server.middlewares.use("/__relay", (req, res) => {
         void (async () => {
+          if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+            res.setHeader("allow", "GET, HEAD, OPTIONS");
+            return send(res, 405, { error: "method_not_allowed" });
+          }
+          if (req.method === "OPTIONS") {
+            res.statusCode = 204;
+            res.setHeader("access-control-allow-methods", "GET, HEAD, OPTIONS");
+            return res.end();
+          }
           const parsed = new URL(req.url ?? "", "http://localhost");
           const target = relayTarget(parsed.searchParams.get("url"));
           if ("error" in target) return send(res, target.error === "host_not_allowed" ? 403 : 400, { error: target.error });
@@ -150,11 +181,21 @@ function devRelayPlugin(): Plugin {
               signal: controller.signal,
               headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev relay)" },
             });
+            if (r.ok && !isRelayableContentType(r.headers.get("content-type"))) {
+              return send(res, 502, { error: "upstream_not_json" });
+            }
+            const declared = Number(r.headers.get("content-length") ?? "0");
+            if (Number.isFinite(declared) && declared > RELAY_MAX_BODY_BYTES) {
+              return send(res, 502, { error: "upstream_too_large" });
+            }
             const body = Buffer.from(await r.arrayBuffer());
+            if (body.byteLength > RELAY_MAX_BODY_BYTES) {
+              return send(res, 502, { error: "upstream_too_large" });
+            }
             res.statusCode = r.status;
             res.setHeader("content-type", r.headers.get("content-type") ?? "application/json");
             res.setHeader("x-dev-relay", "1");
-            res.end(body);
+            res.end(req.method === "HEAD" ? undefined : body);
           } catch (err) {
             send(res, err instanceof Error && err.name === "AbortError" ? 504 : 502, {
               error: "upstream_unreachable",

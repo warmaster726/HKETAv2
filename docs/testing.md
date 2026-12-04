@@ -39,6 +39,7 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 |---|---|---|---|
 | Layer-focused checks | this checkout | During feature work | Run the tests and audits that cover the changed behavior for fast feedback |
 | Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
+| Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Weekly schedule, manual dispatch, PRs touching dependency files | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
 | Full regression review | this checkout | Same gate as CI, or before integration | `npm run review:app` — all suites, data checks, route audit and build |
 
 Focused local checks remain useful during development; they are not substitutes for the required
@@ -81,7 +82,7 @@ Four suites, run in this order:
 | Build scripts | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints |
 | `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, and Hong Kong region decisions |
 | `@hkbus/domain` | `tsx --test test/*.test.ts` | identity, fares, rows, joint pairs, saved-board rules |
-| `@hkbus/web` | `vitest run` | React views, Worker access gate, query behaviour, i18n coverage |
+| `@hkbus/web` | `vitest run` | React views, Worker access gate, edge hardening, network resilience, error boundary, i18n coverage |
 
 Every operator is covered by the same tests: KMB/LWB, Citybus, NLB and green minibuses. There
 are no per-route test exceptions; the 84M, 969, 12A and 103 fixtures exist because they are

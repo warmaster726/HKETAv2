@@ -13,8 +13,13 @@
  * Because the relay is same-origin, the browser never makes a cross-origin request
  * for Citybus data. That is why no VITE_RELAY_URL configuration is needed.
  *
- * The relay is deliberately NOT a general-purpose proxy: allowlisted hosts, GET only,
- * no header forwarding, hard timeout, and an edge cache.
+ * The relay is deliberately NOT a general-purpose proxy: allowlisted hosts, GET/HEAD only,
+ * bounded URL length, bounded response size, JSON-only bodies, no header forwarding, hard
+ * timeouts, an optional per-IP rate limit, and an edge cache. Every response leaves through
+ * one wrapper that adds the security headers, so a new route cannot forget them.
+ *
+ * The hardening posture is documented in docs/hardening.md; the rules shared with the dev
+ * middleware live in packages/core/src/relay.ts.
  */
 
 /**
@@ -26,10 +31,15 @@ import { countryName, regionDecision } from "../../../packages/core/src/region.j
 import {runKmbRuntimeDuplicateMonitor,notifyKmbRuntimeMonitor} from "./kmbRuntimeMonitor.js";
 import {
   CTB_BATCH_CONCURRENCY,
+  CTB_BATCH_DEADLINE_MS,
   EDGE_TTL_SECONDS,
+  RELAY_MAX_BODY_BYTES,
+  UPSTREAM_HOSTS,
   UPSTREAM_TIMEOUT_MS,
   ctbEtaUrl,
+  ctbStopEtaCacheUrl,
   ctbStopEtaQuery,
+  isRelayableContentType,
   pool,
   relayTarget,
 } from "../../../packages/core/src/relay.js";
@@ -38,13 +48,84 @@ import {runFeedWatch, type FeedTriggerEnv} from "./feedWatch.js";
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
 
+/**
+ * The Workers rate-limiting binding, when configured in wrangler.jsonc. Optional on
+ * purpose: local `wrangler dev`, previews and tests run without it, and a missing or
+ * failing limiter must degrade to "no limit", never to an outage.
+ */
+interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 interface Env extends FeedTriggerEnv {
   /** Static assets binding from wrangler.jsonc. */
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
   /** Optional comma-separated allowlist; defaults to same-origin only. */
   ALLOWED_ORIGINS?: string;
+  /** Optional per-IP abuse backstop for the relay and API paths (see wrangler.jsonc). */
+  API_RATE_LIMITER?: RateLimiter;
   /** Optional HTTPS endpoint for non-empty findings or incomplete scans. */
   KMB_RUNTIME_MONITOR_WEBHOOK_URL?: string;
+}
+
+/* ------------------------------------------------------------- security headers ---- */
+
+/**
+ * Added to every response the Worker emits, whatever route produced it. The static
+ * `_headers` file covers asset responses too; this wrapper is the guarantee that does not
+ * depend on which layer answered — relay JSON, API errors and the 451 page included.
+ */
+const BASE_SECURITY_HEADERS: Record<string, string> = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  // Geolocation is the one powerful feature the app uses; the rest are denied outright.
+  "permissions-policy": "geolocation=(self), camera=(), microphone=(), payment=(), usb=()",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+};
+
+/**
+ * Content Security Policy for the app shell.
+ *
+ * - Scripts and styles are same-origin only; the theme bootstrap lives in an external file
+ *   so no inline script needs an exception. `'unsafe-inline'` for styles is required by
+ *   React's inline `style` attributes (progress bars, dynamic layout) and is low-risk
+ *   without inline scripts.
+ * - `connect-src` is the same-origin relay plus exactly the allowlisted feed hosts the
+ *   browser calls directly — the relay allowlist and the CSP cannot drift apart because
+ *   both read UPSTREAM_HOSTS.
+ * - `frame-ancestors` is deliberately absent: the app is read-only public data with no
+ *   authenticated actions, and the project supports running it inside sandboxed frames
+ *   (opaque origins). See docs/hardening.md for the trade-off.
+ */
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  `connect-src 'self' ${UPSTREAM_HOSTS.map((host) => `https://${host}`).join(" ")}`,
+  "font-src 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+function withSecurityHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(BASE_SECURITY_HEADERS)) {
+    if (!headers.has(key)) headers.set(key, value);
+  }
+  // HTML gets the app CSP unless the route already set a stricter one (the 451 page does).
+  const contentType = headers.get("content-type") ?? "";
+  if (contentType.includes("text/html") && !headers.has("content-security-policy")) {
+    headers.set("content-security-policy", APP_CSP);
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 function corsHeaders(origin: string | null, env: Env): HeadersInit {
@@ -56,26 +137,60 @@ function corsHeaders(origin: string | null, env: Env): HeadersInit {
     : (origin ?? "*");
   return {
     "access-control-allow-origin": allow,
-    "access-control-allow-methods": "GET, OPTIONS",
+    "access-control-allow-methods": "GET, HEAD, OPTIONS",
     "access-control-allow-headers": "accept, content-type",
     "access-control-max-age": "86400",
     vary: "origin",
   };
 }
 
+/** JSON responses default to `no-store`: an error must never be cached as an answer. */
 function json(body: unknown, status: number, extra: HeadersInit = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", ...extra },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...extra,
+    },
   });
 }
+
+/* ------------------------------------------------------------------ rate limit ---- */
+
+/**
+ * Per-IP abuse backstop for the data paths only (relay + /api). Static assets are not
+ * limited: a page load must not 429, and the asset layer is cheap. The limit is generous
+ * because Hong Kong mobile carriers NAT many subscribers behind one address — this is a
+ * scraper backstop, not a per-user quota. Tuning lives in wrangler.jsonc.
+ *
+ * Fails open: a missing or broken limiter logs and allows. An availability product for
+ * public data must not go down because its abuse backstop did.
+ */
+async function rateLimited(request: Request, env: Env, path: string): Promise<boolean> {
+  const limiter = env.API_RATE_LIMITER;
+  if (!limiter) return false;
+  try {
+    const key = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await limiter.limit({ key });
+    if (!success) console.warn(JSON.stringify({ event: "relay-rate-limited", path }));
+    return !success;
+  } catch (error) {
+    console.error(JSON.stringify({ event: "rate-limiter-failed", error: String(error) }));
+    return false;
+  }
+}
+
+/* ----------------------------------------------------------------------- relay ---- */
 
 async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const cors = corsHeaders(request.headers.get("origin"), env);
   const url = new URL(request.url);
 
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
-  if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405, cors);
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return json({ error: "method_not_allowed" }, 405, { ...cors, allow: "GET, HEAD, OPTIONS" });
+  }
 
   const target = relayTarget(url.searchParams.get("url"));
   if ("error" in target) {
@@ -89,7 +204,7 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
 
   const cached = await cache.match(cacheKey);
   if (cached) {
-    const hit = new Response(cached.body, cached);
+    const hit = new Response(request.method === "HEAD" ? null : cached.body, cached);
     for (const [k, v] of Object.entries(cors)) hit.headers.set(k, String(v));
     hit.headers.set("x-relay-cache", "hit");
     return hit;
@@ -106,11 +221,32 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
     });
 
     if (!res.ok) {
+      console.warn(JSON.stringify({ event: "relay-upstream-error", host: upstream.hostname, status: res.status }));
+      // The upstream status passes through (a 404 is a real answer), but never cached.
       return json({ error: "upstream_error", status: res.status }, res.status, cors);
     }
 
+    // A captive portal or error page answers 200 text/html; relaying and caching that
+    // would pin a non-answer for the whole TTL. Refuse it instead.
+    if (!isRelayableContentType(res.headers.get("content-type"))) {
+      console.warn(JSON.stringify({ event: "relay-upstream-not-json", host: upstream.hostname }));
+      return json({ error: "upstream_not_json" }, 502, cors);
+    }
+
+    // Bound the payload twice: the declared length before buffering, the actual bytes
+    // after. A hostile or broken upstream must not exhaust the isolate's memory.
+    const declared = Number(res.headers.get("content-length") ?? "0");
+    if (Number.isFinite(declared) && declared > RELAY_MAX_BODY_BYTES) {
+      console.warn(JSON.stringify({ event: "relay-upstream-too-large", host: upstream.hostname, declared }));
+      return json({ error: "upstream_too_large" }, 502, cors);
+    }
     const body = await res.arrayBuffer();
-    const out = new Response(body, {
+    if (body.byteLength > RELAY_MAX_BODY_BYTES) {
+      console.warn(JSON.stringify({ event: "relay-upstream-too-large", host: upstream.hostname, bytes: body.byteLength }));
+      return json({ error: "upstream_too_large" }, 502, cors);
+    }
+
+    const out = new Response(request.method === "HEAD" ? null : body, {
       status: 200,
       headers: {
         "content-type": res.headers.get("content-type") ?? "application/json; charset=utf-8",
@@ -118,11 +254,13 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
         ...cors,
       },
     });
-    ctx.waitUntil(cache.put(cacheKey, out.clone()));
+    // Cache the full GET response even when this request was HEAD.
+    ctx.waitUntil(cache.put(cacheKey, new Response(body, { status: 200, headers: out.headers })));
     out.headers.set("x-relay-cache", "miss");
     return out;
   } catch (err) {
     const timeout = err instanceof Error && err.name === "AbortError";
+    console.warn(JSON.stringify({ event: "relay-upstream-unreachable", host: upstream.hostname, timeout }));
     return json({ error: timeout ? "upstream_timeout" : "upstream_unreachable" }, 504, cors);
   } finally {
     clearTimeout(timer);
@@ -136,6 +274,11 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
  * a stop means N requests. Doing that here (rather than in the browser) gives one
  * response, one edge cache entry and no N-connection storm per client — and it means
  * the UI never has to cap the number of lines it shows.
+ *
+ * Failure semantics are part of the contract: one dead route must not blank the stop,
+ * but the answer must say what it covers. A partial answer lists every failed or skipped
+ * route and is never cached; an answer where every route failed is a 502, not an empty
+ * success that the UI would render as "no buses".
  */
 async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
@@ -144,20 +287,32 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
   const { stop, routes } = query;
 
   const cache = caches.default;
-  const cacheKey = new Request(url.toString(), { method: "GET" });
+  // The canonical URL, not the raw one: permutations and junk parameters must not mint
+  // unlimited cache entries for the same answer.
+  const cacheKey = new Request(ctbStopEtaCacheUrl(url.origin, query), { method: "GET" });
   const cached = await cache.match(cacheKey);
   if (cached) {
-    const hit = new Response(cached.body, cached);
+    const hit = new Response(request.method === "HEAD" ? null : cached.body, cached);
     hit.headers.set("x-relay-cache", "hit");
     return hit;
   }
 
   const rows: unknown[] = [];
   const failures: string[] = [];
+  // One overall budget for the fan-out; per-request timeouts alone could stack to ~80 s.
+  const deadline = Date.now() + CTB_BATCH_DEADLINE_MS;
+  let skipped = 0;
 
   await pool(routes, CTB_BATCH_CONCURRENCY, async (route) => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      // Reported, never silently dropped: a partial answer must say what it covers.
+      failures.push(`${route}:skipped`);
+      skipped += 1;
+      return;
+    }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
+    const timer = setTimeout(() => controller.abort(), Math.min(UPSTREAM_TIMEOUT_MS, remaining));
     try {
       const res = await fetch(ctbEtaUrl(stop, route), {
         signal: controller.signal,
@@ -178,6 +333,12 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
     }
   });
 
+  // Every route failed: this is an upstream outage, not "no buses at this stop".
+  if (failures.length === routes.length) {
+    console.warn(JSON.stringify({ event: "stop-eta-upstream-failed", stop, requested: routes.length, skipped }));
+    return json({ error: "upstream_error", stop, requested: routes.length, failures }, 502);
+  }
+
   const body = JSON.stringify({
     stop,
     requested: routes.length,
@@ -185,14 +346,22 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
     data: rows,
   });
 
-  const out = new Response(body, {
+  const partial = failures.length > 0;
+  if (partial) {
+    console.warn(JSON.stringify({ event: "stop-eta-partial", stop, requested: routes.length, failed: failures.length, skipped }));
+  }
+  const out = new Response(request.method === "HEAD" ? null : body, {
     status: 200,
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": `public, max-age=${EDGE_TTL_SECONDS}`,
+      // A partial answer is served once and never cached: caching it would pin the
+      // missing lines for the whole TTL. Per-route `cf` caching still shields upstream.
+      "cache-control": partial ? "no-store" : `public, max-age=${EDGE_TTL_SECONDS}`,
     },
   });
-  ctx.waitUntil(cache.put(cacheKey, out.clone()));
+  if (!partial) {
+    ctx.waitUntil(cache.put(cacheKey, new Response(body, { status: 200, headers: out.headers })));
+  }
   out.headers.set("x-relay-cache", "miss");
   return out;
 }
@@ -355,32 +524,72 @@ async function regionGate(request: Request, env: Env): Promise<Response | null> 
   });
 }
 
+/**
+ * Route one request. Kept separate from `fetch` so the entry point can guarantee two
+ * things about every answer without each route remembering them: security headers on
+ * everything, and a clean JSON 500 (never a raw stack trace) when a route throws.
+ */
+async function handleRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const refusal = await regionGate(request, env);
+  if (refusal) return refusal;
+  const url = new URL(request.url);
+
+  // Same-origin relay path, plus the legacy `/?url=` form.
+  const isRelayPath = url.pathname === "/__relay" || (url.pathname === "/" && url.searchParams.has("url"));
+  const isApiPath = url.pathname.startsWith("/api/");
+
+  // Read-only service: no route accepts a write method, and only the relay answers
+  // preflights. Refused methods say what is allowed instead of failing obscurely.
+  if (
+    request.method !== "GET" && request.method !== "HEAD" &&
+    !(isRelayPath && request.method === "OPTIONS")
+  ) {
+    return json({ error: "method_not_allowed" }, 405, {
+      allow: isRelayPath ? "GET, HEAD, OPTIONS" : "GET, HEAD",
+    });
+  }
+
+  // The abuse backstop covers the expensive paths (upstream fan-out), not page loads.
+  if ((isRelayPath || isApiPath) && (await rateLimited(request, env, url.pathname))) {
+    return json({ error: "rate_limited" }, 429, { "retry-after": "60" });
+  }
+
+  // Stop directory, with a cache policy the UI's ?v= parameter makes safe.
+  if (url.pathname === STOP_INDEX_PATH) {
+    return handleStopIndex(request, env);
+  }
+
+  if (isRelayPath) {
+    return handleRelay(request, env, ctx);
+  }
+
+  // Batched Citybus stop lookup (one response for every line at a stop).
+  if (url.pathname === "/api/stop-eta") {
+    return handleCtbStopEta(request, ctx);
+  }
+
+  // Static SPA. In practice the asset worker answers this before the request reaches
+  // here; the branch stays a safety net for a deployment without the assets binding.
+  if (env.ASSETS) return env.ASSETS.fetch(request);
+
+  return json({ error: "not_found", hint: "assets binding missing" }, 404);
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const refusal = await regionGate(request, env);
-    if (refusal) return refusal;
-    const url = new URL(request.url);
-
-    // Stop directory, with a cache policy the UI's ?v= parameter makes safe.
-    if (url.pathname === STOP_INDEX_PATH) {
-      return handleStopIndex(request, env);
+    let response: Response;
+    try {
+      response = await handleRequest(request, env, ctx);
+    } catch (error) {
+      // An unexpected fault is an outage signal, not a stack trace for the client.
+      console.error(JSON.stringify({
+        event: "worker-request-failed",
+        path: new URL(request.url).pathname,
+        error: String(error),
+      }));
+      response = json({ error: "internal_error" }, 500);
     }
-
-    // Same-origin relay path, plus the legacy `/?url=` form.
-    if (url.pathname === "/__relay" || (url.pathname === "/" && url.searchParams.has("url"))) {
-      return handleRelay(request, env, ctx);
-    }
-
-    // Batched Citybus stop lookup (one response for every line at a stop).
-    if (url.pathname === "/api/stop-eta") {
-      return handleCtbStopEta(request, ctx);
-    }
-
-    // Static SPA. In practice the asset worker answers this before the request reaches
-    // here; the branch stays a safety net for a deployment without the assets binding.
-    if (env.ASSETS) return env.ASSETS.fetch(request);
-
-    return json({ error: "not_found", hint: "assets binding missing" }, 404);
+    return withSecurityHeaders(response);
   },
   /**
    * Independent schedules share the Worker's Scheduled Event. Route by the configured cron so

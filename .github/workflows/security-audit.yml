@@ -1,0 +1,80 @@
+name: Security audit
+
+# Dependency vulnerability management that respects the commit-identity policy.
+#
+# Dependabot/Renovate PRs are deliberately NOT used: their commits are authored by
+# identities containing the token "bot", which the mandatory identity gate
+# (scripts/check-commit-identity.mjs) rejects on every pull request. Instead this
+# workflow audits the lockfile on a schedule and whenever dependency files change,
+# and opens a tracking issue when something is found. The fix then lands through the
+# normal review path with a compliant author identity. See docs/hardening.md.
+
+on:
+  schedule:
+    # Mondays 01:30 UTC (09:30 HKT) — weekly, ahead of the working week.
+    - cron: "30 1 * * 1"
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "workers/*/package.json"
+      - ".github/workflows/security-audit.yml"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: security-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # Production dependencies ship to riders; high or critical is a merge blocker.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      # The dev toolchain runs in CI with repository tokens; hold it to the same bar.
+      - name: Audit the full dependency tree
+        run: npm audit --audit-level=high
+      - name: Open or update a tracking issue
+        if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh label create security-audit --repo "$REPO" --color B60205 \
+            --description "Automated dependency audit findings" --force || true
+          report="$(npm audit --audit-level=high 2>&1 || true)"
+          existing="$(gh issue list --repo "$REPO" --label security-audit --state open \
+            --json number --jq '.[0].number // empty')"
+          {
+            echo "The scheduled dependency audit failed on $(date -u +%Y-%m-%d)."
+            echo "Fix through a normal pull request with a compliant commit identity;"
+            echo "see docs/hardening.md for the upgrade and override procedure."
+            echo
+            echo '```text'
+            echo "$report"
+            echo '```'
+          } > /tmp/audit-issue.md
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body-file /tmp/audit-issue.md
+          else
+            gh issue create --repo "$REPO" --label security-audit \
+              --title "Dependency audit failed ($(date -u +%Y-%m-%d))" \
+              --body-file /tmp/audit-issue.md
+          fi

@@ -72,6 +72,20 @@ test('the feed-watch variables are present and contain no secret', () => {
   assert.doesNotMatch(raw, /github_pat_|ghp_[A-Za-z0-9]{20,}/);
 });
 
+test('the relay abuse backstop is a rate-limit binding, generous enough for carrier NAT', () => {
+  // The Worker reads env.API_RATE_LIMITER and fails open without it; this asserts the
+  // deployed configuration actually provides it, with the reviewed shape.
+  const bindings = config.unsafe?.bindings ?? [];
+  const limiter = bindings.find((binding) => binding.name === 'API_RATE_LIMITER');
+  assert.ok(limiter, 'API_RATE_LIMITER binding must exist');
+  assert.equal(limiter.type, 'ratelimit');
+  assert.equal(typeof limiter.namespace_id, 'string');
+  // The Workers rate-limiting API only accepts these two periods.
+  assert.ok([10, 60].includes(limiter.simple?.period));
+  // A per-user quota would lock out riders behind carrier NAT; this is a scraper backstop.
+  assert.ok(limiter.simple?.limit >= 300, 'limit must stay generous for shared carrier addresses');
+});
+
 test('Worker schedules KMB runtime monitoring and the Citybus feed watch independently every two hours', () => {
   assert.deepEqual(config.triggers?.crons, ['0 */2 * * *', '17 */2 * * *']);
   const worker = readFileSync(new URL('../../workers/api/src/index.ts', import.meta.url), 'utf8');

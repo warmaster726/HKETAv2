@@ -15,6 +15,8 @@ Use this page to find the right reference and to judge how current its claims ar
 | Configure the production release gate | [Production deployment gates](deployment.md) | `.github/workflows/ci.yml`, GitHub branch protection, Cloudflare Workers Builds, and `wrangler.jsonc` |
 | Change language or accessibility wording | [English and Traditional Chinese](i18n.md) | `packages/core/src/i18n.ts` and language tests |
 | Check the deployed-country restriction | [Hong Kong access policy](geo-restriction.md) | `workers/api/`, `wrangler.jsonc`, and access tests |
+| Review or change the security/reliability posture | [Production hardening](hardening.md) | `workers/api/src/index.ts`, `packages/core/src/relay.ts`, `apps/web/src/api.ts`, and the hardening tests |
+| Manage dependency vulnerabilities | [Production hardening § Supply chain](hardening.md#supply-chain) | `.github/workflows/security-audit.yml`, `package-lock.json`, and the commit-identity policy |
 | Investigate a historical audit result | The relevant audit below | The audit's source date, coverage, generator, and current data |
 | Compare other transit apps | [Competitive analysis](competitive-analysis.md) | Its cited public sources, rechecked before reuse |
 
@@ -30,6 +32,7 @@ These pages explain current intended behavior or repeatable maintenance procedur
 | [Data sources and maintenance](data-sources.md) | Generated files, source ownership, refresh commands, cache/network caveats | Commands are defined in `package.json`; builders and committed artifacts define actual data. A build timestamp is not proof of a new upstream download. |
 | [Automatic testing](testing.md) | Local review gate, CI, test ownership, limitations | `package.json` and `.github/workflows/` define what actually runs. |
 | [Hong Kong access policy](geo-restriction.md) | Worker country gate, trust boundary, local verification | Worker code, `wrangler.jsonc`, and tests define the deployed behavior. |
+| [Production hardening](hardening.md) | Edge protections, browser resilience, supply-chain audit path, privacy posture, deliberate trade-offs | The linked code, configuration, and tests are authoritative; the trade-off list records decisions to revisit when the product changes. |
 | [English and Traditional Chinese](i18n.md) | Translation ownership, published names, accessibility, language checks | Vocabulary and tests define the available strings and coverage; do not rely on stale key or route counts. |
 | [GTFS as supporting pattern evidence](gtfs-pattern-evidence.md) | Native-first resolution, schedule evidence, worked examples, limits | Resolution code and schedule artifacts are authoritative; exact profile counts and feed dates in the page are snapshots. |
 | [KMB GTFS overlap monitor](kmb-gtfs-overlap-monitor.md) | Hourly sharded live check for exact duplicate KMB ETA events with multiple GTFS-supported patterns | Only duplicated events across service types are in scope; one-type KMB ETAs remain native-first. Reports are diagnostic, not bus-identity claims or resolver decisions. |

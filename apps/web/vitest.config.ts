@@ -29,6 +29,9 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["test/**/*.test.ts"],
+    // .tsx for the tests that render real components (the error boundary); they opt into
+    // jsdom with a per-file `@vitest-environment` docblock. esbuild reads the app tsconfig's
+    // `jsx: react-jsx`, so no React plugin is needed here either.
+    include: ["test/**/*.test.{ts,tsx}"],
   },
 });

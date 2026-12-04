@@ -21,7 +21,15 @@
   Cache-Control: no-store
   Content-Type: application/json; charset=utf-8
 
+# The theme bootstrap is read before first paint on every load. It changes rarely; an
+# hour of caching is a safe balance, and a stale copy only costs a theme flash, never data.
+/theme-init.js
+  Cache-Control: public, max-age=3600
+
+# These mirror the Worker's own header wrapper (workers/api/src/index.ts), which is the
+# guarantee for every response including API errors; this file covers the asset layer.
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: geolocation=(self)
+  Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=(), usb=()
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
