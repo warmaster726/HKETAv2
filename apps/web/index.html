@@ -13,16 +13,18 @@
     <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <script>
-      // Apply the stored theme before first paint so there is no light flash.
-      try {
-        var t = localStorage.getItem("hkbus.theme");
-        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
-      } catch (_) {}
-    </script>
+    <!-- External (not inline) so the CSP can keep script-src 'self'; synchronous so the
+         stored theme is applied before first paint. See public/theme-init.js. -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <div style="max-width: 30rem; margin: 3rem auto; padding: 1.5rem; font-family: system-ui, sans-serif; line-height: 1.5;">
+        <p><strong>HKETA needs JavaScript.</strong> Enable it in your browser, then reload this page.</p>
+        <p lang="zh-Hant-HK"><strong>HKETA 需要 JavaScript。</strong>請在瀏覽器啟用 JavaScript，然後重新載入此頁。</p>
+      </div>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

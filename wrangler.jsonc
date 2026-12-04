@@ -49,6 +49,29 @@
     { "tag": "v2", "deleted_classes": ["RuntimeAmbiguityReportStore"] }
   ],
 
+  // Per-IP abuse backstop for the relay and /api paths (never for page/asset loads).
+  //
+  // This is a scraper backstop, NOT a per-user quota: Hong Kong mobile carriers NAT many
+  // subscribers behind one address, so the limit is deliberately generous. A heavy rider
+  // polling ten stops every 30 s uses ~20 requests/minute; 600/minute leaves an order of
+  // magnitude of headroom for shared carrier addresses while still capping sustained
+  // automated abuse of the government feeds through this origin.
+  //
+  // The Worker fails OPEN if the binding is missing or errors (see workers/api/src/index.ts):
+  // public arrival data must not go down because its backstop did. `period` must be 10 or 60
+  // (Cloudflare Workers rate-limiting API); the limit is per colo and eventually consistent.
+  // Tune `limit` here, not in the dashboard — this file is the reviewed source of truth.
+  "unsafe": {
+    "bindings": [
+      {
+        "name": "API_RATE_LIMITER",
+        "type": "ratelimit",
+        "namespace_id": "1001",
+        "simple": { "limit": 600, "period": 60 }
+      }
+    ]
+  },
+
   // Place Worker execution close to the HKUST backend.
   "placement": {
     "hostname": "hkust.edu.hk"

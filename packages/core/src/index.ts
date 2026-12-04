@@ -237,12 +237,17 @@ export {
  */
 export {
   CTB_BATCH_CONCURRENCY,
+  CTB_BATCH_DEADLINE_MS,
   CTB_MAX_ROUTES,
   EDGE_TTL_SECONDS,
+  RELAY_MAX_BODY_BYTES,
+  RELAY_MAX_URL_LENGTH,
   UPSTREAM_HOSTS,
   UPSTREAM_TIMEOUT_MS,
   ctbEtaUrl,
+  ctbStopEtaCacheUrl,
   ctbStopEtaQuery,
+  isRelayableContentType,
   pool,
   relayTarget,
   type CtbQueryError,
