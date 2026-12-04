@@ -66,7 +66,7 @@ interface CtbRoute {
   dest: [string, string, string];
 }
 
-interface RawIndex {
+export interface RawStopIndex {
   version: number;
   generatedAt: string;
   counts: Record<string, number>;
@@ -141,7 +141,7 @@ export async function clearStopIndexCache(): Promise<void> {
   );
 }
 
-function isUsable(raw: RawIndex | undefined | null): raw is RawIndex {
+function isUsable(raw: RawStopIndex | undefined | null): raw is RawStopIndex {
   return Boolean(
     raw &&
       Array.isArray(raw.stops) &&
@@ -156,21 +156,37 @@ function isUsable(raw: RawIndex | undefined | null): raw is RawIndex {
  * `fresh` skips BOTH caches: it drops the IndexedDB copy and appends a timestamp so an
  * HTTP cache entry keyed on an older `?v=` cannot answer.
  */
-async function readIndex(signal: AbortSignal | undefined, fresh: boolean): Promise<RawIndex> {
+async function readIndex(signal: AbortSignal | undefined, fresh: boolean): Promise<RawStopIndex> {
   if (fresh) {
     await clearStopIndexCache();
-    return getStaticJson<RawIndex>(indexUrl(String(Date.now())), signal);
+    return getStaticJson<RawStopIndex>(indexUrl(String(Date.now())), signal);
   }
-  return cachedJson<RawIndex>(
+  return cachedJson<RawStopIndex>(
     CACHE_KEY,
     TTL,
-    () => getStaticJson<RawIndex>(indexUrl(), signal),
+    () => getStaticJson<RawStopIndex>(indexUrl(), signal),
     signal,
   );
 }
 
+export function expandStopIndex(raw: RawStopIndex): StopIndex {
+  const stops = raw.stops.map(expand);
+  return {
+    generatedAt: raw.generatedAt,
+    counts: raw.counts,
+    stops,
+    byKey: new Map(stops.map((stop) => [`${stop.operator}:${stop.stopId}`, stop])),
+    gmbRoutes: raw.gmbRoutes ?? [],
+    ctbStopRoutes: raw.ctbStopRoutes ?? {},
+    gmbByKey: new Map((raw.gmbRoutes ?? []).map((r) => [`${r.routeId}:${r.routeSeq}`, r])),
+    ctbByRoute: new Map((raw.ctbRoutes ?? []).map((r) => [r.code, r])),
+    nlbStopRoutes: raw.nlbStopRoutes ?? {},
+    nlbByRouteId: new Map((raw.nlbJourneys ?? []).map((r) => [r.routeId, r])),
+  };
+}
+
 export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
-  const problem = (raw: RawIndex | null | undefined): string | null => {
+  const problem = (raw: RawStopIndex | null | undefined): string | null => {
     if (!isUsable(raw)) return "unusable";
     if (raw.version !== INDEX_VERSION) return `version ${raw.version}`;
     return null;
@@ -199,20 +215,7 @@ export async function loadStopIndex(signal?: AbortSignal): Promise<StopIndex> {
     );
   }
 
-  const stops = raw.stops.map(expand);
-
-  return {
-    generatedAt: raw.generatedAt,
-    counts: raw.counts,
-    stops,
-    byKey: new Map(stops.map((stop) => [`${stop.operator}:${stop.stopId}`, stop])),
-    gmbRoutes: raw.gmbRoutes ?? [],
-    ctbStopRoutes: raw.ctbStopRoutes ?? {},
-    gmbByKey: new Map((raw.gmbRoutes ?? []).map((r) => [`${r.routeId}:${r.routeSeq}`, r])),
-    ctbByRoute: new Map((raw.ctbRoutes ?? []).map((r) => [r.code, r])),
-    nlbStopRoutes: raw.nlbStopRoutes ?? {},
-    nlbByRouteId: new Map((raw.nlbJourneys ?? []).map((r) => [r.routeId, r])),
-  };
+  return expandStopIndex(raw);
 }
 
 /**
@@ -277,7 +280,7 @@ const ROUTES_CACHE_KEY = `routes:index:v2:${__ROUTES_TAG__}`;
 const ROUTES_VERSION = 2;
 const ROUTES_PATH = "/data/routes.index.json";
 
-interface RawRoutes {
+export interface RawRoutes {
   version: number;
   /** Per (operator, code, direction) boarding fares; see `packages/core/src/fares.ts`. */
   stopFares?: FareBook;
@@ -327,6 +330,37 @@ export function gmbFareBook(): GmbFareBook {
   return gmbFares;
 }
 
+export interface ExpandedRouteIndex {
+  routes: RouteEntry[];
+  stopFares: FareBook;
+  gmbFares: GmbFareBook;
+}
+
+/** Convert a validated raw route dataset without mutating the currently active app state. */
+export function expandRouteIndex(raw: RawRoutes): ExpandedRouteIndex {
+  return {
+    routes: raw.routes.map(expandRouteRow),
+    stopFares: raw.stopFares ?? {},
+    gmbFares: {
+      flat: raw.gmbFares?.flat ?? {},
+      lowest: raw.gmbFares?.lowest ?? {},
+      full: raw.gmbFares?.full ?? {},
+      byStop: raw.gmbFares?.byStop ?? {},
+    },
+  };
+}
+
+/** Install the fare projections that correspond to the active route catalogue revision. */
+export function installExpandedRouteIndex(expanded: ExpandedRouteIndex): RouteEntry[] {
+  fareBook = expanded.stopFares;
+  gmbFares = expanded.gmbFares;
+  return expanded.routes;
+}
+
+export function installRouteIndex(raw: RawRoutes): RouteEntry[] {
+  return installExpandedRouteIndex(expandRouteIndex(raw));
+}
+
 /**
  * The route catalogue, loaded separately from the stop directory.
  *
@@ -336,17 +370,6 @@ export function gmbFareBook(): GmbFareBook {
  */
 export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]> {
   const url = () => `${ROUTES_PATH}?v=${__ROUTES_TAG__}`;
-
-  const expand = (raw: RawRoutes): RouteEntry[] => {
-    fareBook = raw.stopFares ?? {};
-    gmbFares = {
-      flat: raw.gmbFares?.flat ?? {},
-      lowest: raw.gmbFares?.lowest ?? {},
-      full: raw.gmbFares?.full ?? {},
-      byStop: raw.gmbFares?.byStop ?? {},
-    };
-    return raw.routes.map(expandRouteRow);
-  };
 
   const usable = (raw: RawRoutes | undefined | null): boolean =>
     Boolean(raw && raw.version === ROUTES_VERSION && Array.isArray(raw.routes) && raw.routes.length > 0);
@@ -368,5 +391,5 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
       ROUTES_PATH, "error.catalogue", {}, "error.catalogueDetail",
     );
   }
-  return expand(raw);
+  return installRouteIndex(raw);
 }

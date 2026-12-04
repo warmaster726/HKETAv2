@@ -7,13 +7,16 @@ queried.
 
 The browser uses generated directories, catalogues, fares, schedules, and patterns, but fetches
 arrival predictions and some route stop lists at runtime. Build-time inputs are not all browser
-assets. A file's `generatedAt` records a build, **not necessarily a new upstream download**:
+assets. See the [runtime data updateability audit](runtime-data-updateability.md) for the production
+update path, workflow behavior, and the distinction between runtime feeds and shipped snapshots. A
+file's `generatedAt` records a build, **not necessarily a new upstream download**:
 builders can reuse cached source responses. The consolidated stop-index builder, KMB/CTB GTFS schedule builders, and NLB page/API refreshers
 now snapshot freshly fetched raw responses under `.cache/operator-raw/`, with URL, fetch time,
 content hash, headers, and byte length in sidecars, before parsing or normalization. The GMB XML
 inputs are also captured before parsing and cached under `.cache/td/`. These local snapshots are
-not committed normalized data; other fare and holiday builders still have operator-specific
-source caches while the ingestion refactor proceeds. GTFS runtime attachment now accepts only `unique-sequence`
+not committed normalized data; the holiday calendar and LWB ownership refresh now use the same
+raw-response capture helper, while remaining fare builders still have source-specific caches during
+the ingestion refactor. GTFS runtime attachment now accepts only `unique-sequence`
 evidence; legacy `dominant-candidate` rows in the current schedule artifacts are ignored, and the
 route index has those 27 profiles removed. For how this page relates to other docs, see the
 [documentation index](README.md).
@@ -22,8 +25,10 @@ route index has those 27 profiles removed. For how this page relates to other do
 
 Every JSON file under `data/` is listed below. `packages/core/test/dataSources.test.ts` checks
 that the files and documented npm scripts exist; `npm run data:check` checks provenance,
-minibus native identities/catalogue correspondence, fare coverage and Citybus labels. Its
-`--strict` option also rejects files more than a year old; ordinary mode reports their age.
+minibus native identities/catalogue correspondence, fare coverage and Citybus labels. It reports
+recognized build/capture timestamps; `--strict` also rejects dated files more than a year old.
+Undated files cannot be age-gated: `data/rail-stations.index.json` currently has source URLs but no
+build timestamp. The captured KMB getschedule snapshot uses `capturedAt`, which the age check reads.
 
 | File | Contents and source | Rebuild |
 |---|---|---|
@@ -41,6 +46,26 @@ minibus native identities/catalogue correspondence, fare coverage and Citybus la
 | `data/ctb-variants.json` | The operator's Citybus mobile journey census: native stop order, per-stop fares and bilingual journey names from `https://mobile.citybus.com.hk/nwp3/`. A build input, not a separate browser download. | `npm run variants:ctb -- --all`, `npm run variants:names -- --all`, then `npm run variants:build`. |
 | `data/nlb-patterns.json` | NLB's service notes, timetable footnotes, explicit special-departure designations and partial-service stop flags from `https://www.nlb.com.hk/en/route` and its 66 linked journey pages. The v2 `stop.php` API supplies native stop IDs; complete ordered bilingual-name/coordinate validation maps website flags into the API namespace (`stopIdNamespace: nlb-api`). | `npm run patterns:nlb`, then `npm run data:nlb` to fold the notes into the indexes. |
 
+## Runtime snapshot defaults outside `data/`
+
+These committed JSON/table files feed the five bounded browser datasets used by the versioned
+reference-data release. They are not additional `data/*.json` downloads.
+
+| File | Contents and source | Rebuild |
+|---|---|---|
+| `packages/domain/src/data/public-holidays.json` | Shipped fallback for the government general-holiday calendar, with source URL, capture time and ISO dates. | `npm run data:holidays` captures the raw iCalendar response through the shared raw-source helper and validates the date list. |
+| `packages/core/src/data/reference-relationships.json` | Normalized runtime values for joint routes/bounds, paired journeys and LWB ownership. | `npm run data:relationships` assembles the generated source tables after `npm run joint:routes`, `npm run joint:journeys`, and `npm run data:lwb-ownership`. |
+| `packages/core/src/data/lwbRoutes.ts` | Generated default operator-ownership codes from TD's franchised-bus route JSON, including LWB+CTB features. | `npm run data:lwb-ownership` fetches/captures TD's source response; no data is guessed from route-number similarity. |
+
+The supported snapshot contract and operational publishing/rollback steps are in the
+[runtime data updateability audit](runtime-data-updateability.md). `npm run reference:snapshot`
+validates and stages the full snapshot locally under ignored `.cache/reference-snapshot/` without
+uploading. The main-only GitHub workflow publishes to Workers KV after the namespace binding,
+Worker deployment and `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` secrets are configured. The
+approved schedule runs regular source refreshes weekly and a full stop-directory census every 14
+days, anchored to Sunday 2026-12-06 UTC. See the audit for the schedule details and the distinction
+between this branch's setup and verified production behavior.
+
 Record counts change when inputs are rebuilt; they are not counts of distinct route numbers,
 running vehicles, or current ETA coverage. Query the committed index for a snapshot-specific
 count and note its source metadata before quoting it. Stop-record counts precede canonical
@@ -57,20 +82,25 @@ not an automatically refreshed inventory.
 
 | Step | Command | Purpose |
 |---|---|---|
-| 1 | `npm run variants:build` | Build Citybus journeys from an existing mobile census cache. |
+| 1 | `npm run variants:build` | Build Citybus journeys from the refreshed mobile census cache. |
 | 2 | `npm run fares:ctb` | Update the Citybus fare-list artefact. |
 | 3 | `npm run fares:index` | Rebuild route fares and service-pattern metadata. |
 | 4 | `npm run fares:stops` | Rebuild operator-native stop fare tables and Citybus pattern sequences. |
 | 5 | `npm run fares:gmb` | Rebuild exact minibus OD fares and compatibility projections from TD XML. |
-| 6 | `npm run data:routes` | Rebuild the searchable catalogue from refreshed operator inputs, without a full stop crawl. |
-| 7 | `npm run gtfs:schedules` | Refresh the TD GTFS windows/calendars and verified KMB/LWB crosswalk; attach KMB profiles. |
-| 8 | `npm run gtfs:ctb-schedules` | Validate Citybus catalogue stop sequences against CTB/shared-agency GTFS candidates and attach CTB profiles. |
-| 9 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
-| 10 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
-| 11 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
-| 12 | `npm run data:check` | Check generated data/provenance/identity integrity. |
-| 13 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
-| 14 | `npm test` | Run script, core, domain and web regression tests. |
+| 6 | `npm run data:routes` | Rebuild the catalogue from refreshed operator inputs before attaching schedule profiles. |
+| 7 | `npm run gtfs:schedules` | Refresh TD GTFS windows/calendars and the verified KMB/LWB crosswalk. |
+| 8 | `npm run gtfs:ctb-schedules` | Validate Citybus stop sequences against CTB/shared-agency GTFS candidates. |
+| 9 | `npm run joint:routes` | Regenerate official joint-route and bound facts from the refreshed GTFS inputs. |
+| 10 | `npm run joint:journeys` | Regenerate native journey-pair facts from unique official crosswalks. |
+| 11 | `npm run data:lwb-ownership` | Refresh TD's published LWB-owned route codes and capture the source response. |
+| 12 | `npm run data:routes` | Rebuild the catalogue with the refreshed fare and schedule profiles. |
+| 13 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
+| 14 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
+| 15 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
+| 16 | `npm run data:relationships` | Assemble the five runtime relationship tables from the generated source facts. |
+| 17 | `npm run data:check` | Check generated data/provenance/identity integrity. |
+| 18 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
+| 19 | `npm test` | Run script, core, domain and web regression tests. |
 
 ### Before running it
 
@@ -109,14 +139,14 @@ See [logic-spec.md](logic-spec.md) §5.7–5.8.
 
 These live in source rather than as separate `data/*.json` downloads:
 
-- `packages/domain/src/holidays.ts`: official 1823 iCalendar data from
-  `https://www.1823.gov.hk/common/ical/en.ics`, refreshed with `npm run data:holidays`.
-  The committed calendar covers 2025–2027. NLB selects a single fare for the Hong Kong date;
-  refresh the calendar before its coverage expires. Dates outside the recorded calendar cannot
-  acquire an invented public-holiday designation.
+- `packages/domain/src/data/public-holidays.json`: official 1823 iCalendar dates from
+  `https://www.1823.gov.hk/common/ical/en.ics`, refreshed with `npm run data:holidays` and used
+  as the shipped fallback/runtime snapshot default. NLB selects a single fare for the Hong Kong
+  date; refresh the calendar before its coverage expires. Dates outside the recorded calendar
+  cannot acquire an invented public-holiday designation.
 - `packages/core/src/data/jointRoutes.ts`: official KMB/LWB–Citybus route and bound evidence,
   generated from combined-agency TD GTFS records plus unique ordered-stop crosswalks. Regenerate
-  with `npx tsx scripts/joint-routes.mts`. Route numbers and terminus/geometry similarity alone
+  with `npm run joint:routes`. Route numbers and terminus/geometry similarity alone
   are not evidence.
 - `packages/core/src/data/jointJourneys.ts`: native KMB-family/Citybus journey pairs derived
   only from a shared official combined-agency GTFS route_id/direction_id with unique ordered-stop

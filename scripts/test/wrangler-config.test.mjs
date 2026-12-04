@@ -12,7 +12,7 @@ import {readFileSync} from 'node:fs';
  *     var it does not find here. `keep_vars` was added after a deploy from `main` removed the
  *     dashboard copy of `GITHUB_REPOSITORY`, which stops the Citybus pattern schedule.
  *   - An enabled KV binding with an unresolved id makes `wrangler deploy` fail outright, which
- *     blocks Workers Builds. The placeholder id is why the binding is commented out.
+ *     blocks Workers Builds. The production reference-data namespace id is therefore pinned here.
  *
  * These assertions are about the committed file, so a future edit that reintroduces either
  * failure fails `npm test` instead of the deploy.
@@ -72,6 +72,16 @@ test('the feed-watch variables are present and contain no secret', () => {
   assert.doesNotMatch(raw, /github_pat_|ghp_[A-Za-z0-9]{20,}/);
 });
 
+test('reference snapshots use the configured private KV namespace and no R2 bucket', () => {
+  const namespaces = config.kv_namespaces ?? [];
+  const reference = namespaces.find((binding) => binding.binding === 'REFERENCE_DATA');
+  assert.ok(reference, 'REFERENCE_DATA KV binding must exist');
+  assert.equal(reference.id, '68a88d6990b54e7a9d659d4a29aab273');
+  assert.match(reference.id, /^[0-9a-f]{32}$/);
+  assert.equal(config.r2_buckets, undefined);
+  assert.equal(config.r2_dev_domain, undefined);
+});
+
 test('the relay abuse backstop is a rate-limit binding, generous enough for carrier NAT', () => {
   // The Worker reads env.API_RATE_LIMITER and fails open without it; this asserts the
   // deployed configuration actually provides it, with the reviewed shape.
@@ -93,15 +103,12 @@ test('Worker schedules KMB runtime monitoring and the Citybus feed watch indepen
   assert.match(worker, /controller\.cron\s*===\s*"17 \*\/2 \* \* \*"/);
 });
 
-test('no KV binding is enabled without a real namespace id', () => {
-  // Wrangler refuses an unresolved id, so an enabled placeholder blocks every deploy. The feed
-  // baseline lives in an Actions cache; KV is opt-in and must arrive with a real id.
+test('the reference-data KV id is concrete and the configuration has no unresolved namespace placeholders', () => {
   const namespaces = config.kv_namespaces ?? [];
-  for (const namespace of namespaces) {
-    assert.equal(namespace.binding, 'FEED_WATCH');
-    assert.match(namespace.id, /^[0-9a-f]{32}$/, 'KV namespace id must be a real 32-hex id');
-    assert.doesNotMatch(raw, /REPLACE_WITH_/);
-  }
+  assert.equal(namespaces.length, 1);
+  assert.equal(namespaces[0].binding, 'REFERENCE_DATA');
+  assert.match(namespaces[0].id, /^[0-9a-f]{32}$/, 'KV namespace id must be a real 32-hex id');
+  assert.doesNotMatch(raw, /REPLACE_WITH_/);
 });
 
 test('the file does not point the second source of truth at a branch', () => {

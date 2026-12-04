@@ -1,0 +1,107 @@
+name: Publish compatible reference-data snapshot
+
+on:
+  # Weekly source refresh. The full stop census runs on alternating Sundays below.
+  schedule:
+    - cron: '17 18 * * 0'
+  workflow_dispatch:
+    inputs:
+      refresh_sources:
+        description: 'Refresh operator/government source data and regenerate the snapshot before publishing'
+        required: true
+        type: boolean
+        default: false
+      refresh_stop_directory:
+        description: 'Also run the full stop directory census (includes thousands of Citybus requests)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-data-publish-main
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Validate and publish KV release
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Require the reviewed production branch
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Reference data can only be published from main; received $GITHUB_REF." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Decide whether the bi-weekly full stop census is due
+        id: stop_census_cadence
+        if: github.event_name == 'schedule'
+        run: node scripts/mark-reference-stop-census-due.mjs
+
+      - name: Check publishing credentials are configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
+
+      - name: Refresh upstream data and generated relationships
+        if: github.event_name == 'schedule' || inputs.refresh_sources == true
+        shell: bash
+        run: |
+          # The full data-refresh chain needs the Citybus mobile census cache in a fresh runner.
+          npm run variants:ctb -- --all
+          npm run variants:names -- --all
+          npm run data:refresh
+          npm run index:rail
+          # Rebuild the route catalogue after the GTFS crosswalks have been refreshed.
+          npm run data:routes
+
+      - name: Refresh the complete stop directory
+        if: inputs.refresh_stop_directory == true || (github.event_name == 'schedule' && steps.stop_census_cadence.outputs.due == 'true')
+        env:
+          REFRESH_SOURCES: ${{ github.event_name == 'schedule' || inputs.refresh_sources == true }}
+        shell: bash
+        run: |
+          if [ "$REFRESH_SOURCES" != "true" ]; then
+            echo 'refresh_stop_directory requires refresh_sources=true.' >&2
+            exit 1
+          fi
+          npm run refresh:data
+          npm run data:routes
+
+      - name: Assemble generated runtime data
+        run: npm run data:relationships
+
+      - name: Validate the complete release before upload
+        shell: bash
+        run: |
+          npm run data:check -- --strict
+          npm run audit:routes
+          npm run typecheck
+          npm test
+          npm run build
+          npm run reference:snapshot
+
+      - name: Publish immutable datasets, then switch the manifest
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run publish:reference-snapshot

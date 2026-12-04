@@ -1,6 +1,6 @@
-import { JOINT_JOURNEY_PAIRS } from "./data/jointJourneys.js";
 import { haversineMeters } from "./geo.js";
 import { normalizeTerminus } from "./joint.js";
+import { runtimeReferenceTables, type RuntimeReferenceTables } from "./referenceData.js";
 import type { LocalizedNames, Operator } from "./types.js";
 
 /**
@@ -247,19 +247,35 @@ export function realisationKey(journey: {
 }
 
 /**
- * Every pair of published journeys the ledger folds into one entry, as a lookup.
+ * Cached lookup indexes for the currently installed generated relationship table.
  *
  * The pairing itself is offline work: it needs both companies' stop lists and the distance
  * between their kerbs. The screens cannot wait for that, and they must not answer differently
- * from the line page, so the pairs are generated (`scripts/joint-audit.mts --tables`) and read
- * back here. Both orders are stored: a caller should not have to know which company's key the
- * generator wrote first.
+ * from the line page, so the pairs are generated (`scripts/joint-audit.mts --tables`) and
+ * published as reference data. Rebuild the tiny derived sets only when the active snapshot
+ * changes; the pairing algorithm remains code.
  */
-const SAME_JOURNEY: ReadonlySet<string> = new Set(
-  Object.entries(JOINT_JOURNEY_PAIRS).flatMap(([code, pairs]) =>
-    pairs.flatMap(([one, other]) => [`${code}|${one}|${other}`, `${code}|${other}|${one}`]),
-  ),
-);
+let indexedPairs: RuntimeReferenceTables["jointJourneyPairs"] | null = null;
+let sameJourney: ReadonlySet<string> = new Set();
+let hasTwin: ReadonlySet<string> = new Set();
+
+function relationshipIndexes(): { sameJourney: ReadonlySet<string>; hasTwin: ReadonlySet<string> } {
+  const pairsByRoute = runtimeReferenceTables().jointJourneyPairs;
+  if (pairsByRoute !== indexedPairs) {
+    sameJourney = new Set(
+      Object.entries(pairsByRoute).flatMap(([code, pairs]) =>
+        pairs.flatMap(([one, other]) => [`${code}|${one}|${other}`, `${code}|${other}|${one}`]),
+      ),
+    );
+    hasTwin = new Set(
+      Object.entries(pairsByRoute).flatMap(([code, pairs]) =>
+        pairs.flatMap(([one, other]) => [`${code}|${one}`, `${code}|${other}`]),
+      ),
+    );
+    indexedPairs = pairsByRoute;
+  }
+  return { sameJourney, hasTwin };
+}
 
 /**
  * Are these two published journeys of one joint number the same bus?
@@ -273,15 +289,10 @@ const SAME_JOURNEY: ReadonlySet<string> = new Set(
  */
 export function jointSameJourney(route: string, a: string, b: string): boolean {
   if (a === b) return false;
-  return SAME_JOURNEY.has(`${route.trim().toUpperCase()}|${a}|${b}`);
+  return relationshipIndexes().sameJourney.has(`${route.trim().toUpperCase()}|${a}|${b}`);
 }
 
 /** Every journey the ledger paired with *someone*, which is a different fact from pairing with you. */
-const HAS_TWIN: ReadonlySet<string> = new Set(
-  Object.entries(JOINT_JOURNEY_PAIRS).flatMap(([code, pairs]) =>
-    pairs.flatMap(([one, other]) => [`${code}|${one}`, `${code}|${other}`]),
-  ),
-);
 
 /**
  * Has the ledger decided who this journey runs with?
@@ -294,7 +305,7 @@ const HAS_TWIN: ReadonlySet<string> = new Set(
  * journey Citybus really does run — as a row of its own.
  */
 export function jointHasTwin(route: string, key: string): boolean {
-  return HAS_TWIN.has(`${route.trim().toUpperCase()}|${key}`);
+  return relationshipIndexes().hasTwin.has(`${route.trim().toUpperCase()}|${key}`);
 }
 
 function slug(text: string): string {

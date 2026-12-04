@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 // The relay's rules are shared with the Worker that serves production; only the transport
 // below is dev-specific. See packages/core/src/relay.ts.
@@ -17,7 +17,21 @@ import {
   relayTarget,
 } from "../../packages/core/src/relay.js";
 // The data tags are shared with the test config, which needs the same globals defined.
-import { INDEX_TAG, ROUTES_TAG, RAIL_TAG } from "./tags.js";
+import { INDEX_TAG, ROUTES_TAG, RAIL_TAG, REFERENCE_TAG, REFERENCE_DATASET_HASHES } from "./tags.js";
+import {
+  REFERENCE_DATASET_NAMES,
+  type ReferenceDatasetName,
+} from "../../packages/core/src/referenceSnapshot.js";
+import {
+  REFERENCE_SCHEMA_VERSIONS,
+  referenceRevision,
+  referenceSha256,
+  validReferenceDataset,
+  validReferenceSnapshotDatasets,
+  validateReferenceManifest,
+  type RawReferenceSnapshot,
+  type ReferenceManifest,
+} from "./src/data/referenceSnapshotSchema.js";
 
 /**
  * Serve `data/stops.index.json` from the repo root in dev, and emit it into the
@@ -34,6 +48,130 @@ const ROUTES_FILE = fileURLToPath(new URL("../../data/routes.index.json", import
 const ROUTES_URL = "/data/routes.index.json";
 const RAIL_FILE = fileURLToPath(new URL("../../data/rail-stations.index.json", import.meta.url));
 const RAIL_URL = "/data/rail-stations.index.json";
+const REFERENCE_FILES: Record<ReferenceDatasetName, string> = {
+  stops: DATA_FILE,
+  routes: ROUTES_FILE,
+  rail: RAIL_FILE,
+  relationships: fileURLToPath(new URL("../../packages/core/src/data/reference-relationships.json", import.meta.url)),
+  holidays: fileURLToPath(new URL("../../packages/domain/src/data/public-holidays.json", import.meta.url)),
+};
+const RELATIONSHIPS_URL = "/data/reference-relationships.json";
+const HOLIDAYS_URL = "/data/public-holidays.json";
+
+interface DevReferenceSnapshot {
+  signature: string;
+  manifest: ReferenceManifest;
+  manifestBytes: Uint8Array;
+  datasets: Record<ReferenceDatasetName, Uint8Array>;
+}
+
+/** Serve the same bounded, versioned snapshot contract locally, using current repository data. */
+function referenceSnapshotDevPlugin(): Plugin {
+  let cached: DevReferenceSnapshot | null = null;
+
+  const loadSnapshot = async (): Promise<DevReferenceSnapshot> => {
+    const signature = REFERENCE_DATASET_NAMES.map((name) => {
+      const stat = statSync(REFERENCE_FILES[name]);
+      return `${name}:${stat.size}:${stat.mtimeMs}`;
+    }).join("|");
+    if (cached?.signature === signature) return cached;
+
+    const datasetEntries = REFERENCE_DATASET_NAMES.map((name) => [
+      name,
+      new Uint8Array(readFileSync(REFERENCE_FILES[name])),
+    ] as const);
+    const datasets = Object.fromEntries(datasetEntries) as Record<ReferenceDatasetName, Uint8Array>;
+    const parsed = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => {
+      let value: unknown;
+      try {
+        value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(datasets[name]));
+      } catch {
+        throw new Error(`${REFERENCE_FILES[name]} is not valid UTF-8 JSON`);
+      }
+      if (!validReferenceDataset(name, value)) throw new Error(`${name} dataset failed application schema validation`);
+      return [name, value];
+    })) as RawReferenceSnapshot["datasets"];
+    if (!validReferenceSnapshotDatasets(parsed)) {
+      throw new Error("Stop, route and relationship datasets are not a compatible catalogue release");
+    }
+
+    const hashes = {} as Record<ReferenceDatasetName, string>;
+    const descriptors = {} as ReferenceManifest["datasets"];
+    for (const name of REFERENCE_DATASET_NAMES) {
+      hashes[name] = await referenceSha256(datasets[name]);
+      descriptors[name] = {
+        schemaVersion: REFERENCE_SCHEMA_VERSIONS[name],
+        sha256: hashes[name],
+        byteLength: datasets[name].byteLength,
+      };
+    }
+    const manifest = await validateReferenceManifest({
+      manifestSchema: 1,
+      revision: await referenceRevision(hashes),
+      publishedAt: new Date().toISOString(),
+      clientContract: 1,
+      sources: { development: true },
+      datasets: descriptors,
+    });
+    cached = {
+      signature,
+      manifest,
+      manifestBytes: new TextEncoder().encode(JSON.stringify(manifest)),
+      datasets,
+    };
+    return cached;
+  };
+
+  return {
+    name: "hkbus-reference-snapshot-dev",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = new URL(req.url ?? "/", "http://vite.local").pathname;
+        if (pathname !== "/api/reference" && !pathname.startsWith("/api/reference/")) return next();
+
+        void (async () => {
+          if (req.method !== "GET" && req.method !== "HEAD") {
+            res.statusCode = 405;
+            res.setHeader("allow", "GET, HEAD");
+            res.end();
+            return;
+          }
+          const snapshot = await loadSnapshot();
+          let body: Uint8Array;
+          let cacheControl: string;
+          if (pathname === "/api/reference/manifest") {
+            body = snapshot.manifestBytes;
+            cacheControl = "no-store";
+          } else {
+            const match = /^\/api\/reference\/([a-f0-9]{64})\/([a-z]+)$/.exec(pathname);
+            const name = match?.[2] as ReferenceDatasetName | undefined;
+            if (!match || !REFERENCE_DATASET_NAMES.includes(name as ReferenceDatasetName) ||
+                match[1] !== snapshot.manifest.revision) {
+              res.statusCode = 404;
+              res.setHeader("content-type", "application/json; charset=utf-8");
+              res.setHeader("cache-control", "no-store");
+              res.end(JSON.stringify({ error: "reference_endpoint_not_found" }));
+              return;
+            }
+            body = snapshot.datasets[name!];
+            cacheControl = "public, max-age=31536000, immutable";
+          }
+          res.statusCode = 200;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.setHeader("content-length", String(body.byteLength));
+          res.setHeader("cache-control", cacheControl);
+          if (req.method === "HEAD") res.end();
+          else res.end(body);
+        })().catch((error) => {
+          res.statusCode = 503;
+          res.setHeader("content-type", "application/json; charset=utf-8");
+          res.setHeader("cache-control", "no-store");
+          res.end(JSON.stringify({ error: "reference_data_unavailable", detail: String(error) }));
+        });
+      });
+    },
+  };
+}
 
 function stopIndexPlugin(): Plugin {
   const serve = (file: string, missing: string) => {
@@ -59,6 +197,8 @@ function stopIndexPlugin(): Plugin {
       server.middlewares.use(DATA_URL, serve(DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
       server.middlewares.use(ROUTES_URL, serve(ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));
       server.middlewares.use(RAIL_URL, serve(RAIL_FILE, "rail-stations.index.json missing — run `npm run index:rail`"));
+      server.middlewares.use(RELATIONSHIPS_URL, serve(REFERENCE_FILES.relationships, "reference-relationships.json missing — run `npm run data:relationships`"));
+      server.middlewares.use(HOLIDAYS_URL, serve(REFERENCE_FILES.holidays, "public-holidays.json missing — run `npm run data:holidays`"));
     },
     generateBundle() {
       if (!existsSync(DATA_FILE)) {
@@ -85,6 +225,16 @@ function stopIndexPlugin(): Plugin {
         });
       } else {
         this.warn("data/rail-stations.index.json missing — run `npm run index:rail` before building.");
+      }
+      for (const [name, file] of [
+        ["data/reference-relationships.json", REFERENCE_FILES.relationships],
+        ["data/public-holidays.json", REFERENCE_FILES.holidays],
+      ] as const) {
+        if (!existsSync(file)) {
+          this.warn(`${file} missing; run the corresponding reference-data builder before building.`);
+          continue;
+        }
+        this.emitFile({ type: "asset", fileName: name, source: readFileSync(file) });
       }
     },
   };
@@ -249,11 +399,13 @@ function buildVersionPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), stopIndexPlugin(), buildVersionPlugin(), devRelayPlugin()],
+  plugins: [react(), tailwindcss(), referenceSnapshotDevPlugin(), stopIndexPlugin(), buildVersionPlugin(), devRelayPlugin()],
   define: {
     __INDEX_TAG__: JSON.stringify(INDEX_TAG),
     __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
     __RAIL_TAG__: JSON.stringify(RAIL_TAG),
+    __REFERENCE_TAG__: JSON.stringify(REFERENCE_TAG),
+    __REFERENCE_DATASET_HASHES__: JSON.stringify(REFERENCE_DATASET_HASHES),
   },
   build: {
     rollupOptions: {
