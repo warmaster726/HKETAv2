@@ -1,5 +1,25 @@
 export { routeDisplayOperator, stopDisplayOperators } from "./operators.js";
 export {
+  MAX_REFERENCE_DATASET_BYTES,
+  MAX_REFERENCE_MANIFEST_BYTES,
+  MAX_REFERENCE_SNAPSHOT_BYTES,
+  REFERENCE_DATASET_NAMES,
+  REFERENCE_SCHEMA_VERSIONS,
+  referenceRevisionMaterial,
+  type ReferenceDatasetName,
+} from "./referenceSnapshot.js";
+export {
+  defaultReferenceRelationships,
+  installReferenceRelationships,
+  resetReferenceRelationships,
+  runtimeReferenceTables,
+  type JointBoundPair,
+  type JointJourneyPair,
+  type JointJourneyPairTable,
+  type ReferenceRelationshipsDataset,
+  type RuntimeReferenceTables,
+} from "./referenceData.js";
+export {
   boardingFare,
   boardingFareStatus,
   fareRuns,

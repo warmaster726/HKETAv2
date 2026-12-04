@@ -19,6 +19,10 @@
     "./build-fare-stops.mts",
     "./build-fares.mts",
     "./build-holidays.mts",
+    "./build-lwb-ownership.mts",
+    "./build-reference-relationships.mts",
+    "./publish-reference-snapshot.mts",
+    "./rollback-reference-snapshot.mts",
     "./build-kmb-gtfs-schedules.mts",
     "./build-nlb-patterns.mts",
     "./build-stop-index.mts",
@@ -33,6 +37,7 @@
     "./lib/gmb-catalogue.mts",
     "./lib/journey-labels.mts",
     "./lib/kmb-gtfs-schedules.mts",
+    "./lib/lwb-route-codes.mts",
     "./lib/nlb-index.mts",
     "./lib/nlb-patterns.mts"
   ]

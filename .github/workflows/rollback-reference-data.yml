@@ -1,0 +1,53 @@
+name: Roll back reference-data pointer
+
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: 'Previously published 64-character reference revision to restore'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-data-publish-main
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Validate and restore KV release pointer
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require the reviewed production branch
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Reference data can only be rolled back from main; received $GITHUB_REF." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check publishing credentials are configured
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
+      - name: Validate archived manifest and all archived dataset objects, then switch pointer
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          REFERENCE_REVISION: ${{ inputs.revision }}
+        run: npm run rollback:reference-snapshot -- "$REFERENCE_REVISION"

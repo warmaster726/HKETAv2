@@ -28,6 +28,14 @@
  * `ctx.waitUntil` are things a Vite dev server does not have.
  */
 import { countryName, regionDecision } from "../../../packages/core/src/region.js";
+import {
+  MAX_REFERENCE_DATASET_BYTES,
+  MAX_REFERENCE_MANIFEST_BYTES,
+  MAX_REFERENCE_SNAPSHOT_BYTES,
+  REFERENCE_DATASET_NAMES,
+  REFERENCE_SCHEMA_VERSIONS,
+  type ReferenceDatasetName,
+} from "../../../packages/core/src/referenceSnapshot.js";
 import {runKmbRuntimeDuplicateMonitor,notifyKmbRuntimeMonitor} from "./kmbRuntimeMonitor.js";
 import {
   CTB_BATCH_CONCURRENCY,
@@ -47,6 +55,7 @@ import {runFeedWatch, type FeedTriggerEnv} from "./feedWatch.js";
 
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
+const REFERENCE_MANIFEST_KEY = "manifest.json";
 
 /**
  * The Workers rate-limiting binding, when configured in wrangler.jsonc. Optional on
@@ -60,6 +69,8 @@ interface RateLimiter {
 interface Env extends FeedTriggerEnv {
   /** Static assets binding from wrangler.jsonc. */
   ASSETS?: { fetch: (request: Request) => Promise<Response> };
+  /** Private Workers KV namespace; values are readable only through the region-gated Worker routes. */
+  REFERENCE_DATA?: KVNamespace;
   /** Optional comma-separated allowlist; defaults to same-origin only. */
   ALLOWED_ORIGINS?: string;
   /** Optional per-IP abuse backstop for the relay and API paths (see wrangler.jsonc). */
@@ -384,6 +395,115 @@ async function handleStopIndex(request: Request, env: Env): Promise<Response> {
   return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** Validate the small mutable pointer before the Worker makes a revision addressable. */
+async function validReferenceManifest(value: unknown): Promise<boolean> {
+  if (!isPlainRecord(value) || value.manifestSchema !== 1 || value.clientContract !== 1 ||
+      typeof value.revision !== "string" || !/^[a-f0-9]{64}$/.test(value.revision) ||
+      typeof value.publishedAt !== "string" || !Number.isFinite(Date.parse(value.publishedAt)) ||
+      !isPlainRecord(value.sources) || !isPlainRecord(value.datasets)) return false;
+  const datasets = value.datasets;
+  if (Object.keys(datasets).length !== REFERENCE_DATASET_NAMES.length) return false;
+  const hashes: string[] = [];
+  let totalBytes = 0;
+  for (const name of REFERENCE_DATASET_NAMES) {
+    const descriptor = datasets[name];
+    if (!isPlainRecord(descriptor) || descriptor.schemaVersion !== REFERENCE_SCHEMA_VERSIONS[name] ||
+        typeof descriptor.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(descriptor.sha256) ||
+        !Number.isSafeInteger(descriptor.byteLength) || (descriptor.byteLength as number) < 2 ||
+        (descriptor.byteLength as number) > MAX_REFERENCE_DATASET_BYTES[name]) return false;
+    hashes.push(`${name}:${descriptor.sha256}`);
+    totalBytes += descriptor.byteLength as number;
+  }
+  if (totalBytes > MAX_REFERENCE_SNAPSHOT_BYTES) return false;
+  return await sha256Hex(`${hashes.join("\n")}\n`) === value.revision;
+}
+
+function referenceHeaders(cacheControl: string, contentLength?: number, etag?: string): Headers {
+  const headers = new Headers({
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": cacheControl,
+    "x-content-type-options": "nosniff",
+  });
+  if (contentLength !== undefined) headers.set("content-length", String(contentLength));
+  if (etag) headers.set("etag", etag);
+  return headers;
+}
+
+/** The only mutable KV value; re-read it on the runtime cadence and validate before serving. */
+async function handleReferenceManifest(request: Request, env: Env): Promise<Response> {
+  if (!env.REFERENCE_DATA) return json({ error: "reference_data_unavailable" }, 503);
+
+  let body: string;
+  try {
+    const value = await env.REFERENCE_DATA.get(REFERENCE_MANIFEST_KEY, {
+      type: "arrayBuffer",
+      cacheTtl: 60,
+    });
+    if (value === null) return json({ error: "reference_data_not_published" }, 503);
+    if (value.byteLength > MAX_REFERENCE_MANIFEST_BYTES) {
+      return json({ error: "reference_manifest_too_large" }, 502);
+    }
+    body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(value);
+    if (!await validReferenceManifest(JSON.parse(body))) {
+      console.error(JSON.stringify({ event: "reference-manifest-invalid" }));
+      return json({ error: "reference_manifest_invalid" }, 503);
+    }
+  } catch (error) {
+    console.error(JSON.stringify({ event: "reference-manifest-read-failed", error: String(error) }));
+    return json({ error: "reference_data_unavailable" }, 503);
+  }
+
+  const bytes = new TextEncoder().encode(body);
+  const etag = `"${await sha256Hex(body)}"`;
+  return new Response(request.method === "HEAD" ? null : body, {
+    status: 200,
+    headers: referenceHeaders("no-store", bytes.byteLength, etag),
+  });
+}
+
+/** Stream one immutable value; do not buffer an 8–12 MB catalogue through the Worker. */
+async function handleReferenceDataset(request: Request, env: Env, revision: string, name: string): Promise<Response> {
+  if (!env.REFERENCE_DATA) return json({ error: "reference_data_unavailable" }, 503);
+  const dataset = name as ReferenceDatasetName;
+  if (!REFERENCE_DATASET_NAMES.includes(dataset)) {
+    return json({ error: "reference_dataset_not_found" }, 404);
+  }
+  const objectKey = `snapshots/${revision}/${dataset}.json`;
+  let value: ReadableStream | null;
+  let byteLength: unknown;
+  try {
+    const result = await env.REFERENCE_DATA.getWithMetadata<{ byteLength?: unknown }>(objectKey, {
+      type: "stream",
+      // Revisioned keys are immutable. Edge KV caching avoids repeated reads against the daily quota.
+      cacheTtl: 86_400,
+    });
+    value = result.value;
+    byteLength = result.metadata?.byteLength;
+  } catch (error) {
+    console.error(JSON.stringify({ event: "reference-dataset-read-failed", dataset, error: String(error) }));
+    return json({ error: "reference_data_unavailable" }, 503);
+  }
+  if (!value) return json({ error: "reference_dataset_not_found" }, 404);
+  if (!Number.isSafeInteger(byteLength) || (byteLength as number) < 2 ||
+      (byteLength as number) > MAX_REFERENCE_DATASET_BYTES[dataset]) {
+    console.error(JSON.stringify({ event: "reference-dataset-invalid-size-metadata", dataset, byteLength }));
+    return json({ error: "reference_dataset_too_large" }, 502);
+  }
+  return new Response(request.method === "HEAD" ? null : value, {
+    status: 200,
+    headers: referenceHeaders("public, max-age=31536000, immutable", byteLength as number),
+  });
+}
+
 const GATE_JSON_PREFIXES = ["/api/", "/data/", "/__relay"];
 
 /** Trust Cloudflare's IP-derived country at the edge. The header override is local-test only. */
@@ -557,6 +677,17 @@ async function handleRequest(request: Request, env: Env, ctx: ExecutionContext):
   // Stop directory, with a cache policy the UI's ?v= parameter makes safe.
   if (url.pathname === STOP_INDEX_PATH) {
     return handleStopIndex(request, env);
+  }
+
+  if (url.pathname === "/api/reference/manifest") {
+    return handleReferenceManifest(request, env);
+  }
+  const referenceDataset = /^\/api\/reference\/([a-f0-9]{64})\/([a-z]+)$/.exec(url.pathname);
+  if (referenceDataset) {
+    return handleReferenceDataset(request, env, referenceDataset[1]!, referenceDataset[2]!);
+  }
+  if (url.pathname.startsWith("/api/reference/")) {
+    return json({ error: "reference_endpoint_not_found" }, 404);
   }
 
   if (isRelayPath) {

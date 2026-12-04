@@ -6,6 +6,7 @@ import {
   clusterNearbyStops,
   clusterForStop,
   directionChoices,
+  entryKey,
   isHolidayFareDay,
   jointOperatorsOf,
   pinKey,
@@ -22,6 +23,7 @@ import {
 } from "@hkbus/core";
 import { lineMarks } from "./lineLabels.js";
 import { useAutoLocation } from "./data/location.js";
+import { useReferenceSnapshotSync } from "./data/referenceSnapshotSync.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, SettingsBar, TopProgress } from "./components.js";
 import { Sidebar } from "./Sidebar.js";
@@ -90,6 +92,7 @@ type View =
 const ROOT: View = { kind: "stops" };
 
 export default function App() {
+  useReferenceSnapshotSync(true);
   const { pref, setPref } = useTheme();
   const { lang } = useLanguage();
   const t = useT();
@@ -188,6 +191,20 @@ export default function App() {
     refetchOnWindowFocus: false,
   });
   const routeCatalogue = routesQuery.data ?? EMPTY_ROUTES;
+  // Navigation stores the route selected at open time. Resolve its stable native identity against
+  // each newly installed catalogue so an open route page does not pin stale fare/terminus data.
+  const activeRouteEntry = useMemo(() => {
+    if (view.kind !== "route") return null;
+    return routeCatalogue.find((entry) => entryKey(entry) === entryKey(view.entry)) ?? view.entry;
+  }, [view, routeCatalogue]);
+  // Likewise refresh the selected stop's canonical cluster when a new stop directory is installed.
+  const activeStopCluster = useMemo(() => {
+    if (view.kind !== "stop" || !index) return null;
+    const original = view.cluster.members[0] ?? view.cluster.poles[0];
+    if (!original) return view.cluster;
+    const current = index.byKey.get(`${original.operator}:${original.stopId}`);
+    return current ? clusterForStop(index.stops, current) ?? view.cluster : view.cluster;
+  }, [view, index]);
 
   const nearby = useMemo(
     () =>
@@ -404,15 +421,15 @@ export default function App() {
   // Every published variant of the line on screen — the special departures are selectable
   // here, not only visible as a chip somewhere else.
   const routeVariantList = useMemo(() => {
-    if (view.kind !== "route") return [];
-    return routeVariants(routeCatalogue, view.entry);
-  }, [view, routeCatalogue]);
+    if (!activeRouteEntry) return [];
+    return routeVariants(routeCatalogue, activeRouteEntry);
+  }, [activeRouteEntry, routeCatalogue]);
 
   // Both directions of the line, for the direction switch.
   const routeDirections = useMemo(() => {
-    if (view.kind !== "route") return { O: null, I: null };
-    return directionChoices(routeCatalogue, view.entry);
-  }, [view, routeCatalogue]);
+    if (!activeRouteEntry) return { O: null, I: null };
+    return directionChoices(routeCatalogue, activeRouteEntry);
+  }, [activeRouteEntry, routeCatalogue]);
 
   /*
    * The same switches, rebuilt as one line, for a jointly operated number.
@@ -424,7 +441,7 @@ export default function App() {
    * number gets its switches from there and its own lists are not consulted at all.
    */
   const jointLine = useJointLine({
-    entry: view.kind === "route" ? view.entry : null,
+    entry: activeRouteEntry,
     index,
     routes: routeCatalogue,
     origin: position,
@@ -582,17 +599,17 @@ export default function App() {
         <TopProgress label={t("app.loading")} />
       )}
 
-      {view.kind === "route" && index ? (
+      {view.kind === "route" && activeRouteEntry && index ? (
         <Suspense fallback={<TopProgress label={t("app.loading")} />}>
           <RouteView
-            entry={view.entry}
+            entry={activeRouteEntry}
             now={now}
             index={index}
             origin={position}
             variants={routeVariantList}
             // One page per number, not one per company: a joint route is painted, named and
             // listed as the single line the rider searched for.
-            operators={jointOperatorsOf(view.entry.operator, view.entry.code)}
+            operators={jointOperatorsOf(activeRouteEntry.operator, activeRouteEntry.code)}
             directions={routeDirections}
             joint={jointLine}
             backLabel={backLabel}
@@ -606,21 +623,21 @@ export default function App() {
             onSwitchVariant={(next) => replace({ kind: "route", entry: next })}
             onOpenStop={openStopAt}
             anchor={view.anchor ?? null}
-            onClearAnchor={() => replace({ kind: "route", entry: view.entry, anchor: null })}
+            onClearAnchor={() => replace({ kind: "route", entry: activeRouteEntry, anchor: null })}
           />
         </Suspense>
       ) : view.kind === "stop" && index ? (
         <Suspense fallback={<TopProgress label={t("app.loading")} />}>
           <StopDetailView
-            cluster={view.cluster}
+            cluster={activeStopCluster ?? view.cluster}
             index={index}
             routes={routeCatalogue}
             now={now}
             backLabel={backLabel}
             onBack={goBack}
             hasPin={(id) => hasPin(id)}
-            pinIdFor={(line) => pinIdFor(line, view.cluster)}
-            onTogglePin={(line) => void togglePin(line, view.cluster)}
+            pinIdFor={(line) => pinIdFor(line, activeStopCluster ?? view.cluster)}
+            onTogglePin={(line) => void togglePin(line, activeStopCluster ?? view.cluster)}
             onTraceDeparture={traceDeparture}
             followedContext={view.followedContext}
           />
