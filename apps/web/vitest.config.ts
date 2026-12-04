@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-import { INDEX_TAG, ROUTES_TAG, RAIL_TAG } from "./tags.js";
+import { INDEX_TAG, ROUTES_TAG, RAIL_TAG, REFERENCE_TAG, REFERENCE_DATASET_HASHES } from "./tags.js";
 
 /**
  * The app's own tests.
@@ -26,6 +26,8 @@ export default defineConfig({
     __INDEX_TAG__: JSON.stringify(INDEX_TAG),
     __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
     __RAIL_TAG__: JSON.stringify(RAIL_TAG),
+    __REFERENCE_TAG__: JSON.stringify(REFERENCE_TAG),
+    __REFERENCE_DATASET_HASHES__: JSON.stringify(REFERENCE_DATASET_HASHES),
   },
   test: {
     environment: "node",
