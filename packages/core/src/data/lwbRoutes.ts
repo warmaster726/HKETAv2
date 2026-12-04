@@ -4,6 +4,7 @@
  * Entries whose companyCode includes LWB (including LWB+CTB); 57 route numbers.
  * TD stop IDs are NOT used here. Refresh this list from the same ownership field.
  */
+export const LWB_ROUTE_CODES_CAPTURED_AT: string | null = null;
 export const LWB_ROUTE_CODES: readonly string[] = [
   "A30",
   "A31",
