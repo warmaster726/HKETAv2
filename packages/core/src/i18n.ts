@@ -375,6 +375,17 @@ export const MESSAGES = {
   "error.noDetail": { en: "Please try again shortly.", tc: "請稍後再試。" },
   "error.retry": { en: "Try again", tc: "再試一次" },
   "error.clearCache": { en: "Reload stop information", tc: "重新載入車站資料" },
+  "error.boundary.title": { en: "Something went wrong", tc: "發生錯誤" },
+  "error.boundary.detail": {
+    en: "The app hit an unexpected problem. Reloading usually fixes it — your saved lines are kept.",
+    tc: "應用程式遇到未預期的問題。重新載入通常可以解決——已儲存的路線不會受影響。",
+  },
+  "error.boundary.reload": { en: "Reload the app", tc: "重新載入應用程式" },
+  "error.boundary.newVersion": {
+    en: "A newer version of the app is available. Reloading onto it…",
+    tc: "應用程式有新版本，正在重新載入…",
+  },
+  "error.boundary.details": { en: "Technical details", tc: "技術詳情" },
 
   /* --------------------------------------------------------------- specials -- */
   /*

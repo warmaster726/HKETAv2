@@ -32,6 +32,7 @@ The same-origin Citybus relay is available in Vite development. For the combined
 - **Work as a contributor or coding agent:** [AGENTS.md](AGENTS.md)
 - **Refresh or validate committed data:** [Data sources and maintenance](docs/data-sources.md)
 - **Run or interpret checks:** [Automatic testing](docs/testing.md)
+- **Review the security and reliability posture:** [Production hardening](docs/hardening.md)
 - **Review language rules:** [English and Traditional Chinese](docs/i18n.md)
 
 ## What the app does
