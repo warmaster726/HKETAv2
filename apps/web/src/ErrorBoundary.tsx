@@ -16,6 +16,7 @@
 import { Component, type ReactNode } from "react";
 import { useLanguage, type Lang, type Translate } from "./i18n.js";
 import { reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
+import { dismissBootSplash } from "./bootSplash.js";
 
 /** Session flag: one automatic recovery reload per tab session, never a loop. */
 const RECOVERY_FLAG = "hkbus.boundary.recovered";
@@ -84,6 +85,9 @@ class Boundary extends Component<Props, State> {
     // Structured enough for the console to be useful in a bug report; no remote telemetry
     // exists or is implied (see docs/hardening.md, privacy).
     console.error("[hkbus] render fault", error);
+    // A fault on the very first render means App's own effect never ran, so the boot splash
+    // would otherwise keep covering the error card. Hand-over is idempotent.
+    dismissBootSplash();
     if (isChunkLoadError(error) && !readFlag()) {
       writeFlag();
       this.setState({ recovering: true });
