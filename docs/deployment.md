@@ -65,9 +65,11 @@ The repository's GitHub CI is configured to run the full review on every branch 
 No step in this release path needs a local Wrangler login. `wrangler.jsonc` is committed and
 Cloudflare Workers Builds owns deployment, so the split is:
 
-- **Committed in [`wrangler.jsonc`](../wrangler.jsonc):** the cron trigger, the optional KV binding,
-  and the non-secret variables `GITHUB_REPOSITORY`, `GITHUB_WORKFLOW_FILE` and `GITHUB_WORKFLOW_REF`
-  under `vars`. Reviewed like code, and the same in every deploy.
+- **Committed in [`wrangler.jsonc`](../wrangler.jsonc):** the cron triggers, the optional KV binding,
+  the `API_RATE_LIMITER` rate-limit binding (the relay abuse backstop — see
+  [hardening.md](hardening.md)), and the non-secret variables `GITHUB_REPOSITORY`,
+  `GITHUB_WORKFLOW_FILE` and `GITHUB_WORKFLOW_REF` under `vars`. Reviewed like code, and the same in
+  every deploy.
 - **Set in Workers & Pages → `hketa` → Settings → Variables and Secrets:** the
   `GITHUB_DISPATCH_TOKEN` secret, and nothing else by default.
 
@@ -103,13 +105,19 @@ cache-backed revision gate makes KV unnecessary; rationale and the opt-in steps 
 [the monitor guide](ctb-pattern-monitor.md#do-you-need-kv). A Worker deployed without the token still
 serves the app normally — only the schedule is inert.
 
+The `API_RATE_LIMITER` binding (`unsafe.bindings`, type `ratelimit`) is committed and active. It is
+an abuse backstop for the relay and `/api` paths, deliberately generous for carrier NAT, and the
+Worker fails open if it is missing or errors — a deployment without it still serves the app. Its
+shape is pinned by `scripts/test/wrangler-config.test.mjs`; tuning guidance is in
+[hardening.md](hardening.md).
+
 `wrangler deploy --dry-run` in CI proves the cron trigger, the committed vars and any enabled
 bindings parse. It does not prove the secret is set or that the token works; only a cron cycle's log
 line does.
 
 ## What the CI job validates
 
-`.github/workflows/ci.yml` runs on pull requests to `main`, merge-queue candidates, and pushes to `main` using Node 22 from `.nvmrc`. It runs:
+`.github/workflows/ci.yml` runs on every pull request, merge-queue candidates, and pushes to every branch using Node 22 from `.nvmrc`. It runs:
 
 1. `npm ci`
 2. `npm run review:app` — all tests, typechecks, committed-data checks, route audit, and web production build

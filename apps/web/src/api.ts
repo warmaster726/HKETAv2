@@ -61,6 +61,101 @@ export class UpstreamError extends Error {
   }
 }
 
+/* ------------------------------------------------------------- resilience ---- */
+
+/**
+ * A feed request that never answers must not spin forever. The relay gives up on its
+ * upstream after 8 s; 12 s covers that plus the edge round-trip, and a direct feed call
+ * that takes longer than this is not coming back in any useful timeframe.
+ */
+const FEED_TIMEOUT_MS = 12_000;
+
+/** The stop directory is megabytes on a slow mobile link; allow much longer than a feed. */
+const STATIC_TIMEOUT_MS = 30_000;
+
+/**
+ * An abort controller that fires on a deadline OR on the caller's own signal, without
+ * needing AbortSignal.any (older Safari). `timedOut()` tells the two apart afterwards:
+ * a caller cancelling is not an error, a deadline expiring is.
+ */
+function deadline(ms: number, outer?: AbortSignal) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, ms);
+  const onOuterAbort = () => controller.abort();
+  if (outer) {
+    if (outer.aborted) controller.abort();
+    else outer.addEventListener("abort", onOuterAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose: () => {
+      clearTimeout(timer);
+      outer?.removeEventListener("abort", onOuterAbort);
+    },
+  };
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+/**
+ * In-flight request coalescing.
+ *
+ * Several views legitimately ask for the same feed URL in the same tick (the stop board
+ * and a route probe both want one stop's Citybus ETAs). Without coalescing each opens its
+ * own connection and its own upstream fan-out; with it they share one request. The shared
+ * fetch is deliberately NOT bound to any caller's signal — one view unmounting must not
+ * cancel the answer another view is still waiting for. Each caller races its own signal
+ * against the shared promise instead.
+ */
+const inflight = new Map<string, Promise<unknown>>();
+
+function coalesced<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const existing = inflight.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = task().finally(() => inflight.delete(key));
+  inflight.set(key, promise);
+  // If every caller abandons the request, its rejection must not become an unhandled
+  // rejection (which would trip error reporting for a perfectly normal cancellation).
+  promise.catch(() => undefined);
+  return promise;
+}
+
+function raceCallerSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortReason(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+  });
+}
+
+/**
+ * Whether a failed query is worth retrying automatically.
+ *
+ * Timeouts, rate limits, network faults and 5xx are transient; a 404, a 451 region
+ * refusal, a schema mismatch or a caller cancellation will not fix themselves, and
+ * retrying them only delays the error the rider should see. Directory failures have
+ * their own retry card, so they are not retried silently here.
+ */
+export function isRetryableError(err: unknown): boolean {
+  if (err instanceof UpstreamError) {
+    return err.status === 408 || err.status === 429 || err.status >= 500;
+  }
+  if (err instanceof DataLoadError) return false;
+  if (err instanceof DOMException && err.name === "AbortError") return false;
+  // fetch() reports network faults as TypeError.
+  if (err instanceof TypeError) return true;
+  return false;
+}
+
 /**
  * One JSON fetch, two ways to reach the wire.
  *
@@ -68,6 +163,8 @@ export class UpstreamError extends Error {
  * otherwise the request goes direct unless VITE_RELAY_URL is set, in which case everything
  * is proxied through the configured Worker. Same code path either way, so a relay-only
  * failure is a relay question rather than a second implementation's bug.
+ *
+ * Every request carries a deadline and shares one in-flight fetch per target URL.
  */
 async function fetchJson<T>(
   url: string,
@@ -79,9 +176,22 @@ async function fetchJson<T>(
       : RELAY_URL
         ? `${RELAY_URL}/?url=${encodeURIComponent(url)}`
         : url;
-  const res = await fetch(target, { signal, headers: { accept: "application/json" } });
-  if (!res.ok) throw new UpstreamError(res.status, url);
-  return (await res.json()) as T;
+  const shared = coalesced(target, async () => {
+    const timer = deadline(FEED_TIMEOUT_MS);
+    try {
+      const res = await fetch(target, { signal: timer.signal, headers: { accept: "application/json" } });
+      if (!res.ok) throw new UpstreamError(res.status, url);
+      return (await res.json()) as T;
+    } catch (err) {
+      // A deadline expiry is reported as a 408 so retry logic and error cards can treat
+      // it as the transient upstream failure it is.
+      if (timer.timedOut()) throw new UpstreamError(408, url);
+      throw err;
+    } finally {
+      timer.dispose();
+    }
+  });
+  return raceCallerSignal(shared, signal);
 }
 
 /** Fetch through the same-origin relay. Required for Citybus; usable for anything. */
@@ -169,46 +279,63 @@ export function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
  * say "cannot be loaded". This distinguishes the cases instead.
  */
 export async function getStaticJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  let res: Response;
+  // The deadline covers the whole read — headers AND body. A stalled body stream on a
+  // multi-megabyte directory is exactly the failure a headers-only timeout would miss.
+  const timer = deadline(STATIC_TIMEOUT_MS, signal);
+  let stage: "connect" | "body" = "connect";
   try {
-    res = await fetch(path, { signal, headers: { accept: "application/json" } });
-  } catch {
+    const res = await fetch(path, { signal: timer.signal, headers: { accept: "application/json" } });
+
+    if (!res.ok) {
+      throw new DataLoadError(
+        "Stop information is temporarily unavailable.",
+        "Please try again in a moment. If the problem continues, check back later.",
+        path,
+        "error.http", {}, "error.httpDetail", {},
+      );
+    }
+
+    const contentType = res.headers.get("content-type") ?? "";
+    if (contentType.includes("text/html")) {
+      throw new DataLoadError(
+        "Stop information could not be loaded.",
+        "Please try again in a moment. If the problem continues, check back later.",
+        path,
+        "error.html", {}, "error.htmlDetail", {},
+      );
+    }
+
+    stage = "body";
+    return (await res.json()) as T;
+  } catch (err) {
+    // Cards we chose ourselves pass through untouched.
+    if (err instanceof DataLoadError) throw err;
+    // A caller cancelling (view unmounted, query superseded) is not a load failure.
+    if (signal?.aborted) throw err;
+    if (timer.timedOut()) {
+      throw new DataLoadError(
+        "Stop information is temporarily unavailable.",
+        "Please try again in a moment. If the problem continues, check back later.",
+        path,
+        "error.http", {}, "error.httpDetail", {},
+      );
+    }
+    if (stage === "body") {
+      throw new DataLoadError(
+        "Stop information could not be read.",
+        "Please try again in a moment. If the problem continues, check back later.",
+        path,
+        "error.json", {}, "error.jsonDetail", {},
+      );
+    }
     throw new DataLoadError(
       "Stop information could not be loaded.",
       "Check your internet connection and try again.",
       path,
       "error.offline", {}, "error.offlineDetail", {},
     );
-  }
-
-  if (!res.ok) {
-    throw new DataLoadError(
-      "Stop information is temporarily unavailable.",
-      "Please try again in a moment. If the problem continues, check back later.",
-      path,
-      "error.http", {}, "error.httpDetail", {},
-    );
-  }
-
-  const contentType = res.headers.get("content-type") ?? "";
-  if (contentType.includes("text/html")) {
-    throw new DataLoadError(
-      "Stop information could not be loaded.",
-      "Please try again in a moment. If the problem continues, check back later.",
-      path,
-      "error.html", {}, "error.htmlDetail", {},
-    );
-  }
-
-  try {
-    return (await res.json()) as T;
-  } catch {
-    throw new DataLoadError(
-      "Stop information could not be read.",
-      "Please try again in a moment. If the problem continues, check back later.",
-      path,
-      "error.json", {}, "error.jsonDetail", {},
-    );
+  } finally {
+    timer.dispose();
   }
 }
 

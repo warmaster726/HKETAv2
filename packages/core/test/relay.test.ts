@@ -8,9 +8,15 @@ import assert from "node:assert/strict";
  * production behaviour — which is exactly why the rules are pinned rather than described.
  */
 import {
+  CTB_BATCH_DEADLINE_MS,
   CTB_MAX_ROUTES,
+  RELAY_MAX_BODY_BYTES,
+  RELAY_MAX_URL_LENGTH,
+  UPSTREAM_TIMEOUT_MS,
   ctbEtaUrl,
+  ctbStopEtaCacheUrl,
   ctbStopEtaQuery,
+  isRelayableContentType,
   pool,
   relayTarget,
   UPSTREAM_HOSTS,
@@ -59,6 +65,59 @@ test("a route list longer than the cap is cut, not refused", () => {
   const parsed = ctbStopEtaQuery(new URLSearchParams(`stop=001145&routes=${routes}`));
   assert.ok("routes" in parsed);
   assert.equal(parsed.routes.length, CTB_MAX_ROUTES);
+});
+
+test("duplicate routes are asked once, in first-seen order, before the cap", () => {
+  const parsed = ctbStopEtaQuery(new URLSearchParams("stop=001145&routes=11,1,11,1,511"));
+  assert.deepEqual(parsed, { stop: "001145", routes: ["11", "1", "511"] });
+
+  // Duplicates must not eat the cap: 60 distinct routes behind 10 repeats still fit.
+  const distinct = Array.from({ length: CTB_MAX_ROUTES }, (_, i) => String(100 + i));
+  const withRepeats = [...distinct, ...distinct.slice(0, 10)].join(",");
+  const capped = ctbStopEtaQuery(new URLSearchParams(`stop=001145&routes=${withRepeats}`));
+  assert.ok("routes" in capped);
+  assert.deepEqual(capped.routes, distinct);
+});
+
+test("an over-long url parameter is refused before parsing", () => {
+  const long = `https://data.etabus.gov.hk/v1?x=${"a".repeat(RELAY_MAX_URL_LENGTH)}`;
+  assert.deepEqual(relayTarget(long), { error: "url_too_long" });
+  // Exactly at the limit is still a URL question, not a length refusal.
+  const prefix = "https://data.etabus.gov.hk/";
+  const atLimit = prefix + "a".repeat(RELAY_MAX_URL_LENGTH - prefix.length);
+  assert.equal(atLimit.length, RELAY_MAX_URL_LENGTH);
+  assert.ok("upstream" in relayTarget(atLimit));
+});
+
+test("only JSON-shaped upstream bodies are relayable", () => {
+  assert.equal(isRelayableContentType("application/json"), true);
+  assert.equal(isRelayableContentType("application/json; charset=utf-8"), true);
+  assert.equal(isRelayableContentType("application/problem+json"), true);
+  assert.equal(isRelayableContentType("text/plain"), true); // some feeds mislabel JSON
+  assert.equal(isRelayableContentType(null), true); // unlabelled: the client still must parse it
+  assert.equal(isRelayableContentType("text/html"), false);
+  assert.equal(isRelayableContentType("text/html; charset=utf-8"), false);
+  assert.equal(isRelayableContentType("application/octet-stream"), false);
+  assert.equal(isRelayableContentType("image/png"), false);
+});
+
+test("the stop-eta cache URL is canonical: sorted routes, no foreign parameters", () => {
+  const a = ctbStopEtaQuery(new URLSearchParams("stop=001145&routes=11,1,511"));
+  const b = ctbStopEtaQuery(new URLSearchParams("stop=001145&routes=511,11,1&junk=1"));
+  assert.ok("routes" in a && "routes" in b);
+  const keyA = ctbStopEtaCacheUrl("https://hketa.example", a);
+  const keyB = ctbStopEtaCacheUrl("https://hketa.example", b);
+  assert.equal(keyA, keyB);
+  assert.equal(keyA, "https://hketa.example/api/stop-eta?stop=001145&routes=1%2C11%2C511");
+});
+
+test("the transport budgets are bounded and ordered sanely", () => {
+  // A payload cap that cannot hold the largest legitimate feed is a self-inflicted outage.
+  assert.ok(RELAY_MAX_BODY_BYTES >= 2 * 1024 * 1024);
+  // The batch budget must allow at least one full per-request timeout…
+  assert.ok(CTB_BATCH_DEADLINE_MS >= UPSTREAM_TIMEOUT_MS);
+  // …but must stay far below the unbounded worst case of the whole fan-out.
+  assert.ok(CTB_BATCH_DEADLINE_MS < (CTB_MAX_ROUTES / 6) * UPSTREAM_TIMEOUT_MS);
 });
 
 test("the upstream ETA URL escapes the route but not the stop", () => {

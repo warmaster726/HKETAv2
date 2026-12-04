@@ -32,6 +32,21 @@ export const EDGE_TTL_SECONDS = 20;
 /** Nothing on these feeds is worth waiting longer than this for; the UI refetches anyway. */
 export const UPSTREAM_TIMEOUT_MS = 8_000;
 
+/**
+ * The longest `?url=` parameter the relay accepts. Every legitimate feed URL is far
+ * shorter; a multi-kilobyte parameter is a probing or amplification attempt, and parsing
+ * it costs memory on every isolate that sees it.
+ */
+export const RELAY_MAX_URL_LENGTH = 2048;
+
+/**
+ * The largest upstream payload the relay will buffer and cache. The biggest legitimate
+ * feed response (a full KMB stop list) is ~1.2 MB; anything several times that is a
+ * malfunction or an abuse attempt, and an unbounded `arrayBuffer()` is how one hostile
+ * or broken upstream response exhausts an isolate's memory.
+ */
+export const RELAY_MAX_BODY_BYTES = 4 * 1024 * 1024;
+
 const CTB_ETA_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
 
 /** Citybus ETA is one request per (stop, route); never cap how many we serve. */
@@ -40,18 +55,28 @@ export const CTB_BATCH_CONCURRENCY = 6;
 /** A single stop is not served by more routes than this, and a URL is not a data dump. */
 export const CTB_MAX_ROUTES = 60;
 
-export type RelayTargetError = "missing_url" | "invalid_url" | "host_not_allowed";
+/**
+ * The overall budget for one `/api/stop-eta` fan-out. Per-request timeouts alone allow
+ * `CTB_MAX_ROUTES / CTB_BATCH_CONCURRENCY × UPSTREAM_TIMEOUT_MS` ≈ 80 s of wall time when
+ * the upstream is slow — longer than any client waits and longer than a Worker request
+ * should live. Routes still unstarted when the budget runs out are reported as skipped,
+ * never silently dropped: a partial answer must say what it covers.
+ */
+export const CTB_BATCH_DEADLINE_MS = 20_000;
+
+export type RelayTargetError = "missing_url" | "invalid_url" | "url_too_long" | "host_not_allowed";
 
 export type RelayTarget = { upstream: URL } | { error: RelayTargetError };
 
 /**
  * Decide whether a `?url=` parameter may be fetched. The one place this is decided.
  *
- * https only, allowlisted host, and the query string is kept — it is part of the request
- * the caller asked for, not decoration.
+ * https only, allowlisted host, bounded length, and the query string is kept — it is part
+ * of the request the caller asked for, not decoration.
  */
 export function relayTarget(raw: string | null | undefined): RelayTarget {
   if (!raw) return { error: "missing_url" };
+  if (raw.length > RELAY_MAX_URL_LENGTH) return { error: "url_too_long" };
 
   let upstream: URL;
   try {
@@ -68,6 +93,20 @@ export function relayTarget(raw: string | null | undefined): RelayTarget {
   return { upstream };
 }
 
+/**
+ * Whether an upstream response may be relayed and cached as data.
+ *
+ * Every allowlisted feed answers JSON. A `text/html` body is the classic captive-portal /
+ * SPA-fallback / error-page shape: caching it would pin a non-answer for the whole TTL and
+ * the browser could only report "could not be read". `text/plain` is accepted because some
+ * government endpoints mislabel JSON; anything else is refused rather than cached.
+ */
+export function isRelayableContentType(contentType: string | null | undefined): boolean {
+  const value = (contentType ?? "").toLowerCase();
+  if (value === "") return true; // No label at all: the body still has to parse as JSON client-side.
+  return value.includes("json") || value.startsWith("text/plain");
+}
+
 export type CtbQueryError = "bad_stop" | "no_routes";
 
 export type CtbStopEtaQuery = { stop: string; routes: string[] } | { error: CtbQueryError };
@@ -75,21 +114,37 @@ export type CtbStopEtaQuery = { stop: string; routes: string[] } | { error: CtbQ
 /**
  * Read `/api/stop-eta?stop=001145&routes=1,11,511`.
  *
- * The route list is trimmed, emptied of blanks and capped; a stop id that is not the six
- * digits the Citybus feed uses is refused rather than passed upstream to fail there.
+ * The route list is trimmed, emptied of blanks, deduplicated and capped; a stop id that is
+ * not the six digits the Citybus feed uses is refused rather than passed upstream to fail
+ * there. Duplicates are removed because the upstream answers per (stop, route): asking twice
+ * doubles the fan-out and would duplicate every ETA row in the merged answer.
  */
 export function ctbStopEtaQuery(params: URLSearchParams): CtbStopEtaQuery {
   const stop = params.get("stop");
-  const routes = (params.get("routes") ?? "")
-    .split(",")
-    .map((route) => route.trim())
-    .filter(Boolean)
-    .slice(0, CTB_MAX_ROUTES);
+  const routes = [...new Set(
+    (params.get("routes") ?? "")
+      .split(",")
+      .map((route) => route.trim())
+      .filter(Boolean),
+  )].slice(0, CTB_MAX_ROUTES);
 
   if (!stop || !/^\d{6}$/.test(stop)) return { error: "bad_stop" };
   if (routes.length === 0) return { error: "no_routes" };
 
   return { stop, routes };
+}
+
+/**
+ * The canonical cache URL for a parsed stop-eta query.
+ *
+ * The raw request URL is not a cache key: `routes=1,11` and `routes=11,1` ask for the same
+ * data, and an attacker appending `&junk=…` could otherwise mint unlimited distinct cache
+ * entries for one answer. Sorting the (already deduplicated) routes makes every permutation
+ * of one question share one entry, and no parameter outside the parsed contract survives.
+ */
+export function ctbStopEtaCacheUrl(origin: string, query: { stop: string; routes: string[] }): string {
+  const routes = [...query.routes].sort();
+  return `${origin}/api/stop-eta?stop=${query.stop}&routes=${encodeURIComponent(routes.join(","))}`;
 }
 
 /** The upstream ETA URL for one (stop, route) pair. */
