@@ -5,6 +5,7 @@ import {
   SCHEDULED_CRONS,
   SCHEDULED_JOBS,
   dispatchWorkflow,
+  isGmbFaresRefreshDue,
   isReferencePublishDue,
   isReferenceStopCensusDue,
   scheduledJobs,
@@ -67,6 +68,23 @@ test("the full stop census runs every 28 days from the approved anchor", () => {
   assert.throws(() => isReferencePublishDue(new Date("invalid")), /valid Date/);
 });
 
+test("GMB fares refresh every 28 days on alternate Sundays from the full stop census", () => {
+  const cases = [
+    ["2026-12-06", false],
+    ["2026-12-13", false],
+    ["2026-12-20", true],
+    ["2026-12-27", false],
+    ["2027-01-03", false],
+    ["2027-01-17", true],
+    ["2027-01-31", false],
+    ["2027-02-14", true],
+  ];
+  for (const [day, expected] of cases) {
+    assert.equal(isGmbFaresRefreshDue(new Date(`${day}T01:45:00Z`)), expected, day);
+  }
+  assert.throws(() => isGmbFaresRefreshDue(new Date("invalid")), /valid Date/);
+});
+
 test("the daily trigger carries the weekly job only on its day", () => {
   const daily = "45 1 * * *";
   assert.deepEqual(scheduledJobs(daily, new Date("2026-12-13T01:45:00Z")).map((job) => job.name),
@@ -76,7 +94,14 @@ test("the daily trigger carries the weekly job only on its day", () => {
   assert.deepEqual(scheduledJobs("0 0 * * *", new Date("2026-12-13T01:45:00Z")), []);
 });
 
-test("the dispatcher asks for the sources weekly and the census only when due", () => {
+test("the publisher workflow consumes the scheduled GMB refresh input", () => {
+  const workflow = read(".github/workflows/publish-reference-data.yml");
+  assert.match(workflow, /refresh_gmb_fares:\n\s+description:.*GMB fare XML/);
+  assert.match(workflow, /GMB_FARES_REFRESH:\s*\$\{\{ inputs\.refresh_gmb_fares \}\}/);
+  assert.match(workflow, /inputs\.refresh_gmb_fares == true && inputs\.refresh_sources != true/);
+});
+
+test("the dispatcher asks for the sources weekly and refreshes the census and GMB fares only when due", () => {
   const cron = "45 1 * * *";
   const sunday = scheduledJobs(cron, new Date("2026-12-06T01:45:00Z"))[0];
   assert.deepEqual(sunday.inputs(new Date("2026-12-06T01:45:00Z")), {
@@ -84,9 +109,14 @@ test("the dispatcher asks for the sources weekly and the census only when due", 
     requested_at: "2026-12-06T01:45:00.000Z",
     refresh_sources: true,
     refresh_stop_directory: true,
+    refresh_gmb_fares: false,
   });
   const plainSunday = scheduledJobs(cron, new Date("2026-12-13T01:45:00Z"))[0];
   assert.equal(plainSunday.inputs(new Date("2026-12-13T01:45:00Z")).refresh_stop_directory, false);
+  assert.equal(plainSunday.inputs(new Date("2026-12-13T01:45:00Z")).refresh_gmb_fares, false);
+  const gmbSunday = scheduledJobs(cron, new Date("2026-12-20T01:45:00Z"))[0];
+  assert.equal(gmbSunday.inputs(new Date("2026-12-20T01:45:00Z")).refresh_stop_directory, false);
+  assert.equal(gmbSunday.inputs(new Date("2026-12-20T01:45:00Z")).refresh_gmb_fares, true);
 });
 
 test("a dispatch names the workflow, the branch and the token without leaking it", async () => {

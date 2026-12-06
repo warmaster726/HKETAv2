@@ -193,6 +193,15 @@ function stopIndexPlugin(): Plugin {
 
   return {
     name: "hkbus-stop-index",
+    buildStart() {
+      if (!existsSync(ROUTES_FILE)) {
+        throw new Error("data/routes.index.json missing — run `npm run index:stops` before building.");
+      }
+      const routes = JSON.parse(readFileSync(ROUTES_FILE, "utf8"));
+      if (!validReferenceDataset("routes", routes)) {
+        throw new Error("data/routes.index.json failed application schema validation; refusing to bundle it.");
+      }
+    },
     configureServer(server) {
       server.middlewares.use(DATA_URL, serve(DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
       server.middlewares.use(ROUTES_URL, serve(ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));

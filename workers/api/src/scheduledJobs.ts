@@ -9,7 +9,7 @@
  *     of its own.
  *   - **Gate.** Each trigger may describe a cheaper question — "is this job due today?" — that
  *     the Worker can answer without spending a runner. The daily trigger has to answer it,
- *     because one expression must cover a weekly publish and a bi-weekly stop census.
+ *     because one expression must cover a weekly publish and two independent 28-day refreshes.
  *   - **Job.** The work itself, either inside the Worker or as a dispatched workflow.
  *
  * Everything here is pure apart from the injected `fetch`, so the routing table, the cadence
@@ -51,20 +51,37 @@ function daysSinceAnchor(at: Date): number {
   return Math.floor((todayUtc - REFERENCE_ANCHOR_UTC) / DAY_MS);
 }
 
+/** Validate dates before evaluating either independent 28-day cadence. */
+function assertValidCadenceDate(at: Date): void {
+  if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
+    throw new TypeError("A valid Date is required to evaluate a reference-data cadence");
+  }
+}
+
 /**
  * The full stop-directory census: every 28 days from the anchor.
  *
  * It used to be every 14 days. Four weeks keeps the thousand-plus rate-limited Citybus requests
- * on the eighth of a month's Sundays rather than every other one, and the weekly source refresh
- * it rides on is unchanged. The cadence lives here, next to the trigger, so the workflow does not
+ * on one Sunday a month. The cadence lives here, next to the trigger, so the workflow does not
  * need a second copy of the rule.
  */
 export function isReferenceStopCensusDue(at: Date): boolean {
-  if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
-    throw new TypeError("A valid Date is required to evaluate the stop-census cadence");
-  }
+  assertValidCadenceDate(at);
   const days = daysSinceAnchor(at);
   return days >= 0 && days % 28 === 0;
+}
+
+/**
+ * Refresh the TD GMB fare matrix every 28 days, offset by 14 days from the stop census.
+ *
+ * GMB fare refreshes therefore run on the alternate fortnightly Sunday: they remain less
+ * frequent than the weekly catalogue refresh while not sharing the stop census's large CTB
+ * request load. The normal weekly publisher can reuse the last validated GMB fare artefact.
+ */
+export function isGmbFaresRefreshDue(at: Date): boolean {
+  assertValidCadenceDate(at);
+  const days = daysSinceAnchor(at);
+  return days >= 14 && (days - 14) % 28 === 0;
 }
 
 /** The weekly source refresh: every Sunday, which the daily trigger covers by asking. */
@@ -82,6 +99,7 @@ export function isReferencePublishDue(at: Date): boolean {
  *   "0 * / 2 * * *"  KMB duplicate scan, in the Worker.
  *   "17 * / 2 * * *" Citybus feed-revision probe; dispatches the evaluation when the feed moved.
  *   "45 1 * * *"     daily reference-data decision; dispatches the publisher on Sundays.
+ *                     GMB fares refresh every 28 days, offset from the stop census.
  *   "5 2 * * 1"      weekly dependency audit; dispatches `security-audit.yml`.
  *
  * The daily and weekly expressions are deliberately separate: merging the audit into the daily
@@ -106,13 +124,14 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     name: "reference-data-publish",
     kind: "workflow",
     workflow: "publish-reference-data.yml",
-    cadence: "daily decision at 01:45 UTC; publishes on Sundays, full stop census every 28 days",
+    cadence: "daily decision at 01:45 UTC; publishes Sundays, stop census and GMB fares alternate every 28 days",
     due: isReferencePublishDue,
     inputs: (at) => ({
       trigger: "worker-schedule",
       requested_at: at.toISOString(),
       refresh_sources: true,
       refresh_stop_directory: isReferenceStopCensusDue(at),
+      refresh_gmb_fares: isGmbFaresRefreshDue(at),
     }),
   },
   {

@@ -6,8 +6,8 @@ on:
   # whether the 28-day full stop census is due) and dispatches this workflow. GitHub only runs
   # the job, because a 180-minute credentialed data refresh cannot run inside a Worker.
   #
-  # A manual dispatch stays available for an operator, and its inputs are required so that an
-  # accidental run cannot guess: the Worker always sends both.
+  # A manual dispatch stays available for an operator. Source refresh, stop census and GMB fare
+  # refresh are explicit choices; the Worker sends the scheduled choices on each due Sunday.
   workflow_dispatch:
     inputs:
       trigger:
@@ -27,6 +27,11 @@ on:
         default: false
       refresh_stop_directory:
         description: 'Also run the full stop directory census (includes thousands of Citybus requests)'
+        required: true
+        type: boolean
+        default: false
+      refresh_gmb_fares:
+        description: 'Refresh TD GMB fare XML and regenerate the OD fare artifact (scheduled every 28 days)'
         required: true
         type: boolean
         default: false
@@ -66,11 +71,20 @@ jobs:
         shell: bash
         run: |
           # Informational only. The Worker decided the cadence and said what to do; this job
-          # does not re-derive either answer, so the two can never disagree about the day.
+          # does not re-derive any refresh decision, so it cannot drift from the Worker.
           echo "| field | value |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
           echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Refresh sources | \`${{ inputs.refresh_sources }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Refresh GMB fares | \`${{ inputs.refresh_gmb_fares }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Refresh stop directory | \`${{ inputs.refresh_stop_directory }}\` |" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Require source refresh when refreshing GMB fares
+        if: inputs.refresh_gmb_fares == true && inputs.refresh_sources != true
+        run: |
+          echo 'refresh_gmb_fares requires refresh_sources=true.' >&2
+          exit 1
 
       - name: Check publishing credentials are configured
         env:
@@ -83,6 +97,10 @@ jobs:
 
       - name: Refresh upstream data and generated relationships
         if: inputs.refresh_sources == true
+        env:
+          # The fare builder uses false to retain the last validated file on ordinary weekly runs;
+          # true forces a fresh TD XML read on the less-frequent GMB cadence.
+          GMB_FARES_REFRESH: ${{ inputs.refresh_gmb_fares }}
         shell: bash
         run: |
           # The full data-refresh chain needs the Citybus mobile census cache in a fresh runner.
