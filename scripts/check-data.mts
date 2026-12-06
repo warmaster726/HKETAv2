@@ -152,7 +152,17 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
  */
 const GMB_FARES = join(DATA, "gmb-fares.json");
 const STOPS_INDEX = join(DATA, "stops.index.json");
-if (existsSyncSafe(GMB_FARES) && existsSyncSafe(STOPS_INDEX)) {
+const hasGmbFares = existsSyncSafe(GMB_FARES);
+const hasStopsIndex = existsSyncSafe(STOPS_INDEX);
+if (!hasGmbFares) {
+  failures += 1;
+  rows.push("  ✗ Required GMB fare source is missing: data/gmb-fares.json (run `npm run fares:gmb`)");
+}
+if (!hasStopsIndex) {
+  failures += 1;
+  rows.push("  ✗ Required stop index is missing: data/stops.index.json (run `npm run index:stops`)");
+}
+if (hasGmbFares && hasStopsIndex) {
   const fares = JSON.parse(readFileSync(GMB_FARES, "utf8")) as {
     flat?: Record<string, number>;
     lowest?: Record<string, number>;

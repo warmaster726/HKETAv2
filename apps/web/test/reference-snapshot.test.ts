@@ -55,6 +55,18 @@ describe("versioned reference snapshot contract", () => {
     expect(validReferenceSnapshotDatasets(datasets)).toBe(true);
   });
 
+  it("rejects a route catalogue whose GMB fare projection is missing native route coverage", () => {
+    const missingFareBook = structuredClone(datasets.routes) as Record<string, unknown>;
+    missingFareBook.gmbFares = {};
+    expect(validReferenceDataset("routes", missingFareBook)).toBe(false);
+
+    const emptyProjection = structuredClone(datasets.routes) as unknown as {
+      gmbFares: { byStop: Record<string, unknown> };
+    };
+    emptyProjection.gmbFares.byStop = {};
+    expect(validReferenceDataset("routes", emptyProjection)).toBe(false);
+  });
+
   it("derives the same default release tag used by Vite from the exact shipped bytes", async () => {
     const release = await manifest();
     expect(release.revision).toBe(REFERENCE_TAG);

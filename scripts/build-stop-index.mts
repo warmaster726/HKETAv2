@@ -1248,8 +1248,7 @@ const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
  */
 function buildGmbFares() {
   if (!existsSync(GMB_FARES_FILE)) {
-    console.log("Minibus fares: data/gmb-fares.json missing — run `npm run fares:gmb`");
-    return {};
+    throw new Error("Minibus fares: data/gmb-fares.json missing — run `npm run fares:gmb` before rebuilding routes.");
   }
   const raw = JSON.parse(readFileSync(GMB_FARES_FILE, "utf8"));
   return {
@@ -1549,6 +1548,9 @@ async function main() {
   // list and route variants are rebuilt from scratch.
   if (opts.gmbOnly) {
     console.log("Refreshing Green minibus data only (KMB/Citybus preserved)");
+    // Validate the required fare artifact before any generated index is written. A missing
+    // fare input must never leave a partially refreshed stops index behind.
+    const gmbFares = buildGmbFares();
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
     const gmb = await buildGmb();
     const stops = [...existing.stops.filter((s) => s.o !== "GMB"), ...gmb.stops];
@@ -1578,7 +1580,7 @@ async function main() {
       version: 2,
       generatedAt: new Date().toISOString(),
       stopFares: previous.stopFares ?? {},
-      gmbFares: buildGmbFares(),
+      gmbFares,
       routes,
     });
     await writeFile(ROUTES_FILE, routesBody);
