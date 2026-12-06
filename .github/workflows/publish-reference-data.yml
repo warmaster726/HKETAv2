@@ -40,6 +40,11 @@ on:
         required: true
         type: boolean
         default: false
+      publish_reference_snapshot:
+        description: 'Publish the active five-dataset reference snapshot; enable for the scheduled weekly release'
+        required: true
+        type: boolean
+        default: false
       refresh_public_holidays:
         description: 'Refresh the government holiday calendar (scheduled every 84 days; validates 120-day forward coverage)'
         required: true
@@ -67,6 +72,12 @@ jobs:
             exit 1
           fi
 
+      - name: Require at least one publish target
+        if: inputs.publish_gmb_od != true && inputs.publish_reference_snapshot != true
+        run: |
+          echo 'Select publish_gmb_od and/or publish_reference_snapshot.' >&2
+          exit 1
+
       - uses: actions/checkout@v5
         with:
           ref: main
@@ -89,6 +100,7 @@ jobs:
           echo "| Refresh sources | \`${{ inputs.refresh_sources }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh GMB fares | \`${{ inputs.refresh_gmb_fares }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Stage GMB OD in separate KV key | \`${{ inputs.publish_gmb_od }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Publish active reference snapshot | \`${{ inputs.publish_reference_snapshot }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh government holidays | \`${{ inputs.refresh_public_holidays }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh stop directory | \`${{ inputs.refresh_stop_directory }}\` |" >> "$GITHUB_STEP_SUMMARY"
 
@@ -146,7 +158,7 @@ jobs:
       - name: Assemble generated runtime data
         run: npm run data:relationships
 
-      - name: Validate the complete release before upload
+      - name: Validate before upload
         shell: bash
         run: |
           npm run data:check -- --strict
@@ -154,7 +166,10 @@ jobs:
           npm run typecheck
           npm test
           npm run build
-          npm run reference:snapshot
+
+      - name: Assemble active reference snapshot
+        if: inputs.publish_reference_snapshot == true
+        run: npm run reference:snapshot
 
       - name: Publish GMB OD matrix to isolated KV staging key
         if: inputs.publish_gmb_od == true
@@ -164,6 +179,7 @@ jobs:
         run: npm run publish:gmb-od-staging
 
       - name: Publish immutable datasets, then switch the manifest
+        if: inputs.publish_reference_snapshot == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

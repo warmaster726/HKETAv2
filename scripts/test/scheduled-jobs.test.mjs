@@ -116,6 +116,10 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
   assert.match(workflow, /refresh_public_holidays:\n\s+description:.*84 days/);
   assert.match(workflow, /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.refresh_public_holidays \}\}/);
   assert.match(workflow, /publish_gmb_od:\n\s+description:.*staging key/);
+  assert.match(workflow, /publish_reference_snapshot:\n\s+description:.*active five-dataset/);
+  assert.match(workflow, /publish_reference_snapshot != true/);
+  assert.match(workflow, /Assemble active reference snapshot\n\s+if: inputs\.publish_reference_snapshot == true/);
+  assert.match(workflow, /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.publish_reference_snapshot == true/);
   assert.match(workflow, /publish:gmb-od-staging/);
   assert.match(workflow, /inputs\.refresh_gmb_fares == true && inputs\.refresh_sources != true/);
   assert.match(workflow, /inputs\.refresh_public_holidays == true && inputs\.refresh_sources != true/);
@@ -132,6 +136,7 @@ test("the dispatcher asks for the sources weekly and refreshes the census and GM
     refresh_stop_directory: true,
     refresh_gmb_fares: false,
     publish_gmb_od: false,
+    publish_reference_snapshot: true,
     refresh_public_holidays: false,
   });
   const plainSunday = scheduledJobs(cron, new Date("2026-12-13T01:45:00Z"))[0];
@@ -168,6 +173,37 @@ test("a dispatch names the workflow, the branch and the token without leaking it
   assert.deepEqual(JSON.parse(calls[0].init.body), {
     ref: "main",
     inputs: {trigger: "worker-schedule"},
+  });
+});
+
+test("the scheduled publisher dispatch explicitly requests the active release and due OD stage", async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({url: String(url), init});
+    return new Response(null, {status: 204});
+  };
+  const at = new Date("2026-12-20T01:45:00Z");
+  const publisher = scheduledJobs("45 1 * * *", at)[0];
+  const result = await dispatchWorkflow({
+    GITHUB_REPOSITORY: "warmaster726/HKETAv2",
+    GITHUB_DISPATCH_TOKEN: "test-token",
+    GITHUB_WORKFLOW_REF: "main",
+  }, publisher.workflow, publisher.inputs(at), fetcher);
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /actions\/workflows\/publish-reference-data\.yml\/dispatches$/);
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    ref: "main",
+    inputs: {
+      trigger: "worker-schedule",
+      requested_at: "2026-12-20T01:45:00.000Z",
+      refresh_sources: true,
+      refresh_stop_directory: false,
+      refresh_gmb_fares: true,
+      publish_gmb_od: true,
+      publish_reference_snapshot: true,
+      refresh_public_holidays: false,
+    },
   });
 });
 
