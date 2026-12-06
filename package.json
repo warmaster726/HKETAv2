@@ -55,6 +55,7 @@
     "data:relationships": "tsx scripts/build-reference-relationships.mts",
     "reference:snapshot": "tsx scripts/publish-reference-snapshot.mts",
     "publish:reference-snapshot": "tsx scripts/publish-reference-snapshot.mts --upload",
+    "publish:gmb-od-staging": "tsx scripts/publish-gmb-od-staging.mts",
     "rollback:reference-snapshot": "tsx scripts/rollback-reference-snapshot.mts",
     "patterns:nlb": "tsx scripts/build-nlb-patterns.mts",
     "data:poles": "tsx scripts/build-pole-evidence.mts"

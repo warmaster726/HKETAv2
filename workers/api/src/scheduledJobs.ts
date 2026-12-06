@@ -9,7 +9,7 @@
  *     of its own.
  *   - **Gate.** Each trigger may describe a cheaper question — "is this job due today?" — that
  *     the Worker can answer without spending a runner. The daily trigger has to answer it,
- *     because one expression must cover a weekly publish and two independent 28-day refreshes.
+ *     because one expression must cover a weekly publish, two 28-day jobs and a quarterly refresh.
  *   - **Job.** The work itself, either inside the Worker or as a dispatched workflow.
  *
  * Everything here is pure apart from the injected `fetch`, so the routing table, the cadence
@@ -51,7 +51,7 @@ function daysSinceAnchor(at: Date): number {
   return Math.floor((todayUtc - REFERENCE_ANCHOR_UTC) / DAY_MS);
 }
 
-/** Validate dates before evaluating either independent 28-day cadence. */
+/** Validate dates before evaluating any reference-data cadence. */
 function assertValidCadenceDate(at: Date): void {
   if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
     throw new TypeError("A valid Date is required to evaluate a reference-data cadence");
@@ -84,6 +84,13 @@ export function isGmbFaresRefreshDue(at: Date): boolean {
   return days >= 14 && (days - 14) % 28 === 0;
 }
 
+/** Refresh the government holiday calendar every 84 days (12 weeks) from the reference anchor. */
+export function isPublicHolidaysRefreshDue(at: Date): boolean {
+  assertValidCadenceDate(at);
+  const days = daysSinceAnchor(at);
+  return days >= 84 && days % 84 === 0;
+}
+
 /** The weekly source refresh: every Sunday, which the daily trigger covers by asking. */
 export function isReferencePublishDue(at: Date): boolean {
   if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
@@ -99,7 +106,7 @@ export function isReferencePublishDue(at: Date): boolean {
  *   "0 * / 2 * * *"  KMB duplicate scan, in the Worker.
  *   "17 * / 2 * * *" Citybus feed-revision probe; dispatches the evaluation when the feed moved.
  *   "45 1 * * *"     daily reference-data decision; dispatches the publisher on Sundays.
- *                     GMB fares refresh every 28 days, offset from the stop census.
+ *                     GMB OD is staged every 28 days; holidays refresh every 84 days.
  *   "5 2 * * 1"      weekly dependency audit; dispatches `security-audit.yml`.
  *
  * The daily and weekly expressions are deliberately separate: merging the audit into the daily
@@ -124,7 +131,7 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     name: "reference-data-publish",
     kind: "workflow",
     workflow: "publish-reference-data.yml",
-    cadence: "daily decision at 01:45 UTC; publishes Sundays, stop census and GMB fares alternate every 28 days",
+    cadence: "daily decision at 01:45 UTC; publishes Sundays; stop census and GMB fares alternate every 28 days; holidays every 84 days",
     due: isReferencePublishDue,
     inputs: (at) => ({
       trigger: "worker-schedule",
@@ -132,6 +139,8 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
       refresh_sources: true,
       refresh_stop_directory: isReferenceStopCensusDue(at),
       refresh_gmb_fares: isGmbFaresRefreshDue(at),
+      publish_gmb_od: isGmbFaresRefreshDue(at),
+      refresh_public_holidays: isPublicHolidaysRefreshDue(at),
     }),
   },
   {

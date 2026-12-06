@@ -43,12 +43,21 @@ be hot-swapped.
   release has been exercised.
 - **Source refreshes are scheduled in the Worker.** The Cloudflare cron `45 1 * * *` runs daily
   and decides what is due: on Sundays it dispatches the publisher; a full stop-directory census
-  runs every 28 days from the 2026-12-06 UTC anchor, and GMB fares refresh every 28 days on the
-  alternating Sundays (14 days offset). The GMB XML is not re-read on other weekly publishes; the
-  last validated fare artifact is reused. No workflow carries a `schedule:` of its own. The
-  dispatched workflow validates and publishes a complete snapshot without committing or pushing
-  generated data. A second workflow validates a retained release before restoring the manifest
-  pointer.
+  runs every 28 days from the approved anchor; GMB fares refresh and their OD matrix is staged to
+  a separate KV key every 28 days on alternating Sundays; and the government's holiday calendar
+  refreshes every 84 days (12 weeks). The GMB XML and holiday feed are not re-read on non-due
+  weekly publishes; the last validated artifacts are reused. A refreshed holiday calendar must
+  contain a listed holiday at least 120 days after capture (84-day interval plus safety margin),
+  or the workflow fails before publishing. No workflow carries a `schedule:` of its own. The
+  dispatched workflow validates and publishes the complete five-dataset manifest without
+  committing or pushing generated data. A second workflow validates a retained release before
+  restoring the manifest pointer.
+- **OD staging is not an application migration.** The validated `od` matrix is written to
+  `staging/gmb-od/current.json`, outside `manifest.json` and the five supported datasets. No
+  production app or Worker endpoint reads or exposes that key; existing clients continue using
+  the compact GMB fare projections in `routes`. The key is seeded/refreshed separately so a later
+  migration can be reviewed without changing the current reader contract. That later migration
+  has not started.
 - **Only compatible facts can change without another code release.** New source fields, operators,
   parsers, schemas, fare/resolution rules, or presentation behavior still need reviewed code and a
   deployment. The current reader contract is version 1 and rejects unsupported dataset schemas.
@@ -175,7 +184,7 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 | Automation | What it reads/writes | Does it update production app data? |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Tests the committed snapshot, typechecks, validates data/catalogue invariants, builds, and runs a Wrangler deployment dry run. It does not run `data:refresh`. | **No.** It does not deploy or refresh upstream data. |
-| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The Worker cron `45 1 * * *` decides the cadence: weekly Sunday source refresh; full stop census every 28 days from the 2026-12-06 UTC anchor; GMB fare refresh every 28 days on alternating Sundays, offset by 14 days. On non-due weeks it reuses the last validated GMB fare artifact. The workflow has no `schedule:` of its own and does not re-derive cadence. It validates, tests, builds, stages, writes immutable KV values, then replaces `manifest.json` last; it retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
+| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The Worker cron `45 1 * * *` decides the cadence: weekly Sunday snapshot/source refresh; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. Holidays and GMB XML are reused on non-due weeks; new holiday data must pass the 120-day forward-date check. The OD sidecar is written to `staging/gmb-od/current.json`, outside the five-dataset manifest, and has no reader. The workflow validates, tests, builds, stages, writes immutable manifest datasets, then replaces `manifest.json` last; it retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
 | [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. | **Yes, after the same provisioning/deployment prerequisites.** It does not rebuild or deploy the app; only retained revisions are available for rollback. |
 | Citybus pattern monitor | A Worker cron checks the TD feed revision and dispatches a workflow. That workflow refreshes the Citybus GTFS crosswalk in its runner and runs focused audits/tests; it records a revision baseline and reports failures. | **No.** It remains diagnostic/validation-only; it does not invoke the reference-data publisher. |
 | KMB GTFS overlap monitor | The Worker's `0 */2 * * *` scan queries live KMB arrivals against the deployed route/schedule snapshot and writes structured logs. | **No.** It is a monitor, not a data publisher. |
@@ -275,12 +284,17 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
 - `npm run reference:snapshot` is a local **no-upload** validation/staging command. It prints the
   release revision and each dataset's size/hash.
 - The main-only GitHub workflow [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml)
-  is dispatched by the Cloudflare Worker cron `45 1 * * *`: weekly Sunday source refreshes; a full
-  stop-directory census every 28 days from the 2026-12-06 UTC anchor; and a GMB fare refresh every
-  28 days on the alternating Sundays, offset by 14 days. Manual dispatch can publish the committed
-  snapshot or opt into source refreshes and select the GMB fare refresh. Every run validates inputs,
-  runs route/data checks, typechecks, tests, builds and validates the snapshot before writing to KV.
-  It does not commit or push generated files; the only production pointer is `manifest.json`.
+  is dispatched by the Cloudflare Worker cron `45 1 * * *`: weekly Sunday snapshot/source refreshes;
+  a full stop-directory census every 28 days; GMB fare refresh plus detached OD staging every 28 days
+  on alternating Sundays; and government holiday refresh every 84 days. Manual dispatch can publish
+  the committed snapshot, refresh selected sources, and seed `staging/gmb-od/current.json` from the
+  committed OD artifact without refreshing it. Every run validates inputs, runs route/data checks,
+  typechecks, tests, builds and validates the active snapshot before any upload. The OD sidecar is
+  uploaded separately and is not an active manifest dataset or an app migration. The workflow does
+  not commit or push generated files; `manifest.json` remains the only active snapshot pointer.
+- The detached OD value can also be uploaded with `npm run publish:gmb-od-staging` when the
+  Cloudflare credentials are configured securely. The scheduled/manual workflow is preferred so
+  the strict data checks run first. This key is private in KV and is not exposed by a Worker route.
 - Local upload is available with `npm run publish:reference-snapshot` when
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured in the process environment.
   Never put those credentials in the repository or chat.
@@ -289,19 +303,22 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   all five values before switching the mutable pointer. It does not deploy app code or change Git.
 
 The Worker cron runs daily at 01:45 UTC and is the only clock: it dispatches the regular
-operator/government refresh on Sundays, the complete stop-directory census every 28 days from the
-2026-12-06 UTC anchor, and the GMB fare XML refresh every 28 days on alternating Sundays (14 days
-offset from the census). The stop crawl can issue thousands of rate-limited Citybus requests; the
-GMB fare refresh is deliberately placed on the other Sunday to spread that load. Source caches and
-reviewed KMB getschedule adjudication still limit what can be safely refreshed automatically. See
-the source-cache and refresh prerequisites in [`data-sources.md`](data-sources.md).
+operator/government source refresh weekly, the full stop-directory census every 28 days, GMB fare
+refresh plus detached OD staging every 28 days on alternating Sundays (14 days offset from the
+census), and government holiday refresh every 84 days (12 weeks). The stop crawl can issue thousands
+of rate-limited Citybus requests; GMB fare work is placed on the other Sunday to spread load. A
+refreshed holiday feed must include a listed date at least 120 days after capture to cover the next
+quarterly interval plus margin; otherwise the old validated calendar remains and the publish fails.
+The holiday dataset is still included in each weekly complete manifest. See the source-cache and
+refresh prerequisites in [`data-sources.md`](data-sources.md).
 
 ### First production enablement checklist
 
-1. The cadence is weekly regular refreshes, a full stop census every 28 days from Sunday
-   2026-12-06 UTC, and GMB fare refreshes every 28 days on alternating Sundays (14 days offset).
-   The Worker's daily check runs at 01:45 UTC and dispatches the publish on Sundays; this requires
-   the `GITHUB_DISPATCH_TOKEN` secret described in [deployment.md](deployment.md).
+1. The cadence is weekly snapshots/source refreshes, a full stop census every 28 days, GMB fares
+   and detached OD staging every 28 days on alternating Sundays, and government holidays every
+   84 days. Each fresh holiday calendar must reach at least 120 days beyond capture. The Worker's
+   daily check runs at 01:45 UTC and dispatches the Sunday publisher; this requires the
+   `GITHUB_DISPATCH_TOKEN` secret described in [deployment.md](deployment.md).
 2. Confirm the Workers KV namespace exists in the Cloudflare account and that its ID matches the
    `REFERENCE_DATA` binding in `wrangler.jsonc`. It is private to the Worker; do not create a public
    data URL.
@@ -309,10 +326,13 @@ the source-cache and refresh prerequisites in [`data-sources.md`](data-sources.m
    manifest has not yet been published or the KV endpoint is unavailable.
 4. Confirm the GitHub Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set.
    The token needs Workers KV Storage edit access. Do not expose the token in logs or chat.
-5. Dispatch the publisher once to seed the namespace. From a Hong Kong network, confirm that the
-   manifest route returns a valid revision, all five versioned endpoints return the declared bytes,
-   and the app installs the release. Publish a second compatible revision and verify open-tab sync
-   and rollback before treating data-only updates as operational.
+5. Dispatch the publisher once to seed the namespace. Set `publish_gmb_od=true` to also write the
+   validated OD-only payload to the private `staging/gmb-od/current.json` key from the committed
+   artifact; this does not add a sixth manifest dataset or change any app/Worker reader. Confirm the
+   manifest route returns a valid revision, all five versioned endpoints return their declared
+   bytes, and the app installs the release. Verify the staging key separately with an authorized
+   read-only KV check. Publish a second compatible revision and verify open-tab sync and rollback
+   before treating data-only updates as operational.
 
 Until these steps are completed and tested against the deployed Worker, this is implementation
 code and a configured schedule—not a verified production capability.
@@ -321,10 +341,12 @@ code and a configured schedule—not a verified production capability.
 
 | Family | Refresh policy | Can publish without app deployment? |
 |---|---|---|
-| Stop/route catalogues, variants and fares | Rebuild the normalized directory/catalogue, run existing identity/fare checks, then publish together. | **Yes**, once the reader deployment and KV namespace are ready; stop/route data are one compatible release. |
+| Stop/route catalogues, variants and fares | Regular source/catalogue refresh weekly; full stop census every 28 days. GMB fare XML is refreshed every 28 days on alternating Sundays; current fare projections remain in the weekly `routes` release. | **Yes**, once the reader deployment and KV namespace are ready; stop/route data are one compatible release. |
+| Staged GMB OD matrix | Upload the validated OD-only payload every 28 days to `staging/gmb-od/current.json`, outside the active manifest. | **Stored in KV but not usable by the app yet**; no route, Worker endpoint, or app reader is being migrated in this work. |
 | Official GTFS schedules and crosswalks | Refresh feed revisions, then validate native stop-sequence mappings and regressions. | **Yes** for supported profiles; new evidence semantics require a code deployment. |
 | KMB getschedule gap decisions | Human-reviewed refresh and explicit approval before a change is included. | **Yes** as a value after review; never as an unreviewed automatic overwrite. |
-| Rail locations and public-holiday dates | Rebuild the bounded indexes/calendar with source metadata, then run schema checks. | **Yes** within the supported schema. |
+| Rail locations | Rebuild the bounded index with source metadata, then run schema checks. The index is refreshed in the weekly source workflow. | **Yes** within the supported schema. |
+| Government public holidays | Refresh from 1823's iCalendar feed every 84 days (12 weeks); require a listed date at least 120 days beyond capture before replacing the last validated calendar. The calendar is still republished in each weekly manifest. | **Yes** within the supported schema; no fare/calendar logic changes. |
 | Joint journey relationships and LWB ownership | Regenerate the JSON facts from reviewed/generated source tables and check them against the matching catalogue. | **Yes** within the supported schema; matching and display rules stay code. |
 | ETAs and next-train predictions | Continue direct runtime requests and existing polling/caching. | Already **yes**; no KV copy or scheduled snapshot needed. |
 | Parsers, schema definitions, source adapters, identity/resolution rules and UI presentation strings | Change and test application code. | **No**; these require an app/Worker deployment. |

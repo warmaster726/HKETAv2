@@ -22,6 +22,7 @@
     "./build-lwb-ownership.mts",
     "./build-reference-relationships.mts",
     "./publish-reference-snapshot.mts",
+    "./publish-gmb-od-staging.mts",
     "./rollback-reference-snapshot.mts",
     "./build-kmb-gtfs-schedules.mts",
     "./build-nlb-patterns.mts",
