@@ -67,10 +67,16 @@ test('a call with several buses is resolved from the nearest chronological evide
   assert.deepEqual(result.stops.map(s=>s.atMs),[T,at(2),at(9)]);
 });
 
-test('a low-confidence fork continues the departure instead of dropping the middle stop',()=>{
+test('a low-confidence fork without a pace reading stays a gap',()=>{
+  /*
+   * One bus at the tapped call, two at the next and no segment pace yet: the same-rank slot
+   * could be either of this departure or the one behind it, and a wrong static pick is shown
+   * as this departure forever. Rank alone is not evidence, so the mid stop is a gap; when a
+   * later bracket singleton or the forced alignment can name exactly one candidate it stands.
+   */
   const result=followDepartureBestEffort(windows([[0],[2,12]]),1,T,options());
-  assert.deepEqual(result.stops.map(s=>s.atMs),[T,at(2)]);
-  assert.equal(result.stops[1]?.state,'inferred');
+  assert.deepEqual(result.stops.map(s=>s.atMs),[T,null]);
+  assert.equal(result.stops[1]?.state,'no-prediction');
 });
 
 test('recent matched call memory resolves a later ambiguous prediction window',()=>{
@@ -288,4 +294,29 @@ test('the retained session never carries a remembered match past the 90-minute h
   ],1,at(0),{now:at(1),observedAt:at(1),previous});
   assert.ok(result.session.memory.every(m=>m.atMs-at(0)<=90*60_000));
   assert.deepEqual(result.session.memory.map(m=>m.seq),[1]);
+});
+
+test('a timetable call whose own bus is absent stays a gap rather than adopting the same-rank bus',()=>{
+  /*
+   * Scheduled departures publish a static list of every upcoming bus at each call. The tapped
+   * departure (minute 10 at the origin) is absent from the next call's list, so the same-rank
+   * slot holds the FOLLOWING departure. Rank alone is not evidence of this bus; adopting 24
+   * would print the wrong departure's scheduled time all the way down the line.
+   */
+  const result=followDepartureBestEffort(windows([[0,10,20,30],[4,24,34],[8,18,28,38]]),1,at(10),options());
+  assert.equal(result.stops[0]?.atMs,at(10));
+  assert.equal(result.stops[1]?.atMs,null);
+  assert.equal(result.stops[2]?.atMs,at(18));
+});
+
+test('a pace candidate beyond the drift bound is not adopted as this departure',()=>{
+  /*
+   * The tapped scheduled departure matched a first downstream call, establishing its pace. At
+   * the last call its own entry is unpublished and the only published times belong to the
+   * following departures. The nearest of them is more than the drift bound away from the pace
+   * prediction, so no decisive margin can promote it as this departure; the call stays a gap.
+   */
+  const result=followDepartureBestEffort(windows([[0,10],[4,14],[8,28]]),1,at(10),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(10),at(14),null]);
+  assert.equal(result.stops[2]?.state,'no-prediction');
 });

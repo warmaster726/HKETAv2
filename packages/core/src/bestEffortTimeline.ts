@@ -116,6 +116,16 @@ function forcedMatch(
 /** A five-minute lead over the runner-up means the alternative is another bus, not our pace. */
 const DECISIVE_PACE_MS = 5 * MINUTE;
 
+/** Drift bound for a pace reading: 45% of the neighbouring headway, capped at three minutes. */
+const driftLimitFor = (win: readonly number[], idx: number): number => {
+  const t = win[idx]!;
+  const before = win[idx - 1], after = win[idx + 1];
+  let headway = Infinity;
+  if (before !== undefined) headway = Math.min(headway, t - before);
+  if (after !== undefined) headway = Math.min(headway, after - t);
+  return Number.isFinite(headway) ? Math.min(3 * MINUTE, headway * 0.45) : 3 * MINUTE;
+};
+
 interface ChainChoice {
   time: number;
   /** How much better this candidate matches the departure's own pace than the runner-up. */
@@ -126,34 +136,39 @@ interface ChainChoice {
  * The next published time for the same departure when the windows cannot force one answer.
  *
  * Operators publish the next two or three buses at a call in arrival order. A bus keeps its
- * place in that queue while it travels, so the same queue position (rank) is the first signal.
- * A bus ahead may finish its run, which moves this departure one place forward; a bus that
- * starts mid-route may join ahead of it. The previous segment's own travel time therefore
- * decides between candidates when several remain: the same bus reaches the next call about as
- * long after this one as it took to reach this one. Rank only breaks a tie, with a lower rank
- * (an ahead bus finished) preferred over an unexplained newcomer. The chosen value is always
- * one of the operator's own timestamps.
+ * place in that queue while it travels, so the departure's own recent segment pace is the
+ * signal: the same bus reaches the next call about as long after this one as it took to
+ * reach this one. Rank only breaks a tie, with a lower rank (an ahead bus finished) preferred
+ * over an unexplained newcomer. Rank alone is not evidence: without a pace reading, the same
+ * queue slot may belong to another departure — especially in a static timetable list, where a
+ * wrong pairing never drifts back — so no candidate is returned at all and the call stays a
+ * gap. The chosen value is always one of the operator's own timestamps.
  */
 function continueChain(
   previousWindow: readonly number[], previousIndex: number, next: readonly number[],
   previousGap: number | null,
 ): ChainChoice | null {
   if (previousIndex < 0 || previousIndex >= previousWindow.length) return null;
+  if (!Number.isFinite(previousGap)) return null;
   const previousTime = previousWindow[previousIndex]!;
   const allowed = next
     .map((time,index) => ({time,index}))
     .filter(candidate => candidate.time >= previousTime);
   if (allowed.length === 0) return null;
   const rankDistance = (candidate: {index: number}) => Math.abs(candidate.index-previousIndex);
-  const prefer = (a: {time:number;index:number}, b: {time:number;index:number}) => {
-    if (a.index === b.index) return a.time < b.time ? a : b;
-    return a.index < b.index ? a : b;
-  };
-  if (Number.isFinite(previousGap)) {
-    const scored = allowed.map(candidate => ({
-      ...candidate,
-      score: Math.abs(candidate.time-previousTime-previousGap!),
-    }));
+  // A pace reading is only good to the app's own drift bound. A candidate beyond it is not
+  // this departure continuing its pace; a static timetable has no drift to forgive, and a live
+  // feed publishes its buses together, so a bus stranger to the pace prediction is another
+  // departure no matter how decisively it beats the runner-up.
+  const driftLimit = driftLimitFor(previousWindow, previousIndex);
+  {
+    const scored = allowed
+      .map(candidate => ({
+        ...candidate,
+        score: Math.abs(candidate.time-previousTime-previousGap!),
+      }))
+      .filter(candidate => candidate.score <= driftLimit);
+    if (scored.length === 0) return null;
     const ranked = [...scored].sort((a,b) => a.score-b.score);
     const bestScore = ranked[0]!.score;
     const best = scored.filter(candidate => candidate.score === bestScore);
@@ -165,12 +180,6 @@ function continueChain(
     });
     return {time:chosen.time, margin:(ranked[1]?.score ?? Infinity)-bestScore};
   }
-  const exact = allowed.find(candidate => candidate.index === previousIndex);
-  if (exact) return {time:exact.time,margin:Infinity};
-  const chosen = allowed.reduce((best,candidate) => rankDistance(candidate) !== rankDistance(best)
-    ? (rankDistance(candidate) < rankDistance(best) ? candidate : best)
-    : prefer(candidate,best));
-  return {time:chosen.time,margin:Infinity};
 }
 
 /**
@@ -303,18 +312,29 @@ export function followDepartureBestEffort(
         continue;
       }
       const forced = forcedMatch(window,next,index,true);
-      const forcedTime = forced !== null && next[forced]! >= window[index]! ? next[forced]! : null;
+      let forcedTime = forced !== null && next[forced]! >= window[index]! ? next[forced]! : null;
+      /*
+       * A forced counterpart far beyond the pace prediction is not this departure continuing its
+       * pace — it is the remaining candidate after the tapped departure's own time went
+       * unpublished at this call. With a pace reading it must stay inside the drift bound too.
+       */
+      if (forcedTime !== null && gap !== null) {
+        const predicted = window[index]! + gap * (i - resolvedAt);
+        if (Math.abs(forcedTime - predicted) > driftLimitFor(window, index)) forcedTime = null;
+      }
       const chain = continueChain(window,index,next,gap);
       /*
        * The queue position wins only when it continues the departure's own pace by a decisive
        * margin — that needs a pace reading, so the first downstream call (and any call after a
-       * skipped one) cannot be decided by rank alone. Otherwise the forced counterpart decides;
-       * the alignment compares every bus in both windows at once and is the better answer. Only
-       * when it cannot distinguish two buses does the queue position decide, preferring the same
-       * rank, then a lower rank.
+       * skipped one) can never be decided by rank alone: without a pace, the same queue slot may
+       * belong to another departure, and a static timetable never drifts far enough to reveal
+       * the mistake. The call stays a gap instead. Otherwise the forced counterpart decides;
+       * the alignment compares every bus in both windows at once and is the better answer. With
+       * a pace reading whose margin is not decisive, the queue position breaks the tie,
+       * preferring the same rank, then a lower rank.
        */
       let chosen: number | null = null;
-      if (chain !== null && gap !== null && chain.margin >= DECISIVE_PACE_MS) {
+      if (chain !== null && chain.margin >= DECISIVE_PACE_MS) {
         chosen = chain.time;
       } else {
         chosen = forcedTime ?? chain?.time ?? null;
@@ -338,9 +358,20 @@ export function followDepartureBestEffort(
       const left = result.slice(pivot,i).reverse().find(stop => stop.atMs !== null)?.atMs;
       if (left == null) continue;
       const right = result.slice(i+1).find(stop => stop.atMs !== null)?.atMs ?? null;
-      const candidates = windows[i]!.filter(time =>
+      let candidates = windows[i]!.filter(time =>
         time >= left && (right == null || time <= right) &&
         time-anchorAtMs <= TRACE_HORIZON_MS);
+      /*
+       * Elimination still respects the pace: when one exists, only candidates inside its drift
+       * bound are eligible, so an unpublished own time cannot make a following departure the
+       * bracket singleton. With no pace reading there is nothing to corroborate against and the
+       * plain bracket singleton stands.
+       */
+      if (gap !== null) {
+        const predicted = window[index]! + gap * (i - resolvedAt);
+        const bound = driftLimitFor(window, index);
+        candidates = candidates.filter(time => Math.abs(time - predicted) <= bound);
+      }
       if (candidates.length === 1) put(i,candidates[0]!,'inferred');
     }
   }
