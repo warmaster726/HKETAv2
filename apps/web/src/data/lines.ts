@@ -161,7 +161,7 @@ async function fetchStopLines(
       // open a connection per route from the browser.
       const routes = [...new Set(pairs.map((p) => p.route))];
       const payload = await read<{ data?: unknown[] }>(
-        `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(routes.join(","))}`,
+        `${relayBase()}/api/stop-eta?stop=${encodeURIComponent(stop.stopId)}&routes=${encodeURIComponent(routes.join(","))}`,
         signal,
       );
 
