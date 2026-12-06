@@ -51,7 +51,10 @@ const catalogue: RouteEntry[] = [
   route("GMB", "69", "O", "Sheung Shui", "Tai Po", { routeId: 3, routeSeq: 1 }),
   route("NLB", "3M", "O", "Mui Wo", "Tung Chung", { routeId: 300 }),
   route("KMB", "A41", "O", "Airport", "Sha Tin"),
-  route("CTB", "12", "O", "Robinson Road / Park Road", "Central Pier 3"),
+  // The Chinese name of this pier carries a number of its own, which the reader must not eat.
+  route("CTB", "12", "O", "Robinson Road / Park Road", "Central Pier 3", {
+    destination: { en: "Central Pier 3", tc: "中環3號碼頭", sc: "中环3号码头" },
+  }),
   route("CTB", "25", "O", "Braemar Hill", "Central (Pier 3/5)"),
   route("CTB", "307", "O", "Tai Po Centre", "Central (Ferry Piers) / Sheung Wan"),
   {
@@ -237,4 +240,123 @@ test("the exact number still leads, with its neighbours kept in reserve", () => 
   const combined = codeMatchList(searchRoutes(catalogue, "kmb 104 kennedy town", 24), "kmb 104 kennedy town")
     .map((hit) => hit.entry.code);
   assert.deepEqual(combined, ["104", "104", "104X"], "the place narrows without losing the family");
+});
+
+/* ------------------------------------------------------- the words around them -- */
+
+test("a connector word is a direction, not part of the place", () => {
+  const plain = parseRouteQuery("5C star ferry");
+  for (const word of ["to", "towards", "toward", "via", "going to", "at", "for", "direction"]) {
+    const parsed = parseRouteQuery(`5C ${word} star ferry`);
+    assert.equal(parsed.code, "5C", `"${word}" must not become part of the number`);
+    assert.equal(parsed.name, "star ferry", `"${word}" must not become part of the name`);
+    assert.equal(parsed.literal, plain.literal);
+  }
+  // The same question still answers when it is asked with the connector in it.
+  assert.deepEqual(codes("5c to star ferry"), codes("5c star ferry"));
+  assert.deepEqual(codes("5c via star ferry"), codes("5c star ferry"));
+});
+
+test("a route marker is a label on the number, not a place", () => {
+  for (const query of ["No. 5C", "no 5C", "number 5C", "route 5C", "rte 5C", "line 5C", "5C bus", "5C號線"]) {
+    const parsed = parseRouteQuery(query);
+    assert.equal(parsed.code, "5C", `"${query}" is still route 5C`);
+    assert.equal(parsed.name, "", `"${query}" asks for no place`);
+  }
+  assert.deepEqual(codes("5C號線"), codes("5C"));
+});
+
+test("Chinese connectors glued to the place are peeled off it", () => {
+  const cases = [
+    "5C往尖沙咀", "往尖沙咀5C", "5C 往尖沙咀方向", "5C 往 尖沙咀 方向", "5C 途經 旺角", "5C 經旺角",
+  ];
+  for (const query of cases) {
+    const parsed = parseRouteQuery(query);
+    assert.equal(parsed.code, "5C", `"${query}" keeps its number`);
+    assert.ok(!/往|經|方向|途/.test(parsed.name), `"${query}" leaves the connector out of the name`);
+  }
+  assert.equal(parseRouteQuery("5C往尖沙咀").name, "尖沙咀");
+  assert.equal(parseRouteQuery("往尖沙咀5C").name, "尖沙咀");
+  assert.equal(parseRouteQuery("5C 往尖沙咀方向").name, "尖沙咀");
+
+  // A company, a marker and a place in one Chinese run, and the answer is still the route.
+  const citybus = parseRouteQuery("城巴10號線 去堅尼地城");
+  assert.deepEqual(citybus.operators, ["CTB"]);
+  assert.equal(citybus.code, "10");
+  assert.equal(citybus.name, "堅尼地城");
+  assert.deepEqual(codes("城巴10號線 去堅尼地城"), ["10"]);
+});
+
+test("a company typed without a space is still a company", () => {
+  const glued: [string, string[]][] = [
+    ["kmb5c", ["KMB"]],
+    ["citybus5b", ["CTB"]],
+    ["ctb5b", ["CTB"]],
+    ["minibus69", ["GMB"]],
+    ["九巴5C", ["KMB"]],
+    ["城巴5B", ["CTB"]],
+  ];
+  for (const [query, operators] of glued) {
+    const parsed = parseRouteQuery(query);
+    assert.deepEqual(parsed.operators, operators, `"${query}" names its company`);
+    assert.ok(parsed.code !== null, `"${query}" still carries a number`);
+  }
+  assert.deepEqual(codes("kmb5c"), ["5C", "5C"]);
+  assert.equal(search("minibus69").length, 5, "every published 69 minibus");
+  // A word that only starts like a company is left alone: "kmb" over a place is not a prefix.
+  assert.equal(parseRouteQuery("kmb5c star ferry").name, "star ferry");
+});
+
+test("a minibus region named after the minibus word is still a region", () => {
+  for (const query of ["gmb nt 69", "gmb 69 nt", "minibus nt 69", "香港島小巴69", "九龍小巴69"]) {
+    const parsed = parseRouteQuery(query);
+    assert.equal(parsed.code, "69", `"${query}" keeps its number`);
+    assert.notEqual(parsed.region, null, `"${query}" names a region`);
+    assert.equal(parsed.name, "", `"${query}" leaves no place behind`);
+  }
+  assert.deepEqual(search("gmb nt 69").map((hit) => hit.entry.origin.en), ["Sheung Shui"]);
+  assert.deepEqual(codes("gmb 69 nt"), codes("NT GMB 69"));
+  assert.deepEqual(
+    search("gmb kowloon 69").map((hit) => hit.entry.origin.en).sort(),
+    ["Kowloon City", "Laguna City"],
+  );
+  // Kowloon Bay is a place, not a region, and a region word without a number asks for nothing.
+  assert.equal(parseRouteQuery("gmb kowloon bay").region, null);
+  assert.equal(parseRouteQuery("gmb kowloon bay").name, "kowloon bay");
+  assert.deepEqual(parseRouteQuery("gmb nt").name, "");
+});
+
+test("a Chinese place keeps the number that belongs to it", () => {
+  const pier = parseRouteQuery("中環3號碼頭");
+  assert.equal(pier.code, null, "the 3 is part of the pier's name, not a route");
+  assert.equal(pier.name, "中環3號碼頭");
+  assert.equal(pier.compactCode, "", "there is no number reading of a Chinese name");
+  const hits = search("中環3號碼頭");
+  assert.deepEqual(hits.map((hit) => hit.entry.code), ["12"]);
+  assert.equal(hits[0]?.match, "name");
+
+  // Numbers the reader did type apart are still numbers.
+  assert.equal(parseRouteQuery("城巴 12 中環3號碼頭").code, "12");
+  assert.deepEqual(codes("城巴12 中環3號碼頭"), ["12"]);
+  // A number written onto the front of a place is a number: "城巴10堅尼地城".
+  assert.equal(parseRouteQuery("城巴10堅尼地城").code, "10");
+  assert.deepEqual(codes("城巴10堅尼地城"), ["10"]);
+});
+
+test("only the words that cannot belong to a terminus are dropped", () => {
+  // Dropping "the" still leaves a place that can be found, and "to" leaves To Kwa Wan findable.
+  assert.equal(parseRouteQuery("the peak").name, "peak");
+  assert.equal(parseRouteQuery("to kwa wan").name, "kwa wan");
+  // Words that a published terminus may contain are kept, so the place is not cut in half.
+  assert.equal(
+    parseRouteQuery("airport cargo and catering area").name,
+    "airport cargo and catering area",
+  );
+  assert.ok(
+    parseRouteQuery("ping yuen road near tsuen wan").name.includes("near"),
+    "a terminus may say \"near\"; the search must not drop it",
+  );
+  // A name that ends in a marker keeps the marker when it carries no number.
+  assert.equal(parseRouteQuery("循環線").name, "循環線");
+  assert.equal(parseRouteQuery("屯門方向").name, "屯門", "a direction word names where the route goes");
 });
