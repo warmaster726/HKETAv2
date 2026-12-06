@@ -312,8 +312,8 @@ export const MESSAGES = {
 
   /* ----------------------------------------------------------------- search -- */
   "search.placeholder": {
-    en: "Search a stop or route — Central Ferry, HKUST, 5C",
-    tc: "搜尋車站或路線 — 中環碼頭、香港科技大學、5C",
+    en: "Search a stop or route — Central Ferry, 5C, KMB 5C",
+    tc: "搜尋車站或路線 — 中環碼頭、5C、九巴 5C",
   },
   "search.label": { en: "Search stops or route numbers", tc: "搜尋車站或路線號碼" },
   "search.clear": { en: "Clear search", tc: "清除搜尋" },
@@ -332,6 +332,14 @@ export const MESSAGES = {
   },
   "search.minibus": { en: "Minibus", tc: "小巴" },
   "search.from": { en: "from {origin}", tc: "由 {origin} 開出" },
+  // A company or a minibus region narrows the route list, but it is not a term of its own:
+  // "KMB" alone is a filter waiting for a number or a place, and the panel says so instead of
+  // printing "nothing matches" at a rider who has not finished typing.
+  "search.filteredTo": { en: "Showing {filters} only", tc: "只顯示{filters}" },
+  "search.needTerm": {
+    en: "Add a route number or a destination — “KMB 5C”, “Citybus 23 Wan Chai”, “NT GMB 69”.",
+    tc: "再輸入路線號碼或目的地 — 例如「九巴 5C」、「城巴 23 灣仔」、「新界小巴 69」。",
+  },
 
   /* ----------------------------------------------------------------- errors -- */
   "error.offline": { en: "You appear to be offline.", tc: "似乎沒有網絡連線。" },

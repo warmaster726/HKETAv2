@@ -199,11 +199,14 @@ export {
 
 export {
   codeMatchList,
+  parseRouteQuery,
   searchRoutes,
   scoreStopName,
   searchStops,
   warmSearchIndex,
+  type ParsedRouteQuery,
   type RouteSearchHit,
+  type RouteSearchOptions,
   type StopSearchHit,
 } from "./search.js";
 

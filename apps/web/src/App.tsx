@@ -9,6 +9,7 @@ import {
   entryKey,
   isHolidayFareDay,
   jointOperatorsOf,
+  parseRouteQuery,
   pinKey,
   routeVariants,
   searchRoutes,
@@ -359,12 +360,24 @@ export default function App() {
    * just outside the cut, where no later rule could recover them.
    */
   const routeHits = useMemo(
-    () => (searching ? searchRoutes(routeCatalogue, deferredQuery, 24) : []),
-    [searching, routeCatalogue, deferredQuery],
+    () =>
+      searching
+        ? searchRoutes(routeCatalogue, deferredQuery, 24, {
+            // A minibus region ("NT GMB 69") is only in the directory, so the rule gets the
+            // browser's answer rather than the catalogue guessing one.
+            regionOf: (entry) => gmbRegionOf(index, entry),
+          })
+        : [],
+    [searching, routeCatalogue, deferredQuery, index],
   );
+
+  // A company word is a route filter, so the stop list ignores it rather than searching for it
+  // as text: "KMB Central" must still offer the stops called Central. Nothing else about stop
+  // search changes — the number and the place words are passed through as typed.
+  const stopQuery = useMemo(() => parseRouteQuery(deferredQuery).literal, [deferredQuery]);
   const stopHits = useMemo(
-    () => (searching && index ? searchStops(index.stops, deferredQuery, position, 12) : []),
-    [searching, index, deferredQuery, position],
+    () => (searching && index ? searchStops(index.stops, stopQuery, position, 12) : []),
+    [searching, index, stopQuery, position],
   );
 
   /* ---------------------------------------------------------------------- pins -- */
