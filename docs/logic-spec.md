@@ -719,6 +719,27 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   New expansions follow consecutive meaningful words, in order, starting anywhere in the name;
   they are not arbitrary character subsequences. Existing loose, unordered multiword-prefix
   matching remains as a weaker fallback.
+* **a query can name a number, a place and a company at once.** `parseRouteQuery` reads the
+  company words a rider types — KMB/九巴, LWB/龍運, Citybus/城巴 (and “city bus”), NLB/嶼巴 and
+  大嶼山巴士, minibus/GMB/小巴 — and, only inside a phrase that also says minibus, a region
+  (“NT GMB”, 新界小巴, Kowloon minibus, HK Island minibus). What is left is read as a route
+  number plus the place around it: “KMB 5C Tsim Sha Tsui” lists only KMB 5C journeys whose
+  published origin or destination matches, “23 Wan Chai” only 23s that reach Wan Chai, and
+  “NT GMB 69” the New Territories minibus 69 rather than the two other 69s. `searchRoutes`
+  applies the company and region as filters and `codeMatchList` still keeps the typed number at
+  the head. Every named part must hold: a number with no matching place returns no rows rather
+  than every route with that number, and beside a place a route whose number merely *contains*
+  the typed digits is not offered — the place has to match the terminus in order, not by the
+  loose “every word somewhere” fallback. The same words are also read whole as a place, so a
+  terminus whose name ends in a number (“Central Pier 3”) still answers, and the number inside it
+  is not treated as every route with a 3 in it. A company or region without a number or a place
+  is a filter waiting for a term: the panel asks for the missing half instead of listing the
+  company's catalogue. Long Win follows the plate the app prints, so “LWB A41” finds it and
+  “KMB A41” does not; and a minibus region the directory cannot place never satisfies the
+  filter. Origins and destinations are matched in every published language, so 堅尼地城 finds
+  the routes whose terminus is “Kennedy Town” and vice versa. Stop-name search is otherwise
+  unchanged: it receives the query with the company words taken out, so “KMB Central” still
+  offers the stops called Central rather than searching for the letters k-m-b in a stop name.
 * **literal answers stay ahead of abbreviation expansions.** Exact names, literal prefixes,
   substrings, whole compact names and existing acronym matches retain their stronger tiers.
   Ordered mixed expansions precede the loose multiword fallback. Exact/prefix route-number
