@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LANGUAGES, MESSAGES, pickName, translate, type MessageKey } from "../src/i18n.js";
+import { LANGUAGES, MESSAGES, PLANNED_MESSAGES, pickName, translate, type MessageKey } from "../src/i18n.js";
 import { variantKind, variantLabel } from "../src/variants.js";
 import type { RouteEntry } from "../src/types.js";
 
@@ -137,4 +137,22 @@ test("the words the round fixed are still the words", () => {
   assert.equal(translate("tc", "route.outbound"), "去程");
   // The fare's accessible name: the accepted wording, and the one the user rejected absent.
   assert.equal(translate("tc", "fare.noBoarding"), "此站不設上車");
+});
+
+/**
+ * A plan keeps its wording; production does not show it.
+ *
+ * `PLANNED_MESSAGES` is deliberately outside `MESSAGES`, so no screen can reach it through
+ * `t(...)` and nothing renders it. It is still checked like the shipped table — both languages,
+ * no empty half — because it is the reviewed text that returns to the interface when the plan
+ * ships. The overlap check is the important half: a key in both tables would let a future
+ * sidebar row appear without anyone adding it to the vocabulary on purpose.
+ */
+test("planned wording stays bilingual and cannot leak into the shipped table", () => {
+  for (const [key, entry] of Object.entries(PLANNED_MESSAGES)) {
+    assert.ok(entry.en.trim().length > 0, `${key} has no English`);
+    assert.ok(entry.tc.trim().length > 0, `${key} has no Traditional Chinese`);
+    assert.notEqual(entry.tc, entry.en, `${key} is not translated`);
+    assert.equal(Object.hasOwn(MESSAGES, key), false, `${key} is still shipped vocabulary`);
+  }
 });

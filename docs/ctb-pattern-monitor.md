@@ -25,6 +25,10 @@ A pull request receives a failing check when the gate fails, but does not create
 
 ## Why not a GitHub cron
 
+No workflow in this repository carries a `schedule:`; every cadence is a Cloudflare Worker cron
+routed by [`scheduledJobs.ts`](../workers/api/src/scheduledJobs.ts). The measurement below is why
+that rule exists rather than being a preference.
+
 GitHub cron does not run on its schedule under load. Measured on this repository over the 33 hours to 2026-12-01, a `17 * * * *` trigger produced **four** runs (gaps of 5.7 h, 12.1 h, 15.4 h), each about 35 s, and every one rebuilt the same unchanged artifact. The Worker schedule asks often; the workflow's revision gate keeps the expensive work to about one run a day.
 
 ## Do you need KV?
@@ -122,7 +126,9 @@ To test a branch before merging, either:
 
 ### Step 3 — confirm the cron trigger is deployed
 
-**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Triggers.** You should see a Cron Trigger — a Worker cron trigger, not a GitHub one:
+**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Triggers.** You should see the
+four Worker cron triggers from `wrangler.jsonc` — Worker cron triggers, not GitHub ones. The
+Citybus one is:
 
 ```
 17 */2 * * *    Cron Trigger

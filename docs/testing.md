@@ -38,8 +38,9 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
 | Layer-focused checks | this checkout | During feature work | Run the tests and audits that cover the changed behavior for fast feedback |
+| Worker schedule (tests) | this checkout, `scripts/test/scheduled-jobs.test.mjs` | On `npm test` | Pins the `wrangler.jsonc` cron list to the routing table, walks the Sunday and 28-day gates, and fails if any workflow re-adds a `schedule:` |
 | Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
-| Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Weekly schedule, manual dispatch, PRs touching dependency files | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
+| Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Manual dispatch and PRs touching dependency files; the weekly run is dispatched by the Cloudflare Worker cron `5 2 * * 1` | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
 | Full regression review | this checkout | Same gate as CI, or before integration | `npm run review:app` — all suites, data checks, route audit and build |
 
 Focused local checks remain useful during development; they are not substitutes for the required

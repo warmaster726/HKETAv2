@@ -26,6 +26,7 @@ import {
   parseFeedWatchState,
   type FeedWatchState,
 } from "../../../packages/core/src/feedRevision.js";
+import {dispatchWorkflow as dispatchGithubWorkflow} from "./scheduledJobs.js";
 
 /** Everything the trigger reads from the environment. Each field is optional by design. */
 export interface FeedTriggerEnv {
@@ -50,7 +51,6 @@ export interface FeedTriggerEnv {
 const STATE_KEY = "td-headway-revision";
 
 const DEFAULT_WORKFLOW_FILE = "ctb-pattern-monitor.yml";
-const DEFAULT_WORKFLOW_REF = "main";
 
 /** Bounds the revision probe: it is a one-row file, and the cycle budget is short. */
 const PROBE_TIMEOUT_MS = 8_000;
@@ -79,43 +79,25 @@ async function readRevision(env: FeedTriggerEnv): Promise<{text: string | null; 
   }
 }
 
+/**
+ * Ask GitHub to run the Citybus evaluation.
+ *
+ * The request itself is `scheduledJobs.dispatchWorkflow`, the same function the weekly jobs use:
+ * one place builds the URL, the bearer header and the body, so a change to the API version or the
+ * ref handling cannot drift between the two schedules.
+ */
 async function dispatchWorkflow(
   env: FeedTriggerEnv,
   revision: string,
   now: Date,
 ): Promise<{ok: boolean; reason: string}> {
-  const repository = env.GITHUB_REPOSITORY?.trim();
-  const token = env.GITHUB_DISPATCH_TOKEN?.trim();
-  if (!repository) return {ok: false, reason: "GITHUB_REPOSITORY is not configured."};
-  if (!token) return {ok: false, reason: "GITHUB_DISPATCH_TOKEN is not configured."};
-  const workflow = env.GITHUB_WORKFLOW_FILE?.trim() || DEFAULT_WORKFLOW_FILE;
-  const ref = env.GITHUB_WORKFLOW_REF?.trim() || DEFAULT_WORKFLOW_REF;
-
-  const url = `https://api.github.com/repos/${repository}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`;
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      headers: {
-        accept: "application/vnd.github+json",
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        "user-agent": "hketa-feed-watch/0.1",
-        "x-github-api-version": "2022-11-28",
-      },
-      // `revision` is informational on the run; the gate re-reads the feed itself and must not
-      // trust a value that arrived from outside its own checkout.
-      body: JSON.stringify({
-        ref,
-        inputs: {trigger: "feed-revision", revision, requested_at: now.toISOString()},
-      }),
-    });
-    if (response.status === 204) return {ok: true, reason: `Dispatched ${workflow} on ${ref}.`};
-    const body = (await response.text()).slice(0, 300);
-    return {ok: false, reason: `GitHub refused the dispatch (HTTP ${response.status}): ${body}`};
-  } catch (error) {
-    return {ok: false, reason: `Dispatch request failed: ${error instanceof Error ? error.message : String(error)}`};
-  }
+  // `revision` is informational on the run; the gate re-reads the feed itself and must not
+  // trust a value that arrived from outside its own checkout.
+  return dispatchGithubWorkflow(
+    env,
+    env.GITHUB_WORKFLOW_FILE?.trim() || DEFAULT_WORKFLOW_FILE,
+    {trigger: "feed-revision", revision, requested_at: now.toISOString()},
+  );
 }
 
 /**
