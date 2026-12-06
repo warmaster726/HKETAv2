@@ -1,11 +1,25 @@
 name: Publish compatible reference-data snapshot
 
 on:
-  # Weekly source refresh. The full stop census runs on alternating Sundays below.
-  schedule:
-    - cron: '17 18 * * 0'
+  # No `schedule:` trigger, on purpose. The cadence is owned by the Cloudflare Worker cron
+  # `45 1 * * *` in `wrangler.jsonc`, which decides whether today is a publish Sunday (and
+  # whether the 28-day full stop census is due) and dispatches this workflow. GitHub only runs
+  # the job, because a 180-minute credentialed data refresh cannot run inside a Worker.
+  #
+  # A manual dispatch stays available for an operator, and its inputs are required so that an
+  # accidental run cannot guess: the Worker always sends both.
   workflow_dispatch:
     inputs:
+      trigger:
+        description: 'Where the run came from: worker-schedule or manual. Logged only.'
+        required: false
+        type: string
+        default: manual
+      requested_at:
+        description: 'When the dispatcher requested this run, ISO 8601. Informational.'
+        required: false
+        type: string
+        default: ''
       refresh_sources:
         description: 'Refresh operator/government source data and regenerate the snapshot before publishing'
         required: true
@@ -48,10 +62,15 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - name: Decide whether the bi-weekly full stop census is due
-        id: stop_census_cadence
-        if: github.event_name == 'schedule'
-        run: node scripts/mark-reference-stop-census-due.mjs
+      - name: Record how this run was requested
+        shell: bash
+        run: |
+          # Informational only. The Worker decided the cadence and said what to do; this job
+          # does not re-derive either answer, so the two can never disagree about the day.
+          echo "| field | value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check publishing credentials are configured
         env:
@@ -63,7 +82,7 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
       - name: Refresh upstream data and generated relationships
-        if: github.event_name == 'schedule' || inputs.refresh_sources == true
+        if: inputs.refresh_sources == true
         shell: bash
         run: |
           # The full data-refresh chain needs the Citybus mobile census cache in a fresh runner.
@@ -75,9 +94,9 @@ jobs:
           npm run data:routes
 
       - name: Refresh the complete stop directory
-        if: inputs.refresh_stop_directory == true || (github.event_name == 'schedule' && steps.stop_census_cadence.outputs.due == 'true')
+        if: inputs.refresh_stop_directory == true
         env:
-          REFRESH_SOURCES: ${{ github.event_name == 'schedule' || inputs.refresh_sources == true }}
+          REFRESH_SOURCES: ${{ inputs.refresh_sources == true }}
         shell: bash
         run: |
           if [ "$REFRESH_SOURCES" != "true" ]; then

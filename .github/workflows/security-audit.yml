@@ -5,15 +5,28 @@ name: Security audit
 # Dependabot/Renovate PRs are deliberately NOT used: their commits are authored by
 # identities containing the token "bot", which the mandatory identity gate
 # (scripts/check-commit-identity.mjs) rejects on every pull request. Instead this
-# workflow audits the lockfile on a schedule and whenever dependency files change,
-# and opens a tracking issue when something is found. The fix then lands through the
-# normal review path with a compliant author identity. See docs/hardening.md.
+# workflow audits the lockfile whenever dependency files change, and weekly when the
+# Cloudflare Worker dispatches it, opening a tracking issue when something is found.
+# The fix then lands through the normal review path with a compliant author identity.
+# See docs/hardening.md.
+#
+# No `schedule:` trigger: the weekly cadence belongs to the Worker cron `5 2 * * 1` in
+# `wrangler.jsonc` (Mondays 02:05 UTC, 10:05 HKT). The Worker owns *when*; this job owns
+# the checkout and the `gh` issue calls, which need a runner.
 
 on:
-  schedule:
-    # Mondays 01:30 UTC (09:30 HKT) — weekly, ahead of the working week.
-    - cron: "30 1 * * 1"
   workflow_dispatch:
+    inputs:
+      trigger:
+        description: "Where the run came from: worker-schedule or manual. Logged only."
+        required: false
+        type: string
+        default: manual
+      requested_at:
+        description: "When the dispatcher requested this run, ISO 8601. Informational."
+        required: false
+        type: string
+        default: ""
   pull_request:
     branches: [main]
     paths:
@@ -51,7 +64,7 @@ jobs:
       - name: Audit the full dependency tree
         run: npm audit --audit-level=high
       - name: Open or update a tracking issue
-        if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        if: failure() && github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -63,7 +76,7 @@ jobs:
           existing="$(gh issue list --repo "$REPO" --label security-audit --state open \
             --json number --jq '.[0].number // empty')"
           {
-            echo "The scheduled dependency audit failed on $(date -u +%Y-%m-%d)."
+            echo "The dependency audit failed on $(date -u +%Y-%m-%d) (requested by \`${{ inputs.trigger || github.event_name }}\`)."
             echo "Fix through a normal pull request with a compliant commit identity;"
             echo "see docs/hardening.md for the upgrade and override procedure."
             echo

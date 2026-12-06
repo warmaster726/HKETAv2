@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+import {
+  SCHEDULED_CRONS,
+  SCHEDULED_JOBS,
+  dispatchWorkflow,
+  isReferencePublishDue,
+  isReferenceStopCensusDue,
+  scheduledJobs,
+} from "../../workers/api/src/scheduledJobs.js";
+
+/**
+ * The Worker is the repository's only clock.
+ *
+ * These tests pin the contract between three files that cannot import each other: the cron list
+ * in `wrangler.jsonc`, the routing table in `scheduledJobs.ts`, and the workflows those jobs
+ * dispatch. A drift between them is silence — a deployed cron with no branch logs once and does
+ * nothing, and a workflow that keeps a `schedule:` of its own would quietly run twice.
+ */
+
+const REPO = new URL("../../", import.meta.url);
+const read = (path) => readFileSync(new URL(path, REPO), "utf8");
+
+test("every deployed cron is routed, and every route is deployed", () => {
+  const config = read("wrangler.jsonc");
+  const crons = [...config.matchAll(/^\s*"crons":\s*\[(.+?)\]/gm)][0][1]
+    .split(",")
+    .map((value) => value.trim().replace(/^"|"$/g, ""));
+  assert.deepEqual(crons, [...SCHEDULED_CRONS], "wrangler.jsonc and SCHEDULED_JOBS disagree");
+  assert.equal(new Set(SCHEDULED_CRONS).size, SCHEDULED_CRONS.length, "a cron is declared twice");
+});
+
+test("no workflow carries a schedule of its own", () => {
+  // The whole point of moving the clock into the Worker: a GitHub `schedule:` would be a second
+  // owner, and the two would disagree about the day the moment one was edited.
+  for (const file of ["ci.yml", "ctb-pattern-monitor.yml", "publish-reference-data.yml",
+    "rollback-reference-data.yml", "security-audit.yml"]) {
+    const text = read(`.github/workflows/${file}`);
+    assert.doesNotMatch(text, /^\s{2}schedule:/m, `${file} still has a schedule: trigger`);
+    assert.doesNotMatch(text, /^\s*- cron:/m, `${file} still declares a cron entry`);
+  }
+});
+
+test("the weekly publisher runs on Sundays, and only after the anchor", () => {
+  const sunday = (day) => new Date(`${day}T01:45:00Z`);
+  assert.equal(isReferencePublishDue(sunday("2026-12-06")), true);
+  assert.equal(isReferencePublishDue(sunday("2026-12-13")), true);
+  assert.equal(isReferencePublishDue(sunday("2026-12-15")), false, "a Tuesday is not a publish day");
+  assert.equal(isReferencePublishDue(sunday("2026-11-29")), false, "before the anchor");
+});
+
+test("the full stop census runs every 28 days from the approved anchor", () => {
+  const censusDays = [
+    ["2026-12-06", true],
+    ["2026-12-20", false],
+    ["2027-01-03", true],
+    ["2027-01-17", false],
+    ["2027-01-31", true],
+    ["2027-02-14", false],
+    ["2027-02-28", true],
+  ];
+  for (const [day, expected] of censusDays) {
+    assert.equal(isReferenceStopCensusDue(new Date(`${day}T01:45:00Z`)), expected, day);
+  }
+  assert.throws(() => isReferenceStopCensusDue(new Date("invalid")), /valid Date/);
+  assert.throws(() => isReferencePublishDue(new Date("invalid")), /valid Date/);
+});
+
+test("the daily trigger carries the weekly job only on its day", () => {
+  const daily = "45 1 * * *";
+  assert.deepEqual(scheduledJobs(daily, new Date("2026-12-13T01:45:00Z")).map((job) => job.name),
+    ["reference-data-publish"]);
+  assert.deepEqual(scheduledJobs(daily, new Date("2026-12-14T01:45:00Z")), []);
+  // An expression nobody declared starts nothing; the handler logs that rather than guessing.
+  assert.deepEqual(scheduledJobs("0 0 * * *", new Date("2026-12-13T01:45:00Z")), []);
+});
+
+test("the dispatcher asks for the sources weekly and the census only when due", () => {
+  const cron = "45 1 * * *";
+  const sunday = scheduledJobs(cron, new Date("2026-12-06T01:45:00Z"))[0];
+  assert.deepEqual(sunday.inputs(new Date("2026-12-06T01:45:00Z")), {
+    trigger: "worker-schedule",
+    requested_at: "2026-12-06T01:45:00.000Z",
+    refresh_sources: true,
+    refresh_stop_directory: true,
+  });
+  const plainSunday = scheduledJobs(cron, new Date("2026-12-13T01:45:00Z"))[0];
+  assert.equal(plainSunday.inputs(new Date("2026-12-13T01:45:00Z")).refresh_stop_directory, false);
+});
+
+test("a dispatch names the workflow, the branch and the token without leaking it", async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({url: String(url), init});
+    return new Response(null, {status: 204});
+  };
+  const env = {
+    GITHUB_REPOSITORY: "warmaster726/HKETAv2",
+    GITHUB_DISPATCH_TOKEN: "test-token",
+    GITHUB_WORKFLOW_REF: "main",
+  };
+  const result = await dispatchWorkflow(env, "security-audit.yml", {trigger: "worker-schedule"}, fetcher);
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url,
+    "https://api.github.com/repos/warmaster726/HKETAv2/actions/workflows/security-audit.yml/dispatches");
+  assert.equal(calls[0].url.includes("test-token"), false);
+  assert.equal(calls[0].init.headers.authorization, "Bearer test-token");
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    ref: "main",
+    inputs: {trigger: "worker-schedule"},
+  });
+});
+
+test("a refused dispatch is reported, not thrown", async () => {
+  const fetcher = async () => new Response('{"message":"Bad credentials"}', {status: 401});
+  const refused = await dispatchWorkflow(
+    {GITHUB_REPOSITORY: "o/r", GITHUB_DISPATCH_TOKEN: "t"}, "security-audit.yml", {}, fetcher);
+  assert.equal(refused.ok, false);
+  assert.match(refused.reason, /401/);
+
+  // A missing token is the failure mode that would silently stop every weekly job, so it gets
+  // its own sentence and no request is attempted.
+  let called = false;
+  const missing = await dispatchWorkflow({GITHUB_REPOSITORY: "o/r"}, "security-audit.yml", {},
+    async () => { called = true; return new Response(null, {status: 204}); });
+  assert.equal(missing.ok, false);
+  assert.match(missing.reason, /GITHUB_DISPATCH_TOKEN/);
+  assert.equal(called, false);
+});

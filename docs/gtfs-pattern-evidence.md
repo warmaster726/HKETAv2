@@ -232,7 +232,7 @@ There are two related but distinct steps:
    alternatives. A complete unique fit can now select the pattern for that exact duplicate event,
    while retaining every observation. Two or more supported candidates are an overlap, not a
    resolution; all-outside results and mapped-but-not-applicable candidates remain unresolved.
-   The exact KMB exception for profileless candidates is PR-14. The hourly
+   The exact KMB exception for profileless candidates is PR-14. The scheduled
    [KMB GTFS overlap monitor](kmb-gtfs-overlap-monitor.md) reports the overlap cases for review; it
    does not select a pattern itself or prove live-vehicle identity. Pattern selection and suppression
    of a copied display row remain separate decisions.
