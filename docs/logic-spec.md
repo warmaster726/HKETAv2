@@ -740,6 +740,32 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
   the routes whose terminus is “Kennedy Town” and vice versa. Stop-name search is otherwise
   unchanged: it receives the query with the company words taken out, so “KMB Central” still
   offers the stops called Central rather than searching for the letters k-m-b in a stop name.
+* **the words around the number and the place are read as words, not as text to match.** Riders
+  wrap the same three parts in the words they would say out loud, so `parseRouteQuery` also reads
+  the words that carry no information of their own. Connectors — `to`, `towards`, `via`, `going`,
+  `at`, `for`, `direction`, `route`, `line`, `rte`, `service`, `no`/`number`, `bus` — and their
+  Chinese counterparts (去, 往, 至, 到, 向, 經/经, 途經/途经, 開往/开往, 號線/号线, 路線/路线, 方向)
+  are dropped from the place, so “5C to Tsim Sha Tsui”, “No. 5C”, “5C via Mong Kok” and “5C號線”
+  ask what “5C Tsim Sha Tsui” and “5C” ask. Chinese writes these words onto their neighbours, so a
+  connector glued to a word is peeled off it rather than dropped whole: “往尖沙咀” is 往 + 尖沙咀,
+  “5號線” is the number 5 wearing its marker, and “城巴10號線 去堅尼地城” is Citybus 10 to Kennedy
+  Town. A route marker is peeled only off a word that carries a number — “循環線” and “維港1號” are
+  names of their own — while a direction word is peeled off a place as well, because “屯門方向”
+  names where the route is going. The list of dropped words is deliberately short: every entry
+  must be a word that cannot occur inside a published terminus. `and`, `near` and `via` stay,
+  because the catalogue publishes “Airport (Cargo and Catering Area)” and termini that say “near”
+  or “via a road”; “to” is dropped and “To Kwa Wan” is still found as “Kwa Wan”.
+* **a company and a number typed as one word are still two words.** English is normally spaced, so
+  “kmb5c”, “citybus10” and “minibus69” were read as numbers named KMB5C. The company name is
+  split off the front when the rest of the word is a route number on its own, and the same split
+  is applied inside Chinese, which is written without spaces at all: “九巴5C” is KMB 5C,
+  “九龍小巴69” is the Kowloon minibus 69. A region may also follow the minibus word instead of
+  preceding it (“GMB NT 69”, “gmb 69 nt”), but only when a route number follows the region word —
+  “gmb kowloon bay” is still a minibus to a place called Kowloon Bay. A number written onto the
+  front or the back of a Chinese place is likewise a number (“中環5C”, “城巴10堅尼地城”), while a
+  Chinese name that counts its own piers keeps its digit: “中環3號碼頭” is the pier, so it is read
+  as a place with no number reading at all, and the search for it returns Citybus 12 rather than
+  every route whose number contains 3.
 * **literal answers stay ahead of abbreviation expansions.** Exact names, literal prefixes,
   substrings, whole compact names and existing acronym matches retain their stronger tiers.
   Ordered mixed expansions precede the loose multiword fallback. Exact/prefix route-number
