@@ -105,8 +105,9 @@ reorganisation before retaining or expanding the mapping.
 
 ## Citybus pattern crosswalk
 
-The Citybus artifact, `data/ctb-gtfs-schedules.json`, attaches 742 schedule profiles to exact
-`CTB:{route}:{bound}:{variant}` catalogue rows. It tests the Citybus row's own ordered stop list
+The committed `2026-11-18` Citybus artifact, `data/ctb-gtfs-schedules.json`, attaches schedule
+profiles to exact `CTB:{route}:{bound}:{variant}` catalogue rows (743 attached patterns in the
+committed artifact; inspect its `coverage` for the current counts). It tests the Citybus row's own ordered stop list
 against GTFS calls using Citybus stop geometry and names; it does not borrow a KMB match merely
 because a GTFS record has agency `KMB+CTB` or `LWB+CTB`. Shared-agency records are eligible only
 after that same Citybus-side stop test. Of the 925 catalogue patterns, 720 have unique sequence
