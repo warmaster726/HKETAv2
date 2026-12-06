@@ -25,10 +25,16 @@ it("shows complete labels in the expanded sidebar", () => {
     }),
   );
 
-  expect(html).toContain("Second feature");
-  expect(html).toContain("In preparation");
+  expect(html).toContain("Nearby stops");
+  expect(html).toContain("Search routes or stops");
   expect(html).toContain("break-words");
   expect(html).not.toContain("truncate");
+  // The planned second feature is not on screen: it has no row, no "in preparation" hint and
+  // no disabled control a rider can press. Its wording lives in `PLANNED_MESSAGES` instead.
+  expect(html).not.toContain("Second feature");
+  expect(html).not.toContain("In preparation");
+  expect(html).not.toContain("Coming up");
+  expect(html).not.toContain("disabled");
 });
 
 it("wraps the complete back-navigation label on detail screens", () => {

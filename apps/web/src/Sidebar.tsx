@@ -4,7 +4,7 @@ import { LogoMark } from "./components.js";
 import { useT } from "./i18n.js";
 
 type NavPage = "nearby" | null;
-type IconName = "nearby" | "search" | "feature" | "panel" | "close";
+type IconName = "nearby" | "search" | "panel" | "close";
 
 export function Sidebar({
   expanded,
@@ -195,19 +195,12 @@ function SidebarNavigation({
           }}
         />
       </div>
-      <div className="my-4 border-t border-border" />
-      {expanded && (
-        <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
-          {t("sidebar.upNext")}
-        </p>
-      )}
-      <NavItem
-        icon="feature"
-        label={t("sidebar.feature2")}
-        hint={t("sidebar.comingSoon")}
-        expanded={expanded}
-        disabled
-      />
+      {/*
+       * The planned second feature is deliberately not listed here. It is still a plan, and a
+       * disabled "coming soon" row spent attention on a screen that does not exist. Its wording
+       * and keys stay in the message table, so revealing the plan again is a one-entry change
+       * when the screen ships; nothing is shown to riders in the meantime.
+       */}
     </nav>
   );
 }
@@ -282,14 +275,6 @@ function Icon({ name, expanded }: { name: IconName; expanded?: boolean }) {
       <svg {...common}>
         <circle cx="10.8" cy="10.8" r="6.1" />
         <path d="m15.4 15.4 4.1 4.1" />
-      </svg>
-    );
-  }
-  if (name === "feature") {
-    return (
-      <svg {...common}>
-        <path d="M12 3v4M12 17v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8" />
-        <circle cx="12" cy="12" r="3.2" />
       </svg>
     );
   }

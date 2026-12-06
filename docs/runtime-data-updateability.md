@@ -41,12 +41,13 @@ be hot-swapped.
   release, or deployed the Worker/app changes. The first code deployment and first manifest
   publication are prerequisites. Do not claim that production updates work until an end-to-end
   release has been exercised.
-- **Source refreshes are scheduled in GitHub Actions.** The weekly job refreshes regular
-  operator/government inputs; every other Sunday it also runs the full stop-directory census,
-  which makes thousands of rate-limited Citybus requests. The bi-weekly cadence is anchored to
-  2026-12-06 UTC. The workflow validates and publishes a complete snapshot without committing or
-  pushing generated data. A second workflow validates a retained release before restoring the
-  manifest pointer.
+- **Source refreshes are scheduled in the Worker.** The Cloudflare cron `45 1 * * *` runs daily
+  and decides what is due: on Sundays it dispatches the publisher, and every 28 days from the
+  2026-12-06 UTC anchor it also asks for the full stop-directory census, which makes thousands of
+  rate-limited Citybus requests. No workflow carries a `schedule:` of its own. The workflow that
+  is dispatched validates and publishes a complete snapshot without committing or pushing
+  generated data. A second workflow validates a retained release before restoring the manifest
+  pointer.
 - **Only compatible facts can change without another code release.** New source fields, operators,
   parsers, schemas, fare/resolution rules, or presentation behavior still need reviewed code and a
   deployment. The current reader contract is version 1 and rejects unsupported dataset schemas.
@@ -173,17 +174,17 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 | Automation | What it reads/writes | Does it update production app data? |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Tests the committed snapshot, typechecks, validates data/catalogue invariants, builds, and runs a Wrangler deployment dry run. It does not run `data:refresh`. | **No.** It does not deploy or refresh upstream data. |
-| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow. Weekly source refresh; on alternating Sundays (every 14 days from the 2026-12-06 UTC anchor), it also runs the full stop census. Manual dispatch can opt into either refresh. Validates, tests, builds, stages, writes immutable KV values, then replaces `manifest.json` last. Retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
+| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The operating cadence — a weekly Sunday source refresh and a full stop census every 28 days from the 2026-12-06 UTC anchor — is decided and triggered by the Worker cron `45 1 * * *`; the workflow has no `schedule:` of its own and does not re-derive either answer. It validates, tests, builds, stages, writes immutable KV values, then replaces `manifest.json` last. Retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
 | [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. | **Yes, after the same provisioning/deployment prerequisites.** It does not rebuild or deploy the app; only retained revisions are available for rollback. |
 | Citybus pattern monitor | A Worker cron checks the TD feed revision and dispatches a workflow. That workflow refreshes the Citybus GTFS crosswalk in its runner and runs focused audits/tests; it records a revision baseline and reports failures. | **No.** It remains diagnostic/validation-only; it does not invoke the reference-data publisher. |
-| KMB GTFS overlap monitor | Queries live KMB arrivals against the committed route/schedule snapshot and uploads a report artifact. | **No.** It is a monitor, not a data publisher. |
+| KMB GTFS overlap monitor | The Worker's `0 */2 * * *` scan queries live KMB arrivals against the deployed route/schedule snapshot and writes structured logs. | **No.** It is a monitor, not a data publisher. |
 | KMB runtime duplicate monitor | The Worker reads the deployed route index via `ASSETS`, queries live KMB endpoints, and writes observations to Worker logs/optional webhook. | **No.** It deliberately does not rewrite the catalogue. |
 | Security audit | Audits npm dependencies. | **No.** |
 | Cloudflare Workers Builds | Builds and deploys the app/Worker when the production branch is updated. | **Only for code changes.** A data-only manifest change does not invoke Workers Builds. |
 A scheduled refresh is not a guarantee of a cold, complete upstream census. Builders can reuse
 source caches; some directory crawls are expensive/resumable; the Citybus mobile census cache is
 absent from a fresh checkout; and reviewed KMB gap-fill mappings need human adjudication. The
-bi-weekly crawl can take substantial time and may be limited by upstream rate controls. See the
+four-weekly crawl can take substantial time and may be limited by upstream rate controls. See the
 prerequisites and safe command choices in [`data-sources.md`](data-sources.md). Do not interpret a
 passing `data:check` as proof that every upstream was fetched recently.
 
@@ -273,11 +274,11 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
 - `npm run reference:snapshot` is a local **no-upload** validation/staging command. It prints the
   release revision and each dataset's size/hash.
 - The main-only GitHub workflow [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml)
-  runs a weekly regular source refresh and, every other Sunday on a 14-day cadence anchored to
-  2026-12-06 UTC, the full stop-directory census. Manual dispatch can publish the committed snapshot
-  or opt into either refresh. Every run validates inputs, runs route/data checks, typechecks, tests,
-  builds and validates the snapshot before writing to KV. It does not commit or push generated files;
-  the only production pointer is `manifest.json`.
+  is dispatched by the Cloudflare Worker cron `45 1 * * *`: a weekly Sunday regular source refresh,
+  and every 28 days from the 2026-12-06 UTC anchor the full stop-directory census. Manual dispatch
+  can publish the committed snapshot or opt into either refresh. Every run validates inputs, runs
+  route/data checks, typechecks, tests, builds and validates the snapshot before writing to KV. It
+  does not commit or push generated files; the only production pointer is `manifest.json`.
 - Local upload is available with `npm run publish:reference-snapshot` when
   `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured in the process environment.
   Never put those credentials in the repository or chat.
@@ -285,17 +286,19 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   workflow with a retained 64-character revision. It reads and validates the archived manifest and
   all five values before switching the mutable pointer. It does not deploy app code or change Git.
 
-GitHub scheduled jobs run only from the repository's default branch. The configured cron runs each
-Sunday at 18:17 UTC for the regular operator/government refresh; on alternating Sundays, anchored
-at 2026-12-06 UTC, it also runs the complete stop-directory census. That crawl can issue thousands
-of rate-limited Citybus requests. Source caches and reviewed KMB getschedule adjudication still
+The Worker cron runs daily at 01:45 UTC and is the only clock: it dispatches the regular
+operator/government refresh on Sundays, and every 28 days from the 2026-12-06 UTC anchor it also
+asks for the complete stop-directory census. That crawl can issue thousands of rate-limited
+Citybus requests. Source caches and reviewed KMB getschedule adjudication still
 limit what can be safely refreshed automatically. See the source-cache and refresh prerequisites
 in [`data-sources.md`](data-sources.md).
 
 ### First production enablement checklist
 
-1. The approved cadence is weekly regular refreshes and a full stop census every 14 days,
-   anchored to Sunday 2026-12-06 UTC. The weekly scheduled run starts at 18:17 UTC.
+1. The approved cadence is weekly regular refreshes and a full stop census every 28 days,
+   anchored to Sunday 2026-12-06 UTC. The Worker's daily check runs at 01:45 UTC and dispatches
+   the publish on Sundays; this requires the `GITHUB_DISPATCH_TOKEN` secret described in
+   [deployment.md](deployment.md).
 2. Confirm the Workers KV namespace exists in the Cloudflare account and that its ID matches the
    `REFERENCE_DATA` binding in `wrangler.jsonc`. It is private to the Worker; do not create a public
    data URL.

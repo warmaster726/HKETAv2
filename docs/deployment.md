@@ -73,11 +73,26 @@ Cloudflare Workers Builds owns deployment, so the split is:
 - **Set in Workers & Pages → `hketa` → Settings → Variables and Secrets:** the
   `GITHUB_DISPATCH_TOKEN` secret, and nothing else by default.
 
-The deployed Worker carries two cron triggers: `0 */2 * * *` for the KMB runtime duplicate monitor and `17 */2 * * *` for the Citybus feed-revision probe. The latter dispatches the Citybus pattern workflow; the evaluation itself remains in GitHub Actions.
+The deployed Worker carries four cron triggers and is the repository's only clock — no workflow
+declares a `schedule:` of its own. The routing table is
+[`workers/api/src/scheduledJobs.ts`](../workers/api/src/scheduledJobs.ts):
+
+| Cron | What the Worker does | Where the work runs |
+|---|---|---|
+| `0 */2 * * *` | KMB duplicate-pattern scan | in the Worker |
+| `17 */2 * * *` | probes the TD feed revision and dispatches the Citybus pattern monitor when it moved | Worker decides, GitHub evaluates |
+| `45 1 * * *` | daily check; dispatches the reference-data publisher on Sundays, with the full stop census every 28 days | Worker decides, GitHub publishes |
+| `5 2 * * 1` | weekly dependency audit | Worker decides, GitHub audits |
+
+The two dispatched jobs need a runner — a 180-minute credentialed data refresh, and `npm audit`
+over a full checkout — so the Worker owns *when* and GitHub only owns *where*. A cron deployed
+without a matching table entry logs `unknown-worker-schedule` and does nothing; a job whose day
+gate says "not due" logs `scheduled-job-not-due`. `scripts/test/scheduled-jobs.test.mjs` walks the
+cron list, the day gates and the dispatch request, and fails if a workflow re-adds a `schedule:`.
 
 | Setting | Where | Required? | Effect if missing |
 |---|---|---|---|
-| `GITHUB_DISPATCH_TOKEN` | dashboard, secret | **yes**, for the schedule | scheduled handler logs the missing variable and dispatches nothing |
+| `GITHUB_DISPATCH_TOKEN` | dashboard, secret | **yes**, for every schedule | scheduled handler logs the missing variable and dispatches nothing — which silently stops the Citybus monitor, the weekly publish and the weekly dependency audit |
 | `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | yes | same |
 | `GITHUB_WORKFLOW_FILE` | `wrangler.jsonc` `vars` | no | defaults to the monitor workflow in code |
 | `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | no | defaults to `main` in code |
@@ -111,7 +126,7 @@ Worker fails open if it is missing or errors — a deployment without it still s
 shape is pinned by `scripts/test/wrangler-config.test.mjs`; tuning guidance is in
 [hardening.md](hardening.md).
 
-`wrangler deploy --dry-run` in CI proves the cron trigger, the committed vars and any enabled
+`wrangler deploy --dry-run` in CI proves the cron triggers, the committed vars and any enabled
 bindings parse. It does not prove the secret is set or that the token works; only a cron cycle's log
 line does.
 
