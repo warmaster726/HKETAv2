@@ -1,5 +1,5 @@
 /** Native TD GMB fare projections, keyed by routeId|routeSeq. The lossless destination-specific
- * matrix lives in data/gmb-fares.json; these maps are compact views for the current UI. */
+ * matrix is staged in a separate KV key; these maps are compact views for the current UI. */
 export type GmbFlatFares = Record<string, number>;
 export type GmbFullFares = Record<string, number>;
 

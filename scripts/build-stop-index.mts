@@ -1244,7 +1244,9 @@ const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
  *   lowest  `routeId|routeSeq` -> cheapest published OD fare
  *   full    `routeId|routeSeq` -> route-level FULL_FARE from ROUTE_GMB
  *   byStop  `routeId|routeSeq` -> fare from each boardable stop to the journey's final stop
- *   od      `routeId|routeSeq` -> stop ids plus every [ON_SEQ, OFF_SEQ, PRICE] cell
+ *
+ * The full OD matrix is kept in the workflow-local `gmb-fares-od.json` sidecar and is not
+ * copied into this runtime catalogue or the Git-tracked compatibility fare input.
  */
 function buildGmbFares() {
   if (!existsSync(GMB_FARES_FILE)) {
