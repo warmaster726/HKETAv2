@@ -199,7 +199,7 @@ export async function fetchRunningPatterns(
         stops.map(async (stopId) => {
           try {
             const payload = await getJson<{ data?: unknown[] }>(
-              `${relayBase()}/api/stop-eta?stop=${stopId}&routes=${encodeURIComponent(row.code)}`,
+              `${relayBase()}/api/stop-eta?stop=${encodeURIComponent(stopId)}&routes=${encodeURIComponent(row.code)}`,
               signal,
             );
             const arrivals = parseCtbStopEta(
@@ -332,7 +332,7 @@ export async function fetchRouteTimeline(
   ): Promise<Arrival[]> {
     if (route.operator === "CTB") {
       const payload = await getJson<{ data?: unknown[]; failures?: string[] }>(
-        `${relayBase()}/api/stop-eta?stop=${stop.stopId}&routes=${encodeURIComponent(route.code)}`,
+        `${relayBase()}/api/stop-eta?stop=${encodeURIComponent(stop.stopId)}&routes=${encodeURIComponent(route.code)}`,
         abort,
       );
       // The relay can report an upstream failure in a successful HTTP response.
