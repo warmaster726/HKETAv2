@@ -33,6 +33,13 @@ export interface BestEffortOptions {
   /** Assigned by the caller only for an exact departure at this pattern's first call. */
   departureInstanceId?: string | null;
   previous?: FollowSession;
+  /**
+   * The tapped anchor is a scheduled/timetable departure whose published times are static
+   * (e.g. a KMB “Scheduled Bus” row or an NLB timetable row). A static timetable never
+   * drifts: if the exact own time is gone from the window, that row vanished, and a nearby
+   * time is another departure — so same-call renewal accepts only the exact own time.
+   */
+  scheduledAnchor?: boolean;
 }
 
 const MINUTE = 60_000;
@@ -46,8 +53,11 @@ const sorted = (times: readonly number[]) =>
  */
 export function refreshDepartureTime(
   reference: number, referenceWindow: readonly number[], currentWindow: readonly number[],
+  strict = false,
 ): number | null {
   if (!Number.isFinite(reference)) return null;
+  // A static scheduled time does not drift: renewal is exact presence or nothing.
+  if (strict) return sorted(currentWindow).includes(reference) ? reference : null;
   const before = sorted([...referenceWindow,reference]);
   const current = sorted(currentWindow);
   if (current.includes(reference)) return reference;
@@ -208,6 +218,9 @@ export function followDepartureBestEffort(
   const result: FollowedStop[] = ordered.map(s => ({seq:s.seq,atMs:null,state:'no-prediction'}));
   const anchorIndex = ordered.findIndex(s => s.seq === anchorSeq);
   const previous = options.previous;
+  const strictRenew = options.scheduledAnchor === true;
+  const renew = (reference: number, referenceWindow: readonly number[], currentWindow: readonly number[]) =>
+    refreshDepartureTime(reference, referenceWindow, currentWindow, strictRenew);
   const departureInstanceId = options.departureInstanceId ?? previous?.departureInstanceId ?? undefined;
   let anchorAtMs = previous?.anchorAtMs ?? selectedAtMs;
   // The continuity window may arrive raw from the tap (joint copies can be older than the grace
@@ -243,7 +256,7 @@ export function followDepartureBestEffort(
    */
   let pivot = -1, pivotTime: number | null = null;
   if (anchorAtMs >= now-DEPARTURE_GRACE_MS) {
-    const refreshed = refreshDepartureTime(anchorAtMs,anchorWindow,windows[anchorIndex]!);
+    const refreshed = renew(anchorAtMs,anchorWindow,windows[anchorIndex]!);
     if (refreshed !== null) {
       pivot = anchorIndex;
       pivotTime = refreshed;
@@ -259,7 +272,7 @@ export function followDepartureBestEffort(
     for (const seed of seeds) {
       const index = ordered.findIndex(s => s.seq === seed.seq);
       if (index < 0) continue;
-      const refreshed = refreshDepartureTime(seed.atMs,seed.window,windows[index]!);
+      const refreshed = renew(seed.atMs,seed.window,windows[index]!);
       if (refreshed === null) continue;
       pivot = index;
       pivotTime = refreshed;
@@ -301,7 +314,7 @@ export function followDepartureBestEffort(
       const steps = i-resolvedAt;
       const old = memory.get(ordered[i]!.seq);
       if (old && now-old.seenAt <= 3*MINUTE) {
-        const refreshed = refreshDepartureTime(old.atMs,old.window,next);
+        const refreshed = renew(old.atMs,old.window,next);
         // A known call whose own continuity failed must not silently take another bus.
         if (refreshed === null || refreshed < window[index]!) continue;
         put(i,refreshed,'inferred');
@@ -358,20 +371,19 @@ export function followDepartureBestEffort(
       const left = result.slice(pivot,i).reverse().find(stop => stop.atMs !== null)?.atMs;
       if (left == null) continue;
       const right = result.slice(i+1).find(stop => stop.atMs !== null)?.atMs ?? null;
-      let candidates = windows[i]!.filter(time =>
-        time >= left && (right == null || time <= right) &&
-        time-anchorAtMs <= TRACE_HORIZON_MS);
       /*
-       * Elimination still respects the pace: when one exists, only candidates inside its drift
-       * bound are eligible, so an unpublished own time cannot make a following departure the
-       * bracket singleton. With no pace reading there is nothing to corroborate against and the
-       * plain bracket singleton stands.
+       * Elimination always respects the pace. Without one there is nothing to corroborate any
+       * candidate with — and a bracket singleton is usually the far edge of a tracked feed
+       * (the last listed bus), i.e. another scheduled departure, not this one. Such a call
+       * stays a gap.
        */
-      if (gap !== null) {
-        const predicted = window[index]! + gap * (i - resolvedAt);
-        const bound = driftLimitFor(window, index);
-        candidates = candidates.filter(time => Math.abs(time - predicted) <= bound);
-      }
+      if (gap === null) continue;
+      const predicted = window[index]! + gap * (i - resolvedAt);
+      const bound = driftLimitFor(window, index);
+      const candidates = windows[i]!.filter(time =>
+        time >= left && (right == null || time <= right) &&
+        time-anchorAtMs <= TRACE_HORIZON_MS &&
+        Math.abs(time - predicted) <= bound);
       if (candidates.length === 1) put(i,candidates[0]!,'inferred');
     }
   }

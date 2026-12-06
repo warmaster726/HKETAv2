@@ -320,3 +320,40 @@ test('a pace candidate beyond the drift bound is not adopted as this departure',
   assert.deepEqual(result.stops.map(s=>s.atMs),[at(10),at(14),null]);
   assert.equal(result.stops[2]?.state,'no-prediction');
 });
+
+test('a scheduled departure absent from downstream windows never inherits the far edge of the tracked feed',()=>{
+  /*
+   * KMB lists only the tracked buses at each call. The tapped scheduled row is the last one at
+   * the tapped call; downstream calls carry no trace of it until the feed starts tracking the
+   * run — except for a lone far-future bus near the end of the listing (another departure's
+   * time). Neither elimination nor the forced pass may print that time as this one, so the
+   * mid stops stay gaps in that window.
+   */
+  const result=followDepartureBestEffort(windows([[5,12,20],[],[],[33]]),1,at(20),{
+    ...options(),scheduledAnchor:true,initialWindow:[at(5),at(12),at(20)],
+  });
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(20),null,null,null]);
+  assert.deepEqual(result.stops.map(s=>s.state),['anchor','no-prediction','no-prediction','no-prediction']);
+});
+
+test('a scheduled anchor renews only its own exact time, never a nearby-drift substitute',()=>{
+  /*
+   * A static scheduled time never moves; if the published row at a call is replaced by a
+   * time 0.5 minute later it belongs to the next trip, not this one. A live anchor may take
+   * the drift; a scheduled anchor may not.
+   */
+  const first=followDepartureBestEffort(windows([[5],[9]]),1,at(5),{...options(),scheduledAnchor:true});
+  const live=followDepartureBestEffort(windows([[5],[9]]),1,at(5),options());
+  assert.equal(live.stops[1]?.atMs,at(9));
+  assert.equal(first.stops[1]?.atMs,at(9));
+  const remembered={...first.session,memory:first.session.memory.map(m=>({...m,seenAt:at(7)}))};
+  const second=followDepartureBestEffort(windows([[5.5],[9.5]]),1,at(5),{
+    ...options(8),scheduledAnchor:true,previous:remembered,
+  });
+  assert.equal(second.stops[1]?.atMs,null,'the drifted 9.5 is not this scheduled trip');
+  const liveRemembered={...live.session,memory:live.session.memory.map(m=>({...m,seenAt:at(7)}))};
+  const secondLive=followDepartureBestEffort(windows([[5.5],[9.5]]),1,at(5),{
+    ...options(8),previous:liveRemembered,
+  });
+  assert.equal(secondLive.stops[1]?.atMs,at(9.5),'a live anchor takes the bounded drift');
+});
