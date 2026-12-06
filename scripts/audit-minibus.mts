@@ -541,6 +541,7 @@ if (existsSync(FARES_FILE)) {
   ];
 } else {
   fareLines = ["`data/gmb-fares.json` is missing — run `npm run fares:gmb`."];
+  problems.push("data/gmb-fares.json is missing; fare audit summary is unavailable");
 }
 
 const md = [
@@ -664,11 +665,15 @@ console.log(
 console.log(`folded: reverse ${reverseFolded.length}, same journey ${sameFolded.length}, other ${otherFolded.length}`);
 console.log(`stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, outside HK ${outsideHk.length}, coincident ${coincident.length}`);
 console.log(`eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`);
-const fareSummary = JSON.parse(readFileSync(FARES_FILE, "utf8"));
-console.log(
-  `fares: ${fareSummary.counts?.fareRows ?? 0} native OD cells across ${Object.keys(fareSummary.od ?? {}).length} variants; ` +
-    `${Object.keys(fareSummary.flat ?? {}).length} flat projections`,
-);
+if (existsSync(FARES_FILE)) {
+  const fareSummary = JSON.parse(readFileSync(FARES_FILE, "utf8"));
+  console.log(
+    `fares: ${fareSummary.counts?.fareRows ?? 0} native OD cells across ${Object.keys(fareSummary.od ?? {}).length} variants; ` +
+      `${Object.keys(fareSummary.flat ?? {}).length} flat projections`,
+  );
+} else {
+  console.log("fares: unavailable — data/gmb-fares.json is missing");
+}
 console.log(`report: ${REPORT}`);
 if (problems.length > 0) {
   console.log(`\nPROBLEMS:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
