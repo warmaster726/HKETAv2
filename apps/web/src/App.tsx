@@ -324,6 +324,7 @@ export default function App() {
           atMs,
           ordinal,
           times: departurePredictionWindow(selected, line.arrivals),
+          scheduled: selected.state === "scheduled",
           ...(departureInstanceId ? {departureInstanceId} : {}),
         },
       });

@@ -143,6 +143,8 @@ export interface DepartureAnchor {
   times?: readonly number[];
   /** Existing origin-confirmed local ID carried in from a matched mid-stop event. */
   departureInstanceId?: string;
+  /** The tapped row was a scheduled timetable departure, not a live prediction. */
+  scheduled?: boolean;
 }
 
 export function RouteView({
@@ -364,7 +366,7 @@ export function RouteView({
   });
 
   // Remembered timestamps belong to this exact native call list, not just its row numbers.
-  const followKey = `${key}:${JSON.stringify(variantKeys)}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${departureInstanceId ?? ''}`;
+  const followKey = `${key}:${JSON.stringify(variantKeys)}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${departureInstanceId ?? ''}:${anchor?.scheduled === true}`;
   const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
   const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
   const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
@@ -377,6 +379,7 @@ export function RouteView({
       observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
       initialWindow: anchor.times,
       departureInstanceId,
+      scheduledAnchor: anchor.scheduled === true,
       previous: followMemory.current?.key === followKey ? followMemory.current.session : undefined,
     },
   ) : null;

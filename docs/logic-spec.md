@@ -534,8 +534,10 @@ selected call's current prediction may update. Capture only the tapped native jo
 prediction window, never the other company's joint arrivals or another service type. A refresh
 at the same call requires reciprocal unique nearest timestamps and a runner-up margin of at least
 15 seconds or the drift itself. Drift is limited to 45% of the neighbouring headway and at most
-three minutes; an isolated prediction allows at most one minute. Large, competing or crossing
-changes stay unmatched rather than silently rolling onto the next departure.
+three minutes; an isolated prediction allows at most one minute. A scheduled-only anchor (a KMB
+“Scheduled Bus” row or an NLB timetable row) renews by exact membership only — a static timetable
+never drifts, and a row that vanished from the window is another story, not a drift. Large,
+competing or crossing changes stay unmatched rather than silently rolling onto the next departure.
 
 The chain runs **forward from the tapped call only**. Calls the bus has already served carry no
 followed time, are never printed as an earlier prediction, and never receive a later bus as a
@@ -551,8 +553,11 @@ this stop. Otherwise the forced counterpart decides; with a pace reading whose m
 decisive, the queue position breaks the tie, preferring the same rank, then a lower rank (an
 ahead bus finished before this departure). Rank alone is not evidence: without a pace reading for
 this call, the same queue slot may belong to another departure — and a static timetable never
-drifts far enough to reveal the mistake — so the call stays a gap until the forced alignment or
-the bracketing elimination names exactly one candidate. When a pace reading exists, the reading is
+drifts far enough to reveal the mistake — so the call stays a gap until the forced alignment names
+exactly one counterpart or the bracketing elimination names exactly one candidate under the pace
+reading. The elimination path always requires that reading: an uncorroborated bracket singleton
+(typically the far edge of a feed that lists only the tracked buses, e.g. the KMB route-eta tail)
+is another departure's time, not this one, and the call stays a gap. When a pace reading exists, the reading is
 only good to the same drift bound the same-call continuity uses — 45% of the neighbouring headway,
 capped at three minutes (three minutes when the last resolved window is isolated) — and every pace-based
 adoption must honour it: a candidate beyond the bound is another departure even if it beats the
