@@ -214,11 +214,18 @@ it('does not choose a lap when the tapped repeated pole has no published call se
   expect(html).not.toContain('>20:05<');
 });
 
-it('continues to the next call even when its window offers several buses',()=>{
+it('leaves a downstream call without a corroborating answer unattributed',()=>{
+  /*
+   * The tapped window holds only this departure and the next call publishes two buses with no
+   * pace reading yet: rank alone cannot tell this departure's 20:09 from the following bus's
+   * 20:19, and a static timetable never drifts far enough to correct the guess. The cell stays
+   * an unattributed gap rather than print the other departure's scheduled time.
+   */
   const html=followingHtml({anchorWindow:[minute(5)],downstream:[minute(9),minute(19)]});
   expect(html).toContain('>20:05<');
-  expect(html).toContain('>20:09<');
+  expect(html).not.toContain('>20:09<');
   expect(html).not.toContain('>20:19<');
+  expect(html).toContain('No current prediction for this departure');
 });
 
 
