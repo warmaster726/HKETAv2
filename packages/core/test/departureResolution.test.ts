@@ -49,6 +49,9 @@ test('compact published final sequence distinguishes a repeated KMB/LWB or GMB t
   }
 });
 test('an origin-confirmed local departure ID resolves its exact fixed-time event at a mid-stop',()=>{
+  // KMB fixed-time journeys are advertised as 'Scheduled Bus' rows; the local follow ID applies
+  // to those scheduled observations exactly as it does to live predictions.
+  for (const state of ['live','scheduled'] as const) {
   const fixedPattern=(serviceType:number,departureSeconds:number,routeId:string):RouteEntry=>{
     const stops=serviceType===1?['A','M','N','Z']:['M','N','Z'];
     return {
@@ -65,8 +68,8 @@ test('an origin-confirmed local departure ID resolves its exact fixed-time event
   const ordinary=fixedPattern(1,6*3600,'fixed-ordinary');
   const shortWorking=fixedPattern(2,6*3600+60,'fixed-short-working');
   const etaIso='2026-11-02T06:30:00+08:00';
-  const first=bus({service:{kind:'kmb',operator:'KMB',route:'SHORT',direction:'O',serviceType:1},
-    stop:{operator:'KMB',stopId:'N'},seq:3,etaIso});
+  const first=bus({state,service:{kind:'kmb',operator:'KMB',route:'SHORT',direction:'O',serviceType:1},
+    stop:{operator:'KMB',stopId:'N'},seq:3,etaIso,...(state==='scheduled'?{remark:names('Scheduled Bus')}:{})});
   const second={...first,service:{...first.service,serviceType:2} as Arrival['service'],seq:2};
   const duplicated={...first,alternatives:[first,second],journeyAmbiguous:true};
   const base=resolveDeparture(duplicated,[ordinary,shortWorking]);
@@ -86,6 +89,7 @@ test('an origin-confirmed local departure ID resolves its exact fixed-time event
   const elsewhere={...duplicated,stop:{operator:'KMB' as const,stopId:'OTHER'},alternatives:duplicated.alternatives!.map(row=>({...row,stop:{operator:'KMB' as const,stopId:'OTHER'}}))};
   assert.equal(resolveDeparture(elsewhere,[ordinary,shortWorking],context).status,'unknown');
   assert.equal(resolveDeparture(duplicated,[ordinary,shortWorking],{...context,callOrdinal:1}).status,'ambiguous');
+  }
 });
 
 test('reconciled observations retain every native journey and require unanimous final-call evidence',()=>{
