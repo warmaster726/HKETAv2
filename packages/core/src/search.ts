@@ -2,7 +2,8 @@ import { clusterForStop, gridOf, haversineMeters } from "./geo.js";
 import type { StopCluster } from "./geo.js";
 import { isJointRoute, jointOperatorsOf } from "./joint.js";
 import { jointSameJourney, realisationKey } from "./jointLedger.js";
-import type { Operator, RouteEntry, StopInfo } from "./types.js";
+import { routeDisplayOperator } from "./operators.js";
+import type { GmbRegion, Operator, RouteEntry, StopInfo } from "./types.js";
 
 /**
  * Stop name search over the locally cached directory (~14k stops).
@@ -108,8 +109,21 @@ interface PreparedStop {
 interface PreparedRoute {
   entry: RouteEntry;
   code: string;
-  orig: PreparedName;
-  dest: PreparedName;
+  /**
+   * The published origin and destination, one prepared name per language.
+   *
+   * A terminus is published in English and Chinese, and a rider may name either — “堅尼地城” is
+   * as much a destination as “Kennedy Town”. Preparing only the English field, as this used to,
+   * made every Chinese place in a route query unreachable even though stop search understood it.
+   */
+  orig: PreparedName[];
+  dest: PreparedName[];
+}
+
+/** The published names of one terminus, deduplicated and prepared once. */
+function prepareTerminus(names: RouteEntry["origin"]): PreparedName[] {
+  return [...new Set([names.en, names.tc, names.sc].filter((name): name is string => Boolean(name)))]
+    .map(prepareName);
 }
 
 /**
@@ -142,8 +156,8 @@ function prepareRoutes(routes: readonly RouteEntry[]): PreparedRoute[] {
   const prepared = routes.map((entry) => ({
     entry,
     code: normalizeCode(entry.code),
-    orig: prepareName(entry.origin.en || entry.origin.tc || ""),
-    dest: prepareName(entry.destination.en || entry.destination.tc || ""),
+    orig: prepareTerminus(entry.origin),
+    dest: prepareTerminus(entry.destination),
   }));
   preparedRoutes.set(routes, prepared);
   return prepared;
@@ -515,6 +529,248 @@ function normalizeCode(value: string): string {
   return value.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
+/* ---------------------------------------------------------- reading a query -- */
+
+/**
+ * One query, read as the parts a rider can combine.
+ *
+ * A route lookup used to be one thing or the other: the whole query was a number, or the whole
+ * query was a place. "KMB 5C", "23 Wan Chai" and "NT GMB 69" are neither — they name a company,
+ * a number and (sometimes) a destination at the same time, and each part narrows the others.
+ * This is the reading, kept separate from the scan so the rules can be tested and the screen can
+ * show what it understood.
+ */
+export interface ParsedRouteQuery {
+  /** The published words left after the company and the number were taken out. */
+  name: string;
+  /**
+   * The same words with only the company (and minibus region) taken out.
+   *
+   * It keeps the number because a terminus is allowed to contain one — "Central Pier 3" — and
+   * that reading has to survive the parser having seen a number it could have matched instead.
+   */
+  literal: string;
+  /** The route number the words spell ("5C", "N21A", "69"), or null when none was typed. */
+  code: string | null;
+  /**
+   * The whole remaining text read as a number.
+   *
+   * Route numbers are printed without spaces, so a rider may type one with them ("5 C"). It is
+   * also how a code made only of letters is still answered, which is why the whole-text reading
+   * stays available beside the token one.
+   */
+  compactCode: string;
+  /** Companies asked for, in plate order. Empty means "any company". */
+  operators: Operator[];
+  /** Minibus region asked for with the minibus words ("NT GMB"), or null. */
+  region: GmbRegion | null;
+}
+
+/** One company (and optionally a minibus region) as riders write it, split into words. */
+interface CompanyPhrase {
+  tokens: readonly string[];
+  operator?: Operator;
+  region?: GmbRegion;
+}
+
+/**
+ * The company words the search understands, in both languages.
+ *
+ * These are read as words, not as letters inside a name: "KMB" is a filter, but a terminus
+ * containing the letters k-m-b is a place. The minibus region is never read on its own — 九龍 is
+ * Kowloon before it is a minibus region — so it only appears in phrases that also say minibus,
+ * such as "NT GMB" and 新界小巴. "Mini bus" and "City Bus" are spelled as two words by the
+ * operators themselves, so both spellings are listed.
+ */
+const COMPANY_PHRASES: readonly CompanyPhrase[] = [
+  { tokens: ["kmb"], operator: "KMB" },
+  { tokens: ["kmb", "bus"], operator: "KMB" },
+  { tokens: ["九巴"], operator: "KMB" },
+  { tokens: ["九龍巴士"], operator: "KMB" },
+  { tokens: ["九龙巴士"], operator: "KMB" },
+
+  { tokens: ["lwb"], operator: "LWB" },
+  { tokens: ["lwb", "bus"], operator: "LWB" },
+  { tokens: ["long", "win"], operator: "LWB" },
+  { tokens: ["long", "win", "bus"], operator: "LWB" },
+  { tokens: ["longwin"], operator: "LWB" },
+  { tokens: ["龍運"], operator: "LWB" },
+  { tokens: ["龍運巴士"], operator: "LWB" },
+
+  { tokens: ["ctb"], operator: "CTB" },
+  { tokens: ["ctb", "bus"], operator: "CTB" },
+  { tokens: ["citybus"], operator: "CTB" },
+  { tokens: ["city", "bus"], operator: "CTB" },
+  { tokens: ["城巴"], operator: "CTB" },
+
+  { tokens: ["nlb"], operator: "NLB" },
+  { tokens: ["nlb", "bus"], operator: "NLB" },
+  { tokens: ["new", "lantao", "bus"], operator: "NLB" },
+  { tokens: ["new", "lantau", "bus"], operator: "NLB" },
+  { tokens: ["lantao", "bus"], operator: "NLB" },
+  { tokens: ["lantau", "bus"], operator: "NLB" },
+  { tokens: ["大嶼山巴士"], operator: "NLB" },
+  { tokens: ["新大嶼山巴士"], operator: "NLB" },
+  { tokens: ["嶼巴"], operator: "NLB" },
+
+  { tokens: ["gmb"], operator: "GMB" },
+  { tokens: ["green", "minibus"], operator: "GMB" },
+  { tokens: ["green", "gmb"], operator: "GMB" },
+  { tokens: ["minibus"], operator: "GMB" },
+  { tokens: ["mini", "bus"], operator: "GMB" },
+  { tokens: ["專線小巴"], operator: "GMB" },
+  { tokens: ["綠色專線小巴"], operator: "GMB" },
+  { tokens: ["綠小"], operator: "GMB" },
+  { tokens: ["小巴"], operator: "GMB" },
+
+  { tokens: ["hki", "gmb"], operator: "GMB", region: "HKI" },
+  { tokens: ["hki", "minibus"], operator: "GMB", region: "HKI" },
+  { tokens: ["hk", "island", "gmb"], operator: "GMB", region: "HKI" },
+  { tokens: ["hk", "island", "minibus"], operator: "GMB", region: "HKI" },
+  { tokens: ["hong", "kong", "island", "gmb"], operator: "GMB", region: "HKI" },
+  { tokens: ["hong", "kong", "island", "minibus"], operator: "GMB", region: "HKI" },
+  { tokens: ["港島小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["港島專線小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["港島區小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["港島區專線小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["香港島小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["香港島專線小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["港岛小巴"], operator: "GMB", region: "HKI" },
+  { tokens: ["港岛专线小巴"], operator: "GMB", region: "HKI" },
+
+  { tokens: ["kln", "gmb"], operator: "GMB", region: "KLN" },
+  { tokens: ["kln", "minibus"], operator: "GMB", region: "KLN" },
+  { tokens: ["kowloon", "gmb"], operator: "GMB", region: "KLN" },
+  { tokens: ["kowloon", "minibus"], operator: "GMB", region: "KLN" },
+  { tokens: ["九龍小巴"], operator: "GMB", region: "KLN" },
+  { tokens: ["九龍專線小巴"], operator: "GMB", region: "KLN" },
+  { tokens: ["九龍區小巴"], operator: "GMB", region: "KLN" },
+  { tokens: ["九龍區專線小巴"], operator: "GMB", region: "KLN" },
+  { tokens: ["九龙小巴"], operator: "GMB", region: "KLN" },
+  { tokens: ["九龙专线小巴"], operator: "GMB", region: "KLN" },
+
+  { tokens: ["nt", "gmb"], operator: "GMB", region: "NT" },
+  { tokens: ["nt", "minibus"], operator: "GMB", region: "NT" },
+  { tokens: ["new", "territories", "gmb"], operator: "GMB", region: "NT" },
+  { tokens: ["new", "territories", "minibus"], operator: "GMB", region: "NT" },
+  { tokens: ["新界小巴"], operator: "GMB", region: "NT" },
+  { tokens: ["新界專線小巴"], operator: "GMB", region: "NT" },
+  { tokens: ["新界區小巴"], operator: "GMB", region: "NT" },
+  { tokens: ["新界區專線小巴"], operator: "GMB", region: "NT" },
+];
+
+/** Longest first, so "new territories minibus" is read before the "gmb" inside it. */
+const COMPANY_PHRASES_LONGEST_FIRST = [...COMPANY_PHRASES].sort(
+  (a, b) => b.tokens.length - a.tokens.length,
+);
+
+/** The company phrase that starts at `index`, if any. */
+function companyPhraseAt(
+  tokens: readonly string[],
+  index: number,
+): (CompanyPhrase & { length: number }) | null {
+  for (const phrase of COMPANY_PHRASES_LONGEST_FIRST) {
+    if (phrase.tokens.length > tokens.length - index) continue;
+    let matches = true;
+    for (let i = 0; i < phrase.tokens.length && matches; i += 1) {
+      matches = tokens[index + i] === phrase.tokens[i];
+    }
+    if (matches) return { ...phrase, length: phrase.tokens.length };
+  }
+  return null;
+}
+
+/**
+ * Does this word look like a printed route number — "5", "5C", "N21A", "970X", "69"?
+ *
+ * Hong Kong numbers are digits with at most a short letter group on either side, so a word
+ * outside that shape is a name, not a number. The test is deliberately generous about what a
+ * *number* may look like: rejecting one the catalogue does publish would make it unreachable,
+ * while accepting a name as a number only ever widens the stricter reading below.
+ */
+function isRouteNumberToken(value: string): boolean {
+  if (value.length > 6) return false;
+  return /^[a-z]{0,3}\d{1,4}[a-z]{0,2}$/.test(value.toLowerCase());
+}
+
+/** A word that can be a piece of a number typed with spaces: "5 C" is 5C, "N 21" is N21. */
+function isCodeFragment(value: string): boolean {
+  return isRouteNumberToken(value) || /^[a-z]$/.test(value);
+}
+
+/**
+ * Read a route query into the company, number and destination it names.
+ *
+ * The reading is additive rather than exclusive: "5C Tsim Sha Tsui" names a number *and* a place,
+ * "NT GMB 69" a region, a company and a number. What is left after the company words is then read
+ * twice — once with the number taken out (the strict reading, where every part must hold) and
+ * once whole (`literal`, so a terminus that itself contains a number still answers). The search
+ * applies both, which is why "Central Pier 3" can be a destination and a number 3 at once without
+ * either reading suppressing the other.
+ */
+export function parseRouteQuery(rawQuery: string): ParsedRouteQuery {
+  const norm = normalize(rawQuery)
+    // Chinese is written without spaces, so "中環5C" arrives as one word. A number typed straight
+    // onto a Chinese name is still a separate word to the reader, and splitting there is what
+    // lets the number — and a company word beside it, as in "九巴5C" — be read at all.
+    .replace(/([\u3400-\u9fff])(?=[a-z0-9])/g, "$1 ")
+    .replace(/([a-z0-9])(?=[\u3400-\u9fff])/g, "$1 ");
+  const tokens = norm ? norm.split(" ") : [];
+  const consumed: boolean[] = new Array(tokens.length).fill(false);
+  const operators: Operator[] = [];
+  let region: GmbRegion | null = null;
+
+  for (let i = 0; i < tokens.length; ) {
+    const phrase = companyPhraseAt(tokens, i);
+    if (!phrase) {
+      i += 1;
+      continue;
+    }
+    if (phrase.operator && !operators.includes(phrase.operator)) operators.push(phrase.operator);
+    if (phrase.region) region = phrase.region;
+    for (let j = 0; j < phrase.length; j += 1) consumed[i + j] = true;
+    i += phrase.length;
+  }
+
+  const remaining = tokens.filter((_, index) => !consumed[index]);
+  const literal = remaining.join(" ");
+  const compactCode = normalizeCode(literal);
+
+  // A number typed apart — "5 C", "N 21" — is the whole of what is left, so read it as one.
+  let code: string | null = null;
+  let nameTokens = remaining;
+  if (remaining.length > 0 && remaining.every(isCodeFragment)) {
+    const joined = normalizeCode(remaining.join(""));
+    if (isRouteNumberToken(joined)) {
+      code = joined;
+      nameTokens = [];
+    }
+  }
+
+  // Otherwise take the number token, together with a stray letter beside it, and leave the rest
+  // as the place. "5c tsim" is number 5C to Tsim; "tsz wan shan 5c" is the same question asked
+  // the other way round.
+  if (!code) {
+    const at = remaining.findIndex(isRouteNumberToken);
+    if (at >= 0) {
+      let start = at;
+      let end = at + 1;
+      while (start > 0 && at - start < 2 && /^[a-z]$/.test(remaining[start - 1]!)) start -= 1;
+      while (end < remaining.length && end - at < 3 && /^[a-z]$/.test(remaining[end]!)) end += 1;
+      let joined = normalizeCode(remaining.slice(start, end).join(""));
+      if (!isRouteNumberToken(joined)) {
+        start = at;
+        end = at + 1;
+        joined = normalizeCode(remaining[at]!);
+      }
+      code = joined;
+      nameTokens = remaining.filter((_, index) => index < start || index >= end);
+    }
+  }
+
+  return { code, name: nameTokens.join(" "), literal, compactCode, operators, region };
+}
+
 export interface RouteSearchHit {
   entry: RouteEntry;
   score: number;
@@ -569,54 +825,159 @@ function compareCodes(a: string, b: string): number {
 }
 
 /**
- * Find routes by code, or by where they go.
+ * Where the browser answers questions the catalogue cannot.
  *
- * "5c" finds 5C at three operators; "tsz wan shan" finds everything that terminates
- * there. The code wins over the destination because a rider typing digits wants that
- * route, not every route that happens to end in the same place.
+ * `regionOf` is asked only for a query that names a minibus region, and only about a `GMB` row:
+ * the catalogue carries the numeric ids the minibus feed accepts, not the region the department
+ * publishes the route under. A row the resolver cannot place is not offered as evidence for a
+ * region filter — the same rule as every other missing-data question here.
+ */
+export interface RouteSearchOptions {
+  regionOf?: (entry: RouteEntry) => GmbRegion | null;
+}
+
+/**
+ * Where a route number sits against a typed one. Lower is better; `Infinity` means no match.
+ *
+ * Exact beats prefix beats anywhere, the same ladder the whole-query search always used.
+ */
+function codeTier(routeCode: string, typed: string): number {
+  if (routeCode === typed) return 0;
+  if (routeCode.startsWith(typed)) return 1;
+  if (routeCode.includes(typed)) return 2;
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The loose "every query word appears somewhere in the name, in any order" tier of `scoreName`.
+ *
+ * Beside a number it is not evidence. "central pier" matches "Central (Ferry Piers)" word by word,
+ * so reading "Central Pier 3" as number 3 plus the place "central pier" made every route whose
+ * number contains a 3 appear under a query that was really the name of one terminus. A place that
+ * has to narrow a number must be said in order.
+ */
+const LOOSE_NAME_TIER = 7;
+
+/** The best tier one terminus answers in any of its published languages. */
+function bestTerminusTier(names: readonly PreparedName[], query: PreparedQuery): number {
+  let best = Number.POSITIVE_INFINITY;
+  for (const name of names) {
+    const score = scoreName(name, query);
+    if (score < best) best = score;
+  }
+  return best;
+}
+
+/** The best name tier either published terminus answers, or `Infinity` for neither. */
+function terminusTier(prepared: PreparedRoute, query: PreparedQuery): number {
+  return Math.min(bestTerminusTier(prepared.dest, query), bestTerminusTier(prepared.orig, query));
+}
+
+/** One published route's reading of a prepared query, or null when it does not answer it. */
+function readRoute(
+  prepared: PreparedRoute,
+  codeQueries: readonly string[],
+  nameQuery: PreparedQuery | null,
+  literalQuery: PreparedQuery | null,
+): { score: number; match: "code" | "name" } | null {
+  let score = Number.POSITIVE_INFINITY;
+  for (const typed of codeQueries) {
+    const tier = codeTier(prepared.code, typed);
+    if (tier === Number.POSITIVE_INFINITY) continue;
+    if (nameQuery) {
+      // A number and a destination is one question: the number has to reach that destination,
+      // not merely exist. Without this, "5C Tsim Sha Tsui" answered with every 5C and the rider
+      // could not tell which one goes there.
+      const place = terminusTier(prepared, nameQuery);
+      if (place >= LOOSE_NAME_TIER) continue;
+      // …and the number has to be the one typed, not a route that happens to contain it
+      // somewhere: "Central Pier 3" is a place, not a request for every 307 in the catalogue.
+      if (tier > 1) continue;
+    }
+    if (tier < score) score = tier;
+  }
+  if (score !== Number.POSITIVE_INFINITY) return { score, match: "code" };
+
+  // The same words read as a place: "Central Pier 3" is a terminus whose number is part of its
+  // name, and taking "3" out as a route number must not make the place unreachable.
+  if (!literalQuery?.norm) return null;
+  const best = terminusTier(prepared, literalQuery);
+  if (best === Number.POSITIVE_INFINITY) return null;
+  return { score: 3 + best * 0.1, match: "name" };
+}
+
+/** Is this row run by a company (and, for the minibus, in a region) the rider asked for? */
+function matchesCompany(
+  prepared: PreparedRoute,
+  operators: ReadonlySet<Operator>,
+  region: GmbRegion | null,
+  options: RouteSearchOptions,
+): boolean {
+  const entry = prepared.entry;
+  // The label the app prints decides: a Long Win number is painted LWB even though the catalogue
+  // files it under KMB, so "LWB A41" must find it and "KMB A41" must not pretend it is red.
+  if (operators.size > 0 && !operators.has(routeDisplayOperator(entry.operator, entry.code))) {
+    return false;
+  }
+  if (region) {
+    if (entry.operator !== "GMB") return false;
+    if (!options.regionOf || options.regionOf(entry) !== region) return false;
+  }
+  return true;
+}
+
+/**
+ * Find routes by number, by where they go, by company — or by any combination of the three.
+ *
+ * "5c" finds 5C at three operators; "tsz wan shan" finds everything that terminates there;
+ * "KMB 5C Tsim Sha Tsui" finds the KMB 5C journeys that actually reach Tsim Sha Tsui, and
+ * "NT GMB 69" the New Territories minibus 69 rather than the two other 69s. When a number and a
+ * destination are both present the number is required rather than outranking: the destination
+ * still has to hold, and the same words are also read whole as a place so a terminus that
+ * contains a number stays reachable.
+ *
+ * A query with a company and nothing else is a filter waiting for a term, not a request for the
+ * company's whole catalogue: it returns nothing until a number or a place is typed.
  */
 export function searchRoutes(
   routes: readonly RouteEntry[],
   rawQuery: string,
   limit = 6,
+  options: RouteSearchOptions = {},
 ): RouteSearchHit[] {
-  const query = normalizeCode(rawQuery);
-  const nameQuery = prepareQuery(rawQuery);
-  if (!query && !nameQuery.norm) return [];
+  const parsed = parseRouteQuery(rawQuery);
+  // One number per query: the token the rider typed apart from the place ("5c tsim"), or — when
+  // no token was taken out — the whole remaining text compacted ("5 C", and a code made only of
+  // letters). The place words only constrain the first reading; in the second they *are* the
+  // number, so requiring them of a terminus as well would leave the code unreachable.
+  const codeQueries = parsed.code
+    ? [parsed.code]
+    : parsed.compactCode
+      ? [parsed.compactCode]
+      : [];
+  const nameQuery = parsed.code && parsed.name ? prepareQuery(parsed.name) : null;
+  const literalQuery = parsed.literal ? prepareQuery(parsed.literal) : null;
+  if (codeQueries.length === 0 && !literalQuery) return [];
 
+  const operators = new Set(parsed.operators);
   const hits: ScoredRoute[] = [];
   for (const prepared of prepareRoutes(routes)) {
-    const code = prepared.code;
-
-    let score = Number.POSITIVE_INFINITY;
-    if (query) {
-      if (code === query) score = 0;
-      else if (code.startsWith(query)) score = 1;
-      else if (code.includes(query)) score = 2;
-    }
-
-    if (score === Number.POSITIVE_INFINITY && nameQuery.norm) {
-      const dest = scoreName(prepared.dest, nameQuery);
-      const orig = scoreName(prepared.orig, nameQuery);
-      const best = Math.min(dest, orig);
-      if (best !== Number.POSITIVE_INFINITY) score = 3 + best * 0.1;
-    }
-
-    if (score !== Number.POSITIVE_INFINITY) {
-      hits.push({
-        entry: prepared.entry,
-        score,
-        match: score < 3 ? "code" : "name",
-        code,
-        // The plate and the "KMB + Citybus" label are the route table's answer, so a joint
-        // number is painted joint even where only one company's row matched the query. In one
-        // order, whatever row represents it: a plate that painted itself blue-then-red for
-        // Citybus's copy of 104 and red-then-blue for KMB's would be two designs for one line.
-        operators: jointOperatorsOf(prepared.entry.operator, prepared.entry.code).sort(
-          (a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b],
-        ),
-      });
-    }
+    if (!matchesCompany(prepared, operators, parsed.region, options)) continue;
+    const reading = readRoute(prepared, codeQueries, nameQuery, literalQuery);
+    if (reading === null) continue;
+    hits.push({
+      entry: prepared.entry,
+      score: reading.score,
+      match: reading.match,
+      code: prepared.code,
+      // The plate and the "KMB + Citybus" label are the route table's answer, so a joint
+      // number is painted joint even where only one company's row matched the query. In one
+      // order, whatever row represents it: a plate that painted itself blue-then-red for
+      // Citybus's copy of 104 and red-then-blue for KMB's would be two designs for one line.
+      operators: jointOperatorsOf(prepared.entry.operator, prepared.entry.code).sort(
+        (a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b],
+      ),
+    });
   }
 
   // Sorting used to re-normalise both codes inside every comparison — for a broad query
@@ -647,8 +1008,11 @@ export function searchRoutes(
   // Two companies, one journey, one row — before the list is cut, so a merge can never push
   // a company out of the visible limit or leave its twin behind in it.
   const merged = mergeJointHits(hits);
-  const exact = merged.filter(hit => hit.code === query);
-  const rest = merged.filter(hit => hit.code !== query);
+  // The number the rider typed, not the whole query: "KMB 5C" asks about 5C, and its exact
+  // journeys still have to lead the list.
+  const typedCode = parsed.code ?? parsed.compactCode;
+  const exact = typedCode ? merged.filter((hit) => hit.code === typedCode) : [];
+  const rest = typedCode ? merged.filter((hit) => hit.code !== typedCode) : merged;
   return [...operatorFairOrder(exact), ...rest].slice(0, limit);
 }
 
@@ -674,7 +1038,9 @@ export function codeMatchList(
 ): RouteSearchHit[] {
   const max = options.max ?? 12;
   const neighbours = options.neighbours ?? 3;
-  const typed = normalizeCode(rawQuery);
+  // The number as the same parser reads it, so "KMB 5C" and "5 C" both keep 5C at the head.
+  const parsed = parseRouteQuery(rawQuery);
+  const typed = parsed.code ?? parsed.compactCode;
   const codeHits = hits.filter((hit) => hit.match === "code");
   if (!typed) return codeHits.slice(0, max);
 
