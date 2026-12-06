@@ -163,8 +163,10 @@ Rules:
    `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, `STOP_GMB.xml` and `FARE_GMB.xml`. Each fare remains keyed by
    native `routeId|routeSeq` and the source's 1-based `ON_SEQ` / `OFF_SEQ`; ordered stop IDs are
    retained next to the matrix. No route-name or fare-section name matching participates in the
-   current pipeline. `data/gmb-fares.json:od` is the lossless fare matrix. The app's existing
-   boarding-fare interface receives a compatibility projection to the final stop (`byStop`).
+   current pipeline. The workflow-local `data/gmb-fares-od.json:od` sidecar is the lossless
+   fare matrix, published to the isolated `staging/gmb-od/current.json` KV key. The app's
+   existing boarding-fare interface receives only the compact compatibility projection to the
+   final stop (`byStop`) from `data/gmb-fares.json`.
    `queryGmbOdFare` in `packages/core/src/gmbOdFares.ts` is prepared for future custom
    boarding/alighting-stop queries, but is intentionally not loaded or called by the app yet.
    It returns only an exact published OD cell, preserves zero fares, and reports ambiguity when

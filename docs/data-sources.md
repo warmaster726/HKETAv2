@@ -41,7 +41,8 @@ build timestamp. The captured KMB getschedule snapshot uses `capturedAt`, which 
 | `data/ctb-fares.json` | Current Citybus fare-list input from `https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json`, with operator-page checks. Retired desktop prices are not accepted as current fare figures. | `npm run fares:ctb`; pass `-- --refresh` to ignore its cached copy. |
 | `data/fares.json` | KMB/LWB and Citybus route-level fares and service-pattern metadata; reads KMB's published route pages and `data/ctb-fares.json`, with Citybus pages used for patterns. | `npm run fares:index`; operator-only and refresh options are documented in the builder. |
 | `data/fare-stops.json` | Published per-stop boarding fares, ordered native stop IDs and Citybus pattern stop tables. Uses operator stop/fare pages, joined by native IDs. | `npm run fares:stops`; rebuild after source fare/stop changes. |
-| `data/gmb-fares.json` | TD's `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, and `FARE_GMB.xml`. `od` retains every fare as `[ON_SEQ, OFF_SEQ, PRICE]` under native `routeId|routeSeq`, alongside exact stop-ID order; `byStop` is the app's compatibility projection to each journey's final stop. | The scheduled source refresh and separate OD staging upload run every 28 days, offset from the full stop census; other weekly publishes retain the last validated fare artifact. The OD matrix is written to `staging/gmb-od/current.json`, outside the five-dataset manifest, and is **not read by the app or exposed by a Worker endpoint**. This stages data only—no app migration has started. A missing file makes scheduled skips and route-catalogue rebuilds fail closed. Manual `npm run fares:gmb -- --refresh` forces fresh TD XML. |
+| `data/gmb-fares.json` | Compact compatibility data built from TD's `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, and `FARE_GMB.xml`: flat/lowest/full fare summaries and `byStop`, the app's fare-to-final-stop projection. The 98,146-cell lossless OD matrix is deliberately excluded from Git. | The scheduled source refresh and separate OD staging upload run every 28 days, offset from the full stop census; other weekly publishes retain the compact validated fare artifact. The matrix is generated into the ignored, runner-local `data/gmb-fares-od.json` sidecar and published to `staging/gmb-od/current.json`, outside the five-dataset manifest. It is **not read by the app or exposed by a Worker endpoint**; no migration has started. Manual `npm run fares:gmb -- --refresh` forces fresh TD XML and creates both outputs. |
+| `data/gmb-fares-od.json` (workflow-local, ignored by Git) | Full native TD GMB OD matrix with ordered stop IDs and `[ON_SEQ, OFF_SEQ, PRICE]` cells; produced only during a fresh fare build for validation and KV staging. | `npm run fares:gmb -- --refresh` writes this sidecar; the publish workflow validates and uploads it, then discards the runner workspace. It is not a committed source or an app input. |
 | `data/gmb-catalogue-reconciliation.json` | Additions and previous local route-direction identities absent from the TD XML, compared to the last committed stop-index catalogue. | `npm run index:stops -- --gmb-only` or a full stop-index build. |
 | `data/ctb-variants.json` | The operator's Citybus mobile journey census: native stop order, per-stop fares and bilingual journey names from `https://mobile.citybus.com.hk/nwp3/`. A build input, not a separate browser download. | `npm run variants:ctb -- --all`, `npm run variants:names -- --all`, then `npm run variants:build`. |
 | `data/nlb-patterns.json` | NLB's service notes, timetable footnotes, explicit special-departure designations and partial-service stop flags from `https://www.nlb.com.hk/en/route` and its 66 linked journey pages. The v2 `stop.php` API supplies native stop IDs; complete ordered bilingual-name/coordinate validation maps website flags into the API namespace (`stopIdNamespace: nlb-api`). | `npm run patterns:nlb`, then `npm run data:nlb` to fold the notes into the indexes. |
@@ -178,12 +179,12 @@ making current inventory claims.
 
 ## Fare and pattern rules
 
-- `data/gmb-fares.json:od` retains every GMB boarding/alighting fare from TD's XML by native
-  route/direction and stop-sequence numbers, plus the ordered stop IDs. `byStop` is a compatibility
-  projection to the route sequence's final stop. Flat and lowest fare projections are derived
-  only from the actual matrix values; zero-valued cells remain zero in `od` and are never replaced
-  by a guessed fare. The former name-matched GMB projection was removed; the current GMB route
-  and fare builders rely on native XML identities only.
+- The workflow-local `data/gmb-fares-od.json:od` sidecar carries every GMB boarding/alighting
+  fare from TD's XML by native route/direction and stop-sequence numbers, plus ordered stop IDs.
+  It is validated and staged to `staging/gmb-od/current.json` in KV, not committed to Git.
+  `data/gmb-fares.json:byStop` remains the app compatibility projection to the route sequence's
+  final stop. Flat and lowest fare projections are derived from the matrix; zero-valued cells
+  remain exact and are never replaced by guessed fares. The GMB builders rely on native XML IDs.
 - NLB fares stay keyed by native journey ID. Weekday and holiday source prices are retained,
   but the interface selects only the fare applicable to the Hong Kong date. Timetable
   footnotes never fabricate journey IDs, stop sequences, actual-running claims or fares.

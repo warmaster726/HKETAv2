@@ -124,6 +124,8 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
   assert.match(workflow, /inputs\.refresh_gmb_fares == true && inputs\.refresh_sources != true/);
   assert.match(workflow, /inputs\.refresh_public_holidays == true && inputs\.refresh_sources != true/);
   assert.match(workflow, /inputs\.publish_gmb_od == true/);
+  assert.match(workflow, /publish_gmb_od == true && \(inputs\.refresh_sources != true \|\| inputs\.refresh_gmb_fares != true\)/);
+  assert.match(workflow, /workflow-local OD sidecar/);
 });
 
 test("the dispatcher asks for the sources weekly and refreshes the census and GMB fares only when due", () => {

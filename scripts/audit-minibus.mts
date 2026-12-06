@@ -513,30 +513,36 @@ both routeSeq values reachable without folding journeys together.`;
 
 /* ------------------------------------------------------------------------- fares -- */
 const FARES_FILE = join(ROOT, "data", "gmb-fares.json");
+const FARES_OD_FILE = join(ROOT, "data", "gmb-fares-od.json");
 let fareLines: string[] = [];
 if (existsSync(FARES_FILE)) {
   const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
+  const odPayload = existsSync(FARES_OD_FILE) ? JSON.parse(readFileSync(FARES_OD_FILE, "utf8")) : null;
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
   const full = fares.full ?? {};
-  const od = fares.od ?? {};
-  const fareRows = Object.values(od).reduce((sum: number, variant: any) => sum + (variant.fares?.length ?? 0), 0);
-  const zeroFare = Object.values(od).filter((variant: any) => variant.fares?.length && variant.fares.every((row: any[]) => row[2] === 0)).length;
+  const od = odPayload?.od ?? {};
+  const fareRows = odPayload?.counts?.fareRows ?? fares.counts?.fareRows ?? 0;
+  const variantCount = odPayload ? Object.keys(od).length : fares.counts?.variants ?? 0;
+  const zeroFare = odPayload
+    ? Object.values(od).filter((variant: any) => variant.fares?.length && variant.fares.every((row: any[]) => row[2] === 0)).length
+    : null;
   fareLines = [
     "TD's structured `FARE_GMB.xml` rows are kept by native route/direction and boarding/alighting sequence.",
     "No fare-section name matching or interpolation is used by the current builder.",
     "",
     "| | count |",
     "|---|---|",
-    `| Native route-direction variants | ${Object.keys(od).length} |`,
-    `| Exact OD fare cells | ${fareRows.toLocaleString()} |`,
+    `| Native route-direction variants | ${variantCount} |`,
+    `| Exact OD fare cells (source count) | ${fareRows.toLocaleString()} |`,
     `| Flat variants | ${Object.keys(flat).length} |`,
     `| Sectioned variants with a positive cheapest fare | ${Object.keys(lowest).length} |`,
     `| Positive route-level fares | ${Object.keys(full).length} |`,
-    `| Variants with zero in every OD fare cell | ${zeroFare} |`,
+    `| Variants with zero in every OD fare cell | ${zeroFare === null ? "matrix not in checkout" : zeroFare} |`,
     "",
-    "`data/gmb-fares.json:od` is the lossless matrix: `ids` holds TD stop IDs in native stop-sequence order,",
-    "and each fare is `[ON_SEQ, OFF_SEQ, PRICE]`. `byStop` is only a compatibility view to the final stop.",
+    odPayload
+      ? "`data/gmb-fares-od.json:od` is the workflow-local matrix: `ids` holds TD stop IDs in native stop-sequence order, and each fare is `[ON_SEQ, OFF_SEQ, PRICE]`."
+      : "The complete matrix is not copied into the Git checkout; it is staged at `staging/gmb-od/current.json` in KV. The committed `byStop` field remains the app's compatibility projection.",
     "Zero-valued cells are retained as published; they are not replaced with a guessed positive fare.",
   ];
 } else {
@@ -667,9 +673,12 @@ console.log(`stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, 
 console.log(`eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`);
 if (existsSync(FARES_FILE)) {
   const fareSummary = JSON.parse(readFileSync(FARES_FILE, "utf8"));
+  const odPayload = existsSync(FARES_OD_FILE) ? JSON.parse(readFileSync(FARES_OD_FILE, "utf8")) : null;
   console.log(
-    `fares: ${fareSummary.counts?.fareRows ?? 0} native OD cells across ${Object.keys(fareSummary.od ?? {}).length} variants; ` +
-      `${Object.keys(fareSummary.flat ?? {}).length} flat projections`,
+    `fares: ${odPayload?.counts?.fareRows ?? fareSummary.counts?.fareRows ?? 0} native OD cells across ` +
+      `${odPayload ? Object.keys(odPayload.od ?? {}).length : fareSummary.counts?.variants ?? 0} variants; ` +
+      `${Object.keys(fareSummary.flat ?? {}).length} flat projections` +
+      `${odPayload ? " (local workflow sidecar present)" : " (matrix stored in KV; no local matrix copy)"}`,
   );
 } else {
   console.log("fares: unavailable — data/gmb-fares.json is missing");

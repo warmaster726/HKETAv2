@@ -41,7 +41,7 @@ export function createGmbOdStagingValue(source) {
   const odSha256 = sha256(JSON.stringify(source.od));
   const value = {
     schemaVersion: 1,
-    source: "data/gmb-fares.json:od",
+    source: "TD GMB ROUTE_GMB.xml + RSTOP_GMB.xml + FARE_GMB.xml",
     sourceGeneratedAt: typeof source.generatedAt === "string" ? source.generatedAt : null,
     sourceMetadata: source.sources ?? null,
     counts: {variants: entries.length, fareRows},
