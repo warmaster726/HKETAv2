@@ -58,9 +58,14 @@ export const MESSAGES = {
   "sidebar.explore": { en: "Explore", tc: "瀏覽" },
   "sidebar.nearby": { en: "Nearby stops", tc: "附近車站" },
   "sidebar.search": { en: "Search routes or stops", tc: "搜尋路線或車站" },
-  "sidebar.upNext": { en: "Coming up", tc: "即將推出" },
-  "sidebar.feature2": { en: "Second feature", tc: "第二項功能" },
-  "sidebar.comingSoon": { en: "In preparation", tc: "籌備中" },
+
+  /* ------------------------------------------------------- planned features -- */
+  /*
+   * Wording for a planned second feature. Nothing shows it: `Sidebar` deliberately omits the
+   * planned row, and the vocabulary test only requires keys the app asks for, so these live
+   * outside `MESSAGES` until the screen exists. Moving an entry back into the table above (in
+   * both languages) is what ships it — there is no other switch, and no production UI reads it.
+   */
 
   /* --------------------------------------------------------------- settings -- */
   "settings.appearance": { en: "Appearance", tc: "外觀" },
@@ -408,6 +413,21 @@ export const MESSAGES = {
 } as const;
 
 export type MessageKey = keyof typeof MESSAGES;
+
+/**
+ * Wording kept for a feature that is still a plan.
+ *
+ * Nothing in the app reads this object — it is not part of `MESSAGES`, so it cannot be reached
+ * by `t(...)` and no screen renders it. It is the reviewed text for the planned second feature,
+ * preserved so the plan keeps its wording without shipping it. When the screen exists, move the
+ * entries into `MESSAGES` (English and Traditional Chinese together) and have the sidebar ask
+ * for them again.
+ */
+export const PLANNED_MESSAGES = {
+  "sidebar.upNext": { en: "Coming up", tc: "即將推出" },
+  "sidebar.feature2": { en: "Second feature", tc: "第二項功能" },
+  "sidebar.comingSoon": { en: "In preparation", tc: "籌備中" },
+} as const;
 
 export type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
