@@ -3,6 +3,7 @@ import {
   codeMatchList,
   entriesOfBound,
   entryKey,
+  parseRouteQuery,
   patternNote,
   stopDisplayOperators,
   stopKind,
@@ -82,8 +83,25 @@ export function SearchBox({
   catalogue?: readonly RouteEntry[];
 }) {
   const t = useT();
+  const { lang } = useLanguage();
   const hasQuery = query.trim().length > 0;
   const open = openRequested && hasQuery;
+
+  /*
+   * What the field has understood: a company (and, for the minibus, a region) narrows the
+   * route list without being a term of its own. Reading it here rather than in `App` keeps the
+   * panel's own feedback beside the list it describes — the result rows already print the
+   * company, so the caption only has to say that the words were taken as a filter and not as
+   * part of a name.
+   */
+  const parsed = useMemo(() => parseRouteQuery(query), [query]);
+  const filters = useMemo(() => {
+    if (parsed.operators.length === 0 && !parsed.region) return "";
+    // A named region already contains the company's name ("NT Minibus"), so it is not printed
+    // twice as "Minibus · NT Minibus".
+    return regionName(parsed.region, lang) ?? operatorNames(parsed.operators, false, lang);
+  }, [parsed, lang]);
+  const filterOnly = Boolean(filters) && !parsed.code && !parsed.name;
 
   /**
    * A code match and a "goes there" match are different answers: typing "5C" asks for
@@ -269,10 +287,15 @@ export function SearchBox({
             <SkeletonRows rows={3} />
           ) : items.length === 0 ? (
             <p className="px-4 py-4 text-sm text-muted">
-              {t("search.none", { query: query.trim() })}
+              {filterOnly ? t("search.needTerm") : t("search.none", { query: query.trim() })}
             </p>
           ) : (
             <>
+              {filters && (
+                <p className="border-b border-border bg-sunken px-4 py-1.5 text-[11px] text-muted">
+                  {t("search.filteredTo", { filters })}
+                </p>
+              )}
               {codeMatches.length > 0 && <GroupLabel>{t("search.routes")}</GroupLabel>}
               {codeMatches.map((hit, i) => (
                 <RouteRow
