@@ -45,6 +45,41 @@ it('preserves an origin-confirmed local ID when following the same event from a 
  expect(departureForFollowing(observation,[entry],null)).toMatchObject({entry,departureInstanceId,arrival:{seq:2}});
 });
 
+it('uses the origin-confirmed context in the stop-board pattern resolver for the exact scheduled mid-stop event',()=>{
+ // KMB fixed-time journeys are advertised as 'Scheduled Bus' rows and the timetable feeds
+ // publish the same timestamp at every call; PR-13 does not require a live prediction.
+ const ordinary:RouteEntry={operator:'KMB',code:'SCHEDCTX',direction:'O',serviceType:1,stops:['A','M','Z'],origin:names('A'),destination:names('Z')};
+ const shortWorking:RouteEntry={...ordinary,serviceType:2};
+ const etaIso='2026-11-10T10:15:00+08:00';
+ const first:Arrival={service:{kind:'kmb',operator:'KMB',route:'SCHEDCTX',direction:'O',serviceType:1},
+  stop:{operator:'KMB',stopId:'M'},seq:2,etaSeq:1,etaIso,destination:names('Z'),
+  remark:names('Scheduled Bus'),state:'scheduled',dataTimestamp:null};
+ const second={...first,service:{...first.service,serviceType:2} as Arrival['service']};
+ const stop={operator:'KMB' as const,stopId:'M'};
+ const departureInstanceId='local-departure:origin-confirmed';
+ const result=scopedStopLines([{pole:stop,own:true,jointKeys:[]}],[[...buildLines({departures:[first,second]})]],undefined,
+  [ordinary,shortWorking],{departureInstanceId,entry:shortWorking,stop,seq:2,callOrdinal:2,atMs:Date.parse(etaIso)});
+ expect(result[0]?.arrivals[0]?.resolution).toMatchObject({status:'resolved',resolutionSource:'local-follow',
+  entry:shortWorking,departureInstanceId});
+ // The context never blesses a nearby scheduled time: a one-second shift stays unresolved.
+ const shifted={...first,etaIso:'2026-11-10T10:15:01+08:00'};
+ const shiftedSecond={...second,etaIso:'2026-11-10T10:15:01+08:00'};
+ const miss=scopedStopLines([{pole:stop,own:true,jointKeys:[]}],[[...buildLines({departures:[shifted,shiftedSecond]})]],undefined,
+  [ordinary,shortWorking],{departureInstanceId,entry:shortWorking,stop,seq:2,callOrdinal:2,atMs:Date.parse(etaIso)});
+ expect(miss[0]?.arrivals[0]?.resolution?.resolutionSource).not.toBe('local-follow');
+});
+
+it('preserves an origin-confirmed local ID when following the same scheduled event from a mid-stop board',()=>{
+ const entry:RouteEntry={operator:'KMB',code:'SCHEDMID',direction:'O',serviceType:2,stops:['A','M','Z'],origin:names('A'),destination:names('Z')};
+ const departureInstanceId='local-departure:origin-confirmed';
+ const observation:Arrival={service:{kind:'kmb',operator:'KMB',route:'SCHEDMID',direction:'O',serviceType:2},
+  stop:{operator:'KMB',stopId:'M'},seq:2,etaSeq:1,etaIso:'2026-11-10T10:15:00+08:00',destination:names('Z'),remark:names('Scheduled Bus'),
+  state:'scheduled',dataTimestamp:null,resolution:{status:'resolved',candidates:[entry],siblings:[entry],entry,
+   resolutionSource:'local-follow',departureInstanceId,arrivalOnly:false}};
+ expect(entryForDeparture(observation,[entry],null)).toBe(entry);
+ expect(departureForFollowing(observation,[entry],null)).toMatchObject({entry,departureInstanceId,arrival:{seq:2}});
+});
+
 it('assigns a local ID at a short-working pattern origin even when its first native call is mid-route',()=>{
  const ordinary:RouteEntry={operator:'KMB',code:'SHORT',direction:'O',serviceType:1,origin:names('A'),destination:names('Z'),stops:['A','B','C','D']};
  const shortWorking:RouteEntry={...ordinary,serviceType:2,origin:names('B'),stops:['B','C','D']};

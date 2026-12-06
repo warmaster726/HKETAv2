@@ -504,7 +504,10 @@ Schedule fallback is operator-specific (PR-4/PR-6); do not generalize the Citybu
 case to KMB. For a KMB ETA advertised under one `service_type`, retain its native pattern rather
 than selecting a different one from schedule, getschedule, or origin evidence (PR-6). A confirmed
 local follow ID may only carry an already-selected pattern to the exact downstream event described
-by PR-13; it does not choose a different KMB pattern. Known jointly operated KMB/LWB/Citybus bounds
+by PR-13; it does not choose a different KMB pattern. The local ID is not tied to real-time
+tracking: a scheduled-only departure (a KMB “Scheduled Bus” row, an NLB timetable row or a
+scheduled remark) may mint and carry the same ID at the confirmed first call, and the same exact
+stop, call and published-time match requirement applies downstream. Known jointly operated KMB/LWB/Citybus bounds
 use their verified canonical joint key; unrelated routes, bounds, or operators must not be compared
 as pattern alternatives.
 
