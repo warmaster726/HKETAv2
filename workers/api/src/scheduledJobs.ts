@@ -140,6 +140,7 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
       refresh_stop_directory: isReferenceStopCensusDue(at),
       refresh_gmb_fares: isGmbFaresRefreshDue(at),
       publish_gmb_od: isGmbFaresRefreshDue(at),
+      publish_reference_snapshot: true,
       refresh_public_holidays: isPublicHolidaysRefreshDue(at),
     }),
   },
