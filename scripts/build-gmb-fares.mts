@@ -1,15 +1,24 @@
 #!/usr/bin/env node
 /** Build GMB fares directly from TD's structured ROUTE/RSTOP/FARE XML. */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTdGmbXml, TD_GMB_XML } from "./lib/td-gmb-xml.mts";
+import { gmbFaresRefreshOptions } from "./lib/gmb-fares-refresh-policy.mjs";
 import { gmbFareKey } from "../packages/core/src/gmbFares.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_FILE = join(ROOT, "data", "gmb-fares.json");
-const refresh = process.argv.includes("--refresh") || process.argv.includes("--refresh-gmb-xml");
-const xml = await loadTdGmbXml(refresh);
+const refreshOptions = gmbFaresRefreshOptions(
+  process.env.GMB_FARES_REFRESH,
+  process.argv,
+  existsSync(OUT_FILE),
+);
+if (refreshOptions.skip) {
+  console.log("GMB fares are not due; retaining the last validated data/gmb-fares.json artifact.");
+  process.exit(0);
+}
+const xml = await loadTdGmbXml(refreshOptions.refresh);
 
 const sequenceByKey = new Map<string, Array<{ id: string; pickDrop: number }>>();
 for (const row of xml.routeStops) {

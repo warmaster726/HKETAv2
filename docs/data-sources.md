@@ -41,7 +41,7 @@ build timestamp. The captured KMB getschedule snapshot uses `capturedAt`, which 
 | `data/ctb-fares.json` | Current Citybus fare-list input from `https://hkbus.github.io/hk-bus-crawling/routeFareList.min.json`, with operator-page checks. Retired desktop prices are not accepted as current fare figures. | `npm run fares:ctb`; pass `-- --refresh` to ignore its cached copy. |
 | `data/fares.json` | KMB/LWB and Citybus route-level fares and service-pattern metadata; reads KMB's published route pages and `data/ctb-fares.json`, with Citybus pages used for patterns. | `npm run fares:index`; operator-only and refresh options are documented in the builder. |
 | `data/fare-stops.json` | Published per-stop boarding fares, ordered native stop IDs and Citybus pattern stop tables. Uses operator stop/fare pages, joined by native IDs. | `npm run fares:stops`; rebuild after source fare/stop changes. |
-| `data/gmb-fares.json` | TD's `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, and `FARE_GMB.xml`. `od` retains every fare as `[ON_SEQ, OFF_SEQ, PRICE]` under native `routeId|routeSeq`, alongside the exact stop-ID order; `byStop` is a compatibility projection to the final stop only. No fare-section name matching is used. The core `queryGmbOdFare` helper supports exact custom OD lookups but is not wired into the app yet. | `npm run fares:gmb`; `-- --refresh` refreshes the structured XML inputs. |
+| `data/gmb-fares.json` | TD's `ROUTE_GMB.xml`, `RSTOP_GMB.xml`, and `FARE_GMB.xml`. `od` retains every fare as `[ON_SEQ, OFF_SEQ, PRICE]` under native `routeId|routeSeq`, alongside exact stop-ID order; `byStop` is the app's compatibility projection to each journey's final stop. | The scheduled source refresh and separate OD staging upload run every 28 days, offset from the full stop census; other weekly publishes retain the last validated fare artifact. The OD matrix is written to `staging/gmb-od/current.json`, outside the five-dataset manifest, and is **not read by the app or exposed by a Worker endpoint**. This stages data only—no app migration has started. A missing file makes scheduled skips and route-catalogue rebuilds fail closed. Manual `npm run fares:gmb -- --refresh` forces fresh TD XML. |
 | `data/gmb-catalogue-reconciliation.json` | Additions and previous local route-direction identities absent from the TD XML, compared to the last committed stop-index catalogue. | `npm run index:stops -- --gmb-only` or a full stop-index build. |
 | `data/ctb-variants.json` | The operator's Citybus mobile journey census: native stop order, per-stop fares and bilingual journey names from `https://mobile.citybus.com.hk/nwp3/`. A build input, not a separate browser download. | `npm run variants:ctb -- --all`, `npm run variants:names -- --all`, then `npm run variants:build`. |
 | `data/nlb-patterns.json` | NLB's service notes, timetable footnotes, explicit special-departure designations and partial-service stop flags from `https://www.nlb.com.hk/en/route` and its 66 linked journey pages. The v2 `stop.php` API supplies native stop IDs; complete ordered bilingual-name/coordinate validation maps website flags into the API namespace (`stopIdNamespace: nlb-api`). | `npm run patterns:nlb`, then `npm run data:nlb` to fold the notes into the indexes. |
@@ -53,7 +53,7 @@ reference-data release. They are not additional `data/*.json` downloads.
 
 | File | Contents and source | Rebuild |
 |---|---|---|
-| `packages/domain/src/data/public-holidays.json` | Shipped fallback for the government general-holiday calendar, with source URL, capture time and ISO dates. | `npm run data:holidays` captures the raw iCalendar response through the shared raw-source helper and validates the date list. |
+| `packages/domain/src/data/public-holidays.json` | Shipped fallback for the government's 1823 iCalendar holiday feed, with source URL, capture time and ISO dates. | The KV publisher refreshes this source quarterly (every 84 days); on other weekly publications it reuses the last validated calendar. A fetched calendar is rejected unless its last listed holiday is at least 120 days after capture, covering the 84-day refresh interval plus a margin. `npm run data:holidays` can still be run manually. |
 | `packages/core/src/data/reference-relationships.json` | Normalized runtime values for joint routes/bounds, paired journeys and LWB ownership. | `npm run data:relationships` assembles the generated source tables after `npm run joint:routes`, `npm run joint:journeys`, and `npm run data:lwb-ownership`. |
 | `packages/core/src/data/lwbRoutes.ts` | Generated default operator-ownership codes from TD's franchised-bus route JSON, including LWB+CTB features. | `npm run data:lwb-ownership` fetches/captures TD's source response; no data is guessed from route-number similarity. |
 
@@ -62,9 +62,10 @@ The supported snapshot contract and operational publishing/rollback steps are in
 validates and stages the full snapshot locally under ignored `.cache/reference-snapshot/` without
 uploading. The main-only GitHub workflow publishes to Workers KV after the namespace binding,
 Worker deployment and `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` secrets are configured. The
-approved schedule runs regular source refreshes weekly and a full stop-directory census every 14
-days, anchored to Sunday 2026-12-06 UTC. See the audit for the schedule details and the distinction
-between this branch's setup and verified production behavior.
+approved schedule runs regular source refreshes weekly, a full stop-directory census every 28
+days, and a GMB fare refresh every 28 days on the alternating Sundays, anchored to Sunday
+2026-12-06 UTC. See the audit for the schedule details and the distinction between this branch's
+setup and verified production behavior.
 
 Record counts change when inputs are rebuilt; they are not counts of distinct route numbers,
 running vehicles, or current ETA coverage. Query the committed index for a snapshot-specific
@@ -86,7 +87,7 @@ not an automatically refreshed inventory.
 | 2 | `npm run fares:ctb` | Update the Citybus fare-list artefact. |
 | 3 | `npm run fares:index` | Rebuild route fares and service-pattern metadata. |
 | 4 | `npm run fares:stops` | Rebuild operator-native stop fare tables and Citybus pattern sequences. |
-| 5 | `npm run fares:gmb` | Rebuild exact minibus OD fares and compatibility projections from TD XML. |
+| 5 | `npm run fares:gmb` | Rebuild exact minibus OD fares and compatibility projections from TD XML. The scheduled publisher sets `GMB_FARES_REFRESH=false` on non-due weeks to preserve the last validated file; when due it sets `true` to force a fresh XML read. An ordinary manual `npm run data:refresh` with the variable unset still runs the builder. |
 | 6 | `npm run data:routes` | Rebuild the catalogue from refreshed operator inputs before attaching schedule profiles. |
 | 7 | `npm run gtfs:schedules` | Refresh TD GTFS windows/calendars and the verified KMB/LWB crosswalk. |
 | 8 | `npm run gtfs:ctb-schedules` | Validate Citybus stop sequences against CTB/shared-agency GTFS candidates. |
@@ -101,6 +102,7 @@ not an automatically refreshed inventory.
 | 17 | `npm run data:check` | Check generated data/provenance/identity integrity. |
 | 18 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
 | 19 | `npm test` | Run script, core, domain and web regression tests. |
+| 20 | `npm run publish:gmb-od-staging` | Upload the validated OD-only payload to `staging/gmb-od/current.json`. This is outside the active manifest and has no app reader; use the main-only workflow after validation, not a local command unless Cloudflare credentials are configured securely. |
 
 ### Before running it
 

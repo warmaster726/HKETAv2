@@ -174,7 +174,7 @@ function validGmbFareBook(value: unknown): boolean {
   if (!isRecord(value) || !validNumericMap(value.flat) || !validNumericMap(value.lowest) ||
       !validNumericMap(value.full) || !isRecord(value.byStop)) return false;
   return Object.values(value.byStop).every((table) =>
-    isRecord(table) && Array.isArray(table.ids) && table.ids.every(nonEmptyString) &&
+    isRecord(table) && Array.isArray(table.ids) && table.ids.length >= 2 && table.ids.every(nonEmptyString) &&
     Array.isArray(table.f) && table.f.length === table.ids.length &&
     table.f.every((fare) => fare === null || nonNegativeNumber(fare)),
   );
@@ -205,6 +205,28 @@ function validRouteIndex(value: unknown): boolean {
       !Array.isArray(value.routes) || value.routes.length < MIN_ROUTE_ROWS || value.routes.length > MAX_ROUTE_ROWS ||
       !value.routes.every(validRouteRow) || !isRecord(value.stopFares) || !isRecord(value.gmbFares) ||
       !validGmbFareBook(value.gmbFares)) return false;
+
+  // Every shipped GMB route/direction must have its native stop-fare projection. A syntactically
+  // valid but empty fare book would otherwise pass schema validation and silently remove fares.
+  const gmbRows = value.routes.filter((row) => isRecord(row) && row.o === "GMB");
+  const gmbKeys = gmbRows.map((row) => {
+    if (!isRecord(row) || !positiveInteger(row.rid) || !positiveInteger(row.rseq)) return null;
+    return `${row.rid}|${row.rseq}`;
+  });
+  if (gmbKeys.some((key) => key === null) || new Set(gmbKeys).size !== gmbKeys.length) return false;
+  const gmbFareBook = value.gmbFares as {
+    byStop: Record<string, unknown>;
+    flat: Record<string, unknown>;
+    lowest: Record<string, unknown>;
+    full: Record<string, unknown>;
+  };
+  const fareKeys = Object.keys(gmbFareBook.byStop);
+  if (fareKeys.length !== gmbKeys.length || gmbKeys.some((key) => !Object.hasOwn(gmbFareBook.byStop, key!))) return false;
+  const nativeKeys = new Set(gmbKeys as string[]);
+  for (const field of ["flat", "lowest", "full"] as const) {
+    if (Object.keys(gmbFareBook[field]).some((key) => !nativeKeys.has(key))) return false;
+  }
+
   const identities = new Set<string>();
   for (const row of value.routes) {
     const key = [row.o, row.code.toUpperCase(), row.dir, row.st ?? "", row.rid ?? "", row.rseq ?? "", row.v ?? ""].join("|");

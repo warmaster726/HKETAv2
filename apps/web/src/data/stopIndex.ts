@@ -11,6 +11,7 @@ import {
   type StopInfo,
 } from "@hkbus/core";
 import { DataLoadError, cachedJson, db, getStaticJson } from "../api.js";
+import { validReferenceDataset } from "./referenceSnapshotSchema.js";
 
 /**
  * Shape of `data/stops.index.json` (version 3), produced by
@@ -372,7 +373,7 @@ export async function loadRouteIndex(signal?: AbortSignal): Promise<RouteEntry[]
   const url = () => `${ROUTES_PATH}?v=${__ROUTES_TAG__}`;
 
   const usable = (raw: RawRoutes | undefined | null): boolean =>
-    Boolean(raw && raw.version === ROUTES_VERSION && Array.isArray(raw.routes) && raw.routes.length > 0);
+    Boolean(raw && raw.version === ROUTES_VERSION && validReferenceDataset("routes", raw));
 
   const read = (fresh: boolean) =>
     fresh
