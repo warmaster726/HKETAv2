@@ -12,6 +12,10 @@ import {
 import {entryForDeparture} from '../src/data/departure.js';
 
 const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json', import.meta.url), 'utf8')) as {routes: RawRouteRow[]};
+const ctbArtifact = JSON.parse(readFileSync(new URL('../../../data/ctb-gtfs-schedules.json', import.meta.url), 'utf8')) as {
+  patterns: Record<string, unknown>;
+  coverage?: { routeCatalogueAttached?: number };
+};
 const catalogue = raw.routes.map(expandRouteRow);
 const names = (en: string) => ({en, tc: en, sc: null});
 
@@ -120,6 +124,14 @@ describe('GTFS schedule evidence resolves eligible Citybus and copied KMB patter
     const rows = new Map(raw.routes.map(row => [`KMB:${row.code}:${row.dir}:${row.st ?? 1}`, row]));
     for (const key of keys) expect(rows.get(key)?.gtfs).toBeUndefined();
     expect(raw.routes.filter(row => row.o === 'KMB' && row.gtfs)).toHaveLength(1440);
-    expect(raw.routes.filter(row => row.o === 'CTB' && row.gtfs)).toHaveLength(743);
+    // The monitor refreshes this crosswalk, so pin the attachment keys to the current artifact
+    // rather than to a volatile count recorded on one date.
+    const attachedCtb = new Set(raw.routes
+      .filter(row => row.o === 'CTB' && row.gtfs)
+      .map(row => `CTB:${row.code}:${row.dir}:${row.v ?? 0}`));
+    expect(attachedCtb).toEqual(new Set(Object.keys(ctbArtifact.patterns)));
+    if (typeof ctbArtifact.coverage?.routeCatalogueAttached === 'number') {
+      expect(attachedCtb.size).toBe(ctbArtifact.coverage.routeCatalogueAttached);
+    }
   });
 });
