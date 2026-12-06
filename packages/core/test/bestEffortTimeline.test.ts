@@ -245,3 +245,47 @@ test('a gap between matched calls does not inflate the expected one-segment pace
   const result=followDepartureBestEffort(windows([[5],[],[19],[24,34]]),1,at(5),options());
   assert.deepEqual(result.stops.map(s=>s.atMs),[at(5),null,at(19),at(24)]);
 });
+
+test('on the first downstream call the forced counterpart decides over raw queue rank',()=>{
+  /*
+   * The published queue at the next call is [8,14,16]. Rank alone would keep the tapped second
+   * bus at the second slot (minute 14 — zero travel time, impossible to reconcile with the
+   * queue published one call earlier). The only order-preserving alignment of both windows pairs
+   * the first bus to minute 14 and the tapped departure to minute 16, so the forced counterpart
+   * decides; rank is the fallback, not the first reading.
+   */
+  const result=followDepartureBestEffort(windows([[10,14],[8,14,16]]),1,at(14),options());
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(14),at(16)]);
+  assert.deepEqual(result.stops.map(s=>s.state),['anchor','inferred']);
+});
+
+test('a prediction beyond the 90-minute horizon stays a gap even when same-call continuity allows the drift',()=>{
+  /*
+   * The remembered 88-minute call drifts to 90.5 minutes on the next poll — inside the isolated
+   * single-prediction tolerance the same-call continuity rule allows — but past the 90-minute
+   * horizon from the selected departure, where it must remain a gap rather than be printed.
+   */
+  const previous={anchorAtMs:at(0),anchorWindow:[at(0)],
+    memory:[{seq:2,atMs:at(88),window:[at(60),at(88)],seenAt:at(3)}]};
+  const result=followDepartureBestEffort([
+    {seq:1,times:[at(0)]},{seq:2,times:[at(90.5),at(130)]},
+  ],1,at(0),{now:at(5),observedAt:at(5),previous});
+  assert.equal(result.stops[1]?.atMs,null);
+  // The already-known 88-minute match is within the horizon and stays remembered for a retry.
+  assert.ok(result.session.memory.some(m=>m.seq===2&&m.atMs===at(88)));
+  assert.ok(result.session.memory.every(m=>m.atMs-at(0)<=90*60_000));
+});
+
+test('the retained session never carries a remembered match past the 90-minute horizon',()=>{
+  /*
+   * A carried memory entry beyond the horizon is dropped from the session at the finish line,
+   * so the next refresh cannot seed continuity from it either.
+   */
+  const previous={anchorAtMs:at(0),anchorWindow:[at(0)],
+    memory:[{seq:2,atMs:at(95),window:[at(95)],seenAt:at(0.5)}]};
+  const result=followDepartureBestEffort([
+    {seq:1,times:[at(0)]},{seq:2,times:[]},
+  ],1,at(0),{now:at(1),observedAt:at(1),previous});
+  assert.ok(result.session.memory.every(m=>m.atMs-at(0)<=90*60_000));
+  assert.deepEqual(result.session.memory.map(m=>m.seq),[1]);
+});
