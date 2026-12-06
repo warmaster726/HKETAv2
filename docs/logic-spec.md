@@ -547,11 +547,21 @@ while it travels, so the departure's queue position and its recent segment pace 
 The mandatory unique counterpart among all maximum-overlap, order-preserving window alignments is
 the other. A queue position that continues the departure's own pace by a decisive five-minute
 margin wins, because window alignment can pair a call with a bus that only entered the window at
-this stop. Otherwise the forced counterpart decides; when neither forces an answer, the queue
-position follows the pace, preferring the same rank, then a lower rank (an ahead bus finished
-before this departure). Every candidate must be no earlier than the previous resolved call. The
-chosen value is one of the operator's own timestamps; no value is interpolated, averaged, or
-speed-estimated.
+this stop. Otherwise the forced counterpart decides; with a pace reading whose margin is not
+decisive, the queue position breaks the tie, preferring the same rank, then a lower rank (an
+ahead bus finished before this departure). Rank alone is not evidence: without a pace reading for
+this call, the same queue slot may belong to another departure — and a static timetable never
+drifts far enough to reveal the mistake — so the call stays a gap until the forced alignment or
+the bracketing elimination names exactly one candidate. When a pace reading exists, the reading is
+only good to the same drift bound the same-call continuity uses — 45% of the neighbouring headway,
+capped at three minutes (three minutes when the last resolved window is isolated) — and every pace-based
+adoption must honour it: a candidate beyond the bound is another departure even if it beats the
+runner-up decisively, a counterpart forced as unique by a far-away candidate is no counterpart at
+all, and a bracket single candidate beyond the bound does not print. A static timetable never
+drifts far enough to reveal the mistake, so an uncorroborated call whose only candidates lie
+outside the bound stays a gap. Every candidate must be no earlier than
+the previous resolved call. The chosen value is one of the operator's own timestamps; no value is
+interpolated, averaged, or speed-estimated.
 
 A gap at one call never blanks the calls after it: the next call continues from the last call
 that was resolved. Every downstream call with a compatible published time is therefore covered,
