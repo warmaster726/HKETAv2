@@ -114,3 +114,45 @@ it('reports a Citybus upstream failure carried inside a successful relay respons
   expect(result.failedCalls).toEqual(new Set(['CTB:bad:1']));
   expect(result.byCall.size).toBe(0);
 });
+
+it('does not copy a sequence-less NLB prediction to both calls at a repeated pole', async () => {
+  // NLB publishes no call sequence on its batch feed, so a pole visited twice by the same
+  // journey cannot have its prediction attributed to either lap; the middle call keeps it.
+  const index = {
+    gmbByKey: new Map(),
+    nlbStopRoutes: {loop: [101], mid: [101]},
+    nlbByRouteId: new Map([[101, {
+      routeId: 101, code: '1S', first: 'loop', last: 'loop', dir: 'O' as const,
+      stops: ['loop', 'mid', 'loop'],
+      orig: ['Mui Wo', '梅窩', ''], dest: ['Tung Chung', '東涌', ''],
+    }]]),
+  } as unknown as StopIndex;
+  vi.spyOn(api, 'getJson').mockResolvedValue(envelope([
+    {co: 'NLB', route: '1S', dest: 'Tung Chung', eta: iso('30'), departed: 1, noGPS: 0},
+  ]));
+  const nlb = (operator: Operator): RouteEntry => ({...entry(operator), code: '1S', routeId: 101});
+  const result = await fetchRouteTimeline(nlb('NLB'), [
+    row('NLB', 'loop', 1), row('NLB', 'mid', 2), row('NLB', 'loop', 3),
+  ], index);
+  expect(result.byCall.has('NLB:loop:1')).toBe(false);
+  expect(result.byCall.has('NLB:loop:3')).toBe(false);
+  expect(result.byCall.get('NLB:mid:2')).toEqual([Date.parse(iso('30'))]);
+});
+
+it('attributes a sole sequence-less NLB prediction at an unrepeated pole', async () => {
+  const index = {
+    gmbByKey: new Map(),
+    nlbStopRoutes: {only: [101]},
+    nlbByRouteId: new Map([[101, {
+      routeId: 101, code: '1S', first: 'only', last: 'end', dir: 'O' as const,
+      stops: ['only', 'end'],
+      orig: ['Mui Wo', '梅窩', ''], dest: ['Tung Chung', '東涌', ''],
+    }]]),
+  } as unknown as StopIndex;
+  vi.spyOn(api, 'getJson').mockResolvedValue(envelope([
+    {co: 'NLB', route: '1S', dest: 'Tung Chung', eta: iso('30'), departed: 1, noGPS: 0},
+  ]));
+  const nlb = (operator: Operator): RouteEntry => ({...entry(operator), code: '1S', routeId: 101});
+  const result = await fetchRouteTimeline(nlb('NLB'), [row('NLB', 'only', 1)], index);
+  expect(result.byCall.get('NLB:only:1')).toEqual([Date.parse(iso('30'))]);
+});

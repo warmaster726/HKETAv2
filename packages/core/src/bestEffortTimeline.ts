@@ -201,7 +201,10 @@ export function followDepartureBestEffort(
   const previous = options.previous;
   const departureInstanceId = options.departureInstanceId ?? previous?.departureInstanceId ?? undefined;
   let anchorAtMs = previous?.anchorAtMs ?? selectedAtMs;
-  let anchorWindow = sorted(previous?.anchorWindow ?? options.initialWindow ?? [selectedAtMs]);
+  // The continuity window may arrive raw from the tap (joint copies can be older than the grace
+  // period); past evidence never shapes the headway limit or the reciprocal check.
+  let anchorWindow = sorted((previous?.anchorWindow ?? options.initialWindow ?? [selectedAtMs])
+    .filter(t => t >= now-DEPARTURE_GRACE_MS));
   const memory = new Map((previous?.memory ?? [])
     .filter(m => Number.isFinite(m.atMs) && m.atMs >= now-DEPARTURE_GRACE_MS &&
       Math.abs(m.atMs-anchorAtMs) <= TRACE_HORIZON_MS)
@@ -210,7 +213,8 @@ export function followDepartureBestEffort(
     stops: result,
     session: {
       anchorAtMs, anchorWindow,
-      memory: [...memory.values()].filter(m => m.atMs >= now-DEPARTURE_GRACE_MS),
+      memory: [...memory.values()].filter(m => m.atMs >= now-DEPARTURE_GRACE_MS &&
+        m.atMs-anchorAtMs <= TRACE_HORIZON_MS),
       ...(departureInstanceId ? {departureInstanceId} : {}),
     },
   });
@@ -254,8 +258,16 @@ export function followDepartureBestEffort(
     }
   }
 
+  /*
+   * Only current, unexpired predictions can be shown or remembered.
+   *
+   * A candidate is never emitted beyond the 90-minute horizon from the selected departure: a
+   * continuity drift or a chained call past that bound stays a gap (§5.5b), rather than printing
+   * a time the operator's feed cannot be read as this departure for.
+   */
   const put = (index: number,time: number,state: FollowedStop['state']) => {
     if (!Number.isFinite(time) || time < now-DEPARTURE_GRACE_MS) return;
+    if (time-anchorAtMs > TRACE_HORIZON_MS) return;
     result[index] = {
       seq:ordered[index]!.seq,atMs:time,state,
       ...(departureInstanceId ? {departureInstanceId} : {}),
@@ -294,13 +306,15 @@ export function followDepartureBestEffort(
       const forcedTime = forced !== null && next[forced]! >= window[index]! ? next[forced]! : null;
       const chain = continueChain(window,index,next,gap);
       /*
-       * A departure that continues its own pace by a decisive margin is preferred over a window
-       * alignment: when buses enter or leave the middle of a route, the alignment can pair this
-       * call with a bus that was not even in the previous window. Otherwise the alignment, which
-       * considers every bus in both windows at once, is the better answer.
+       * The queue position wins only when it continues the departure's own pace by a decisive
+       * margin — that needs a pace reading, so the first downstream call (and any call after a
+       * skipped one) cannot be decided by rank alone. Otherwise the forced counterpart decides;
+       * the alignment compares every bus in both windows at once and is the better answer. Only
+       * when it cannot distinguish two buses does the queue position decide, preferring the same
+       * rank, then a lower rank.
        */
       let chosen: number | null = null;
-      if (chain !== null && (gap === null || chain.margin >= DECISIVE_PACE_MS)) {
+      if (chain !== null && gap !== null && chain.margin >= DECISIVE_PACE_MS) {
         chosen = chain.time;
       } else {
         chosen = forcedTime ?? chain?.time ?? null;
