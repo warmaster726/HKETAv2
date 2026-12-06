@@ -9,6 +9,7 @@ import { gmbFareKey } from "../packages/core/src/gmbFares.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT_FILE = join(ROOT, "data", "gmb-fares.json");
+const OUT_OD_FILE = join(ROOT, "data", "gmb-fares-od.json");
 const refreshOptions = gmbFaresRefreshOptions(
   process.env.GMB_FARES_REFRESH,
   process.argv,
@@ -95,15 +96,27 @@ for (const [key, stops] of sequenceByKey) {
 }
 
 const sorted = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+const generatedAt = new Date().toISOString();
+const sources = { dataset: "TD Routes and fares of public transport (XML)", urls: TD_GMB_XML, generated: xml.generated };
+const counts = { variants: sequenceByKey.size, pricedVariants, fareRows: matrixRows, pickupStops };
 const payload = {
   version: 3,
-  generatedAt: new Date().toISOString(),
-  sources: { dataset: "TD Routes and fares of public transport (XML)", urls: TD_GMB_XML, generated: xml.generated },
-  counts: { variants: sequenceByKey.size, pricedVariants, fareRows: matrixRows, pickupStops },
-  note: "od[key].fares contains every published destination-specific fare as [ON_SEQ, OFF_SEQ, PRICE]; sequence numbers and ids are TD native. byStop is a compatibility projection to the final stop only.",
+  generatedAt,
+  sources,
+  counts,
+  odStaging: { key: "staging/gmb-od/current.json", schemaVersion: 1 },
+  note: "The lossless OD matrix is written to the workflow-local data/gmb-fares-od.json sidecar for validation and KV staging. byStop remains the app compatibility projection to each journey's final stop.",
   flat: sorted(flat), lowest: sorted(lowest), full: sorted(full),
   byStop: sorted(byStop),
+};
+const odPayload = {
+  schemaVersion: 1,
+  generatedAt,
+  sources,
+  counts,
+  source: "TD GMB ROUTE_GMB.xml + RSTOP_GMB.xml + FARE_GMB.xml",
   od: sorted(od),
 };
 writeFileSync(OUT_FILE, `${JSON.stringify(payload, null, 2)}\n`);
-console.log(`GMB XML fares: ${matrixRows.toLocaleString()} OD rows across ${pricedVariants} variants; ${Object.keys(flat).length} flat variants; wrote ${OUT_FILE}`);
+writeFileSync(OUT_OD_FILE, `${JSON.stringify(odPayload, null, 2)}\n`);
+console.log(`GMB XML fares: ${matrixRows.toLocaleString()} OD cells across ${pricedVariants} variants; ${Object.keys(flat).length} flat variants; wrote ${OUT_FILE} and ${OUT_OD_FILE}`);

@@ -97,11 +97,13 @@ they are not the current implementation.
 > projection is no longer used by the routine build. Current GMB routes, ordered stops, and fares
 > come from TD's structured XML; see `docs/data-sources.md` and `docs/logic-spec.md` §3.
 
-The current committed `data/gmb-fares.json` contains **98,146 OD fare cells across 1,164 native
-route-direction variants**. Each `od` entry preserves the ordered TD stop IDs and `[ON_SEQ, OFF_SEQ,
-PRICE]` records. The `byStop` field is only a compatibility projection for the current app: each
-boardable stop's fare to that route sequence's final stop. It does not collapse or replace the OD
-matrix. TD's 16 zero-valued records remain exact zeros in the matrix; no positive fare is inferred.
+The full matrix contains **98,146 OD fare cells across 1,164 native route-direction variants** and
+is staged at `staging/gmb-od/current.json` in KV by the publisher workflow. Git tracks only the
+compact `data/gmb-fares.json` compatibility projections; the full matrix is generated into the
+ignored runner-local `data/gmb-fares-od.json` sidecar for validation and upload. The app's `byStop`
+field remains each boardable stop's fare to that route sequence's final stop. TD's 16 zero-valued
+records remain exact zeros in the staged matrix; no positive fare is inferred. The OD data remains
+staging-only and is not consumed by the app.
 
 The corresponding stop snapshot contains 4,773 unique GMB stop IDs. HK1980 coordinates are
 converted to WGS84; the result was cross-checked against TD's GeoJSON for the same stop IDs, with

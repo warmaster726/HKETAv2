@@ -19,7 +19,7 @@ test("staging value contains the OD matrix and provenance only, not an active sn
   const staged = createGmbOdStagingValue(source);
   const parsed = JSON.parse(staged.bytes.toString("utf8"));
   assert.equal(parsed.schemaVersion, 1);
-  assert.equal(parsed.source, "data/gmb-fares.json:od");
+  assert.equal(parsed.source, "TD GMB ROUTE_GMB.xml + RSTOP_GMB.xml + FARE_GMB.xml");
   assert.equal(parsed.sourceGeneratedAt, source.generatedAt);
   assert.deepEqual(parsed.counts, {variants: 1, fareRows: 2});
   assert.deepEqual(parsed.od, source.od);
@@ -29,13 +29,16 @@ test("staging value contains the OD matrix and provenance only, not an active sn
   assert.match(staged.odSha256, /^[a-f0-9]{64}$/);
 });
 
-test("the committed full OD matrix fits within one KV value", () => {
+test("the committed GitHub fare source keeps compatibility projections but excludes the OD matrix", () => {
   const committed = JSON.parse(readFileSync(new URL("../../data/gmb-fares.json", import.meta.url), "utf8"));
-  const staged = createGmbOdStagingValue(committed);
-  assert.deepEqual(staged.value.counts, {
-    variants: committed.counts.variants,
-    fareRows: committed.counts.fareRows,
-  });
+  assert.equal("od" in committed, false);
+  assert.equal(committed.odStaging.key, "staging/gmb-od/current.json");
+  assert.equal(Object.keys(committed.byStop).length, committed.counts.variants);
+  assert.ok(Buffer.byteLength(JSON.stringify(committed)) < 1_000_000);
+  assert.throws(() => createGmbOdStagingValue(committed), /no OD matrix object/);
+
+  const staged = createGmbOdStagingValue(source);
+  assert.deepEqual(staged.value.counts, {variants: 1, fareRows: 2});
   assert.ok(staged.bytes.byteLength < 24 * 1024 * 1024);
 });
 

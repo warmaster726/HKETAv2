@@ -14,7 +14,7 @@ import { CloudflareKvClient, readReferenceNamespaceId } from "./lib/reference-kv
 import { createGmbOdStagingValue } from "./lib/gmb-od-staging.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCE = join(ROOT, "data", "gmb-fares.json");
+const SOURCE = join(ROOT, "data", "gmb-fares-od.json");
 const KEY = "staging/gmb-od/current.json";
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;

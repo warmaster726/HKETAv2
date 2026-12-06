@@ -162,8 +162,8 @@ export interface LineFare {
  *                       to `RouteEntry.fare` for a bus.
  *   green minibus       use the exact XML fare from this stop to the route sequence's final
  *                       stop when available; otherwise show the published route-level fare.
- *                       Native ON_SEQ/OFF_SEQ cells remain in `data/gmb-fares.json` for
- *                       destination-aware consumers.
+ *                       Native ON_SEQ/OFF_SEQ cells are staged in private KV for a future,
+ *                       separately reviewed destination-aware consumer.
  *
  * The catalogue is passed in rather than read here: it is only needed for the minibus case, and
  * the board already holds it.

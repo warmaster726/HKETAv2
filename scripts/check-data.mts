@@ -145,12 +145,12 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
  *
  * Every minibus the app ships has to be accounted for in the fare file, exactly once.
  *
- * `data/gmb-fares.json` preserves every native TD OD fare cell and stop-sequence identity.
- * Check exact route-key coverage, matrix uniqueness/ranges, published row counts, and the
- * current app's final-destination compatibility projection. Zero cells remain valid in the
- * authoritative matrix; no name-based reconstruction or inferred price is accepted.
+ * `data/gmb-fares.json` keeps only the compact compatibility projections consumed by the app.
+ * The optional workflow-local `data/gmb-fares-od.json` sidecar carries the full native matrix
+ * during refresh/validation/staging; it is ignored by Git and is not required on normal runs.
  */
 const GMB_FARES = join(DATA, "gmb-fares.json");
+const GMB_FARES_OD = join(DATA, "gmb-fares-od.json");
 const STOPS_INDEX = join(DATA, "stops.index.json");
 const hasGmbFares = existsSyncSafe(GMB_FARES);
 const hasStopsIndex = existsSyncSafe(STOPS_INDEX);
@@ -168,9 +168,18 @@ if (hasGmbFares && hasStopsIndex) {
     lowest?: Record<string, number>;
     full?: Record<string, number>;
     byStop?: Record<string, { ids?: string[]; f?: Array<number | null> }>;
-    od?: Record<string, { ids?: string[]; fares?: Array<[number, number, number]> }>;
+    generatedAt?: string;
     counts?: { variants?: number; fareRows?: number; pickupStops?: number };
   };
+  const odPayload = existsSyncSafe(GMB_FARES_OD)
+    ? JSON.parse(readFileSync(GMB_FARES_OD, "utf8")) as {
+      schemaVersion?: number;
+      generatedAt?: string;
+      od?: Record<string, { ids?: string[]; fares?: Array<[number, number, number]> }>;
+      counts?: { variants?: number; fareRows?: number; pickupStops?: number };
+    }
+    : null;
+  const hasOdMatrix = odPayload !== null;
   const gmbRoutes = (JSON.parse(readFileSync(STOPS_INDEX, "utf8")) as StopIndexFile).gmbRoutes ?? [];
   try {
     validatedGmbRoutes(gmbRoutes);
@@ -198,7 +207,7 @@ if (hasGmbFares && hasStopsIndex) {
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
   const full = fares.full ?? {};
-  const od = fares.od ?? {};
+  const od = odPayload?.od ?? {};
   const byStop = fares.byStop ?? {};
   const routeIndex = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile & {
     gmbFares?: { byStop?: typeof byStop };
@@ -226,13 +235,27 @@ if (hasGmbFares && hasStopsIndex) {
     if (!shipped.has(key) || !row.ids || !row.f || row.ids.length < 2 || row.ids.length !== row.f.length ||
         row.f.some((fare) => fare !== null && (typeof fare !== "number" || !Number.isFinite(fare) || fare < 0))) malformed.push(key);
   }
-  const fareKeySetsMatch = odKeys.length === shipped.size && odKeys.every((key) => shipped.has(key));
+  const fareKeySetsMatch = hasOdMatrix
+    ? odKeys.length === shipped.size && odKeys.every((key) => shipped.has(key))
+    : Object.keys(byStop).length === shipped.size && Object.keys(byStop).every((key) => shipped.has(key));
   const projectedMatches = JSON.stringify(routeIndex.gmbFares?.byStop ?? {}) === JSON.stringify(byStop);
-  if (unknown.length || malformed.length || !fareKeySetsMatch || !projectedMatches || rowCount !== fares.counts?.fareRows || pickupCount !== fares.counts?.pickupStops) {
+  const matrixCountsMatch = !hasOdMatrix || (
+    odPayload?.schemaVersion === 1 &&
+    odPayload.generatedAt === fares.generatedAt &&
+    odPayload.counts?.variants === fares.counts?.variants &&
+    odPayload.counts?.fareRows === fares.counts?.fareRows &&
+    odPayload.counts?.pickupStops === fares.counts?.pickupStops &&
+    odPayload.counts?.variants === odKeys.length &&
+    rowCount === odPayload.counts?.fareRows &&
+    pickupCount === odPayload.counts?.pickupStops
+  );
+  if (unknown.length || malformed.length || !fareKeySetsMatch || !projectedMatches || !matrixCountsMatch) {
     failures += 1;
-    rows.push(`  ✗ GMB XML fare data: ${unknown.length} unknown keys, ${malformed.length} malformed tables, ${rowCount} OD rows, or coverage/projection mismatch`);
-  } else {
+    rows.push(`  ✗ GMB fare data: ${unknown.length} unknown keys, ${malformed.length} malformed tables, or coverage/projection mismatch`);
+  } else if (hasOdMatrix) {
     rows.push(`· GMB XML fare matrix: ${rowCount.toLocaleString()} exact OD cells across ${odKeys.length} native journeys`);
+  } else {
+    rows.push(`· GMB compatibility fares: ${Object.keys(byStop).length} native journeys; full OD matrix is not in this checkout`);
   }
   rows.push(`· Minibus fares: ${Object.keys(flat).length} flat, ${Object.keys(lowest).length} sectioned/from fares, ${Object.keys(full).length} positive route fares, ${variants.length} variants`);
   if (Object.keys(flat).some((key) => key in lowest)) {

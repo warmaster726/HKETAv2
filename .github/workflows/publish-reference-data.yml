@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       refresh_gmb_fares:
-        description: 'Refresh TD GMB fare XML and regenerate the OD fare artifact (scheduled every 28 days)'
+        description: 'Refresh TD GMB fare XML and generate the workflow-local OD sidecar (scheduled every 28 days)'
         required: true
         type: boolean
         default: false
@@ -114,6 +114,12 @@ jobs:
         if: inputs.refresh_public_holidays == true && inputs.refresh_sources != true
         run: |
           echo 'refresh_public_holidays requires refresh_sources=true.' >&2
+          exit 1
+
+      - name: Require a fresh GMB matrix before OD staging
+        if: inputs.publish_gmb_od == true && (inputs.refresh_sources != true || inputs.refresh_gmb_fares != true)
+        run: |
+          echo 'publish_gmb_od requires refresh_sources=true and refresh_gmb_fares=true; the full matrix is generated into a workflow-local sidecar.' >&2
           exit 1
 
       - name: Check publishing credentials are configured
