@@ -144,7 +144,7 @@ test('expired future-match memory cannot re-acquire a later bus',()=>{
   assert.ok(next.stops.every(s=>s.atMs===null));
 });
 
-test('remembered predictions expire at the 90-minute horizon',()=>{
+test('remembered predictions expire once their ETAs have passed',()=>{
   const first=followDepartureBestEffort(windows([[1],[5],[9]]),2,at(5),options());
   const next=followDepartureBestEffort(windows([[],[],[]]),2,at(5),{
     ...options(100),previous:first.session,
@@ -265,35 +265,19 @@ test('on the first downstream call the forced counterpart decides over raw queue
   assert.deepEqual(result.stops.map(s=>s.state),['anchor','inferred']);
 });
 
-test('a prediction beyond the 90-minute horizon stays a gap even when same-call continuity allows the drift',()=>{
-  /*
-   * The remembered 88-minute call drifts to 90.5 minutes on the next poll — inside the isolated
-   * single-prediction tolerance the same-call continuity rule allows — but past the 90-minute
-   * horizon from the selected departure, where it must remain a gap rather than be printed.
-   */
-  const previous={anchorAtMs:at(0),anchorWindow:[at(0)],
-    memory:[{seq:2,atMs:at(88),window:[at(60),at(88)],seenAt:at(3)}]};
-  const result=followDepartureBestEffort([
-    {seq:1,times:[at(0)]},{seq:2,times:[at(90.5),at(130)]},
-  ],1,at(0),{now:at(5),observedAt:at(5),previous});
-  assert.equal(result.stops[1]?.atMs,null);
-  // The already-known 88-minute match is within the horizon and stays remembered for a retry.
-  assert.ok(result.session.memory.some(m=>m.seq===2&&m.atMs===at(88)));
-  assert.ok(result.session.memory.every(m=>m.atMs-at(0)<=90*60_000));
+test('follows every evidence-backed downstream call beyond 90 minutes from the tapped departure',()=>{
+  const result=followDepartureBestEffort(windows([[0],[40],[80],[120]]),1,at(0),options());
+  assert.deepEqual(result.stops.map(stop=>stop.atMs),[0,40,80,120].map(at));
+  assert.ok(result.session.memory.some(memory=>memory.seq===4&&memory.atMs===at(120)));
 });
 
-test('the retained session never carries a remembered match past the 90-minute horizon',()=>{
-  /*
-   * A carried memory entry beyond the horizon is dropped from the session at the finish line,
-   * so the next refresh cannot seed continuity from it either.
-   */
+test('long-route memories remain available until their prediction has passed',()=>{
   const previous={anchorAtMs:at(0),anchorWindow:[at(0)],
     memory:[{seq:2,atMs:at(95),window:[at(95)],seenAt:at(0.5)}]};
   const result=followDepartureBestEffort([
     {seq:1,times:[at(0)]},{seq:2,times:[]},
   ],1,at(0),{now:at(1),observedAt:at(1),previous});
-  assert.ok(result.session.memory.every(m=>m.atMs-at(0)<=90*60_000));
-  assert.deepEqual(result.session.memory.map(m=>m.seq),[1]);
+  assert.ok(result.session.memory.some(memory=>memory.seq===2&&memory.atMs===at(95)));
 });
 
 test('a timetable call whose own bus is absent stays a gap rather than adopting the same-rank bus',()=>{

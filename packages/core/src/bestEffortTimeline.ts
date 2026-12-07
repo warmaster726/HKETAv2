@@ -1,5 +1,5 @@
 import {DEPARTURE_GRACE_MS} from '@hkbus/domain';
-import {TRACE_HORIZON_MS, type StopPredictions} from './timeline.js';
+import {type StopPredictions} from './timeline.js';
 
 export interface FollowMemory {
   seq: number;
@@ -89,7 +89,7 @@ function forcedMatch(
   const n = from.length, m = to.length;
   const allowed = (i: number,j: number) => {
     const delta = forward ? to[j]!-from[i]! : from[i]!-to[j]!;
-    return delta >= 0 && delta <= TRACE_HORIZON_MS;
+    return delta >= 0;
   };
   const matrix = () => Array.from({length:n+1},() => Array<number>(m+1).fill(0));
   const prefix = matrix(), suffix = matrix();
@@ -228,15 +228,13 @@ export function followDepartureBestEffort(
   let anchorWindow = sorted((previous?.anchorWindow ?? options.initialWindow ?? [selectedAtMs])
     .filter(t => t >= now-DEPARTURE_GRACE_MS));
   const memory = new Map((previous?.memory ?? [])
-    .filter(m => Number.isFinite(m.atMs) && m.atMs >= now-DEPARTURE_GRACE_MS &&
-      Math.abs(m.atMs-anchorAtMs) <= TRACE_HORIZON_MS)
+    .filter(m => Number.isFinite(m.atMs) && m.atMs >= now-DEPARTURE_GRACE_MS)
     .map(m => [m.seq,m]));
   const finish = () => ({
     stops: result,
     session: {
       anchorAtMs, anchorWindow,
-      memory: [...memory.values()].filter(m => m.atMs >= now-DEPARTURE_GRACE_MS &&
-        m.atMs-anchorAtMs <= TRACE_HORIZON_MS),
+      memory: [...memory.values()].filter(m => m.atMs >= now-DEPARTURE_GRACE_MS),
       ...(departureInstanceId ? {departureInstanceId} : {}),
     },
   });
@@ -281,15 +279,13 @@ export function followDepartureBestEffort(
   }
 
   /*
-   * Only current, unexpired predictions can be shown or remembered.
-   *
-   * A candidate is never emitted beyond the 90-minute horizon from the selected departure: a
-   * continuity drift or a chained call past that bound stays a gap (§5.5b), rather than printing
-   * a time the operator's feed cannot be read as this departure for.
+   * Only current, unexpired predictions can be shown or remembered. There is no total elapsed-time
+   * horizon: continue through as many downstream calls as the route publishes and the current
+   * windows can support. Same-call continuity, ordered matching, pace checks, and expiry still
+   * constrain which published times can be attributed to the followed departure.
    */
   const put = (index: number,time: number,state: FollowedStop['state']) => {
     if (!Number.isFinite(time) || time < now-DEPARTURE_GRACE_MS) return;
-    if (time-anchorAtMs > TRACE_HORIZON_MS) return;
     result[index] = {
       seq:ordered[index]!.seq,atMs:time,state,
       ...(departureInstanceId ? {departureInstanceId} : {}),
@@ -352,7 +348,7 @@ export function followDepartureBestEffort(
       } else {
         chosen = forcedTime ?? chain?.time ?? null;
       }
-      if (chosen === null || chosen-anchorAtMs > TRACE_HORIZON_MS) continue;
+      if (chosen === null) continue;
       gap = (chosen-window[index]!)/steps;
       put(i,chosen,'inferred');
       window = next;
@@ -382,7 +378,6 @@ export function followDepartureBestEffort(
       const bound = driftLimitFor(window, index);
       const candidates = windows[i]!.filter(time =>
         time >= left && (right == null || time <= right) &&
-        time-anchorAtMs <= TRACE_HORIZON_MS &&
         Math.abs(time - predicted) <= bound);
       if (candidates.length === 1) put(i,candidates[0]!,'inferred');
     }
