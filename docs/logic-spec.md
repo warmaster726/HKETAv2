@@ -571,10 +571,10 @@ the previous resolved call. The chosen value is one of the operator's own timest
 interpolated, averaged, or speed-estimated.
 
 A gap at one call never blanks the calls after it: the next call continues from the last call
-that was resolved. Every downstream call with a compatible published time is therefore covered,
-and only genuine missing evidence — a failed lookup, an empty window, a prediction beyond the
-90-minute horizon, or no candidate after the last resolved call — remains a gap. No
-earlier/later departure label or dividing notice is drawn. These matches infer one physical bus
+that was resolved. Every downstream call with a compatible, current published time can be
+considered; there is no total elapsed-time cutoff from the tapped departure. Genuine missing
+evidence — a failed lookup, an empty window, or no candidate compatible with the matching and
+pace rules — remains a gap. No earlier/later departure label or dividing notice is drawn. These matches infer one physical bus
 from the operator's published order; they are not GPS tracking. Each time keeps its tooltip and
 accessible status, and failed lookups are distinguished from missing predictions.
 
@@ -584,11 +584,11 @@ supported matches. Ambiguous repeated visits still require native call evidence.
 
 Timeline answers older than one minute or in a failed-query state do not supply current ETAs.
 Clock ticks do not renew evidence age. Remembered future matches can seed continuity for at most
-three minutes and are retained for at most the 90-minute horizon; predictions that have passed
-are dropped from both the result and memory. Reset this memory when the native journey, tapped
-call or selected departure changes. Fares, stop grouping, joint-feed scope and stop-row plate
-behaviour remain unchanged. The stricter trace primitive remains available, but is not the line
-view's selected best-effort mode.
+three minutes; current predictions are retained across the full published stop list and dropped
+once they have passed. Reset this memory when the native journey, tapped call or selected departure
+changes. Fares, stop grouping, joint-feed scope and stop-row plate behaviour remain unchanged.
+The stricter trace primitive keeps its separate 90-minute default, but is not the line view's
+selected best-effort mode.
 
 ### 5.6 The violet appears wherever a row about that line appears
 
