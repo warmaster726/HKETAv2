@@ -110,11 +110,11 @@ function followingHtml({
   })));
 }
 
-it('shows valid native-call matches while the selected anchor remains current',()=>{
+it('shows future ETAs before and after a middle-stop tap when the feed uniquely matches the departure',()=>{
   const html=followingHtml();
+  expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
-  expect(html).not.toContain('>20:01<');
   expect(html).not.toContain('There are not enough current arrival times');
 });
 
@@ -125,7 +125,7 @@ it('shows full stop names in the detailed route stop list',()=>{
   expect(html).not.toContain('class="truncate text-[14px] font-semibold leading-tight"');
 });
 
-it('covers every downstream call with the followed bus and no earlier or later departure',()=>{
+it('covers future ETAs before and after a middle tap without borrowing another departure',()=>{
   const ids=['s1','s2','s3','s4','s5','s6'];
   const rows=ids.map((id,i)=>({seq:i+1,distanceM:0,
     stop:{operator:'KMB' as const,stopId:id,name:{en:id,tc:id,sc:null},lat:22.3,lng:114.17}}));
@@ -145,9 +145,7 @@ it('covers every downstream call with the followed bus and no earlier or later d
     anchor:{stopKey:'KMB:s3',seq:3,atMs:minute(23),ordinal:'2nd'},
     backLabel:'Stops',onBack:()=>{},onSwitchDirection:()=>{},onSwitchVariant:()=>{},onOpenStop:()=>{},onClearAnchor:()=>{},
   })));
-  for(const upstream of [5,15,25,8,18,28].map(value=>`>20:${String(value).padStart(2,'0')}<`))
-    expect(html).not.toContain(upstream);
-  for(const followed of [23,27,31,35])
+  for(const followed of [15,19,23,27,31,35])
     expect(html).toContain(`>20:${String(followed).padStart(2,'0')}<`);
   for(const other of [33,37,41,45])
     expect(html).not.toContain(`>20:${String(other).padStart(2,'0')}<`);
@@ -162,11 +160,11 @@ it('marks an unresolved downstream call as no prediction instead of borrowing an
   expect(html).not.toContain('>20:09<');
 });
 
-it('draws no earlier or later departure divider on the followed line',()=>{
+it('shows the upstream ETA without an earlier/later departure divider',()=>{
   const html=followingHtml();
   expect(html).not.toContain('No reliable arrival estimate');
   expect(html).not.toContain('earlier');
-  expect(html).not.toContain('>20:01<');
+  expect(html).toContain('>20:01<');
 });
 
 it('anchors a unique native stop when the ETA and route-list sequence numbers differ',()=>{
@@ -241,9 +239,9 @@ it('updates the tapped ETA when its captured window supports a bounded predictio
   expect(html).not.toContain('There are not enough current arrival times');
 });
 
-it('continues every downstream call without showing the stops already served',()=>{
+it('shows upstream ETAs only while those earlier calls are still ahead of the bus',()=>{
   const html=followingHtml({upstream:[minute(1),minute(11)],anchorWindow:[minute(5),minute(15)],downstream:[minute(9),minute(19)]});
-  expect(html).not.toContain('>20:01<');
+  expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
   expect(html).toContain('not live bus tracking');
@@ -261,7 +259,7 @@ it('omits approximation markers and the matching explanation without removing us
   expect(html).not.toContain('Best-effort following:');
   expect(html).not.toContain('The heading keeps your original selection.');
   expect(html).toContain('Following the 20:05 departure');
-  expect(html).not.toContain('>20:01<');
+  expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
 });
@@ -320,7 +318,7 @@ it('shows refresh activity without removing usable native-call times',()=>{
   const html=followingHtml({fetching:true});
   expect(html).toContain('animate-spin');
   expect(html).toContain('aria-busy="true"');
-  expect(html).not.toContain('>20:01<');
+  expect(html).toContain('>20:01<');
   expect(html).toContain('>20:05<');
   expect(html).toContain('>20:09<');
 });
