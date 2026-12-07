@@ -530,24 +530,29 @@ If they cannot (including NLB's sequence-less batch feed), leave those calls unp
 of copying one pole's times to both laps. A repeated tapped stop requires an exact published
 sequence; a sole native-stop match still wins over differing ETA/list sequence numbers.
 
-The line view uses **best-effort matching**, selected by the user, to carry the tapped departure
-forward through the remaining calls. The heading retains the original selection, while the
-selected call's current prediction may update. Capture only the tapped native journey/call's
-prediction window, never the other company's joint arrivals or another service type. A refresh
-at the same call requires reciprocal unique nearest timestamps and a runner-up margin of at least
+The line view uses **best-effort matching** to carry the tapped departure through both earlier
+and later calls while their predictions remain current. The heading retains the original
+selection, while the selected call's current prediction may update. Capture only the tapped
+native journey/call's prediction window, never the other company's joint arrivals or another
+service type. A refresh at the same call requires reciprocal unique nearest timestamps and a
+runner-up margin of at least
 15 seconds or the drift itself. Drift is limited to 45% of the neighbouring headway and at most
 three minutes; an isolated prediction allows at most one minute. A scheduled-only anchor (a KMB
 “Scheduled Bus” row or an NLB timetable row) renews by exact membership only — a static timetable
 never drifts, and a row that vanished from the window is another story, not a drift. Large,
 competing or crossing changes stay unmatched rather than silently rolling onto the next departure.
 
-The chain runs **forward from the tapped call only**. Calls the bus has already served carry no
-followed time, are never printed as an earlier prediction, and never receive a later bus as a
-substitute. A downstream call first updates through the bounded same-call continuity above from
-the previous snapshot. If that check fails, a previously known call stays a gap; it must not be
-replaced by another bus. A newly matched call compares two independent readings of the same
-evidence. Operators publish the next buses at a call in arrival order, and a bus keeps its place
-while it travels, so the departure's queue position and its recent segment pace are one reading.
+The line view traces both sides of a middle-stop tap while the selected departure is still
+current. Earlier route calls may show their own published ETAs only when those times are still
+future and a unique reverse, order-preserving window match connects them to the tapped departure;
+ambiguous, missing, or already-passed calls stay blank. After the selected call has passed, the
+trace continues from remembered downstream calls and does not revive upstream predictions. The
+forward chain then proceeds as follows. A downstream call first updates through the bounded
+same-call continuity above from the previous snapshot. If that check fails, a previously known
+call stays a gap; it must not be replaced by another bus. A newly matched call compares two
+independent readings of the same evidence. Operators publish the next buses at a call in arrival
+order, and a bus keeps its place while it travels, so the departure's queue position and its
+recent segment pace are one reading.
 The mandatory unique counterpart among all maximum-overlap, order-preserving window alignments is
 the other. A queue position that continues the departure's own pace by a decisive five-minute
 margin wins, because window alignment can pair a call with a bus that only entered the window at

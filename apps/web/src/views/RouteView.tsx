@@ -327,14 +327,12 @@ export function RouteView({
   };
 
   /*
-   * Following one bus down the route.
+   * Following one bus along the route from a tapped departure.
    *
-   * The rider tapped a departure; what they want to know is when that same bus reaches the
-   * rest of the stops. These prediction feeds provide no stable vehicle identity, so this asks
-   * each stop for its own predictions (one call for KMB, one per stop for the others, cached)
-   * and keeps the tapped departure's place in every call's queue of arriving buses. The chain
-   * runs forward from the tapped call only: calls the bus has already served are not shown as
-   * this departure's ETA, and a later bus is never substituted for it.
+   * The rider wants the same bus's ETA at all stops it has not yet reached, including earlier
+   * route calls when the bus is still approaching the tapped middle stop. Feeds provide no stable
+   * vehicle identity, so the view requests each stop's own predictions and correlates them by
+   * native call order. Passed stops stay blank; ambiguous times are not presented as certain.
    */
   /*
    * Which stop of *this* list the tap was at.
@@ -396,8 +394,10 @@ export function RouteView({
     state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction",
   );
 
-  /** The tapped call is the start of the followed run; nothing before it belongs to this bus. */
-  const followsCall = (seq: number) => Boolean(anchor) && anchorSeq !== null && seq >= anchorSeq;
+  /** Show upstream ETA cells only while the tapped departure is still ahead of the rider. */
+  const followsCall = (seq: number) => Boolean(anchor) && anchorSeq !== null && (
+    seq >= anchorSeq || (anchor!.atMs >= now && seq < anchorSeq)
+  );
 
   const anchorLabel = anchor ? clockOf(new Date(anchor.atMs).toISOString()) : "";
   const anchorName = anchorRow?.stop.name ?? null;

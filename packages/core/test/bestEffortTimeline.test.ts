@@ -25,15 +25,15 @@ test('local departure IDs persist through followed predictions and the in-memory
 test('traces the followed bus continuously through a normal multi-bus chain',()=>{
   const data=windows([[5,15,25],[8,18,28],[12,22,32],[16,26,36],[20,30,40]]);
   const result=followDepartureBestEffort(data,3,at(22),options());
-  assert.deepEqual(result.stops.map(s=>s.atMs),[null,null,22,26,30].map(value=>value===null?null:at(value)));
-  assert.deepEqual(result.stops.map(s=>s.state),['no-prediction','no-prediction','anchor','inferred','inferred']);
+  assert.deepEqual(result.stops.map(s=>s.atMs),[15,18,22,26,30].map(at));
+  assert.deepEqual(result.stops.map(s=>s.state),['inferred','inferred','anchor','inferred','inferred']);
 });
 
 test('the anchor may update and continue forward with clearly inferred times',()=>{
   const result=followDepartureBestEffort(windows([[1.5,11.5],[5.5,15.5],[9.5,19.5]]),2,at(5),{
     ...options(),initialWindow:[at(5),at(15)],
   });
-  assert.deepEqual(result.stops.map(s=>s.atMs),[null,5.5,9.5].map(value=>value===null?null:at(value)));
+  assert.deepEqual(result.stops.map(s=>s.atMs),[1.5,5.5,9.5].map(at));
   assert.equal(result.stops[1]?.state,'anchor');
   assert.equal(result.session.anchorAtMs,at(5.5));
 });
@@ -88,10 +88,15 @@ test('recent matched call memory resolves a later ambiguous prediction window',(
   assert.equal(second.stops[1]?.state,'inferred');
 });
 
-test('calls before the tap never carry this departure and are never labelled earlier',()=>{
+test('a middle-stop tap also traces future ETAs at earlier calls the departure has not reached',()=>{
   const result=followDepartureBestEffort(windows([[1],[5],[9],[13]]),2,at(5),options());
-  assert.deepEqual(result.stops.map(s=>s.atMs),[null,at(5),at(9),at(13)]);
-  assert.deepEqual(result.stops.map(stop=>stop.state),['no-prediction','anchor','inferred','inferred']);
+  assert.deepEqual(result.stops.map(s=>s.atMs),[at(1),at(5),at(9),at(13)]);
+  assert.deepEqual(result.stops.map(stop=>stop.state),['inferred','anchor','inferred','inferred']);
+});
+
+test('earlier route calls stay blank once their predicted arrival has passed',()=>{
+  const result=followDepartureBestEffort(windows([[5],[15],[25]]),2,at(15),options(10));
+  assert.deepEqual(result.stops.map(s=>s.atMs),[null,at(15),at(25)]);
 });
 
 test('after the tap has passed, a remembered upcoming call continues the same run',()=>{
@@ -156,7 +161,7 @@ test('all emitted values are the operator’s published timestamps and stay orde
   const data=windows([[3,13,23],[6,16,26],[10,20,30]]);
   const result=followDepartureBestEffort(data,2,at(16),options());
   const times=result.stops.flatMap(s=>s.atMs===null?[]:[s.atMs]);
-  assert.deepEqual(times,[16,20].map(at));
+  assert.deepEqual(times,[13,16,20].map(at));
   for(const stop of result.stops)if(stop.atMs!==null)assert.ok(data.find(s=>s.seq===stop.seq)!.times.includes(stop.atMs));
   for(let i=1;i<times.length;i++)assert.ok(times[i]!>=times[i-1]!);
 });
@@ -189,15 +194,14 @@ test('an ambiguous downstream window follows the same queue position, never the 
   assert.deepEqual(followDepartureBestEffort(windows([[5,15],[9,19]]),1,at(15),options()).stops.map(s=>s.atMs),[at(15),at(19)]);
 });
 
-test('every downstream stop with published times is covered, and nothing before the tap is',()=>{
+test('line following can cover a whole route from a middle tap when predictions remain current',()=>{
   const buses=3, stops=12, headway=10;
   const data=windows(Array.from({length:stops},(_,stop)=>Array.from({length:buses},(_,bus)=>5+stop*4+bus*headway)));
   const followed=followDepartureBestEffort(data,4,at(5+3*4+headway),options());
-  assert.equal(followed.stops.slice(0,3).every(stop=>stop.atMs===null),true);
-  assert.equal(followed.stops.slice(3).every(stop=>stop.atMs!==null),true);
-  const times=followed.stops.slice(3).map(stop=>stop.atMs!);
+  assert.equal(followed.stops.every(stop=>stop.atMs!==null),true);
+  const times=followed.stops.map(stop=>stop.atMs!);
   for(let i=1;i<times.length;i++)assert.ok(times[i]!>times[i-1]!);
-  assert.deepEqual(times,Array.from({length:stops-3},(_,index)=>at(5+(index+3)*4+headway)));
+  assert.deepEqual(times,Array.from({length:stops},(_,index)=>at(5+index*4+headway)));
 });
 
 test('a failed continuity check stays a gap instead of taking another bus at that call',()=>{

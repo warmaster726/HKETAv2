@@ -193,22 +193,26 @@ function continueChain(
 }
 
 /**
- * Follow the tapped departure forward through the published calls.
+ * Follow the tapped departure along the published calls on both sides of the selected stop.
  *
  * Every emitted value is an operator-published timestamp for that call; nothing is interpolated
- * or averaged. The chain starts at the tapped call and moves downstream only:
+ * or averaged. The tapped call anchors a downstream best-effort chain and a conservative reverse
+ * alignment through earlier calls, but earlier calls are shown only while their ETA is still
+ * current (not yet passed). Reverse matches require unique order-preserving alignment; the
+ * downstream chain then:
  *
- * 1. the tapped call's own prediction may update through bounded same-call continuity;
+ * 1. updates the tapped call through bounded same-call continuity;
  * 2. a call already matched in this session updates the same way, and a failed continuity check
  *    leaves that call a gap instead of installing another bus there;
  * 3. a new call keeps the departure's queue position and recent pace when that pace is
  *    decisive, and otherwise takes a forced unique window alignment; when neither forces an
  *    answer, the queue position follows the pace.
  *
- * A gap at one call never blanks the calls after it: the next call continues from the last call
- * that was resolved. Predictions the bus has already passed are not emitted at all, so the page
- * shows no earlier or later departure as if it were this bus. Past evidence is never renewed;
- * memory exists only to keep an upcoming chain alive across refreshes and after the tap passes.
+ * A gap at one downstream call never blanks calls after it: the next call continues from the last
+ * call that was resolved. An earlier call is shown only while its matched ETA is still current;
+ * once passed, it is removed. This remains prediction matching, not vehicle identification.
+ * Past evidence is never renewed; memory supports the upcoming chain across refreshes and after
+ * the tapped call passes.
  */
 export function followDepartureBestEffort(
   stops: readonly StopPredictions[], anchorSeq: number, selectedAtMs: number, options: BestEffortOptions,
@@ -380,6 +384,26 @@ export function followDepartureBestEffort(
         time >= left && (right == null || time <= right) &&
         Math.abs(time - predicted) <= bound);
       if (candidates.length === 1) put(i,candidates[0]!,'inferred');
+    }
+
+    // A tapped departure can still be upstream of the selected stop. If that anchor is current,
+    // walk earlier calls using only forced, order-preserving matches. Skip an empty/ambiguous call
+    // and keep matching from the closest resolved window; stop once its ETA has already passed.
+    // When the anchor has passed and the pivot moves downstream, upstream calls are not revisited.
+    if (pivot === anchorIndex) {
+      let reverseWindow = windows[pivot]!;
+      let reverseIndex = reverseWindow.indexOf(pivotTime);
+      for (let i=pivot-1; i>=0; i--) {
+        const previousCall = windows[i]!;
+        if (previousCall.length === 0) continue;
+        const forced = forcedMatch(reverseWindow,previousCall,reverseIndex,false);
+        if (forced === null) continue;
+        const time = previousCall[forced]!;
+        if (time < now) break;
+        put(i,time,'inferred');
+        reverseWindow = previousCall;
+        reverseIndex = forced;
+      }
     }
   }
   return finish();
