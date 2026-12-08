@@ -6,7 +6,7 @@ The `Citybus pattern monitor` workflow (`.github/workflows/ctb-pattern-monitor.y
 
 | | Where it runs | What it decides | Configuration |
 |---|---|---|---|
-| **Scheduler** | Cloudflare Worker cron, `17 */2 * * *` | *Should we ask?* | optional — see [Do you need KV?](#do-you-need-kv) |
+| **Scheduler** | Cloudflare Worker cron, `0 * * * *` on odd UTC hours | *Should we ask?* | optional — see [Do you need KV?](#do-you-need-kv) |
 | **Revision gate** | the workflow itself | *Did the feed move?* | none — a GitHub Actions cache |
 | **Evaluation** | the workflow itself | *Do the patterns still resolve?* | none |
 
@@ -16,7 +16,7 @@ The cheap question is "did the feed change?", and it only needs one request for 
 
 ## When it runs
 
-- **With `FEED_WATCH` KV bound**, the Worker's cron fires every two hours, probes the revision marker and dispatches only when the revision advances past the last dispatched one. **Without that binding** (the default), it probes and logs but dispatches nothing.
+- **With `FEED_WATCH` KV bound**, the Worker handles odd UTC hours at minute zero (01:00, 03:00, …), probes the revision marker and dispatches only when the revision advances past the last dispatched one. **Without that binding** (the default), it probes and logs but dispatches nothing. Even UTC hours at minute zero are reserved for the KMB Actions workflow.
 - **Worker dispatches and ordinary manual runs** re-check the revision against the cached baseline. If it has not moved, the run stops before refresh: no GTFS download and no focused tests.
 - **Forced manual runs** (`force_evaluate=true`) still read the revision marker, but bypass the unchanged-revision skip. That lets a successful forced evaluation record the revision it actually checked. `simulate_failure=true` deliberately fails the gate to test alerting.
 - **Relevant pull requests and pushes to `main`** always evaluate, because code or data changes are a reason to test even when the feed has not moved.
@@ -126,12 +126,12 @@ To test a branch before merging, either:
 
 ### Step 3 — confirm the cron trigger is deployed
 
-**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Triggers.** You should see the
-four Worker cron triggers from `wrangler.jsonc` — Worker cron triggers, not GitHub ones. The
-Citybus one is:
+**Cloudflare dashboard → Workers & Pages → `hketa` → Settings → Triggers.** The repository now
+uses two grouped Worker cron expressions from `wrangler.jsonc` — Worker triggers, not GitHub
+schedules. The hourly monitor expression is:
 
 ```
-17 */2 * * *    Cron Trigger
+0 * * * *    Cron Trigger (odd UTC hours route to Citybus)
 ```
 
 If it is missing, the deployed version predates this change; redeploy `main` (Workers Builds does this when the merge lands).
@@ -141,7 +141,7 @@ If it is missing, the deployed version predates this change; redeploy `main` (Wo
 **Read the Worker's log.** **Workers & Pages → `hketa` → Logs** (real-time) shows one line per cron cycle:
 
 ```text
-feed-watch cron="17 */2 * * *" at=2026-12-01T08:17:00.000Z outcome=first-observation revision=2026-11-18 previous=none dispatch=true :: No stored baseline; recording 2026-11-18 and evaluating once.
+feed-watch cron="0 * * * *" at=2026-12-01T09:00:00.000Z outcome=first-observation revision=2026-11-18 previous=none dispatch=true :: No stored baseline; recording 2026-11-18 and evaluating once.
 ```
 
 | `outcome` | Meaning | dispatch |
