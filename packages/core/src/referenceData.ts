@@ -1,7 +1,4 @@
-import {
-  configurePublicHolidayDates,
-  publicHolidayDates,
-} from "@hkbus/domain";
+import { configurePublicHolidayDates, publicHolidayDates } from "@hkbus/domain";
 import generatedRelationships from "./data/reference-relationships.json" with { type: "json" };
 
 export type JointBoundPair = readonly ["O" | "I", "O" | "I"];
@@ -84,8 +81,12 @@ export function installReferenceRelationships(
   holidayDates: readonly string[],
 ): void {
   const tables = tablesFrom(relationships);
-  if (tables.jointRoutes.size === 0 || tables.jointBounds.size === 0 ||
-      Object.keys(tables.jointJourneyPairs).length === 0 || tables.lwbRouteCodes.size === 0) {
+  if (
+    tables.jointRoutes.size === 0 ||
+    tables.jointBounds.size === 0 ||
+    Object.keys(tables.jointJourneyPairs).length === 0 ||
+    tables.lwbRouteCodes.size === 0
+  ) {
     throw new Error("Reference relationship dataset is unexpectedly empty");
   }
   // This validates the calendar before assigning the relationship tables, so a bad calendar

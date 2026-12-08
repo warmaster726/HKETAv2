@@ -6,15 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       trigger:
-        description: 'Where the run came from: worker-schedule or manual.'
+        description: "Where the run came from: worker-schedule or manual."
         required: false
         type: string
         default: manual
       requested_at:
-        description: 'When the Worker requested the run, ISO 8601. Informational.'
+        description: "When the Worker requested the run, ISO 8601. Informational."
         required: false
         type: string
-        default: ''
+        default: ""
 
 permissions:
   contents: read

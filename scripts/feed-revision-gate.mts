@@ -15,9 +15,9 @@
  *
  * Exit code is 0 for every decided outcome; "nothing changed" is a successful skip, not a failure.
  */
-import {appendFileSync} from "node:fs";
-import {join} from "node:path";
-import {decideFeedRevisionForRun, recordEvaluatedRevision} from "./lib/feed-revision.mts";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { decideFeedRevisionForRun, recordEvaluatedRevision } from "./lib/feed-revision.mts";
 
 const statePath = process.env.FEED_WATCH_STATE_PATH ?? join(".cache", "feed-watch", "state.json");
 const command = process.argv[2] ?? "gate";
@@ -30,10 +30,12 @@ function emit(pairs: Record<string, string>): void {
 }
 
 if (command === "gate") {
-  const result = await decideFeedRevisionForRun(feedBase ? {feedBase} : {}, statePath);
-  emit({should_evaluate: String(result.evaluate), revision: result.revision ?? ""});
-  console.log(`feed-revision-gate: outcome=${result.outcome} revision=${result.revision ?? "unknown"} ` +
-    `previous=${result.previous ?? "none"} should_evaluate=${result.evaluate}`);
+  const result = await decideFeedRevisionForRun(feedBase ? { feedBase } : {}, statePath);
+  emit({ should_evaluate: String(result.evaluate), revision: result.revision ?? "" });
+  console.log(
+    `feed-revision-gate: outcome=${result.outcome} revision=${result.revision ?? "unknown"} ` +
+      `previous=${result.previous ?? "none"} should_evaluate=${result.evaluate}`,
+  );
   console.log(`feed-revision-gate: ${result.reason}`);
 } else if (command === "record") {
   const revision = process.argv[3] ?? process.env.FEED_WATCH_REVISION ?? "";
@@ -42,8 +44,10 @@ if (command === "gate") {
     process.exitCode = 1;
   } else {
     const state = recordEvaluatedRevision(statePath, revision);
-    console.log(`feed-revision-record: evaluated revision ${state.lastEvaluatedRevision} recorded ` +
-      `(probe ${state.lastProbe?.outcome ?? "unknown"}).`);
+    console.log(
+      `feed-revision-record: evaluated revision ${state.lastEvaluatedRevision} recorded ` +
+        `(probe ${state.lastProbe?.outcome ?? "unknown"}).`,
+    );
   }
 } else {
   console.error(`feed-revision: unknown command "${command}" (expected "gate" or "record")`);

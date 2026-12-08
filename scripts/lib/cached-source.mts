@@ -1,6 +1,6 @@
-import {readFile, stat, writeFile} from "node:fs/promises";
-import type {FetchRawSourceOptions} from "./raw-source.mts";
-import {fetchRawSourceText} from "./raw-source.mts";
+import { readFile, stat, writeFile } from "node:fs/promises";
+import type { FetchRawSourceOptions } from "./raw-source.mts";
+import { fetchRawSourceText } from "./raw-source.mts";
 
 export interface CachedSourceOptions extends FetchRawSourceOptions {
   cachePath: string;
@@ -25,11 +25,21 @@ export function isTransientSourceError(error: unknown): boolean {
     const current = pending.pop();
     if (!(current instanceof Error) || seen.has(current)) continue;
     seen.add(current);
-    const coded = current as Error & {code?: unknown; cause?: unknown};
-    if (typeof coded.code === "string" && [
-      "ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "ENETUNREACH", "UND_ERR_SOCKET",
-      "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
-    ].includes(coded.code)) return true;
+    const coded = current as Error & { code?: unknown; cause?: unknown };
+    if (
+      typeof coded.code === "string" &&
+      [
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "EAI_AGAIN",
+        "ENETUNREACH",
+        "UND_ERR_SOCKET",
+        "UND_ERR_CONNECT_TIMEOUT",
+        "UND_ERR_HEADERS_TIMEOUT",
+        "UND_ERR_BODY_TIMEOUT",
+      ].includes(coded.code)
+    )
+      return true;
     if (/\bHTTP (?:429|5\d\d)\b/.test(current.message)) return true;
     if (coded.cause != null) pending.push(coded.cause);
   }
@@ -40,7 +50,7 @@ export function describeSourceError(error: unknown, seen = new Set<unknown>()): 
   if (!(error instanceof Error)) return String(error);
   if (seen.has(error)) return error.message;
   seen.add(error);
-  const coded = error as Error & {code?: unknown; cause?: unknown};
+  const coded = error as Error & { code?: unknown; cause?: unknown };
   const code = typeof coded.code === "string" ? ` [${coded.code}]` : "";
   return coded.cause == null
     ? `${error.message}${code}`
@@ -69,21 +79,28 @@ export async function fetchCachedSourceText(
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 
-  if (!options.refresh && cachedText !== null) return {text: cachedText, source: "cache"};
+  if (!options.refresh && cachedText !== null) return { text: cachedText, source: "cache" };
 
   try {
     const text = await fetchRawSourceText(sourceUrl, options);
-    if (text === null) return {text: null, source: "missing"};
+    if (text === null) return { text: null, source: "missing" };
     await writeFile(options.cachePath, text);
-    return {text, source: "fresh"};
+    return { text, source: "fresh" };
   } catch (error) {
     const staleAgeMs = cachedAt ? Math.max(0, Date.now() - cachedAt) : Number.POSITIVE_INFINITY;
     const maxStaleAgeMs = options.maxStaleAgeMs ?? 0;
     if (
-      options.staleIfTransientError && cachedText !== null &&
-      staleAgeMs <= maxStaleAgeMs && isTransientSourceError(error)
+      options.staleIfTransientError &&
+      cachedText !== null &&
+      staleAgeMs <= maxStaleAgeMs &&
+      isTransientSourceError(error)
     ) {
-      return {text: cachedText, source: "stale-fallback", staleAgeMs, error: describeSourceError(error)};
+      return {
+        text: cachedText,
+        source: "stale-fallback",
+        staleAgeMs,
+        error: describeSourceError(error),
+      };
     }
     throw error;
   }

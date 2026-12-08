@@ -58,7 +58,10 @@ export function lwbRouteCodesFrom(source: unknown): string[] {
     const companyCode = companyCodeOf(effective);
     if (companyCode.includes("LWB")) {
       const code = routeCodeOf(effective);
-      if (!code) throw new Error("TD JSON_BUS has an LWB-owned feature without a recognized route code field");
+      if (!code)
+        throw new Error(
+          "TD JSON_BUS has an LWB-owned feature without a recognized route code field",
+        );
       found.add(code);
     }
 
@@ -76,7 +79,9 @@ export function lwbRouteCodesFrom(source: unknown): string[] {
 
   const codes = [...found].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   if (codes.length < 30 || codes.length > 200) {
-    throw new Error(`TD JSON_BUS produced an implausible LWB ownership list (${codes.length} route codes)`);
+    throw new Error(
+      `TD JSON_BUS produced an implausible LWB ownership list (${codes.length} route codes)`,
+    );
   }
   return codes;
 }

@@ -82,9 +82,7 @@ export function parseGmbStopEta(
         destination: identity?.destination ?? names(null, null, null),
         routeDescription: identity?.description ?? null,
         remark:
-          e.remarks_en || e.remarks_tc
-            ? names(e.remarks_en, e.remarks_tc, e.remarks_sc)
-            : null,
+          e.remarks_en || e.remarks_tc ? names(e.remarks_en, e.remarks_tc, e.remarks_sc) : null,
         state: arrivalState(e.timestamp, e.remarks_en),
         seq: row.stop_seq ?? null,
         dataTimestamp: null,
@@ -96,7 +94,9 @@ export function parseGmbStopEta(
 }
 
 /** Stop names in route order — but NO coordinates, hence the per-stop lookups. */
-export function parseGmbRouteStop(payload: unknown): Array<{ stopId: string; seq: number; name: ReturnType<typeof names> }> {
+export function parseGmbRouteStop(
+  payload: unknown,
+): Array<{ stopId: string; seq: number; name: ReturnType<typeof names> }> {
   const parsed = gmbRouteStop.parse(payload);
   return parsed.data.route_stops.map((s) => ({
     stopId: s.stop_id,
@@ -123,7 +123,8 @@ export function parseGmbStop(payload: unknown, stopId: string): StopInfo {
 }
 
 export const gmbUrls = {
-  route: (region: GmbRegion, routeCode: string) => `${GMB_BASE}/route/${region}/${encodeURIComponent(routeCode)}`,
+  route: (region: GmbRegion, routeCode: string) =>
+    `${GMB_BASE}/route/${region}/${encodeURIComponent(routeCode)}`,
   routeStop: (routeId: number, routeSeq: number) => `${GMB_BASE}/route-stop/${routeId}/${routeSeq}`,
   stop: (stopId: string) => `${GMB_BASE}/stop/${stopId}`,
   stopEta: (stopId: string) => `${GMB_BASE}/eta/stop/${stopId}`,

@@ -63,7 +63,13 @@ describe("the search panel and combined queries", () => {
   });
 
   it("shows the English caption for a company without a region", () => {
-    const ctb: RouteEntry = { ...gmb69, operator: "CTB", code: "69", routeId: undefined, routeSeq: undefined };
+    const ctb: RouteEntry = {
+      ...gmb69,
+      operator: "CTB",
+      code: "69",
+      routeId: undefined,
+      routeSeq: undefined,
+    };
     expect(render("citybus 69", [ctb])).toContain("Showing Citybus only");
   });
 

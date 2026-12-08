@@ -39,7 +39,7 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 |---|---|---|---|
 | Focused local check | this checkout | Only when it materially reduces risk or CI is unavailable/failing | Select the smallest check for the changed behavior; avoid rerunning the full CI suite during ordinary iterations |
 | Worker schedule tests | this checkout, `scripts/test/scheduled-jobs.test.mts` | Included in `npm test` and run locally only when needed | Pins the `wrangler.jsonc` cron list to the routing table and checks time-slot gates and workflow dispatches |
-| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
+| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run format:check`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
 | Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Manual dispatch and PRs touching dependency files; the weekly run is dispatched Monday 02:05 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON` | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
 | Optional local full review | this checkout | Explicit user request, or CI unavailable/failing | `npm run review:app` — the same tests, typechecking, data checks, route audit and build that CI runs |
 
@@ -55,6 +55,14 @@ obtain a test result.
 GitHub Actions does not deploy. The Cloudflare Worker bundle is validated with Wrangler's
 non-deploying dry run; Cloudflare Workers Builds remains the production deploy runner. The actual
 merge protection and Cloudflare connection steps are in the [deployment gate guide](deployment.md).
+
+## Formatting convention
+
+The shared Prettier configuration and `.editorconfig` define source formatting across TypeScript,
+JavaScript, CSS, HTML, JSON/JSONC configuration, and GitHub workflow YAML. Generated data, lockfiles,
+build output, and historical audit captures are excluded. `npm run format` applies the convention;
+`npm run format:check` is enforced in CI before the behavioral review gate. Formatting is mechanical:
+it must not be used to conceal behavioral changes in a cleanup commit.
 
 ## `npm run review:smoke`
 

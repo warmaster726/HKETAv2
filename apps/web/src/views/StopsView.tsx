@@ -75,7 +75,13 @@ const fareDescription = (fare: LineFare, t: Translate) =>
  * The fare, as the row shows it: the number a rider reads, and — for a screen reader — which
  * question it answers, so "$14.5" is not mistaken for an end-to-end price it is not.
  */
-function FareLabel({ fare, arrivalOnly = false }: { fare: LineFare | null; arrivalOnly?: boolean }) {
+function FareLabel({
+  fare,
+  arrivalOnly = false,
+}: {
+  fare: LineFare | null;
+  arrivalOnly?: boolean;
+}) {
   const t = useT();
   if (fare === null) return arrivalOnly ? <span>{t("stop.arrivalOnly")}</span> : null;
   return (
@@ -319,7 +325,10 @@ export function StopsView({
 
         <dl className="mt-4 grid grid-cols-3 gap-2">
           <Stat label={t("board.busStops")} value={loading ? "—" : String(busStops.length)} />
-          <Stat label={t("board.minibusStops")} value={loading ? "—" : String(minibusStops.length)} />
+          <Stat
+            label={t("board.minibusStops")}
+            value={loading ? "—" : String(minibusStops.length)}
+          />
           <Stat label={t("board.savedCount")} value={String(savedCount)} />
         </dl>
       </Card>
@@ -378,7 +387,11 @@ export function StopsView({
               /* Each surviving bus keeps its own labels: the marks were read per arrival. */
               const marksOf = (arrival: (typeof arrivals)[number]): LineMark[] => {
                 const index = presented.indexOf(arrival);
-                return index >= 0 ? (marks.departures[index] ?? []) : line ? lineMarks({...line,arrivals:[arrival]}, {lang}).departures[0] ?? [] : [];
+                return index >= 0
+                  ? (marks.departures[index] ?? [])
+                  : line
+                    ? (lineMarks({ ...line, arrivals: [arrival] }, { lang }).departures[0] ?? [])
+                    : [];
               };
               /**
                * The marks of the line no bus can carry: its own service, a pattern the kerb does
@@ -504,7 +517,11 @@ export function StopsView({
                             <p className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
                               <span className="min-w-0 truncate">{destination}</span>
                               {line && line.operators.length > 1 && departures[0] && (
-                                <OperatorBadge operator={runnerOf(departures[0])} route={routeLabel(departures[0].service)} compact />
+                                <OperatorBadge
+                                  operator={runnerOf(departures[0])}
+                                  route={routeLabel(departures[0].service)}
+                                  compact
+                                />
                               )}
                             </p>
                             <p className="flex items-baseline gap-1.5 text-xs text-faint">
@@ -552,7 +569,11 @@ export function StopsView({
                     )}
                   </div>
 
-                  {row.error && <p role="status" className="px-4 pb-2 text-xs text-danger">{t("saved.loadError")}</p>}
+                  {row.error && (
+                    <p role="status" className="px-4 pb-2 text-xs text-danger">
+                      {t("saved.loadError")}
+                    </p>
+                  )}
                   {open && !board.arranging && (
                     <div
                       id={`saved-line-${pinId}`}
@@ -574,7 +595,8 @@ export function StopsView({
                           : null}
                         {fare !== null ? (
                           <span className="num font-medium text-muted">
-                            {nextArrivalOnly ? t("stop.arrivalOnly") : fareDescription(fare, t)}: {money(fare.amount)}
+                            {nextArrivalOnly ? t("stop.arrivalOnly") : fareDescription(fare, t)}:{" "}
+                            {money(fare.amount)}
                           </span>
                         ) : (
                           <span>{t("fare.noPublished")}</span>
@@ -604,10 +626,21 @@ export function StopsView({
                             // the clock would leave the one thing the remark is for — "school
                             // days only" — unreadable.
                             const busMarks = marksOf(arrival);
-                            const ordinal = i === 0 ? t("eta.next") : i === 1 ? t("eta.then")
-                              : t("eta.ordinal", {ordinal: lang === "tc" ? String(i + 1) : englishOrdinal(i + 1)});
-                            const traceLine = line && departureTimeForFollowing(arrival) !== null &&
-                              entryForDeparture(arrival, routes, line.destination) !== null ? line : null;
+                            const ordinal =
+                              i === 0
+                                ? t("eta.next")
+                                : i === 1
+                                  ? t("eta.then")
+                                  : t("eta.ordinal", {
+                                      ordinal:
+                                        lang === "tc" ? String(i + 1) : englishOrdinal(i + 1),
+                                    });
+                            const traceLine =
+                              line &&
+                              departureTimeForFollowing(arrival) !== null &&
+                              entryForDeparture(arrival, routes, line.destination) !== null
+                                ? line
+                                : null;
                             const content = (
                               <>
                                 <span className="flex min-w-0 items-baseline gap-1.5">
@@ -624,7 +657,11 @@ export function StopsView({
                                     readable, and it does not need a line of its own to do it.
                                   */}
                                   <MarkPills marks={busMarks} />
-                                  {arrival.arrivalOnly && <span className="text-[11px] text-muted">{t("stop.arrivalOnly")}</span>}
+                                  {arrival.arrivalOnly && (
+                                    <span className="text-[11px] text-muted">
+                                      {t("stop.arrivalOnly")}
+                                    </span>
+                                  )}
                                 </span>
                                 {when.secondary && (
                                   <span className={`num shrink-0 text-[12px] ${whenTone.sub}`}>
@@ -639,11 +676,18 @@ export function StopsView({
                                   <button
                                     type="button"
                                     onClick={() => onTraceDeparture(traceLine, arrival, ordinal)}
-                                    aria-label={t("stop.follow", {when: `${ordinal}, ${clockOf(arrival.etaIso!)}`})}
+                                    aria-label={t("stop.follow", {
+                                      when: `${ordinal}, ${clockOf(arrival.etaIso!)}`,
+                                    })}
                                     className="-mx-1 flex w-full items-baseline justify-between gap-3 rounded-lg px-1 py-0.5 text-left text-[13px] transition-colors hover:bg-raised"
                                   >
                                     {content}
-                                    <span aria-hidden="true" className="shrink-0 text-[13px] text-faint">›</span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="shrink-0 text-[13px] text-faint"
+                                    >
+                                      ›
+                                    </span>
                                   </button>
                                 ) : (
                                   <div className="flex items-baseline justify-between gap-3 text-[13px]">
@@ -654,10 +698,12 @@ export function StopsView({
                             );
                           })}
                         </ul>
-                      ) : !row.error && (
-                        <p className="mt-2 text-[13px] text-muted">
-                          {pinLoading ? t("saved.checking") : t("saved.noPrediction")}
-                        </p>
+                      ) : (
+                        !row.error && (
+                          <p className="mt-2 text-[13px] text-muted">
+                            {pinLoading ? t("saved.checking") : t("saved.noPrediction")}
+                          </p>
+                        )
                       )}
                       {line && arrivals.length > SAVED_LINE_DEPARTURES && (
                         <p className="mt-1.5 text-[11px] text-faint">
@@ -751,7 +797,9 @@ function StopGroup({
                   {stopDisplayOperators(cluster).map((op) => (
                     <OperatorBadge key={op} operator={op} compact />
                   ))}
-                  <span className="num text-[11px] text-faint">{distanceLabel(cluster.distanceM)}</span>
+                  <span className="num text-[11px] text-faint">
+                    {distanceLabel(cluster.distanceM)}
+                  </span>
                 </div>
               </div>
               <Chevron />

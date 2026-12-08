@@ -14,8 +14,7 @@ export function haversineMeters(
   const dLng = toRad(b.lng - a.lng);
   const lat1 = toRad(a.lat);
   const lat2 = toRad(b.lat);
-  const h =
-    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
   return 2 * EARTH_RADIUS_M * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
@@ -145,8 +144,8 @@ export function selectNearbyStops(
  * dash-code leaves the name a passenger would actually say.
  */
 export function stopNameBase(name: { en: string; tc: string; sc?: string | null }): string {
-  return poleCodeOf(name).name
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+  return poleCodeOf(name)
+    .name.replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim()
     .toUpperCase();
 }
@@ -198,9 +197,10 @@ export interface StopCluster {
  */
 export type StopKind = "bus" | "minibus";
 
-export function stopKind(
-  value: { operator?: StopInfo["operator"]; operators?: StopInfo["operator"][] },
-): StopKind {
+export function stopKind(value: {
+  operator?: StopInfo["operator"];
+  operators?: StopInfo["operator"][];
+}): StopKind {
   const operators = value.operators ?? (value.operator ? [value.operator] : []);
   return operators.length > 0 && operators.every((op) => op === "GMB") ? "minibus" : "bus";
 }
@@ -211,7 +211,6 @@ export const CLUSTER_DEFAULTS = {
   withinM: Infinity,
   sameNameM: Infinity,
 };
-
 
 /* ------------------------------------------------------------------ spatial grid -- */
 
@@ -313,15 +312,25 @@ export function clusterNearbyStops(
   const { maxMeters = 500, maxClusters = 8, maxPoles = 12 } = opts;
   const canonical = canonicalPoleGroups(stops, maxPoles);
   const groups = opts.pool
-    ? [...new Set(opts.pool.map(stop => canonical.byKey.get(`${stop.operator}:${stop.stopId}`)).filter((group): group is StopInfo[] => Boolean(group)))]
+    ? [
+        ...new Set(
+          opts.pool
+            .map((stop) => canonical.byKey.get(`${stop.operator}:${stop.stopId}`))
+            .filter((group): group is StopInfo[] => Boolean(group)),
+        ),
+      ]
     : canonical.groups;
-  return groups.map(group => projectCluster(group, point))
-    .filter(cluster => cluster.distanceM <= maxMeters)
-    .sort((a,b) => a.distanceM - b.distanceM || a.id.localeCompare(b.id))
-    .slice(0,maxClusters);
+  return groups
+    .map((group) => projectCluster(group, point))
+    .filter((cluster) => cluster.distanceM <= maxMeters)
+    .sort((a, b) => a.distanceM - b.distanceM || a.id.localeCompare(b.id))
+    .slice(0, maxClusters);
 }
 
-interface CanonicalPoleGroups { groups: StopInfo[][]; byKey: Map<string, StopInfo[]> }
+interface CanonicalPoleGroups {
+  groups: StopInfo[][];
+  byKey: Map<string, StopInfo[]>;
+}
 const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPoleGroups>>();
 
 /** Partition the immutable directory once, not a different subset around each search hit.
@@ -332,120 +341,166 @@ const poleGroupsCache = new WeakMap<readonly StopInfo[], Map<string, CanonicalPo
 function canonicalPoleGroups(stops: readonly StopInfo[], maxPoles: number): CanonicalPoleGroups {
   const settings = `${maxPoles}`;
   let cache = poleGroupsCache.get(stops);
-  if (!cache) { cache = new Map(); poleGroupsCache.set(stops, cache); }
+  if (!cache) {
+    cache = new Map();
+    poleGroupsCache.set(stops, cache);
+  }
   const cached = cache.get(settings);
   if (cached) return cached;
-  const groups: StopInfo[][] = [], byKey = new Map<string, StopInfo[]>();
-  const sorted = [...stops].sort((a,b) => `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`));
+  const groups: StopInfo[][] = [],
+    byKey = new Map<string, StopInfo[]>();
+  const sorted = [...stops].sort((a, b) =>
+    `${a.operator}:${a.stopId}`.localeCompare(`${b.operator}:${b.stopId}`),
+  );
   const adjacent = sorted.map(() => new Set<number>());
   // A name/confirmed-physical-pole index, never a spatial window. Every compatible pair
   // shares one of these keys, even when the poles are arbitrarily far apart.
-  const buckets=new Map<string,number[]>();
-  for(let i=0;i<sorted.length;i++) {
-    const stop=sorted[i]!;
-    const keys=stopNameKeys(stop,true).map(key=>`${stop.operator}:${key}`);
-    if(stop.pole?.sharedPoleId)keys.push(`physical:${stop.pole.sharedPoleId}`);
-    const candidates=new Set(keys.flatMap(key=>buckets.get(key)??[]));
-    for(const j of candidates)if(canMergePoles(stop,sorted[j]!)) {
-      adjacent[i]!.add(j);adjacent[j]!.add(i);
-    }
-    for(const key of keys) {
-      if(!buckets.has(key))buckets.set(key,[]);
+  const buckets = new Map<string, number[]>();
+  for (let i = 0; i < sorted.length; i++) {
+    const stop = sorted[i]!;
+    const keys = stopNameKeys(stop, true).map((key) => `${stop.operator}:${key}`);
+    if (stop.pole?.sharedPoleId) keys.push(`physical:${stop.pole.sharedPoleId}`);
+    const candidates = new Set(keys.flatMap((key) => buckets.get(key) ?? []));
+    for (const j of candidates)
+      if (canMergePoles(stop, sorted[j]!)) {
+        adjacent[i]!.add(j);
+        adjacent[j]!.add(i);
+      }
+    for (const key of keys) {
+      if (!buckets.has(key)) buckets.set(key, []);
       buckets.get(key)!.push(i);
     }
   }
   const seen = new Set<number>();
-  for (let i=0;i<sorted.length;i++) {
+  for (let i = 0; i < sorted.length; i++) {
     if (seen.has(i)) continue;
-    const component = [i]; seen.add(i);
-    for (let next=0;next<component.length;next++) {
-      for (const neighbor of adjacent[component[next]!]!) if (!seen.has(neighbor)) {
-        seen.add(neighbor); component.push(neighbor);
-      }
+    const component = [i];
+    seen.add(i);
+    for (let next = 0; next < component.length; next++) {
+      for (const neighbor of adjacent[component[next]!]!)
+        if (!seen.has(neighbor)) {
+          seen.add(neighbor);
+          component.push(neighbor);
+        }
     }
-    component.sort((a,b) => a-b);
-    const local = new Map(component.map((global,index) => [global,index]));
-    const compatible=component.map(index=>new Set([...adjacent[index]!].map(neighbor=>local.get(neighbor)!)));
-    const partition = component.length === 1 ? [[sorted[i]!]] : optimalPoleGroups(
-      component.map(index => sorted[index]!),compatible,maxPoles,haversineMeters,
+    component.sort((a, b) => a - b);
+    const local = new Map(component.map((global, index) => [global, index]));
+    const compatible = component.map(
+      (index) => new Set([...adjacent[index]!].map((neighbor) => local.get(neighbor)!)),
     );
+    const partition =
+      component.length === 1
+        ? [[sorted[i]!]]
+        : optimalPoleGroups(
+            component.map((index) => sorted[index]!),
+            compatible,
+            maxPoles,
+            haversineMeters,
+          );
     for (const group of partition) {
       groups.push(group);
-      for (const stop of group) byKey.set(`${stop.operator}:${stop.stopId}`,group);
+      for (const stop of group) byKey.set(`${stop.operator}:${stop.stopId}`, group);
     }
   }
   const result = { groups, byKey };
-  cache.set(settings,result);
+  cache.set(settings, result);
   return result;
 }
 
-function projectCluster(group: readonly StopInfo[], point: {lat:number;lng:number}): StopCluster {
-  const poles = group.map(stop => ({...stop,distanceM:haversineMeters(point,stop)}))
-    .sort((a,b) => a.distanceM - b.distanceM || a.stopId.localeCompare(b.stopId));
+function projectCluster(
+  group: readonly StopInfo[],
+  point: { lat: number; lng: number },
+): StopCluster {
+  const poles = group
+    .map((stop) => ({ ...stop, distanceM: haversineMeters(point, stop) }))
+    .sort((a, b) => a.distanceM - b.distanceM || a.stopId.localeCompare(b.stopId));
   const nearest = poles[0]!;
-  const members = poles.filter((pole,index,list) => list.findIndex(p=>p.operator===pole.operator)===index);
-  return {id:`${group[0]!.operator}:${group[0]!.stopId}`,name:nearest.name,lat:nearest.lat,lng:nearest.lng,
-    distanceM:nearest.distanceM,poles,members,operators:members.map(p=>p.operator)};
+  const members = poles.filter(
+    (pole, index, list) => list.findIndex((p) => p.operator === pole.operator) === index,
+  );
+  return {
+    id: `${group[0]!.operator}:${group[0]!.stopId}`,
+    name: nearest.name,
+    lat: nearest.lat,
+    lng: nearest.lng,
+    distanceM: nearest.distanceM,
+    poles,
+    members,
+    operators: members.map((p) => p.operator),
+  };
 }
 
 /** Exact full-name or operator street-suffix stem matches, within the same language. */
-function stopNameKeys(stop:StopInfo,fullOnly=false):string[] {
-  const normalize=(value:string|null|undefined)=>(value??"").replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i, "").replace(/\bBBI\b/gi,"Bus Bus Interchange").toUpperCase().replace(/[\s\p{P}]+/gu,"");
-  return [...new Set((["en","tc","sc"] as const).flatMap(lang=>{
-    const full=normalize(stop.name[lang]),stem=normalize((stop.name[lang]??"").split(/[,，]/)[0]);
-    return [...(full?[`full:${lang}:${full}`]:[]),...(!fullOnly&&stem?[`stem:${lang}:${stem}`]:[])];
-  }))];
+function stopNameKeys(stop: StopInfo, fullOnly = false): string[] {
+  const normalize = (value: string | null | undefined) =>
+    (value ?? "")
+      .replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i, "")
+      .replace(/\bBBI\b/gi, "Bus Bus Interchange")
+      .toUpperCase()
+      .replace(/[\s\p{P}]+/gu, "");
+  return [
+    ...new Set(
+      (["en", "tc", "sc"] as const).flatMap((lang) => {
+        const full = normalize(stop.name[lang]),
+          stem = normalize((stop.name[lang] ?? "").split(/[,，]/)[0]);
+        return [
+          ...(full ? [`full:${lang}:${full}`] : []),
+          ...(!fullOnly && stem ? [`stem:${lang}:${stem}`] : []),
+        ];
+      }),
+    ),
+  ];
 }
 
 /** Compatible names are required, except an explicitly confirmed shared physical pole. */
-export function compatibleStopNames(a: StopInfo,b: StopInfo): boolean {
-  const keys=new Set(stopNameKeys(a));
-  return stopNameKeys(b).some(key=>keys.has(key));
+export function compatibleStopNames(a: StopInfo, b: StopInfo): boolean {
+  const keys = new Set(stopNameKeys(a));
+  return stopNameKeys(b).some((key) => keys.has(key));
 }
 
 /** Group membership needs a full named location, not merely a common road prefix. */
-export function compatibleGroupingNames(a:StopInfo,b:StopInfo):boolean {
-  const keys=new Set(stopNameKeys(a,true));
-  return stopNameKeys(b,true).some(key=>keys.has(key));
+export function compatibleGroupingNames(a: StopInfo, b: StopInfo): boolean {
+  const keys = new Set(stopNameKeys(a, true));
+  return stopNameKeys(b, true).some((key) => keys.has(key));
 }
 
 export function headingDifference(a: number, b: number): number {
-  return Math.abs(((a-b+540)%360)-180);
+  return Math.abs(((a - b + 540) % 360) - 180);
 }
 
 /** Prefer explicit direction wording to the published geometric estimate. */
 export function boardingHeading(stop: StopInfo): number | undefined {
   const explicit = stop.name.en.match(/\b(north|south|east|west)[ -]?bound\b/i)?.[1]?.toLowerCase();
-  if (explicit) return {north:0,east:90,south:180,west:270}[explicit];
+  if (explicit) return { north: 0, east: 90, south: 180, west: 270 }[explicit];
   const chinese = `${stop.name.tc} ${stop.name.sc ?? ""}`.match(/[北南東东西]行/)?.[0];
-  if (chinese) return {北行:0,南行:180,東行:90,东行:90,西行:270}[chinese];
+  if (chinese) return { 北行: 0, 南行: 180, 東行: 90, 东行: 90, 西行: 270 }[chinese];
   return stop.pole?.heading;
 }
 
 /** Published-route compatibility only. Missing/ambiguous evidence is not a heading veto. */
 export function sameBoardingDirection(a: StopInfo, b: StopInfo): boolean {
-  const routes=routeDirectionEvidence(a,b);
-  return routes!=='opposite'&&routes!=='conflict';
+  const routes = routeDirectionEvidence(a, b);
+  return routes !== "opposite" && routes !== "conflict";
 }
 
 /** Canonical pair compatibility, without any distance or heading restriction. */
 export function canMergePoles(a: StopInfo, b: StopInfo): boolean {
-  return compatiblePoleEvidence(a,b);
+  return compatiblePoleEvidence(a, b);
 }
 
 /** Every pair must pass; an intermediate pole cannot bypass opposing shared routes. */
 export function compatiblePoleEvidence(a: StopInfo, b: StopInfo): boolean {
-  if(stopKind(a)!==stopKind(b))return false;
-  if(a.operator===b.operator&&a.stopId===b.stopId)return true;
-  const shared=Boolean(a.pole?.sharedPoleId&&a.pole.sharedPoleId===b.pole?.sharedPoleId);
-  if(a.operator!==b.operator&&!shared)return false;
-  if(!shared&&!compatibleGroupingNames(a,b))return false;
-  if(a.operator===b.operator&&a.pole?.terminal&&b.pole?.terminal)return true;
-  return sameBoardingDirection(a,b);
+  if (stopKind(a) !== stopKind(b)) return false;
+  if (a.operator === b.operator && a.stopId === b.stopId) return true;
+  const shared = Boolean(a.pole?.sharedPoleId && a.pole.sharedPoleId === b.pole?.sharedPoleId);
+  if (a.operator !== b.operator && !shared) return false;
+  if (!shared && !compatibleGroupingNames(a, b)) return false;
+  if (a.operator === b.operator && a.pole?.terminal && b.pole?.terminal) return true;
+  return sameBoardingDirection(a, b);
 }
 
 /** Find the requested operator's own cluster, not an arbitrary co-located operator's row. */
 export function clusterForStop(stops: readonly StopInfo[], stop: StopInfo): StopCluster | null {
-  const group = canonicalPoleGroups(stops,12).byKey.get(`${stop.operator}:${stop.stopId}`);
-  return group ? projectCluster(group,stop) : null;
+  const group = canonicalPoleGroups(stops, 12).byKey.get(`${stop.operator}:${stop.stopId}`);
+  return group ? projectCluster(group, stop) : null;
 }

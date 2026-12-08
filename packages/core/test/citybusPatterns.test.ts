@@ -39,9 +39,15 @@ const asEntry = (row: Record<string, any>): RouteEntry => ({
 
 test("every Citybus variant carries its own stop sequence", { skip }, () => {
   const variants = ctb.filter((row) => row.v !== undefined);
-  assert.ok(variants.length >= 30, `expected the operator's extra patterns, found ${variants.length}`);
+  assert.ok(
+    variants.length >= 30,
+    `expected the operator's extra patterns, found ${variants.length}`,
+  );
   for (const row of variants) {
-    assert.ok(Array.isArray(row.stops) && row.stops.length > 1, `${row.code} ${row.dir} v${row.v} has no stops`);
+    assert.ok(
+      Array.isArray(row.stops) && row.stops.length > 1,
+      `${row.code} ${row.dir} v${row.v} has no stops`,
+    );
   }
 });
 
@@ -64,7 +70,8 @@ test("patterns sharing both termini are told apart in words", { skip }, () => {
     };
     for (const journeys of Object.values(census.numbers)) {
       for (const journey of journeys ?? []) {
-        if (typeof journey.nameEn === "string" && journey.nameEn.trim()) published.add(journey.nameEn.trim());
+        if (typeof journey.nameEn === "string" && journey.nameEn.trim())
+          published.add(journey.nameEn.trim());
       }
     }
   }
@@ -84,7 +91,11 @@ test("patterns sharing both termini are told apart in words", { skip }, () => {
     compared += 1;
     // Two pills with the same words would leave a rider guessing: the numbers keep them apart.
     const labels = same.map((other) => variantLabel(asEntry(other), same.map(asEntry)));
-    assert.equal(new Set(labels).size, labels.length, `${row.code} ${row.dir} repeats a pill: ${labels.join(" / ")}`);
+    assert.equal(
+      new Set(labels).size,
+      labels.length,
+      `${row.code} ${row.dir} repeats a pill: ${labels.join(" / ")}`,
+    );
     if (row.desc?.[0]) {
       named += 1;
       // Named in both languages: the pill says which pattern this is, and the note under it
@@ -134,7 +145,11 @@ test("a kerb only one pattern calls at identifies that pattern", { skip }, () =>
       if (!row.onlyStops?.length) continue;
       const picked = patternAtStop(entries, row.onlyStops[0]);
       if (rows.filter((other) => other.onlyStops?.includes(row.onlyStops[0])).length > 1) continue;
-      assert.equal(picked?.variant, row.v, `${key} attributed the wrong pattern at ${row.onlyStops[0]}`);
+      assert.equal(
+        picked?.variant,
+        row.v,
+        `${key} attributed the wrong pattern at ${row.onlyStops[0]}`,
+      );
       discriminated += 1;
     }
     // A kerb on every pattern is not evidence.

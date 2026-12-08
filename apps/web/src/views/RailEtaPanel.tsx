@@ -34,11 +34,7 @@ const MTR_LINE_PRESENTATION: Record<string, { message: MessageKey; color: string
   TWL: { message: "rail.line.twl", color: "#ED1B2F" },
 };
 
-export function RailEtaPanel({
-  position,
-}: {
-  position: Pick<Position, "lat" | "lng">;
-}) {
+export function RailEtaPanel({ position }: { position: Pick<Position, "lat" | "lng"> }) {
   const { lang } = useLanguage();
   const t = useT();
   const indexQuery = useQuery({
@@ -54,10 +50,13 @@ export function RailEtaPanel({
     [index, position.lat, position.lng],
   );
   const requestKey = useMemo(
-    () => [
-      ...nearby.mtr.flatMap((station) => station.lines.map((line) => `mtr:${station.stationCode}:${line}`)),
-      ...nearby.lightRail.map((stop) => `lrt:${stop.stationId}`),
-    ].join("|"),
+    () =>
+      [
+        ...nearby.mtr.flatMap((station) =>
+          station.lines.map((line) => `mtr:${station.stationCode}:${line}`),
+        ),
+        ...nearby.lightRail.map((stop) => `lrt:${stop.stationId}`),
+      ].join("|"),
     [nearby],
   );
   const hasNearby = nearby.mtr.length > 0 || nearby.lightRail.length > 0;
@@ -78,7 +77,10 @@ export function RailEtaPanel({
   const snapshot = scheduleQuery.data;
   // One lookup per line instead of a linear scan of the snapshot for every line on screen.
   const mtrByKey = useMemo(
-    () => new Map((snapshot?.mtr ?? []).map((result) => [`${result.stationCode}:${result.lineCode}`, result])),
+    () =>
+      new Map(
+        (snapshot?.mtr ?? []).map((result) => [`${result.stationCode}:${result.lineCode}`, result]),
+      ),
     [snapshot],
   );
 
@@ -102,20 +104,20 @@ export function RailEtaPanel({
         </div>
       )}
 
-      {index && !hasNearby && (
-        <p className="px-4 py-4 text-sm text-muted">{t("rail.noNearby")}</p>
-      )}
+      {index && !hasNearby && <p className="px-4 py-4 text-sm text-muted">{t("rail.noNearby")}</p>}
 
       {index && hasNearby && (
         <>
           {scheduleQuery.isPending && (
             <p className="px-4 py-3 text-xs text-muted">{t("rail.loading")}</p>
           )}
-          {snapshot && snapshot.failedRequests > 0 && snapshot.failedRequests < snapshot.requested && (
-            <p className="border-b border-border bg-warn-soft px-4 py-2 text-xs text-warn">
-              {t("rail.partial")}
-            </p>
-          )}
+          {snapshot &&
+            snapshot.failedRequests > 0 &&
+            snapshot.failedRequests < snapshot.requested && (
+              <p className="border-b border-border bg-warn-soft px-4 py-2 text-xs text-warn">
+                {t("rail.partial")}
+              </p>
+            )}
           {scheduleQuery.isError && (
             <div className="border-b border-border px-4 py-3">
               <p className="text-xs text-danger">{t("rail.scheduleError")}</p>
@@ -225,8 +227,13 @@ function MtrStationSection({
           {t("rail.mtr")}
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{station.name[lang]}</span>
-        <span className="num shrink-0 text-[11px] text-faint">{distanceLabel(station.distanceM)}</span>
-        <span aria-hidden="true" className="shrink-0 text-xs text-faint transition-transform group-open:rotate-180">
+        <span className="num shrink-0 text-[11px] text-faint">
+          {distanceLabel(station.distanceM)}
+        </span>
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-xs text-faint transition-transform group-open:rotate-180"
+        >
           ⌄
         </span>
       </summary>
@@ -237,13 +244,17 @@ function MtrStationSection({
             const { arrivals, unavailableBounds } = result?.response
               ? mtrArrivalsAndBoundsFor(result.response, lineCode, station.stationCode)
               : { arrivals: [], unavailableBounds: null };
-            const directions = (["UP", "DOWN"] as const).map((direction) => ({
-              direction,
-              arrivals: arrivals.filter((arrival) => arrival.direction === direction),
-              unavailableBounds: unavailableBounds?.filter((bound) => bound.direction === direction) ?? [],
-            })).filter(({ arrivals: directionArrivals, unavailableBounds: directionBounds }) =>
-              directionArrivals.length > 0 || directionBounds.length > 0,
-            );
+            const directions = (["UP", "DOWN"] as const)
+              .map((direction) => ({
+                direction,
+                arrivals: arrivals.filter((arrival) => arrival.direction === direction),
+                unavailableBounds:
+                  unavailableBounds?.filter((bound) => bound.direction === direction) ?? [],
+              }))
+              .filter(
+                ({ arrivals: directionArrivals, unavailableBounds: directionBounds }) =>
+                  directionArrivals.length > 0 || directionBounds.length > 0,
+              );
             const lineInfo = MTR_LINE_PRESENTATION[lineCode];
             return (
               <section
@@ -261,9 +272,7 @@ function MtrStationSection({
                   className="text-xs font-semibold leading-4"
                   style={lineInfo ? { color: lineInfo.color } : undefined}
                 >
-                  {lineInfo
-                    ? t(lineInfo.message)
-                    : t("rail.lineUnknown", { code: lineCode })}
+                  {lineInfo ? t(lineInfo.message) : t("rail.lineUnknown", { code: lineCode })}
                 </h3>
                 {loading && !result ? (
                   <p className="mt-1 text-[11px] text-muted">{t("rail.loading")}</p>
@@ -273,42 +282,57 @@ function MtrStationSection({
                   <p className="mt-1 text-[11px] text-faint">{t("rail.noArrivals")}</p>
                 ) : (
                   <div className="mt-1.5 space-y-1.5">
-                    {directions.map(({ direction, arrivals: directionalArrivals, unavailableBounds: directionBounds }) => (
-                      <section key={direction}>
-                        <h4 className="flex items-center gap-1.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-faint">
-                          <span aria-hidden="true" className="h-px w-2 bg-border" />
-                          {t(direction === "UP" ? "rail.direction.up" : "rail.direction.down")}
-                        </h4>
-                        <ul className="mt-1.5 space-y-1.5">
-                          {groupMtrArrivalsByDestination(directionalArrivals).map(({ destinationCode, arrivals: destinationArrivals }) => {
-                            const groupId = mtrDeparturesPanelId(
-                              lineCode,
-                              station.stationCode,
-                              direction,
-                              destinationCode,
-                            );
-                            return (
-                              <MtrDepartureGroup
-                                key={destinationCode || "unknown"}
-                                id={groupId}
-                                arrivals={destinationArrivals}
-                                destination={destinationNames.get(destinationCode)?.[lang] || destinationCode || t("rail.destinationUnknown")}
-                                expanded={expandedDepartureIds.has(groupId)}
-                                lang={lang}
-                                onToggle={() => toggleDepartureGroup(groupId)}
+                    {directions.map(
+                      ({
+                        direction,
+                        arrivals: directionalArrivals,
+                        unavailableBounds: directionBounds,
+                      }) => (
+                        <section key={direction}>
+                          <h4 className="flex items-center gap-1.5 text-[9px] font-semibold uppercase leading-3 tracking-wide text-faint">
+                            <span aria-hidden="true" className="h-px w-2 bg-border" />
+                            {t(direction === "UP" ? "rail.direction.up" : "rail.direction.down")}
+                          </h4>
+                          <ul className="mt-1.5 space-y-1.5">
+                            {groupMtrArrivalsByDestination(directionalArrivals).map(
+                              ({ destinationCode, arrivals: destinationArrivals }) => {
+                                const groupId = mtrDeparturesPanelId(
+                                  lineCode,
+                                  station.stationCode,
+                                  direction,
+                                  destinationCode,
+                                );
+                                return (
+                                  <MtrDepartureGroup
+                                    key={destinationCode || "unknown"}
+                                    id={groupId}
+                                    arrivals={destinationArrivals}
+                                    destination={
+                                      destinationNames.get(destinationCode)?.[lang] ||
+                                      destinationCode ||
+                                      t("rail.destinationUnknown")
+                                    }
+                                    expanded={expandedDepartureIds.has(groupId)}
+                                    lang={lang}
+                                    onToggle={() => toggleDepartureGroup(groupId)}
+                                  />
+                                );
+                              },
+                            )}
+                            {directionBounds.map((bound, index) => (
+                              <MtrUnavailableBoundRow
+                                key={`${bound.destinationCode}-${bound.platform}-${index}`}
+                                bound={bound}
+                                destination={
+                                  destinationNames.get(bound.destinationCode)?.[lang] ||
+                                  bound.destinationCode
+                                }
                               />
-                            );
-                          })}
-                          {directionBounds.map((bound, index) => (
-                            <MtrUnavailableBoundRow
-                              key={`${bound.destinationCode}-${bound.platform}-${index}`}
-                              bound={bound}
-                              destination={destinationNames.get(bound.destinationCode)?.[lang] || bound.destinationCode}
-                            />
-                          ))}
-                        </ul>
-                      </section>
-                    ))}
+                            ))}
+                          </ul>
+                        </section>
+                      ),
+                    )}
                   </div>
                 )}
               </section>
@@ -330,9 +354,7 @@ function MtrUnavailableBoundRow({
   const t = useT();
   const hasDestination = Boolean(bound.destinationCode);
   const destinationText = hasDestination ? t("rail.to", { destination }) : "—";
-  const destinationAccessibleText = hasDestination
-    ? destinationText
-    : t("rail.destinationUnknown");
+  const destinationAccessibleText = hasDestination ? destinationText : t("rail.destinationUnknown");
   const unavailableText = t("rail.timeUnavailable");
 
   return (
@@ -445,9 +467,7 @@ function mtrEtaLabel(arrival: MtrTrainArrival, t: Translate): string {
   if (arrival.etaMinutes === null) {
     return arrival.time.match(/\b\d{2}:\d{2}\b/)?.[0] ?? t("rail.timeUnavailable");
   }
-  return arrival.etaMinutes <= 0
-    ? t("eta.due")
-    : t("eta.minutes", { n: arrival.etaMinutes });
+  return arrival.etaMinutes <= 0 ? t("eta.due") : t("eta.minutes", { n: arrival.etaMinutes });
 }
 
 function mtrArrivalOrdinal(index: number, lang: Lang, t: Translate): string {
@@ -489,7 +509,10 @@ function LightRailStopSection({
         </span>
         <span className="min-w-0 flex-1 truncate text-sm font-semibold">{stop.name[lang]}</span>
         <span className="num shrink-0 text-[11px] text-faint">{distanceLabel(stop.distanceM)}</span>
-        <span aria-hidden="true" className="shrink-0 text-xs text-faint transition-transform group-open:rotate-180">
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-xs text-faint transition-transform group-open:rotate-180"
+        >
           ⌄
         </span>
       </summary>
@@ -550,11 +573,12 @@ function LightRailArrivalRow({
   const destination = lang === "tc" ? arrival.destinationTc : arrival.destinationEn;
   const rawTime = lang === "tc" ? arrival.timeTc : arrival.timeEn;
   const time = !rawTime || rawTime === "-" ? t("rail.timeUnavailable") : rawTime;
-  const movement = arrival.arrivalDeparture === "A"
-    ? t("rail.arriving")
-    : arrival.arrivalDeparture === "D"
-      ? t("rail.departing")
-      : "";
+  const movement =
+    arrival.arrivalDeparture === "A"
+      ? t("rail.arriving")
+      : arrival.arrivalDeparture === "D"
+        ? t("rail.departing")
+        : "";
   const remark = lang === "tc" ? arrival.remarkTc : arrival.remarkEn;
   return (
     <li className="flex items-start gap-2 py-2">

@@ -139,7 +139,9 @@ export function cheapestFare(entry: FareEntry | undefined, day?: FareDay): numbe
   if (!entry) return null;
   if (day?.holiday && entry.holiday) {
     const top = holidayFull(entry);
-    const holiday = Object.values(entry.holiday).filter((fare) => fare > 0 && top !== null && fare < top);
+    const holiday = Object.values(entry.holiday).filter(
+      (fare) => fare > 0 && top !== null && fare < top,
+    );
     if (holiday.length > 0) return Math.min(...holiday);
   }
   const sections = Object.values(entry.cheap ?? {}).filter((fare) => fare > 0 && fare < entry.full);

@@ -49,10 +49,7 @@ function rowIdentity(entry: RouteEntry): string {
 }
 
 /** Every published journey of the same line bound, not merely the rows a search happened to return. */
-export function entriesOfBound(
-  routes: readonly RouteEntry[],
-  entry: RouteEntry,
-): RouteEntry[] {
+export function entriesOfBound(routes: readonly RouteEntry[], entry: RouteEntry): RouteEntry[] {
   const key = boundKey(entry);
   return routes.filter((row) => boundKey(row) === key);
 }
@@ -126,18 +123,15 @@ export type VariantKind =
  * app translates these three cases rather than parsing `variantLabel`'s English back out. The
  * classification — and its collision rule — lives here once, so both languages agree.
  */
-export function variantKind(
-  entry: RouteEntry,
-  siblings: readonly RouteEntry[] = [],
-): VariantKind {
+export function variantKind(entry: RouteEntry, siblings: readonly RouteEntry[] = []): VariantKind {
   const ofNumber = (row: RouteEntry): boolean =>
     row.operator === entry.operator && row.code === entry.code && row.direction === entry.direction;
 
   if (entry.special && entry.operator === "NLB") {
-    const specials = siblings.filter(row => ofNumber(row) && row.special);
-    const ordered = [...specials].sort((a,b) => (a.routeId ?? 0)-(b.routeId ?? 0));
-    const index = ordered.findIndex(row => entryKey(row) === entryKey(entry));
-    return {kind:"special", n: index < 0 ? 1 : index+1};
+    const specials = siblings.filter((row) => ofNumber(row) && row.special);
+    const ordered = [...specials].sort((a, b) => (a.routeId ?? 0) - (b.routeId ?? 0));
+    const index = ordered.findIndex((row) => entryKey(row) === entryKey(entry));
+    return { kind: "special", n: index < 0 ? 1 : index + 1 };
   }
 
   if (entry.variant !== undefined) {
@@ -148,9 +142,9 @@ export function variantKind(
 
   if (entry.special) return { kind: "special" };
   if ((entry.operator === "GMB" || entry.operator === "NLB") && isSpecialVariant(entry)) {
-    const named=siblings.filter(row=>ofNumber(row)&&isSpecialVariant(row));
-    const n=ordinalAmong(entry,named,row=>row.routeId??0);
-    return n===undefined?{kind:"alternate"}:{kind:"alternate",n};
+    const named = siblings.filter((row) => ofNumber(row) && isSpecialVariant(row));
+    const n = ordinalAmong(entry, named, (row) => row.routeId ?? 0);
+    return n === undefined ? { kind: "alternate" } : { kind: "alternate", n };
   }
   if ((entry.serviceType ?? 1) === 1) return { kind: "standard" };
 
@@ -274,12 +268,15 @@ export interface StopAlternate {
  * KMB and the minibuses are absent on purpose: their variants are per departure, and the stop
  * screen marks them from the feed's own `service_type`.
  */
-export function alternateIndex(routes: readonly RouteEntry[]): (line: {
-  operator?: string;
-  route?: string;
-  routeCode?: string | null;
-  direction?: string;
-}, stopId: string) => StopAlternate | null {
+export function alternateIndex(routes: readonly RouteEntry[]): (
+  line: {
+    operator?: string;
+    route?: string;
+    routeCode?: string | null;
+    direction?: string;
+  },
+  stopId: string,
+) => StopAlternate | null {
   const byLine = new Map<string, RouteEntry[]>();
   for (const entry of routes) {
     if (entry.variant === undefined) continue;
@@ -330,7 +327,9 @@ export function alternateIndex(routes: readonly RouteEntry[]): (line: {
  * so by staying quiet. And the ordinary pattern is never returned: a bus of the plain service is
  * not an alternative to itself.
  */
-export function patternSeqIndex(routes: readonly RouteEntry[]): (
+export function patternSeqIndex(
+  routes: readonly RouteEntry[],
+): (
   line: { operator?: string; route?: string; routeCode?: string | null; direction?: string },
   stopId: string,
   seq: number,
@@ -393,7 +392,10 @@ export function uniqueStopsOf(
 ): string[] {
   const shared = new Set<string>();
   for (const sibling of siblings) {
-    if (sibling === entry || (sibling.variant === entry.variant && sibling.operator === entry.operator)) {
+    if (
+      sibling === entry ||
+      (sibling.variant === entry.variant && sibling.operator === entry.operator)
+    ) {
       continue;
     }
     for (const stopId of sibling.stops ?? []) shared.add(stopId);
@@ -435,8 +437,7 @@ export function routeVariants(routes: readonly RouteEntry[], entry: RouteEntry):
   });
 
   unique.sort(
-    (a, b) =>
-      (a.serviceType ?? 1) - (b.serviceType ?? 1) || (a.variant ?? 0) - (b.variant ?? 0),
+    (a, b) => (a.serviceType ?? 1) - (b.serviceType ?? 1) || (a.variant ?? 0) - (b.variant ?? 0),
   );
   return unique.length > 0 ? unique : [entry];
 }
@@ -508,7 +509,9 @@ export function isCurrentEntry(candidate: RouteEntry, entry: RouteEntry): boolea
 /* --------------------------------------------------- variants at a single stop -- */
 
 /** The service_type a departure belongs to; 1 where the operator does not split them. */
-export function arrivalServiceType(arrival: { service: { kind: string; serviceType?: number } }): number {
+export function arrivalServiceType(arrival: {
+  service: { kind: string; serviceType?: number };
+}): number {
   return typeof arrival.service.serviceType === "number" ? arrival.service.serviceType : 1;
 }
 
@@ -520,8 +523,17 @@ export function arrivalServiceType(arrival: { service: { kind: string; serviceTy
  * departure that runs only once. A variant control is only worth showing where the list
  * really holds more than one service type.
  */
-export function arrivalServiceTypes(arrivals: readonly { service: { kind: string; serviceType?: number }; alternatives?: readonly {service:{kind:string;serviceType?:number}}[] }[]): number[] {
-  return [...new Set(arrivals.flatMap(arrival => (arrival.alternatives ?? [arrival]).map(arrivalServiceType)))].sort((a, b) => a - b);
+export function arrivalServiceTypes(
+  arrivals: readonly {
+    service: { kind: string; serviceType?: number };
+    alternatives?: readonly { service: { kind: string; serviceType?: number } }[];
+  }[],
+): number[] {
+  return [
+    ...new Set(
+      arrivals.flatMap((arrival) => (arrival.alternatives ?? [arrival]).map(arrivalServiceType)),
+    ),
+  ].sort((a, b) => a - b);
 }
 
 /**
@@ -573,7 +585,14 @@ export function directionChoices(
 
 /** Compatibility adapter: all copy reconciliation belongs to the shared domain builder. */
 export function dropShadowVariants<
-  T extends { service: ServiceRef; etaIso: string | null; state: string; stop: { stopId: string }; destination: LocalizedNames; seq?: number | null },
+  T extends {
+    service: ServiceRef;
+    etaIso: string | null;
+    state: string;
+    stop: { stopId: string };
+    destination: LocalizedNames;
+    seq?: number | null;
+  },
 >(arrivals: readonly T[]): T[] {
   return dropCopies(arrivals);
 }

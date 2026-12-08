@@ -92,12 +92,7 @@ test("a bound published only as specials elects its first published row as the s
 
 test("a described Citybus special remains special beside the bound's plain row", () => {
   const plain = row("CTB", "15C", "I")!;
-  const described = row(
-    "CTB",
-    "15C",
-    "I",
-    "Sundays & public holidays, not via Ice House St",
-  )!;
+  const described = row("CTB", "15C", "I", "Sundays & public holidays, not via Ice House St")!;
   assert.ok(plain && described);
   assert.equal(isStandardVariant(plain, catalogue), true);
   assert.equal(isSpecialVariant(described), true);

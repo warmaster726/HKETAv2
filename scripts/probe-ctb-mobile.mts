@@ -32,7 +32,10 @@ const UA =
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { stops: { type: "boolean", default: false }, delay: { type: "string", default: "250" } },
+  options: {
+    stops: { type: "boolean", default: false },
+    delay: { type: "string", default: "250" },
+  },
 });
 const codes = positionals.filter((arg) => arg !== "--stops");
 if (codes.length === 0) {
@@ -77,7 +80,10 @@ async function get(path) {
 async function directions(code) {
   const html = await get(`routesearch.php?rtype=&skey=${encodeURIComponent(code)}&l=0&savecookie=`);
   const lids = [];
-  for (const [at, rest] of html.split('id="stopname_').slice(1).map((chunk) => [chunk.split('"')[0], chunk])) {
+  for (const [at, rest] of html
+    .split('id="stopname_')
+    .slice(1)
+    .map((chunk) => [chunk.split('"')[0], chunk])) {
     const shown = /color: black;">([^<]+)</.exec(rest)?.[1]?.trim();
     if (shown !== code) continue;
     const to = /往:\s*([^<]+)/.exec(rest)?.[1]?.trim() ?? "";

@@ -1,4 +1,14 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   alternateIndex,
@@ -36,7 +46,7 @@ import {
   gmbRegionOf,
   stopFareBook,
 } from "./data/stopIndex.js";
-import {markArrivalOnly, presentArrivals, type LineGroup} from "./data/lines.js";
+import { markArrivalOnly, presentArrivals, type LineGroup } from "./data/lines.js";
 import { useSavedLines } from "./data/savedLines.js";
 import {
   departureAnchorStopKey,
@@ -52,13 +62,21 @@ import type { DepartureAnchor } from "./views/RouteView.js";
 import { positionLabel, stopLabel } from "./ui.js";
 import { pickName, useLanguage, useT } from "./i18n.js";
 import { useNavigationStack } from "./navigation.js";
-import { isStale, publishedVersion, reloadOntoLatest, runningVersion, shortVersion } from "./version.js";
+import {
+  isStale,
+  publishedVersion,
+  reloadOntoLatest,
+  runningVersion,
+  shortVersion,
+} from "./version.js";
 import { useSwipeBack } from "./useSwipeBack.js";
 import { dismissBootSplash } from "./bootSplash.js";
 
 // These are deeper navigation screens; keep their code out of the initial nearby-list chunk.
 const StopDetailView = lazy(() =>
-  import("./views/StopDetailView.js").then(({ StopDetailView: component }) => ({ default: component })),
+  import("./views/StopDetailView.js").then(({ StopDetailView: component }) => ({
+    default: component,
+  })),
 );
 const RouteView = lazy(() =>
   import("./views/RouteView.js").then(({ RouteView: component }) => ({ default: component })),
@@ -211,7 +229,7 @@ export default function App() {
     const original = view.cluster.members[0] ?? view.cluster.poles[0];
     if (!original) return view.cluster;
     const current = index.byKey.get(`${original.operator}:${original.stopId}`);
-    return current ? clusterForStop(index.stops, current) ?? view.cluster : view.cluster;
+    return current ? (clusterForStop(index.stops, current) ?? view.cluster) : view.cluster;
   }, [view, index]);
 
   const nearby = useMemo(
@@ -227,10 +245,7 @@ export default function App() {
 
   // The centre's name follows the interface language; the default's label is a table key, and
   // a GPS fix is described by its own accuracy rather than by a sentence frozen in English.
-  const centre = useMemo(
-    () => ({ ...position, label: positionLabel(position, t) }),
-    [position, t],
-  );
+  const centre = useMemo(() => ({ ...position, label: positionLabel(position, t) }), [position, t]);
 
   const { pins, add: addPin, remove: removePin, move: movePin, has: hasPin } = usePins();
 
@@ -249,54 +264,61 @@ export default function App() {
   /** The same question for one bus, from the sequence the feed gave that bus. */
   const patternAt = useMemo(() => patternSeqIndex(routeCatalogue), [routeCatalogue]);
 
-  const pinRows = useMemo<PinRow[]>(() => pins.map((pin, i) => {
-    const saved = savedLines[i]!;
-    // What the catalogue knows about this pin's number and direction at this kerb.
-    const pinLine = {
-      operator: pin.service.operator,
-      route: pin.service.kind === "gmb" ? pin.service.routeCode ?? undefined : pin.service.route,
-      direction: "direction" in pin.service ? pin.service.direction : undefined,
-    };
-    const line = saved.line ? markArrivalOnly([saved.line],stopFareBook(),routeCatalogue)[0]! : null;
-    // The saved board presents the same duplicate groups as the stop screen: one entry when
-    // the pattern resolves, every announced entry when it does not.
-    const presented = line ? presentArrivals(line.arrivals, routeCatalogue) : [];
-    return {
-      pinId: pin.id,
-      line,
-      // The labels of the saved row: the same marks the stop screen draws, built from the pin's
-      // own service and kerb, so a special that has no prediction yet is still marked.
-      marks: lineMarks(
-        {
-          service: pin.service,
-          stop: { stopId: pin.stop.stopId },
-          description: line?.description ?? null,
-          arrivals: presented,
-        },
-        {
-          catalogue: routeCatalogue,
-          alternate: alternateAt(pinLine, pin.stop.stopId),
-          patternAt,
-          lang,
-        },
-      ),
-      stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),
-      // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
-      // known as soon as the catalogue is, even while the line is still being fetched.
-      fare: serviceFareAtStop(
-        stopFareBook(),
-        routeCatalogue,
-        pin.service,
-        pin.stop.stopId,
-        gmbFareBook().flat,
-        gmbFareBook().full,
-        { holiday: isHolidayFareDay(now) },
-        gmbFareBook().byStop,
-      ),
-      loading: saved.loading,
-      error: saved.error,
-    };
-  }), [pins, savedLines, routeCatalogue, alternateAt, patternAt, lang, t, now]);
+  const pinRows = useMemo<PinRow[]>(
+    () =>
+      pins.map((pin, i) => {
+        const saved = savedLines[i]!;
+        // What the catalogue knows about this pin's number and direction at this kerb.
+        const pinLine = {
+          operator: pin.service.operator,
+          route:
+            pin.service.kind === "gmb" ? (pin.service.routeCode ?? undefined) : pin.service.route,
+          direction: "direction" in pin.service ? pin.service.direction : undefined,
+        };
+        const line = saved.line
+          ? markArrivalOnly([saved.line], stopFareBook(), routeCatalogue)[0]!
+          : null;
+        // The saved board presents the same duplicate groups as the stop screen: one entry when
+        // the pattern resolves, every announced entry when it does not.
+        const presented = line ? presentArrivals(line.arrivals, routeCatalogue) : [];
+        return {
+          pinId: pin.id,
+          line,
+          // The labels of the saved row: the same marks the stop screen draws, built from the pin's
+          // own service and kerb, so a special that has no prediction yet is still marked.
+          marks: lineMarks(
+            {
+              service: pin.service,
+              stop: { stopId: pin.stop.stopId },
+              description: line?.description ?? null,
+              arrivals: presented,
+            },
+            {
+              catalogue: routeCatalogue,
+              alternate: alternateAt(pinLine, pin.stop.stopId),
+              patternAt,
+              lang,
+            },
+          ),
+          stopName: pickName(pin.stopName, lang) || t("saved.stopFallback"),
+          // Read off the pin rather than off the arrivals: the fare belongs to the kerb, so it is
+          // known as soon as the catalogue is, even while the line is still being fetched.
+          fare: serviceFareAtStop(
+            stopFareBook(),
+            routeCatalogue,
+            pin.service,
+            pin.stop.stopId,
+            gmbFareBook().flat,
+            gmbFareBook().full,
+            { holiday: isHolidayFareDay(now) },
+            gmbFareBook().byStop,
+          ),
+          loading: saved.loading,
+          error: saved.error,
+        };
+      }),
+    [pins, savedLines, routeCatalogue, alternateAt, patternAt, lang, t, now],
+  );
 
   /**
    * Open the line view for a departure the rider tapped at a stop.
@@ -310,7 +332,7 @@ export default function App() {
     (line: LineGroup, arrival: Arrival, ordinal: string) => {
       const following = departureForFollowing(arrival, routeCatalogue, line.destination);
       if (!following) return;
-      const {entry, arrival: selected, departureInstanceId} = following;
+      const { entry, arrival: selected, departureInstanceId } = following;
       // Both a live ETA and a scheduled-only clock are valid temporal anchors. Do not require
       // real-time data just to open the same route-following view.
       const atMs = departureTimeForFollowing(selected);
@@ -326,7 +348,7 @@ export default function App() {
           ordinal,
           times: departurePredictionWindow(selected, line.arrivals),
           scheduled: selected.state === "scheduled",
-          ...(departureInstanceId ? {departureInstanceId} : {}),
+          ...(departureInstanceId ? { departureInstanceId } : {}),
         },
       });
     },
@@ -343,7 +365,6 @@ export default function App() {
     const handle = window.setTimeout(() => warmSearchIndex(index.stops, routeCatalogue), 0);
     return () => window.clearTimeout(handle);
   }, [index, routeCatalogue]);
-
 
   const trimmedQuery = query.trim();
   // Keep input updates urgent while the larger catalogue search runs at a lower priority.
@@ -419,10 +440,10 @@ export default function App() {
       const cluster = clusterForStop(index.stops, stop);
       push(
         cluster
-          ? { kind: "stop", cluster, ...(followedContext ? {followedContext} : {}) }
+          ? { kind: "stop", cluster, ...(followedContext ? { followedContext } : {}) }
           : {
               kind: "stop",
-              ...(followedContext ? {followedContext} : {}),
+              ...(followedContext ? { followedContext } : {}),
               cluster: {
                 id: `${stop.operator}:${stop.stopId}`,
                 name: stop.name,
@@ -517,7 +538,8 @@ export default function App() {
    */
   const backLabel = useMemo(() => {
     if (!canGoBack || !previous) return t("stop.back");
-    if (previous.kind === "stop") return stopLabel(previous.cluster.name, { lang }) || t("stop.one");
+    if (previous.kind === "stop")
+      return stopLabel(previous.cluster.name, { lang }) || t("stop.one");
     if (previous.kind === "route") return previous.entry.code.toUpperCase() || t("stop.line");
     return t("stop.back");
   }, [canGoBack, previous, lang, t]);
@@ -558,165 +580,173 @@ export default function App() {
           }`}
           style={swipe.offset > 0 ? { transform: `translateX(${swipe.offset}px)` } : undefined}
         >
-      {/*
+          {/*
         The header is a wrapping row: the title keeps a readable width, and the settings —
         language and appearance, never separated — move to their own line rather than
         squeezing the name of the app into two characters at a time.
       */}
-      <header className="app-topbar flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <button
-          ref={sidebarTriggerRef}
-          type="button"
-          onClick={() => setMobileSidebarOpen(true)}
-          aria-label={t("sidebar.open")}
-          aria-expanded={mobileSidebarOpen}
-          aria-controls={mobileSidebarOpen ? "mobile-navigation" : undefined}
-          className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-sunken hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent md:hidden"
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
-        </button>
-        {/* The title is the way home: tap it to drop every screen and the search text. */}
-        <button
-          type="button"
-          onClick={goHome}
-          aria-label={t("app.home")}
-          className="app-brand -m-1 flex min-w-[10rem] flex-1 basis-40 items-center gap-3 rounded-2xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-        >
-          <LogoMark size={30} />
-          <div>
-            <h1 className="text-[22px] font-semibold leading-tight tracking-tight">{t("app.title")}</h1>
-            <p className="mt-0.5 text-[13px] text-muted">{t("app.subtitle")}</p>
-          </div>
-        </button>
-        {/* Language and appearance in one place: a reader who cannot read the page should not
+          <header className="app-topbar flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <button
+              ref={sidebarTriggerRef}
+              type="button"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label={t("sidebar.open")}
+              aria-expanded={mobileSidebarOpen}
+              aria-controls={mobileSidebarOpen ? "mobile-navigation" : undefined}
+              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-muted transition-colors hover:bg-sunken hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent md:hidden"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              >
+                <path d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+            {/* The title is the way home: tap it to drop every screen and the search text. */}
+            <button
+              type="button"
+              onClick={goHome}
+              aria-label={t("app.home")}
+              className="app-brand -m-1 flex min-w-[10rem] flex-1 basis-40 items-center gap-3 rounded-2xl p-1 text-left transition-colors hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            >
+              <LogoMark size={30} />
+              <div>
+                <h1 className="text-[22px] font-semibold leading-tight tracking-tight">
+                  {t("app.title")}
+                </h1>
+                <p className="mt-0.5 text-[13px] text-muted">{t("app.subtitle")}</p>
+              </div>
+            </button>
+            {/* Language and appearance in one place: a reader who cannot read the page should not
             have to hunt for the control that fixes that. */}
-        <SettingsBar theme={pref} onThemeChange={setPref} />
-      </header>
+            <SettingsBar theme={pref} onThemeChange={setPref} />
+          </header>
 
-      <SearchBox
-        query={query}
-        onQueryChange={setQuery}
-        routeHits={routeHits}
-        stopHits={stopHits}
-        ready={Boolean(index)}
-        error={indexQuery.isError ? indexQuery.error : null}
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
-        // Selecting something leaves the text where it is: the query is the reader's
-        // context, and coming back to an empty box is how a search gets retyped.
-        onSelectRoute={(entry) => push({ kind: "route", entry })}
-        // Preserve the selected operator/poles/direction; joint partners are allowlisted
-        // by the detail board rather than broadening this into a whole-place cluster.
-        onSelectStop={(cluster) => push({ kind: "stop", cluster })}
-        onRetry={retryIndex}
-        onClearCache={clearAndRetry}
-        regionOf={(entry) => gmbRegionOf(index, entry)}
-        catalogue={routeCatalogue}
-      />
-
-      {indexQuery.isLoading && (
-        <TopProgress label={t("app.loading")} />
-      )}
-
-      {view.kind === "route" && activeRouteEntry && index ? (
-        <Suspense fallback={<TopProgress label={t("app.loading")} />}>
-          <RouteView
-            entry={activeRouteEntry}
-            now={now}
-            index={index}
-            origin={position}
-            variants={routeVariantList}
-            // One page per number, not one per company: a joint route is painted, named and
-            // listed as the single line the rider searched for.
-            operators={jointOperatorsOf(activeRouteEntry.operator, activeRouteEntry.code)}
-            directions={routeDirections}
-            joint={jointLine}
-            backLabel={backLabel}
-            onBack={goBack}
-            /*
-             * Switching direction or variant drops the traced departure: the bus the rider
-             * tapped runs one way on one service, and reusing its time on another direction
-             * would trace a bus that does not exist.
-             */
-            onSwitchDirection={(next) => replace({ kind: "route", entry: next })}
-            onSwitchVariant={(next) => replace({ kind: "route", entry: next })}
-            onOpenStop={openStopAt}
-            anchor={view.anchor ?? null}
-            onClearAnchor={() => replace({ kind: "route", entry: activeRouteEntry, anchor: null })}
+          <SearchBox
+            query={query}
+            onQueryChange={setQuery}
+            routeHits={routeHits}
+            stopHits={stopHits}
+            ready={Boolean(index)}
+            error={indexQuery.isError ? indexQuery.error : null}
+            open={searchOpen}
+            onOpenChange={setSearchOpen}
+            // Selecting something leaves the text where it is: the query is the reader's
+            // context, and coming back to an empty box is how a search gets retyped.
+            onSelectRoute={(entry) => push({ kind: "route", entry })}
+            // Preserve the selected operator/poles/direction; joint partners are allowlisted
+            // by the detail board rather than broadening this into a whole-place cluster.
+            onSelectStop={(cluster) => push({ kind: "stop", cluster })}
+            onRetry={retryIndex}
+            onClearCache={clearAndRetry}
+            regionOf={(entry) => gmbRegionOf(index, entry)}
+            catalogue={routeCatalogue}
           />
-        </Suspense>
-      ) : view.kind === "stop" && index ? (
-        <Suspense fallback={<TopProgress label={t("app.loading")} />}>
-          <StopDetailView
-            cluster={activeStopCluster ?? view.cluster}
-            index={index}
-            routes={routeCatalogue}
-            now={now}
-            backLabel={backLabel}
-            onBack={goBack}
-            hasPin={(id) => hasPin(id)}
-            pinIdFor={(line) => pinIdFor(line, activeStopCluster ?? view.cluster)}
-            onTogglePin={(line) => void togglePin(line, activeStopCluster ?? view.cluster)}
-            onTraceDeparture={traceDeparture}
-            followedContext={view.followedContext}
-          />
-        </Suspense>
-      ) : (
-        <StopsView
-          clusters={nearby}
-          loading={indexQuery.isLoading || waitingForFix}
-          error={indexQuery.error}
-          position={centre}
-          locationStatus={locationStatus}
-          onTrack={track}
-          onUseDefault={pinToFallback}
-          locateError={locationError}
-          pinRows={pinRows}
-          savedCount={pins.length}
-          onMovePin={movePin}
-          onRemovePin={(id) => void removePin(id)}
-          onSelect={(cluster) => push({ kind: "stop", cluster })}
-          onRetry={retryIndex}
-          onClearCache={clearAndRetry}
-          now={now}
-          routes={routeCatalogue}
-          onTraceDeparture={traceDeparture}
-        />
-      )}
 
-      {/* Pinned to the bottom: a prompt below the footer of a long stop list is a prompt
+          {indexQuery.isLoading && <TopProgress label={t("app.loading")} />}
+
+          {view.kind === "route" && activeRouteEntry && index ? (
+            <Suspense fallback={<TopProgress label={t("app.loading")} />}>
+              <RouteView
+                entry={activeRouteEntry}
+                now={now}
+                index={index}
+                origin={position}
+                variants={routeVariantList}
+                // One page per number, not one per company: a joint route is painted, named and
+                // listed as the single line the rider searched for.
+                operators={jointOperatorsOf(activeRouteEntry.operator, activeRouteEntry.code)}
+                directions={routeDirections}
+                joint={jointLine}
+                backLabel={backLabel}
+                onBack={goBack}
+                /*
+                 * Switching direction or variant drops the traced departure: the bus the rider
+                 * tapped runs one way on one service, and reusing its time on another direction
+                 * would trace a bus that does not exist.
+                 */
+                onSwitchDirection={(next) => replace({ kind: "route", entry: next })}
+                onSwitchVariant={(next) => replace({ kind: "route", entry: next })}
+                onOpenStop={openStopAt}
+                anchor={view.anchor ?? null}
+                onClearAnchor={() =>
+                  replace({ kind: "route", entry: activeRouteEntry, anchor: null })
+                }
+              />
+            </Suspense>
+          ) : view.kind === "stop" && index ? (
+            <Suspense fallback={<TopProgress label={t("app.loading")} />}>
+              <StopDetailView
+                cluster={activeStopCluster ?? view.cluster}
+                index={index}
+                routes={routeCatalogue}
+                now={now}
+                backLabel={backLabel}
+                onBack={goBack}
+                hasPin={(id) => hasPin(id)}
+                pinIdFor={(line) => pinIdFor(line, activeStopCluster ?? view.cluster)}
+                onTogglePin={(line) => void togglePin(line, activeStopCluster ?? view.cluster)}
+                onTraceDeparture={traceDeparture}
+                followedContext={view.followedContext}
+              />
+            </Suspense>
+          ) : (
+            <StopsView
+              clusters={nearby}
+              loading={indexQuery.isLoading || waitingForFix}
+              error={indexQuery.error}
+              position={centre}
+              locationStatus={locationStatus}
+              onTrack={track}
+              onUseDefault={pinToFallback}
+              locateError={locationError}
+              pinRows={pinRows}
+              savedCount={pins.length}
+              onMovePin={movePin}
+              onRemovePin={(id) => void removePin(id)}
+              onSelect={(cluster) => push({ kind: "stop", cluster })}
+              onRetry={retryIndex}
+              onClearCache={clearAndRetry}
+              now={now}
+              routes={routeCatalogue}
+              onTraceDeparture={traceDeparture}
+            />
+          )}
+
+          {/* Pinned to the bottom: a prompt below the footer of a long stop list is a prompt
           nobody sees. */}
-      {newVersion && (
-        <div className="fixed inset-x-0 bottom-3 z-40 mx-auto flex w-[min(34rem,calc(100%-1.5rem))] items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] shadow-lg">
-          <span className="min-w-0 flex-1 leading-snug">
-            {t("app.newVersion")}
-          </span>
-          <button
-            type="button"
-            onClick={() => void reloadOntoLatest()}
-            className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-[12px] font-semibold text-white"
-          >
-            {t("app.reload")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setNewVersion(null)}
-            aria-label={t("app.dismiss")}
-            className="shrink-0 rounded-lg px-1.5 py-1 text-muted hover:text-text"
-          >
-            ✕
-          </button>
-        </div>
-      )}
+          {newVersion && (
+            <div className="fixed inset-x-0 bottom-3 z-40 mx-auto flex w-[min(34rem,calc(100%-1.5rem))] items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft px-3 py-2 text-[12px] shadow-lg">
+              <span className="min-w-0 flex-1 leading-snug">{t("app.newVersion")}</span>
+              <button
+                type="button"
+                onClick={() => void reloadOntoLatest()}
+                className="shrink-0 rounded-lg bg-accent px-2.5 py-1 text-[12px] font-semibold text-white"
+              >
+                {t("app.reload")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewVersion(null)}
+                aria-label={t("app.dismiss")}
+                className="shrink-0 rounded-lg px-1.5 py-1 text-muted hover:text-text"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
-      <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
-        <p>{t("app.footer")}</p>
-        {buildVersion && (
-          <p className="text-[10px] text-faint">{t("app.build", { version: buildVersion })}</p>
-        )}
-      </footer>
+          <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
+            <p>{t("app.footer")}</p>
+            {buildVersion && (
+              <p className="text-[10px] text-faint">{t("app.build", { version: buildVersion })}</p>
+            )}
+          </footer>
         </div>
       </main>
     </div>

@@ -68,22 +68,27 @@ export function parseNlbStopEta(
 
     const candidates = atStop
       .map((routeId) => ({ routeId, journey: journeys.get(routeId) }))
-      .filter((c): c is { routeId: number; journey: NlbJourney } =>
-        Boolean(c.journey) && c.journey!.code.toUpperCase() === row.route.trim().toUpperCase(),
+      .filter(
+        (c): c is { routeId: number; journey: NlbJourney } =>
+          Boolean(c.journey) && c.journey!.code.toUpperCase() === row.route.trim().toUpperCase(),
       );
 
     // Destination resolves the bound. At a shared kerb, a batch row cannot distinguish two
     // same-terminus journeys: prefer the baseline and never label that bus an alternate.
     const destinationKey = placeKey(row.dest);
-    const matched = destinationKey ? candidates.filter(c =>
-      [c.journey.dest.en, c.journey.dest.tc, c.journey.dest.sc]
-        .some(name => Boolean(placeKey(name)) && placeKey(name) === destinationKey)) : [];
+    const matched = destinationKey
+      ? candidates.filter((c) =>
+          [c.journey.dest.en, c.journey.dest.tc, c.journey.dest.sc].some(
+            (name) => Boolean(placeKey(name)) && placeKey(name) === destinationKey,
+          ),
+        )
+      : [];
     const resolved = matched.length ? matched : candidates;
     // A batch row gives no bound. Never guess between opposing journeys, even when one
     // of them ends here: filtering it first would make the wrong bound look unambiguous.
-    if (new Set(resolved.map(c => c.journey.direction)).size !== 1) continue;
-    const pool = resolved.filter(c => options.includeArrivalOnly || !c.journey.endsHere);
-    const picked = pool.find(c => !c.journey.variant) ?? pool[0];
+    if (new Set(resolved.map((c) => c.journey.direction)).size !== 1) continue;
+    const pool = resolved.filter((c) => options.includeArrivalOnly || !c.journey.endsHere);
+    const picked = pool.find((c) => !c.journey.variant) ?? pool[0];
     if (!picked) continue;
 
     const service: ServiceRef = {
@@ -101,12 +106,13 @@ export function parseNlbStopEta(
       stop: { operator: "NLB", stopId },
       etaSeq: row.eta_seq ?? 1,
       etaIso: time,
-      destination: matched.length || !row.dest?.trim()
-        ? picked.journey.dest
-        : names(row.dest, null, null),
+      destination:
+        matched.length || !row.dest?.trim() ? picked.journey.dest : names(row.dest, null, null),
       // A variant name is the operator's evidence about this bus, unlike timetable footnotes
       // which describe possible workings rather than identifying a particular arrival.
-      routeDescription: row.routeVariantName?.trim() ? names(row.routeVariantName, null, null) : null,
+      routeDescription: row.routeVariantName?.trim()
+        ? names(row.routeVariantName, null, null)
+        : null,
       // Never the feed's own paragraph: it is the same caveat on every row.
       remark: null,
       state: time ? (row.departed === 1 && row.noGPS === 0 ? "live" : "scheduled") : "no-signal",
@@ -114,8 +120,11 @@ export function parseNlbStopEta(
       dataTimestamp: row.data_timestamp ?? parsed.generated_timestamp ?? null,
     };
     if (resolved.length > 1) {
-      arrival.alternatives = resolved.map(candidate => ({ ...arrival,
-        service: { ...service, routeId: candidate.routeId }, destination: matched.length ? candidate.journey.dest : arrival.destination }));
+      arrival.alternatives = resolved.map((candidate) => ({
+        ...arrival,
+        service: { ...service, routeId: candidate.routeId },
+        destination: matched.length ? candidate.journey.dest : arrival.destination,
+      }));
       arrival.journeyAmbiguous = true;
     }
     arrivals.push(arrival);

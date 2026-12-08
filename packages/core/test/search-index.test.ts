@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 
 import { buildStopGrid, gridOf, haversineMeters, stopsWithin } from "../src/geo.js";
 import { jointSameJourney } from "../src/jointLedger.js";
-import { codeMatchList, searchRoutes, searchStops, scoreStopName, warmSearchIndex } from "../src/search.js";
+import {
+  codeMatchList,
+  searchRoutes,
+  searchStops,
+  scoreStopName,
+  warmSearchIndex,
+} from "../src/search.js";
 import type { RouteEntry, StopInfo } from "../src/types.js";
 
 /**
@@ -63,7 +69,11 @@ test("a query letter that is absent from the name scores as no match", () => {
 
 /* ------------------------------------------------------------------- route order */
 
-const route = (code: string, operator: RouteEntry["operator"], destination: string): RouteEntry => ({
+const route = (
+  code: string,
+  operator: RouteEntry["operator"],
+  destination: string,
+): RouteEntry => ({
   operator,
   code,
   direction: "O",
@@ -84,7 +94,11 @@ test("route numbers sort the way a rider reads them: 5, 5C, 5X, 9, 10, 102", () 
 });
 
 test("a bare number sorts before the same number with a suffix", () => {
-  const catalogue = [route("102P", "KMB", "A"), route("102", "KMB", "A"), route("102X", "CTB", "A")];
+  const catalogue = [
+    route("102P", "KMB", "A"),
+    route("102", "KMB", "A"),
+    route("102X", "CTB", "A"),
+  ];
   const order = searchRoutes(catalogue, "102", 12).map((hit) => hit.entry.code);
   assert.deepEqual(order, ["102", "102P", "102X"]);
 });
@@ -125,10 +139,10 @@ test("a jointly operated route is one search row naming both companies", () => {
     assert.deepEqual(hit.operators, ["KMB", "CTB"]);
   }
   // Each direction keeps its own row: the terminus is what tells them apart.
-  assert.deepEqual(
-    hits.map((hit) => hit.entry.destination.en).sort(),
-    ["Kennedy Town", "Sham Shui Po"],
-  );
+  assert.deepEqual(hits.map((hit) => hit.entry.destination.en).sort(), [
+    "Kennedy Town",
+    "Sham Shui Po",
+  ]);
 });
 
 test("the two companies number their bounds independently, so the terminus pairs them", () => {
@@ -178,10 +192,11 @@ test("only pairs 985 patterns with unique official native crosswalk evidence", (
   ];
   const hits = searchRoutes(catalogue, "985", 12);
   assert.equal(hits.length, 3, "inbound is officially paired; outbound remains unknown");
-  assert.deepEqual(
-    hits.map((hit) => `${hit.entry.operator}:${hit.entry.direction}`).sort(),
-    ["CTB:I", "CTB:O", "KMB:O"],
-  );
+  assert.deepEqual(hits.map((hit) => `${hit.entry.operator}:${hit.entry.direction}`).sort(), [
+    "CTB:I",
+    "CTB:O",
+    "KMB:O",
+  ]);
 });
 
 test("does not infer a 110 journey pairing from the circular shape alone", () => {
@@ -194,10 +209,11 @@ test("does not infer a 110 journey pairing from the circular shape alone", () =>
   ];
   const hits = searchRoutes(catalogue, "110", 12);
   assert.equal(hits.length, 3);
-  assert.deepEqual(
-    hits.map((hit) => `${hit.entry.operator}:${hit.entry.direction}`).sort(),
-    ["CTB:I", "CTB:O", "KMB:O"],
-  );
+  assert.deepEqual(hits.map((hit) => `${hit.entry.operator}:${hit.entry.direction}`).sort(), [
+    "CTB:I",
+    "CTB:O",
+    "KMB:O",
+  ]);
 });
 
 test("a different number with the same terminus stays its own row", () => {
@@ -226,10 +242,13 @@ test("a numbered pattern is a journey of its own and is never folded into the pl
   const hits = searchRoutes(catalogue, "307", 12);
   assert.equal(hits.length, 2);
   // …and both rows are still 307, a number both companies run.
-  assert.deepEqual(hits.map((hit) => hit.operators), [
-    ["KMB", "CTB"],
-    ["KMB", "CTB"],
-  ]);
+  assert.deepEqual(
+    hits.map((hit) => hit.operators),
+    [
+      ["KMB", "CTB"],
+      ["KMB", "CTB"],
+    ],
+  );
 });
 
 test("a service type is a journey of its own too", () => {
@@ -261,15 +280,24 @@ test("a special trip and its partner's variant are one row, as they are one bus"
   const catalogue = [
     jointRow("606X", "KMB", "KOWLOON BAY", "SIU SAI WAN (ISLAND RESORT)", { direction: "O" }),
     jointRow("606X", "CTB", "Kowloon Bay", "Siu Sai Wan (Island Resort)", { direction: "I" }),
-    jointRow("606X", "KMB", "KAI YIP", "SIU SAI WAN (ISLAND RESORT)", { direction: "O", serviceType: 2 }),
-    jointRow("606X", "CTB", "Kai Yip Estate", "Siu Sai Wan (Island Resort)", { direction: "I", variant: 1 }),
+    jointRow("606X", "KMB", "KAI YIP", "SIU SAI WAN (ISLAND RESORT)", {
+      direction: "O",
+      serviceType: 2,
+    }),
+    jointRow("606X", "CTB", "Kai Yip Estate", "Siu Sai Wan (Island Resort)", {
+      direction: "I",
+      variant: 1,
+    }),
   ];
   const hits = searchRoutes(catalogue, "606X", 12);
   assert.equal(hits.length, 2, "the ordinary run and the morning short-working, one row each");
-  assert.deepEqual(hits.map((hit) => hit.operators), [
-    ["KMB", "CTB"],
-    ["KMB", "CTB"],
-  ]);
+  assert.deepEqual(
+    hits.map((hit) => hit.operators),
+    [
+      ["KMB", "CTB"],
+      ["KMB", "CTB"],
+    ],
+  );
   assert.deepEqual(
     hits.map((hit) => hit.entry.serviceType ?? hit.entry.variant ?? 1),
     [1, 1],
@@ -285,9 +313,18 @@ test("only the uniquely crosswalked R8 native patterns pair", () => {
    * is published, even when a plausible geometric match exists.
    */
   const catalogue = [
-    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 1 }),
-    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 2 }),
-    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", { direction: "O", serviceType: 3 }),
+    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", {
+      direction: "O",
+      serviceType: 1,
+    }),
+    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", {
+      direction: "O",
+      serviceType: 2,
+    }),
+    jointRow("R8", "KMB", "DISNEYLAND", "Lantau Link BBI (Circular)", {
+      direction: "O",
+      serviceType: 3,
+    }),
     jointRow("R8", "CTB", "Disneyland", "Lantau Link Bus-Bus Interchange", {
       direction: "O",
       description: { en: "Via Inspiration Lake", tc: "經靈感湖", sc: null },
@@ -301,7 +338,9 @@ test("only the uniquely crosswalked R8 native patterns pair", () => {
   const hits = searchRoutes(catalogue, "R8", 12);
   assert.equal(hits.length, 4, "one official pair and three patterns without a proved partner");
   assert.deepEqual(
-    hits.map((hit) => `${hit.entry.operator}:${hit.entry.serviceType ?? `v${hit.entry.variant}`}`).sort(),
+    hits
+      .map((hit) => `${hit.entry.operator}:${hit.entry.serviceType ?? `v${hit.entry.variant}`}`)
+      .sort(),
     ["CTB:v1", "CTB:vundefined", "KMB:1", "KMB:3"].sort(),
     "only KMB service type 2 and Citybus's ordinary pattern share an official crosswalk",
   );
@@ -318,8 +357,14 @@ test("a special the other company does not run stays its own row", () => {
   // catch at two different times must stay two rows, and a row with one company's name is the
   // honest answer.
   const catalogue = [
-    jointRow("110", "KMB", "SHAU KEI WAN", "TSIM SHA TSUI (MODY ROAD)", { direction: "O", serviceType: 2 }),
-    jointRow("110", "CTB", "Shau Kei Wan", "Tsim Sha Tsui (Mody Road)", { direction: "O", variant: 1 }),
+    jointRow("110", "KMB", "SHAU KEI WAN", "TSIM SHA TSUI (MODY ROAD)", {
+      direction: "O",
+      serviceType: 2,
+    }),
+    jointRow("110", "CTB", "Shau Kei Wan", "Tsim Sha Tsui (Mody Road)", {
+      direction: "O",
+      variant: 1,
+    }),
   ];
   const hits = searchRoutes(catalogue, "110", 12);
   assert.equal(hits.length, 2);
@@ -328,10 +373,26 @@ test("a special the other company does not run stays its own row", () => {
 test("jointSameJourney answers for the pairs the ledger folded, and only those", () => {
   assert.equal(jointSameJourney("606X", "KMB:O:2", "CTB:I:v1"), true);
   assert.equal(jointSameJourney("606X", "CTB:I:v1", "KMB:O:2"), true, "either way round");
-  assert.equal(jointSameJourney("606x", "KMB:O:2", "CTB:I:v1"), true, "the number is not case sensitive");
-  assert.equal(jointSameJourney("606X", "KMB:O:2", "KMB:O:2"), false, "a journey is not its own twin");
-  assert.equal(jointSameJourney("104", "KMB:O:2", "CTB:I:v1"), false, "a pair belongs to its own number");
-  assert.equal(jointSameJourney("110", "KMB:O:2", "CTB:O:v1"), false, "the ledger did not pair these");
+  assert.equal(
+    jointSameJourney("606x", "KMB:O:2", "CTB:I:v1"),
+    true,
+    "the number is not case sensitive",
+  );
+  assert.equal(
+    jointSameJourney("606X", "KMB:O:2", "KMB:O:2"),
+    false,
+    "a journey is not its own twin",
+  );
+  assert.equal(
+    jointSameJourney("104", "KMB:O:2", "CTB:I:v1"),
+    false,
+    "a pair belongs to its own number",
+  );
+  assert.equal(
+    jointSameJourney("110", "KMB:O:2", "CTB:O:v1"),
+    false,
+    "the ledger did not pair these",
+  );
 });
 
 test("a number two companies run is painted joint even on a single company's row", () => {
@@ -360,7 +421,11 @@ test("a minibus is never paired with a bus of the same number", () => {
 test("searching by destination still ranks below a code match", () => {
   const catalogue = [route("5", "KMB", "Tsim Sha Tsui"), route("T1", "KMB", "Airport")];
   const hits = searchRoutes(catalogue, "t", 12);
-  assert.equal(hits[0]?.entry.code, "T1", "code match (T1 starts with t) beats a destination match");
+  assert.equal(
+    hits[0]?.entry.code,
+    "T1",
+    "code match (T1 starts with t) beats a destination match",
+  );
   assert.equal(hits[0]?.match, "code");
 });
 
@@ -405,7 +470,7 @@ const kerb: StopInfo[] = [
   stop("KMB", "kmb-1", "Sunway Gardens", 22.2855, 114.2111, "新威園"),
   stop("CTB", "ctb-1", "Sunway Gardens", 22.28554, 114.21112),
   stop("KMB", "kmb-2", "Mong Kok Station", 22.3193, 114.1694, "旺角站"),
-  stop("GMB", "gmb-1", "Mong Kok Market", 22.3190, 114.1690),
+  stop("GMB", "gmb-1", "Mong Kok Market", 22.319, 114.169),
 ];
 
 test("searchStops offers each company's stop, and keeps far stops apart", () => {
@@ -474,10 +539,22 @@ test("stop search keeps operators and uncertain directions scoped", () => {
     stop("KMB", "TA144", "HOLFORD GARDEN (TA144)", 22.373643, 114.176795),
     stop("KMB", "TA145", "HOLFORD GARDEN (TA145)", 22.373685, 114.176755),
     stop("CTB", "003556", "Holford Garden, Mei Tin Road", 22.373435542091, 114.17697175053),
-    stop("GMB", "20003166", "Bus Bay on Mei Tin Road northbound outside Holford Garden", 22.37349, 114.17692),
-    stop("GMB", "20014253", "MEI TIN ROAD, near Fook Siu Court, HOLFORD GARDENS", 22.37341, 114.17699),
+    stop(
+      "GMB",
+      "20003166",
+      "Bus Bay on Mei Tin Road northbound outside Holford Garden",
+      22.37349,
+      114.17692,
+    ),
+    stop(
+      "GMB",
+      "20014253",
+      "MEI TIN ROAD, near Fook Siu Court, HOLFORD GARDENS",
+      22.37341,
+      114.17699,
+    ),
   ];
-  for (const pole of poles.filter(p => p.operator === "KMB")) pole.pole={heading:330};
+  for (const pole of poles.filter((p) => p.operator === "KMB")) pole.pole = { heading: 330 };
   const here = { lat: 22.3755, lng: 114.1698 };
 
   const rows = searchStops(poles, "Holford Garden", here, 12);
@@ -491,7 +568,10 @@ test("stop search keeps operators and uncertain directions scoped", () => {
   assert.equal(kmb[0]!.cluster.poles.length, 4, "the four KMB poles are one stop");
   assert.ok(!kmb[0]!.cluster.operators.includes("CTB"), "no company borrowed into another's stop");
 
-  assert.ok(rows.every(row=>row.cluster.operators.length===1), "opening a row does not expand its operator scope");
+  assert.ok(
+    rows.every((row) => row.cluster.operators.length === 1),
+    "opening a row does not expand its operator scope",
+  );
 });
 
 test("one place is one place, however many of it the operator wrote", () => {
@@ -502,7 +582,13 @@ test("one place is one place, however many of it the operator wrote", () => {
    * match the *start* of a name word: "gardens" is not the start of "garden".
    */
   const bus = stop("KMB", "T1", "HOLFORD GARDEN (TA142)", 22.37357, 114.17686);
-  const minibus = stop("GMB", "20014253", "MEI TIN ROAD, near Fook Siu Court, HOLFORD GARDENS", 22.37341, 114.17699);
+  const minibus = stop(
+    "GMB",
+    "20014253",
+    "MEI TIN ROAD, near Fook Siu Court, HOLFORD GARDENS",
+    22.37341,
+    114.17699,
+  );
   const here = { lat: 22.3735, lng: 114.1769 };
 
   assert.ok(Number.isFinite(scoreStopName("HOLFORD GARDEN (TA142)", "Holford Gardens")));
@@ -511,8 +597,14 @@ test("one place is one place, however many of it the operator wrote", () => {
   for (const query of ["Holford Garden", "Holford Gardens"]) {
     const names = searchStops([bus, minibus], query, here, 8).map((hit) => hit.cluster.name.en);
     assert.equal(names.length, 2, `${query} found ${names.join(" | ")}`);
-    assert.ok(names.some((name) => name.includes("HOLFORD GARDEN")), `${query} missed the bus stop`);
-    assert.ok(names.some((name) => name.includes("HOLFORD GARDENS")), `${query} missed the minibus stop`);
+    assert.ok(
+      names.some((name) => name.includes("HOLFORD GARDEN")),
+      `${query} missed the bus stop`,
+    );
+    assert.ok(
+      names.some((name) => name.includes("HOLFORD GARDENS")),
+      `${query} missed the minibus stop`,
+    );
   }
 
   // The fold is a plural, not a licence: a different word is still a different place.
@@ -557,10 +649,7 @@ test("typing a whole number does not hide the numbers that contain it", () => {
   assert.equal(listed[0], "970");
 
   // A line with many journeys cannot push its neighbour off the end: the reserve is held back.
-  const many = [
-    ...Array.from({ length: 9 }, () => hit("110", "O")),
-    hit("110X", "O"),
-  ];
+  const many = [...Array.from({ length: 9 }, () => hit("110", "O")), hit("110X", "O")];
   const crowded = codeMatchList(many, "110", { max: 12, neighbours: 3 }).map((e) => e.entry.code);
   assert.ok(crowded.includes("110X"), "110X survived a number with nine rows");
   assert.equal(crowded.length, 10, "every row the pool had is shown");
@@ -574,13 +663,18 @@ test("typing a whole number does not hide the numbers that contain it", () => {
 });
 
 test("exact numbers remain discoverable across operators before extra patterns consume the budget", async () => {
-  const {readFileSync}=await import('node:fs');
-  const {expandRouteRow}=await import('../src/catalogue.js');
-  const raw=JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
-  const routes: RouteEntry[]=raw.routes.map(expandRouteRow);
-  for(const code of ['1','2','11','38','39','1R','NB2','X11R','7S','N35']) {
-    if(!routes.some(r=>r.operator==='NLB' && r.code===code)) continue;
-    const hits=codeMatchList(searchRoutes(routes,code,24),code,{max:12,neighbours:3});
-    assert.ok(hits.some(h=>h.entry.operator==='NLB' && h.entry.code===code),`NLB ${code} must survive both result limits`);
+  const { readFileSync } = await import("node:fs");
+  const { expandRouteRow } = await import("../src/catalogue.js");
+  const raw = JSON.parse(
+    readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"),
+  );
+  const routes: RouteEntry[] = raw.routes.map(expandRouteRow);
+  for (const code of ["1", "2", "11", "38", "39", "1R", "NB2", "X11R", "7S", "N35"]) {
+    if (!routes.some((r) => r.operator === "NLB" && r.code === code)) continue;
+    const hits = codeMatchList(searchRoutes(routes, code, 24), code, { max: 12, neighbours: 3 });
+    assert.ok(
+      hits.some((h) => h.entry.operator === "NLB" && h.entry.code === code),
+      `NLB ${code} must survive both result limits`,
+    );
   }
 });

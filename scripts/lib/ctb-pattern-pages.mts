@@ -1,4 +1,4 @@
-import {describeSourceError, isTransientSourceError} from "./cached-source.mts";
+import { describeSourceError, isTransientSourceError } from "./cached-source.mts";
 
 export interface CtbPatternHint {
   routetype?: string;
@@ -19,17 +19,22 @@ export interface CtbPatternFallbackWarning {
 export async function ctbPatternPages(
   code: string,
   patterns: readonly CtbPatternHint[] | undefined,
-  fetchText: (url: string, key?: string, tries?: number, staleIfTransientError?: boolean) => Promise<string | null>,
+  fetchText: (
+    url: string,
+    key?: string,
+    tries?: number,
+    staleIfTransientError?: boolean,
+  ) => Promise<string | null>,
   onFallback: (warning: CtbPatternFallbackWarning) => void = () => {},
-): Promise<Array<{routetype: string; company: string}>> {
+): Promise<Array<{ routetype: string; company: string }>> {
   const seen = new Set<string>();
-  const candidates: Array<{routetype: string; company: string}> = [];
+  const candidates: Array<{ routetype: string; company: string }> = [];
   const add = (routetype: string | undefined, company: string | undefined) => {
     if (!routetype) return;
     const key = `${routetype}|${company}`;
     if (seen.has(key)) return;
     seen.add(key);
-    candidates.push({routetype, company: company || "5"});
+    candidates.push({ routetype, company: company || "5" });
   };
 
   for (const pattern of patterns ?? []) add(pattern.routetype, pattern.company);
@@ -48,24 +53,15 @@ export async function ctbPatternPages(
     search = null;
   }
 
-  for (const match of (search ?? "").matchAll(/routenumber=([^&'"]+)[^'"]*?routetype=([A-Z])[^'"]*?company=(\d)/gi)) {
+  for (const match of (search ?? "").matchAll(
+    /routenumber=([^&'"]+)[^'"]*?routetype=([A-Z])[^'"]*?company=(\d)/gi,
+  )) {
     if (match[1]!.toUpperCase() !== code.toUpperCase()) continue;
     add(match[2]!.toUpperCase(), match[3]!);
   }
 
   // Last resort, for a number whose search page renders nothing: the routetypes Citybus uses.
-  for (const fallback of [
-    "D|5",
-    "D|7",
-    "M|5",
-    "M|7",
-    "P|5",
-    "P|7",
-    "S|5",
-    "S|7",
-    "T|7",
-    "E|5",
-  ]) {
+  for (const fallback of ["D|5", "D|7", "M|5", "M|7", "P|5", "P|7", "S|5", "S|7", "T|7", "E|5"]) {
     if (candidates.length >= 10) break;
     const [routetype, company] = fallback.split("|");
     add(routetype, company);

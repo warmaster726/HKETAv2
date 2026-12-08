@@ -49,7 +49,13 @@ const kmb = (
   destination: names(to),
 });
 
-const ctb = (direction: "O" | "I", variant: number | undefined, from: string, to: string, code = "601"): RouteEntry => ({
+const ctb = (
+  direction: "O" | "I",
+  variant: number | undefined,
+  from: string,
+  to: string,
+  code = "601",
+): RouteEntry => ({
   operator: "CTB",
   code,
   direction,
@@ -139,7 +145,10 @@ describe("the switches of a joint number", () => {
     // Citybus's inbound page: the ordinary is Citybus's, and so is the short-working that
     // turns back at Stop D — which Citybus publishes as a second stop list.
     const choices = build(rows[4]!);
-    expect(choices.journeys.map((journey) => journey.label)).toEqual(["Standard", "Alternate route"]);
+    expect(choices.journeys.map((journey) => journey.label)).toEqual([
+      "Standard",
+      "Alternate route",
+    ]);
     expect(choices.journeys.map((journey) => journey.special)).toEqual([false, true]);
     expect(choices.journeys.every((journey) => journey.row.operator === "CTB")).toBe(true);
   });
@@ -388,11 +397,17 @@ describe("the switches of a joint number", () => {
     const fromKmb = build(rows[0]!).journeys;
     const fromCtb = build(rows[3]!).journeys;
     expect(fromCtb.map((journey) => journey.id)).toEqual(fromKmb.map((journey) => journey.id));
-    expect(fromCtb.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
+    expect(fromCtb.map((journey) => journey.label)).toEqual(
+      fromKmb.map((journey) => journey.label),
+    );
     // The same words on both sides, so a rider arriving from either company reads one list.
-    expect(fromCtb.map((journey) => journey.special)).toEqual(fromKmb.map((journey) => journey.special));
+    expect(fromCtb.map((journey) => journey.special)).toEqual(
+      fromKmb.map((journey) => journey.special),
+    );
     // The KMB-only short-working is offered from Citybus's page, and opens KMB's row.
-    expect(fromCtb.find((journey) => journey.label.startsWith("Special"))!.row.operator).toBe("KMB");
+    expect(fromCtb.find((journey) => journey.label.startsWith("Special"))!.row.operator).toBe(
+      "KMB",
+    );
     // And the ordinary, which both run, opens the row of the company whose page this is.
     expect(fromCtb.find((journey) => journey.label === "Standard")!.row.operator).toBe("CTB");
     expect(fromKmb.find((journey) => journey.label === "Standard")!.row.operator).toBe("KMB");
@@ -419,14 +434,24 @@ describe("the switches of a joint number", () => {
       journey("CTB", "I", "ABCDE"),
     ];
     const choicesFrom = (entry: RouteEntry) =>
-      jointLineChoices({ entry, rows: jointRowsOf(manyRows, entry), journeys: manyJourneys, stopAt, lang: "en" })!;
+      jointLineChoices({
+        entry,
+        rows: jointRowsOf(manyRows, entry),
+        journeys: manyJourneys,
+        stopAt,
+        lang: "en",
+      })!;
 
     const fromKmb = choicesFrom(manyRows[0]!).journeys;
     const fromCtb = choicesFrom(manyRows[4]!).journeys;
-    expect(fromCtb.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
+    expect(fromCtb.map((journey) => journey.label)).toEqual(
+      fromKmb.map((journey) => journey.label),
+    );
     // And opening one of the short-workings does not rename its neighbours either.
     const fromSpecial = choicesFrom(manyRows[3]!).journeys;
-    expect(fromSpecial.map((journey) => journey.label)).toEqual(fromKmb.map((journey) => journey.label));
+    expect(fromSpecial.map((journey) => journey.label)).toEqual(
+      fromKmb.map((journey) => journey.label),
+    );
     // Distinguishable pills, the ordinary first, and no company in any of them.
     expect(fromKmb[0]!.label).toBe("Standard");
     const labels = fromKmb.map((journey) => journey.label);
@@ -441,7 +466,10 @@ describe("the switches of a joint number", () => {
   });
 
   it("gives a circular number no direction to switch to", () => {
-    const loopRows = [kmb("O", 1, "Stop A", "Stop A", "110"), ctb("O", undefined, "Stop A", "Stop A", "110")];
+    const loopRows = [
+      kmb("O", 1, "Stop A", "Stop A", "110"),
+      ctb("O", undefined, "Stop A", "Stop A", "110"),
+    ];
     const loopJourneys = [
       journey("KMB", "O", "ABCDA", { to: "Stop A (Circular)", code: "110" }),
       journey("CTB", "O", "ABCDA", { to: "Stop A", code: "110" }),
@@ -460,6 +488,14 @@ describe("the switches of a joint number", () => {
 
   it("is silent for a number only one company runs", () => {
     const alone = { ...rows[0]!, code: "999" };
-    expect(jointLineChoices({ entry: alone, rows: [alone], journeys: [journeys[0]!], stopAt, lang: "en" })).toBeNull();
+    expect(
+      jointLineChoices({
+        entry: alone,
+        rows: [alone],
+        journeys: [journeys[0]!],
+        stopAt,
+        lang: "en",
+      }),
+    ).toBeNull();
   });
 });

@@ -3,8 +3,14 @@ import assert from "node:assert/strict";
 import { isDisallowedCommitIdentity } from "../lib/commit-identity.mts";
 
 test("human contributor and arena-agent identities are accepted", () => {
-  assert.equal(isDisallowedCommitIdentity("Warmaster726 <334801551+warmaster726@users.noreply.github.com>"), false);
-  assert.equal(isDisallowedCommitIdentity("arena-agent <297053741+arena-agent@users.noreply.github.com>"), false);
+  assert.equal(
+    isDisallowedCommitIdentity("Warmaster726 <334801551+warmaster726@users.noreply.github.com>"),
+    false,
+  );
+  assert.equal(
+    isDisallowedCommitIdentity("arena-agent <297053741+arena-agent@users.noreply.github.com>"),
+    false,
+  );
 });
 
 test("bot token in either name or email is rejected", () => {

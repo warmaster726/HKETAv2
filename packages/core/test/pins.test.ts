@@ -35,12 +35,18 @@ describe("orderPins", () => {
 
   it("follows the rider's positions, not the clock", () => {
     // "later" was saved last and now sits on top, which is the whole point of the feature.
-    const board = [pin("first", "2026-03-01T08:00:00.000Z", 1), pin("later", "2026-03-01T09:00:00.000Z", 0)];
+    const board = [
+      pin("first", "2026-03-01T08:00:00.000Z", 1),
+      pin("later", "2026-03-01T09:00:00.000Z", 0),
+    ];
     assert.deepEqual(ids(orderPins(board)), ["later", "first"]);
   });
 
   it("puts numbered rows above unnumbered ones", () => {
-    const board = [pin("legacy", "2026-03-01T08:00:00.000Z"), pin("numbered", "2026-03-01T09:00:00.000Z", 3)];
+    const board = [
+      pin("legacy", "2026-03-01T08:00:00.000Z"),
+      pin("numbered", "2026-03-01T09:00:00.000Z", 3),
+    ];
     assert.deepEqual(ids(orderPins(board)), ["numbered", "legacy"]);
   });
 
@@ -52,7 +58,11 @@ describe("orderPins", () => {
 });
 
 describe("movePin", () => {
-  const board = [pin("a", "2026-03-01T08:00:00.000Z", 0), pin("b", "2026-03-01T08:00:01.000Z", 1), pin("c", "2026-03-01T08:00:02.000Z", 2)];
+  const board = [
+    pin("a", "2026-03-01T08:00:00.000Z", 0),
+    pin("b", "2026-03-01T08:00:01.000Z", 1),
+    pin("c", "2026-03-01T08:00:02.000Z", 2),
+  ];
 
   it("moves a row down and renumbers the board from zero", () => {
     const moved = movePin(board, "a", 2);
@@ -98,7 +108,10 @@ describe("movePin", () => {
 
 describe("appendPin", () => {
   it("puts a newly saved line at the bottom", () => {
-    const board = [pin("a", "2026-03-01T08:00:00.000Z", 0), pin("b", "2026-03-01T08:00:01.000Z", 1)];
+    const board = [
+      pin("a", "2026-03-01T08:00:00.000Z", 0),
+      pin("b", "2026-03-01T08:00:01.000Z", 1),
+    ];
     const next = appendPin(board, pin("new", "2026-03-02T08:00:00.000Z"));
     assert.deepEqual(ids(next), ["a", "b", "new"]);
     assert.deepEqual(orders(next), [0, 1, 2]);
@@ -107,7 +120,10 @@ describe("appendPin", () => {
   it("still lands at the bottom of a board saved before positions existed", () => {
     // The trap: a new pin numbered 0 sorts above every unnumbered one, so the first save after
     // this ships would jump to the top of an arranged-looking board.
-    const legacy = [pin("old", "2026-03-01T08:00:00.000Z"), pin("older", "2026-02-01T08:00:00.000Z")];
+    const legacy = [
+      pin("old", "2026-03-01T08:00:00.000Z"),
+      pin("older", "2026-02-01T08:00:00.000Z"),
+    ];
     const next = appendPin(legacy, pin("new", "2026-03-02T08:00:00.000Z"));
     assert.deepEqual(ids(next), ["older", "old", "new"]);
     assert.deepEqual(orders(next), [0, 1, 2]);

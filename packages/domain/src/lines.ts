@@ -93,13 +93,18 @@ export function sortLinesByNextArrival<D extends DepartureLike>(
   now = Number.NEGATIVE_INFINITY,
 ): LineRow<D>[] {
   const floor = now - DEPARTURE_GRACE_MS;
-  const next = (line: LineRow<D>) => line.arrivals.reduce((best, arrival) => {
-    const time = timeOf(arrival);
-    return time >= floor ? Math.min(best, time) : best;
-  }, Number.POSITIVE_INFINITY);
-  const times = new Map(lines.map(line => [line, next(line)]));
-  return [...lines].sort((a, b) => times.get(a)! - times.get(b)! ||
-    numberOf(a.service).localeCompare(numberOf(b.service)) || a.key.localeCompare(b.key));
+  const next = (line: LineRow<D>) =>
+    line.arrivals.reduce((best, arrival) => {
+      const time = timeOf(arrival);
+      return time >= floor ? Math.min(best, time) : best;
+    }, Number.POSITIVE_INFINITY);
+  const times = new Map(lines.map((line) => [line, next(line)]));
+  return [...lines].sort(
+    (a, b) =>
+      times.get(a)! - times.get(b)! ||
+      numberOf(a.service).localeCompare(numberOf(b.service)) ||
+      a.key.localeCompare(b.key),
+  );
 }
 
 function sortDepartures<D extends { etaIso: string | null }>(departures: readonly D[]): D[] {
@@ -121,12 +126,20 @@ function destinationKey(departure: { destination?: Names | null }): string {
 }
 function combineEvidence<D extends DepartureLike>(kept: D, copy: D): D {
   const observations = [...(kept.alternatives ?? [kept]), ...(copy.alternatives ?? [copy])];
-  const unique = new Map(observations.map(observation => [
-    `${patternKey(observation.service)}|${poleKey(observation.stop)}|${observation.seq ?? ""}|${observation.etaIso}|${destinationKey(observation)}`, observation,
-  ]));
-  return { ...kept, alternatives: [...unique.values()],
-    journeyAmbiguous: kept.journeyAmbiguous || copy.journeyAmbiguous ||
-      new Set(observations.map(observation => patternKey(observation.service))).size > 1 };
+  const unique = new Map(
+    observations.map((observation) => [
+      `${patternKey(observation.service)}|${poleKey(observation.stop)}|${observation.seq ?? ""}|${observation.etaIso}|${destinationKey(observation)}`,
+      observation,
+    ]),
+  );
+  return {
+    ...kept,
+    alternatives: [...unique.values()],
+    journeyAmbiguous:
+      kept.journeyAmbiguous ||
+      copy.journeyAmbiguous ||
+      new Set(observations.map((observation) => patternKey(observation.service))).size > 1,
+  };
 }
 
 export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D[] {
@@ -144,25 +157,34 @@ export function dropCopies<D extends DepartureLike>(departures: readonly D[]): D
       const key = patternKey(departure.service);
       byPattern.set(key, [...(byPattern.get(key) ?? []), departure]);
     }
-    const patterns = [...byPattern.values()].sort((a,b) =>
-      (a[0]!.service.serviceType ?? 1) - (b[0]!.service.serviceType ?? 1));
+    const patterns = [...byPattern.values()].sort(
+      (a, b) => (a[0]!.service.serviceType ?? 1) - (b[0]!.service.serviceType ?? 1),
+    );
     // A repeated native stop can have separate ETA windows for each visit. Without resolved
     // call roles, comparing whole mixed lists would destroy that distinction.
-    if (patterns.length < 2 || patterns.some(rows => new Set(rows.map(row => row.seq ?? null)).size > 1)) continue;
+    if (
+      patterns.length < 2 ||
+      patterns.some((rows) => new Set(rows.map((row) => row.seq ?? null)).size > 1)
+    )
+      continue;
     const representatives: D[][] = [];
     for (const rows of patterns) {
-      const timed = sortDepartures(rows.filter(row => Number.isFinite(timeOf(row))));
-      const primary = representatives.find(candidate =>
-        sameDepartures(timed.map(timeOf), candidate.map(timeOf)));
-      if (!primary) { representatives.push(timed); continue; }
-      timed.forEach((copy,index) => {
+      const timed = sortDepartures(rows.filter((row) => Number.isFinite(timeOf(row))));
+      const primary = representatives.find((candidate) =>
+        sameDepartures(timed.map(timeOf), candidate.map(timeOf)),
+      );
+      if (!primary) {
+        representatives.push(timed);
+        continue;
+      }
+      timed.forEach((copy, index) => {
         const kept = primary[index]!;
         replacements.set(kept, combineEvidence(replacements.get(kept) ?? kept, copy));
         dropped.add(copy);
       });
     }
   }
-  return departures.filter(row => !dropped.has(row)).map(row => replacements.get(row) ?? row);
+  return departures.filter((row) => !dropped.has(row)).map((row) => replacements.get(row) ?? row);
 }
 
 export interface ListedLine<S = unknown, N = Names> {
@@ -189,8 +211,7 @@ function rowsOf<D extends DepartureLike>(departures: readonly D[]): LineRow<D>[]
   for (const departure of departures) {
     // Native bounds are not passenger directions. Different advertised destinations stay
     // separate for every operator, even when a bound letter is shared.
-    const terminus =
-      departure.destination?.en || departure.destination?.tc || "";
+    const terminus = departure.destination?.en || departure.destination?.tc || "";
     const key = [`${lineKey(departure.service)}`, terminus].join("|");
     map.set(key, [...(map.get(key) ?? []), departure]);
   }
@@ -208,7 +229,7 @@ function rowsOf<D extends DepartureLike>(departures: readonly D[]): LineRow<D>[]
       arrivals,
       state: bestState(arrivals),
       operators: [first.service.operator],
-      arrivalOnly: arrivals.every(arrival => arrival.arrivalOnly === true),
+      arrivalOnly: arrivals.every((arrival) => arrival.arrivalOnly === true),
     };
   });
 }
@@ -231,14 +252,23 @@ function mergeSameTerminus<D extends DepartureLike>(rows: readonly LineRow<D>[])
       continue;
     }
     const seen = new Set(
-      existing.arrivals.map((a) => `${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`),
+      existing.arrivals.map(
+        (a) => `${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`,
+      ),
     );
     const extra = row.arrivals.filter(
-      (a) => !seen.has(`${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`),
+      (a) =>
+        !seen.has(
+          `${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`,
+        ),
     );
     const arrivals = sortDepartures([...existing.arrivals, ...extra]);
-    out.set(key, { ...existing, arrivals, state: bestState(arrivals),
-      arrivalOnly: existing.arrivalOnly === true && row.arrivalOnly === true });
+    out.set(key, {
+      ...existing,
+      arrivals,
+      state: bestState(arrivals),
+      arrivalOnly: existing.arrivalOnly === true && row.arrivalOnly === true,
+    });
   }
   return [...out.values()];
 }
@@ -282,7 +312,7 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
     });
     return {
       ...head,
-      arrivalOnly: group.every(row => row.arrivalOnly === true),
+      arrivalOnly: group.every((row) => row.arrivalOnly === true),
       arrivals,
       state: bestState(arrivals),
       operators: [...new Set(group.map((row) => row.operator))],
@@ -304,22 +334,45 @@ export { isSpecialDeparture };
  * Fold exact presentation copies only within the same native line, pole, call, destination,
  * rank and boarding role. Preserve possible journeys; equal timestamps are not vehicle IDs.
  */
-export function onePerTime<D extends { etaIso: string | null; service: ServiceLike; stop?: unknown; seq?: number | null; etaSeq?: number; destination?: Names | null; arrivalOnly?: boolean; alternatives?: readonly unknown[]; journeyAmbiguous?: boolean }>(
-  departures: readonly D[],
-): D[] {
+export function onePerTime<
+  D extends {
+    etaIso: string | null;
+    service: ServiceLike;
+    stop?: unknown;
+    seq?: number | null;
+    etaSeq?: number;
+    destination?: Names | null;
+    arrivalOnly?: boolean;
+    alternatives?: readonly unknown[];
+    journeyAmbiguous?: boolean;
+  },
+>(departures: readonly D[]): D[] {
   const byTime = new Map<string, D>();
   for (const departure of departures) {
     const key = departure.etaIso
       ? `${lineKey(departure.service)}|${poleKey(departure.stop)}|${destinationKey(departure)}|${departure.seq ?? ""}|${departure.etaSeq ?? ""}|${departure.arrivalOnly === true}|${departure.etaIso}`
       : `none:${byTime.size}`;
     const existing = byTime.get(key);
-    if (!existing) { byTime.set(key, departure); continue; }
-    const preferred = serviceTypeOf(existing.service) <= serviceTypeOf(departure.service) ? existing : departure;
+    if (!existing) {
+      byTime.set(key, departure);
+      continue;
+    }
+    const preferred =
+      serviceTypeOf(existing.service) <= serviceTypeOf(departure.service) ? existing : departure;
     const other = preferred === existing ? departure : existing;
     // Preserve the evidence even when an exact duplicate is folded for presentation.
-    const observations = [...(preferred.alternatives ?? [preferred]), ...(other.alternatives ?? [other])];
-    byTime.set(key, { ...preferred, alternatives: observations,
-      journeyAmbiguous: preferred.journeyAmbiguous || other.journeyAmbiguous || patternKey(preferred.service) !== patternKey(other.service) });
+    const observations = [
+      ...(preferred.alternatives ?? [preferred]),
+      ...(other.alternatives ?? [other]),
+    ];
+    byTime.set(key, {
+      ...preferred,
+      alternatives: observations,
+      journeyAmbiguous:
+        preferred.journeyAmbiguous ||
+        other.journeyAmbiguous ||
+        patternKey(preferred.service) !== patternKey(other.service),
+    });
   }
   return [...byTime.values()];
 }

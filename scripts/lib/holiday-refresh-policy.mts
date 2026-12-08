@@ -11,7 +11,9 @@ export function holidayRefreshOptions(
   const forceRefresh = args.includes("--refresh") || args.includes("--refresh-holidays");
   if (policy === "false" && !forceRefresh) {
     if (!artifactExists) {
-      throw new Error("Cannot skip the scheduled holiday refresh: public-holidays.json is missing.");
+      throw new Error(
+        "Cannot skip the scheduled holiday refresh: public-holidays.json is missing.",
+      );
     }
     return { skip: true };
   }
@@ -29,12 +31,20 @@ export function coversNextQuarterWithMargin(
   minimumDays = 120,
 ): boolean {
   const captured = new Date(capturedAt);
-  if (!Array.isArray(holidays) || !Number.isFinite(captured.getTime()) ||
-      !Number.isSafeInteger(minimumDays) || minimumDays < 1) return false;
+  if (
+    !Array.isArray(holidays) ||
+    !Number.isFinite(captured.getTime()) ||
+    !Number.isSafeInteger(minimumDays) ||
+    minimumDays < 1
+  )
+    return false;
   const requiredThrough = new Date(captured.getTime() + minimumDays * 24 * 60 * 60 * 1_000)
     .toISOString()
     .slice(0, 10);
   const lastHoliday: unknown = holidays.at(-1);
-  return typeof lastHoliday === "string" && /^\d{4}-\d{2}-\d{2}$/.test(lastHoliday) &&
-    lastHoliday >= requiredThrough;
+  return (
+    typeof lastHoliday === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(lastHoliday) &&
+    lastHoliday >= requiredThrough
+  );
 }

@@ -21,7 +21,9 @@ const fakeStorage = vi.hoisted(() => {
   };
   const db = {
     kv,
-    transaction: vi.fn(async (_mode: string, _table: unknown, run: () => Promise<unknown>) => run()),
+    transaction: vi.fn(async (_mode: string, _table: unknown, run: () => Promise<unknown>) =>
+      run(),
+    ),
   };
   return { values, db };
 });
@@ -42,15 +44,17 @@ interface SnapshotFixture {
 }
 
 async function makeFixture(modifyHoliday = true): Promise<SnapshotFixture> {
-  const datasets = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => {
-    const source = readFileSync(new URL(sourceFiles[name], import.meta.url));
-    const original = JSON.parse(source.toString("utf8"));
-    if (modifyHoliday && name === "holidays") {
-      original.holidays.push("2028-01-01");
-      return [name, new TextEncoder().encode(JSON.stringify(original))];
-    }
-    return [name, new Uint8Array(source)];
-  })) as Record<ReferenceDatasetName, Uint8Array>;
+  const datasets = Object.fromEntries(
+    REFERENCE_DATASET_NAMES.map((name) => {
+      const source = readFileSync(new URL(sourceFiles[name], import.meta.url));
+      const original = JSON.parse(source.toString("utf8"));
+      if (modifyHoliday && name === "holidays") {
+        original.holidays.push("2028-01-01");
+        return [name, new TextEncoder().encode(JSON.stringify(original))];
+      }
+      return [name, new Uint8Array(source)];
+    }),
+  ) as Record<ReferenceDatasetName, Uint8Array>;
   const descriptors = {} as ReferenceManifest["datasets"];
   const hashes = {} as Record<ReferenceDatasetName, string>;
   for (const name of REFERENCE_DATASET_NAMES) {
@@ -77,10 +81,16 @@ async function makeFixture(modifyHoliday = true): Promise<SnapshotFixture> {
 
 function mockFetch(fixture: SnapshotFixture, brokenName?: ReferenceDatasetName) {
   return vi.fn(async (input: string | URL | Request) => {
-    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url, "https://hketa.example");
+    const url = new URL(
+      typeof input === "string" || input instanceof URL ? input : input.url,
+      "https://hketa.example",
+    );
     if (url.pathname === "/api/reference/manifest") {
       return new Response(JSON.stringify(fixture.manifest), {
-        headers: { "content-type": "application/json", "content-length": String(JSON.stringify(fixture.manifest).length) },
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(JSON.stringify(fixture.manifest).length),
+        },
       });
     }
     const staticNames: Record<string, ReferenceDatasetName> = {
@@ -90,7 +100,8 @@ function mockFetch(fixture: SnapshotFixture, brokenName?: ReferenceDatasetName) 
       "/data/reference-relationships.json": "relationships",
       "/data/public-holidays.json": "holidays",
     };
-    const name = staticNames[url.pathname] ?? url.pathname.split("/").at(-1) as ReferenceDatasetName;
+    const name =
+      staticNames[url.pathname] ?? (url.pathname.split("/").at(-1) as ReferenceDatasetName);
     const bytes = staticNames[url.pathname]
       ? new Uint8Array(readFileSync(new URL(sourceFiles[name], import.meta.url)))
       : fixture.bytes[name];
@@ -124,10 +135,13 @@ describe("reference snapshot last-known-good cache", () => {
     const downloaded = await loadLatestReferenceSnapshot();
     expect(downloaded?.revision).toBe(fixture.manifest.revision);
     expect(downloaded?.datasets.holidays.holidays).toContain("2028-01-01");
-    const requestedPaths = fetch.mock.calls.map(([input]) => new URL(
-      typeof input === "string" || input instanceof URL ? input : input.url,
-      "https://hketa.example",
-    ).pathname);
+    const requestedPaths = fetch.mock.calls.map(
+      ([input]) =>
+        new URL(
+          typeof input === "string" || input instanceof URL ? input : input.url,
+          "https://hketa.example",
+        ).pathname,
+    );
     expect(requestedPaths.filter((path) => path.startsWith("/api/reference/"))).toEqual([
       "/api/reference/manifest",
       `/api/reference/${fixture.manifest.revision}/holidays`,
@@ -141,7 +155,12 @@ describe("reference snapshot last-known-good cache", () => {
     expect(fakeStorage.db.kv.put).toHaveBeenCalledTimes(REFERENCE_DATASET_NAMES.length + 1);
     expect(fakeStorage.values.size).toBe(REFERENCE_DATASET_NAMES.length + 1);
 
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
     const offline = await loadLatestReferenceSnapshot();
     expect(offline?.revision).toBe(fixture.manifest.revision);
     expect(offline?.datasets.holidays.holidays).toContain("2028-01-01");

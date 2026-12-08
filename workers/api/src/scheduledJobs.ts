@@ -95,7 +95,7 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     workflow: "kmb-gtfs-overlap-monitor.yml",
     cadence: "every two hours at minute 0 on even UTC hours; report uploaded by GitHub Actions",
     due: (at) => at.getUTCMinutes() === 0 && at.getUTCHours() % 2 === 0,
-    inputs: (at) => ({trigger: "worker-schedule", requested_at: at.toISOString()}),
+    inputs: (at) => ({ trigger: "worker-schedule", requested_at: at.toISOString() }),
   },
   {
     cron: HOURLY_MONITORS_CRON,
@@ -109,7 +109,8 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     name: "reference-data-publish",
     kind: "workflow",
     workflow: "publish-reference-data.yml",
-    cadence: "Sundays at 01:45 UTC; stop census and GMB fares alternate every 28 days; holidays every 84 days",
+    cadence:
+      "Sundays at 01:45 UTC; stop census and GMB fares alternate every 28 days; holidays every 84 days",
     due: (at) => atUtcSlot(at, 0, 1, 45) && isReferencePublishDue(at),
     inputs: (at) => ({
       trigger: "worker-schedule",
@@ -129,12 +130,14 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     workflow: "security-audit.yml",
     cadence: "Mondays at 02:05 UTC",
     due: (at) => atUtcSlot(at, 1, 2, 5),
-    inputs: (at) => ({trigger: "worker-schedule", requested_at: at.toISOString()}),
+    inputs: (at) => ({ trigger: "worker-schedule", requested_at: at.toISOString() }),
   },
 ] as const;
 
 /** Unique cron expressions the Worker answers to; the deployed config must declare these exactly. */
-export const SCHEDULED_CRONS: readonly string[] = [...new Set(SCHEDULED_JOBS.map((job) => job.cron))];
+export const SCHEDULED_CRONS: readonly string[] = [
+  ...new Set(SCHEDULED_JOBS.map((job) => job.cron)),
+];
 
 /** The job an expression starts at this scheduled time. Unowned grouped slots start no work. */
 export function scheduledJobs(cron: string, at: Date): ScheduledJob[] {
@@ -165,8 +168,8 @@ export async function dispatchWorkflow(
 ): Promise<WorkflowDispatchResult> {
   const repository = env.GITHUB_REPOSITORY?.trim();
   const token = env.GITHUB_DISPATCH_TOKEN?.trim();
-  if (!repository) return {ok: false, reason: "GITHUB_REPOSITORY is not configured."};
-  if (!token) return {ok: false, reason: "GITHUB_DISPATCH_TOKEN is not configured."};
+  if (!repository) return { ok: false, reason: "GITHUB_REPOSITORY is not configured." };
+  if (!token) return { ok: false, reason: "GITHUB_DISPATCH_TOKEN is not configured." };
   const ref = env.GITHUB_WORKFLOW_REF?.trim() || "main";
 
   const url = `https://api.github.com/repos/${repository}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`;
@@ -181,11 +184,11 @@ export async function dispatchWorkflow(
         "user-agent": "hketa-scheduled-workflow-dispatch/0.1",
         "x-github-api-version": "2022-11-28",
       },
-      body: JSON.stringify({ref, inputs}),
+      body: JSON.stringify({ ref, inputs }),
     });
-    if (response.status === 204) return {ok: true, reason: `Dispatched ${workflow} on ${ref}.`};
+    if (response.status === 204) return { ok: true, reason: `Dispatched ${workflow} on ${ref}.` };
     const body = (await response.text()).slice(0, 300);
-    return {ok: false, reason: `GitHub refused the dispatch (HTTP ${response.status}): ${body}`};
+    return { ok: false, reason: `GitHub refused the dispatch (HTTP ${response.status}): ${body}` };
   } catch (error) {
     return {
       ok: false,

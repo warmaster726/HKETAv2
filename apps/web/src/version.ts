@@ -19,7 +19,9 @@ export { isStale, shortVersion };
 /** The bundle this page is actually executing, e.g. `/assets/index-8rt2f7Rv.js`. */
 export function runningVersion(): string | null {
   if (typeof document === "undefined") return null;
-  const script = document.querySelector<HTMLScriptElement>('script[type="module"][src*="/assets/"]');
+  const script = document.querySelector<HTMLScriptElement>(
+    'script[type="module"][src*="/assets/"]',
+  );
   return script?.src ?? null;
 }
 
@@ -58,4 +60,3 @@ export async function reloadOntoLatest(): Promise<void> {
   }
   window.location.reload();
 }
-

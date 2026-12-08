@@ -1,5 +1,13 @@
 import { names } from "./normalize.js";
-import type { GtfsPatternSchedule, KmbScheduleEvidenceProfile, KmbScheduleStatus, LocalizedNames, Operator, RouteEntry, RoutePattern } from "./types.js";
+import type {
+  GtfsPatternSchedule,
+  KmbScheduleEvidenceProfile,
+  KmbScheduleStatus,
+  LocalizedNames,
+  Operator,
+  RouteEntry,
+  RoutePattern,
+} from "./types.js";
 
 /**
  * One row of `data/routes.index.json`, as the build writes it.

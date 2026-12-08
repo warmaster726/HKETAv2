@@ -50,8 +50,13 @@ import {
   pool,
   relayTarget,
 } from "../../../packages/core/src/relay.js";
-import {runFeedWatch, type FeedTriggerEnv} from "./feedWatch.js";
-import {SCHEDULED_CRONS, SCHEDULED_JOBS, dispatchWorkflow, scheduledJobs} from "./scheduledJobs.js";
+import { runFeedWatch, type FeedTriggerEnv } from "./feedWatch.js";
+import {
+  SCHEDULED_CRONS,
+  SCHEDULED_JOBS,
+  dispatchWorkflow,
+  scheduledJobs,
+} from "./scheduledJobs.js";
 
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
@@ -138,7 +143,9 @@ function withSecurityHeaders(response: Response): Response {
 }
 
 function corsHeaders(origin: string | null, env: Env): HeadersInit {
-  const configured = env.ALLOWED_ORIGINS?.split(",").map((s) => s.trim()).filter(Boolean);
+  const configured = env.ALLOWED_ORIGINS?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const allow = configured?.length
     ? configured.includes(origin ?? "")
       ? origin!
@@ -230,7 +237,13 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
     });
 
     if (!res.ok) {
-      console.warn(JSON.stringify({ event: "relay-upstream-error", host: upstream.hostname, status: res.status }));
+      console.warn(
+        JSON.stringify({
+          event: "relay-upstream-error",
+          host: upstream.hostname,
+          status: res.status,
+        }),
+      );
       // The upstream status passes through (a 404 is a real answer), but never cached.
       return json({ error: "upstream_error", status: res.status }, res.status, cors);
     }
@@ -246,12 +259,20 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
     // after. A hostile or broken upstream must not exhaust the isolate's memory.
     const declared = Number(res.headers.get("content-length") ?? "0");
     if (Number.isFinite(declared) && declared > RELAY_MAX_BODY_BYTES) {
-      console.warn(JSON.stringify({ event: "relay-upstream-too-large", host: upstream.hostname, declared }));
+      console.warn(
+        JSON.stringify({ event: "relay-upstream-too-large", host: upstream.hostname, declared }),
+      );
       return json({ error: "upstream_too_large" }, 502, cors);
     }
     const body = await res.arrayBuffer();
     if (body.byteLength > RELAY_MAX_BODY_BYTES) {
-      console.warn(JSON.stringify({ event: "relay-upstream-too-large", host: upstream.hostname, bytes: body.byteLength }));
+      console.warn(
+        JSON.stringify({
+          event: "relay-upstream-too-large",
+          host: upstream.hostname,
+          bytes: body.byteLength,
+        }),
+      );
       return json({ error: "upstream_too_large" }, 502, cors);
     }
 
@@ -269,7 +290,9 @@ async function handleRelay(request: Request, env: Env, ctx: ExecutionContext): P
     return out;
   } catch (err) {
     const timeout = err instanceof Error && err.name === "AbortError";
-    console.warn(JSON.stringify({ event: "relay-upstream-unreachable", host: upstream.hostname, timeout }));
+    console.warn(
+      JSON.stringify({ event: "relay-upstream-unreachable", host: upstream.hostname, timeout }),
+    );
     return json({ error: timeout ? "upstream_timeout" : "upstream_unreachable" }, 504, cors);
   } finally {
     clearTimeout(timer);
@@ -344,7 +367,14 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
 
   // Every route failed: this is an upstream outage, not "no buses at this stop".
   if (failures.length === routes.length) {
-    console.warn(JSON.stringify({ event: "stop-eta-upstream-failed", stop, requested: routes.length, skipped }));
+    console.warn(
+      JSON.stringify({
+        event: "stop-eta-upstream-failed",
+        stop,
+        requested: routes.length,
+        skipped,
+      }),
+    );
     return json({ error: "upstream_error", stop, requested: routes.length, failures }, 502);
   }
 
@@ -357,7 +387,15 @@ async function handleCtbStopEta(request: Request, ctx: ExecutionContext): Promis
 
   const partial = failures.length > 0;
   if (partial) {
-    console.warn(JSON.stringify({ event: "stop-eta-partial", stop, requested: routes.length, failed: failures.length, skipped }));
+    console.warn(
+      JSON.stringify({
+        event: "stop-eta-partial",
+        stop,
+        requested: routes.length,
+        failed: failures.length,
+        skipped,
+      }),
+    );
   }
   const out = new Response(request.method === "HEAD" ? null : body, {
     status: 200,
@@ -404,25 +442,39 @@ async function sha256Hex(text: string): Promise<string> {
 
 /** Validate the small mutable pointer before the Worker makes a revision addressable. */
 async function validReferenceManifest(value: unknown): Promise<boolean> {
-  if (!isPlainRecord(value) || value.manifestSchema !== 1 || value.clientContract !== 1 ||
-      typeof value.revision !== "string" || !/^[a-f0-9]{64}$/.test(value.revision) ||
-      typeof value.publishedAt !== "string" || !Number.isFinite(Date.parse(value.publishedAt)) ||
-      !isPlainRecord(value.sources) || !isPlainRecord(value.datasets)) return false;
+  if (
+    !isPlainRecord(value) ||
+    value.manifestSchema !== 1 ||
+    value.clientContract !== 1 ||
+    typeof value.revision !== "string" ||
+    !/^[a-f0-9]{64}$/.test(value.revision) ||
+    typeof value.publishedAt !== "string" ||
+    !Number.isFinite(Date.parse(value.publishedAt)) ||
+    !isPlainRecord(value.sources) ||
+    !isPlainRecord(value.datasets)
+  )
+    return false;
   const datasets = value.datasets;
   if (Object.keys(datasets).length !== REFERENCE_DATASET_NAMES.length) return false;
   const hashes: string[] = [];
   let totalBytes = 0;
   for (const name of REFERENCE_DATASET_NAMES) {
     const descriptor = datasets[name];
-    if (!isPlainRecord(descriptor) || descriptor.schemaVersion !== REFERENCE_SCHEMA_VERSIONS[name] ||
-        typeof descriptor.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(descriptor.sha256) ||
-        !Number.isSafeInteger(descriptor.byteLength) || (descriptor.byteLength as number) < 2 ||
-        (descriptor.byteLength as number) > MAX_REFERENCE_DATASET_BYTES[name]) return false;
+    if (
+      !isPlainRecord(descriptor) ||
+      descriptor.schemaVersion !== REFERENCE_SCHEMA_VERSIONS[name] ||
+      typeof descriptor.sha256 !== "string" ||
+      !/^[a-f0-9]{64}$/.test(descriptor.sha256) ||
+      !Number.isSafeInteger(descriptor.byteLength) ||
+      (descriptor.byteLength as number) < 2 ||
+      (descriptor.byteLength as number) > MAX_REFERENCE_DATASET_BYTES[name]
+    )
+      return false;
     hashes.push(`${name}:${descriptor.sha256}`);
     totalBytes += descriptor.byteLength as number;
   }
   if (totalBytes > MAX_REFERENCE_SNAPSHOT_BYTES) return false;
-  return await sha256Hex(`${hashes.join("\n")}\n`) === value.revision;
+  return (await sha256Hex(`${hashes.join("\n")}\n`)) === value.revision;
 }
 
 function referenceHeaders(cacheControl: string, contentLength?: number, etag?: string): Headers {
@@ -451,12 +503,14 @@ async function handleReferenceManifest(request: Request, env: Env): Promise<Resp
       return json({ error: "reference_manifest_too_large" }, 502);
     }
     body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(value);
-    if (!await validReferenceManifest(JSON.parse(body))) {
+    if (!(await validReferenceManifest(JSON.parse(body)))) {
       console.error(JSON.stringify({ event: "reference-manifest-invalid" }));
       return json({ error: "reference_manifest_invalid" }, 503);
     }
   } catch (error) {
-    console.error(JSON.stringify({ event: "reference-manifest-read-failed", error: String(error) }));
+    console.error(
+      JSON.stringify({ event: "reference-manifest-read-failed", error: String(error) }),
+    );
     return json({ error: "reference_data_unavailable" }, 503);
   }
 
@@ -469,7 +523,12 @@ async function handleReferenceManifest(request: Request, env: Env): Promise<Resp
 }
 
 /** Stream one immutable value; do not buffer an 8–12 MB catalogue through the Worker. */
-async function handleReferenceDataset(request: Request, env: Env, revision: string, name: string): Promise<Response> {
+async function handleReferenceDataset(
+  request: Request,
+  env: Env,
+  revision: string,
+  name: string,
+): Promise<Response> {
   if (!env.REFERENCE_DATA) return json({ error: "reference_data_unavailable" }, 503);
   const dataset = name as ReferenceDatasetName;
   if (!REFERENCE_DATASET_NAMES.includes(dataset)) {
@@ -487,13 +546,20 @@ async function handleReferenceDataset(request: Request, env: Env, revision: stri
     value = result.value;
     byteLength = result.metadata?.byteLength;
   } catch (error) {
-    console.error(JSON.stringify({ event: "reference-dataset-read-failed", dataset, error: String(error) }));
+    console.error(
+      JSON.stringify({ event: "reference-dataset-read-failed", dataset, error: String(error) }),
+    );
     return json({ error: "reference_data_unavailable" }, 503);
   }
   if (!value) return json({ error: "reference_dataset_not_found" }, 404);
-  if (!Number.isSafeInteger(byteLength) || (byteLength as number) < 2 ||
-      (byteLength as number) > MAX_REFERENCE_DATASET_BYTES[dataset]) {
-    console.error(JSON.stringify({ event: "reference-dataset-invalid-size-metadata", dataset, byteLength }));
+  if (
+    !Number.isSafeInteger(byteLength) ||
+    (byteLength as number) < 2 ||
+    (byteLength as number) > MAX_REFERENCE_DATASET_BYTES[dataset]
+  ) {
+    console.error(
+      JSON.stringify({ event: "reference-dataset-invalid-size-metadata", dataset, byteLength }),
+    );
     return json({ error: "reference_dataset_too_large" }, 502);
   }
   return new Response(request.method === "HEAD" ? null : value, {
@@ -509,14 +575,17 @@ function visitorCountry(request: Request, url: URL): string | undefined {
   const cf = (request as Request & { cf?: { country?: string | null } }).cf;
   const host = url.hostname.toLowerCase();
   const loopback =
-    host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1" ||
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "[::1]" ||
+    host === "::1" ||
     host.endsWith(".local");
   if (loopback) return request.headers.get("cf-ipcountry") ?? cf?.country ?? undefined;
   return cf?.country ?? undefined;
 }
 
 function wantsJson(url: URL): boolean {
-  return GATE_JSON_PREFIXES.some(prefix => url.pathname.startsWith(prefix));
+  return GATE_JSON_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 }
 
 /**
@@ -609,8 +678,16 @@ function blockedPage(country: string, build: string): string {
 }
 
 function escapeHtml(value: string): string {
-  return value.replace(/[&<>\"']/g, char =>
-    char === "&" ? "&amp;" : char === "<" ? "&lt;" : char === ">" ? "&gt;" : char === '\"' ? "&quot;" : "&#39;",
+  return value.replace(/[&<>\"']/g, (char) =>
+    char === "&"
+      ? "&amp;"
+      : char === "<"
+        ? "&lt;"
+        : char === ">"
+          ? "&gt;"
+          : char === '\"'
+            ? "&quot;"
+            : "&#39;",
   );
 }
 
@@ -653,13 +730,15 @@ async function handleRequest(request: Request, env: Env, ctx: ExecutionContext):
   const url = new URL(request.url);
 
   // Same-origin relay path, plus the legacy `/?url=` form.
-  const isRelayPath = url.pathname === "/__relay" || (url.pathname === "/" && url.searchParams.has("url"));
+  const isRelayPath =
+    url.pathname === "/__relay" || (url.pathname === "/" && url.searchParams.has("url"));
   const isApiPath = url.pathname.startsWith("/api/");
 
   // Read-only service: no route accepts a write method, and only the relay answers
   // preflights. Refused methods say what is allowed instead of failing obscurely.
   if (
-    request.method !== "GET" && request.method !== "HEAD" &&
+    request.method !== "GET" &&
+    request.method !== "HEAD" &&
     !(isRelayPath && request.method === "OPTIONS")
   ) {
     return json({ error: "method_not_allowed" }, 405, {
@@ -711,11 +790,13 @@ export default {
       response = await handleRequest(request, env, ctx);
     } catch (error) {
       // An unexpected fault is an outage signal, not a stack trace for the client.
-      console.error(JSON.stringify({
-        event: "worker-request-failed",
-        path: new URL(request.url).pathname,
-        error: String(error),
-      }));
+      console.error(
+        JSON.stringify({
+          event: "worker-request-failed",
+          path: new URL(request.url).pathname,
+          error: String(error),
+        }),
+      );
       response = json({ error: "internal_error" }, 500);
     }
     return withSecurityHeaders(response);
@@ -725,48 +806,63 @@ export default {
    * scheduled time in `SCHEDULED_JOBS`; unowned slots log `scheduled-job-not-due` and do no work.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    const scheduledAt=new Date(controller.scheduledTime).toISOString();
-    const at=new Date(controller.scheduledTime);
-    const job=scheduledJobs(controller.cron,at)[0];
-    if(!job){
-      const known=SCHEDULED_JOBS.some(candidate=>candidate.cron===controller.cron);
-      console[known?"log":"warn"](JSON.stringify({
-        event:known?"scheduled-job-not-due":"unknown-worker-schedule",
-        scheduledTime:scheduledAt,
-        cron:controller.cron,
-        ...(known?{crons:SCHEDULED_CRONS}:{}),
-      }));
+    const scheduledAt = new Date(controller.scheduledTime).toISOString();
+    const at = new Date(controller.scheduledTime);
+    const job = scheduledJobs(controller.cron, at)[0];
+    if (!job) {
+      const known = SCHEDULED_JOBS.some((candidate) => candidate.cron === controller.cron);
+      console[known ? "log" : "warn"](
+        JSON.stringify({
+          event: known ? "scheduled-job-not-due" : "unknown-worker-schedule",
+          scheduledTime: scheduledAt,
+          cron: controller.cron,
+          ...(known ? { crons: SCHEDULED_CRONS } : {}),
+        }),
+      );
       void ctx;
       return;
     }
-    if(job.kind==="workflow"){
-      const sent=await dispatchWorkflow(env,job.workflow!,job.inputs?.(at)??{});
-      console[sent.ok?"log":"error"](JSON.stringify({
-        event:"scheduled-workflow-dispatch",
-        job:job.name,
-        workflow:job.workflow,
-        cron:controller.cron,
-        scheduledTime:scheduledAt,
-        ok:sent.ok,
-        reason:sent.reason,
-      }));
+    if (job.kind === "workflow") {
+      const sent = await dispatchWorkflow(env, job.workflow!, job.inputs?.(at) ?? {});
+      console[sent.ok ? "log" : "error"](
+        JSON.stringify({
+          event: "scheduled-workflow-dispatch",
+          job: job.name,
+          workflow: job.workflow,
+          cron: controller.cron,
+          scheduledTime: scheduledAt,
+          ok: sent.ok,
+          reason: sent.reason,
+        }),
+      );
       void ctx;
       return;
     }
-    if(job.name==="ctb-feed-watch"){
-      try{
-        const result=await runFeedWatch(env,at);
-        const line=`feed-watch cron="${controller.cron}" at=${scheduledAt} `+
-          `outcome=${result.outcome} revision=${result.revision??"unknown"} previous=${result.previous??"none"} `+
+    if (job.name === "ctb-feed-watch") {
+      try {
+        const result = await runFeedWatch(env, at);
+        const line =
+          `feed-watch cron="${controller.cron}" at=${scheduledAt} ` +
+          `outcome=${result.outcome} revision=${result.revision ?? "unknown"} previous=${result.previous ?? "none"} ` +
           `dispatch=${result.dispatch} :: ${result.reason}`;
-        if(result.dispatch)console.log(line);else console.warn(line);
-      }catch(error){
-        console.error(JSON.stringify({event:"feed-watch-failed",scheduledTime:scheduledAt,cron:controller.cron,error:String(error)}));
+        if (result.dispatch) console.log(line);
+        else console.warn(line);
+      } catch (error) {
+        console.error(
+          JSON.stringify({
+            event: "feed-watch-failed",
+            scheduledTime: scheduledAt,
+            cron: controller.cron,
+            error: String(error),
+          }),
+        );
       }
       return;
     }
     // A table entry the handler does not know: say so rather than run the wrong job.
-    console.warn(JSON.stringify({event:"unrouted-scheduled-job",job:job.name,cron:controller.cron}));
+    console.warn(
+      JSON.stringify({ event: "unrouted-scheduled-job", job: job.name, cron: controller.cron }),
+    );
     void ctx;
   },
 };

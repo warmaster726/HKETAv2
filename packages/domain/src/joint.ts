@@ -19,7 +19,13 @@
  *   all follow the bus a rider can actually catch, not the company that happens to sort first.
  */
 
-import { isFranchised, numberOf, type Bound, type OperatorId, type ServiceLike } from "./identity.js";
+import {
+  isFranchised,
+  numberOf,
+  type Bound,
+  type OperatorId,
+  type ServiceLike,
+} from "./identity.js";
 
 /**
  * "Is this number run by more than one company?" — a lookup the caller owns.
@@ -106,7 +112,9 @@ export function jointGroups<T extends { service: ServiceLike }>(
 ): T[][] {
   const groups: T[][] = [];
   for (const row of rows) {
-    const group = groups.find((candidate) => candidate.some((other) => pairsJointly(other, row, table)));
+    const group = groups.find((candidate) =>
+      candidate.some((other) => pairsJointly(other, row, table)),
+    );
     if (group) group.push(row);
     else groups.push([row]);
   }

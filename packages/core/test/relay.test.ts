@@ -23,11 +23,10 @@ import {
 } from "../src/relay.js";
 
 test("the allowlist is the three feeds the adapters read, and nothing else", () => {
-  assert.deepEqual([...UPSTREAM_HOSTS], [
-    "data.etabus.gov.hk",
-    "rt.data.gov.hk",
-    "data.etagmb.gov.hk",
-  ]);
+  assert.deepEqual(
+    [...UPSTREAM_HOSTS],
+    ["data.etabus.gov.hk", "rt.data.gov.hk", "data.etagmb.gov.hk"],
+  );
 });
 
 test("a relay target must be https on an allowlisted host", () => {
@@ -41,7 +40,9 @@ test("a relay target must be https on an allowlisted host", () => {
   assert.deepEqual(relayTarget("http://data.etabus.gov.hk/v1"), { error: "host_not_allowed" });
   assert.deepEqual(relayTarget("https://example.com/x"), { error: "host_not_allowed" });
   // A subdomain is a different host: the allowlist is exact, not a suffix match.
-  assert.deepEqual(relayTarget("https://evil.data.etabus.gov.hk/v1"), { error: "host_not_allowed" });
+  assert.deepEqual(relayTarget("https://evil.data.etabus.gov.hk/v1"), {
+    error: "host_not_allowed",
+  });
 });
 
 test("the query string of a relayed URL survives", () => {
@@ -55,9 +56,13 @@ test("a stop-eta request needs six-digit stop and at least one route", () => {
   assert.deepEqual(good, { stop: "001145", routes: ["1", "11"] });
 
   assert.deepEqual(ctbStopEtaQuery(new URLSearchParams("routes=1")), { error: "bad_stop" });
-  assert.deepEqual(ctbStopEtaQuery(new URLSearchParams("stop=1145&routes=1")), { error: "bad_stop" });
+  assert.deepEqual(ctbStopEtaQuery(new URLSearchParams("stop=1145&routes=1")), {
+    error: "bad_stop",
+  });
   assert.deepEqual(ctbStopEtaQuery(new URLSearchParams("stop=001145")), { error: "no_routes" });
-  assert.deepEqual(ctbStopEtaQuery(new URLSearchParams("stop=001145&routes=,,")), { error: "no_routes" });
+  assert.deepEqual(ctbStopEtaQuery(new URLSearchParams("stop=001145&routes=,,")), {
+    error: "no_routes",
+  });
 });
 
 test("a route list longer than the cap is cut, not refused", () => {
@@ -121,8 +126,14 @@ test("the transport budgets are bounded and ordered sanely", () => {
 });
 
 test("the upstream ETA URL escapes the route but not the stop", () => {
-  assert.equal(ctbEtaUrl("001145", "6X"), "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001145/6X");
-  assert.equal(ctbEtaUrl("001145", "A/B"), "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001145/A%2FB");
+  assert.equal(
+    ctbEtaUrl("001145", "6X"),
+    "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001145/6X",
+  );
+  assert.equal(
+    ctbEtaUrl("001145", "A/B"),
+    "https://rt.data.gov.hk/v2/transport/citybus/eta/CTB/001145/A%2FB",
+  );
 });
 
 test("the pool never exceeds its limit, runs every item, and survives a failure", async () => {
@@ -140,7 +151,10 @@ test("the pool never exceeds its limit, runs every item, and survives a failure"
 
   assert.equal(peak, 3);
   assert.equal(seen.length, 7);
-  assert.deepEqual([...seen].sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(
+    [...seen].sort((a, b) => a - b),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
 
   // A rejected task must not leave the pool hanging: this is what a dead route looks like.
   await assert.rejects(

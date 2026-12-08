@@ -22,7 +22,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import type { CtbVariantJourney, CtbVariantStop, CtbVariantsFile, FareStopTuple } from "./lib/data-types.mts";
+import type {
+  CtbVariantJourney,
+  CtbVariantStop,
+  CtbVariantsFile,
+  FareStopTuple,
+} from "./lib/data-types.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
@@ -31,7 +36,9 @@ const OUT = join(ROOT, "data", "ctb-variants.json");
 const check = process.argv.includes("--check");
 
 if (!existsSync(CACHE)) {
-  console.error("✖ .cache/ctb-mobile/variants.json is missing — run `npm run variants:ctb -- --all`");
+  console.error(
+    "✖ .cache/ctb-mobile/variants.json is missing — run `npm run variants:ctb -- --all`",
+  );
   process.exit(3);
 }
 
@@ -124,11 +131,7 @@ function byBusNumber(a: string, b: string): number {
  */
 function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const text = value
-    .replace(/~AND~/g, " & ")
-    .replace(/~SQ~/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = value.replace(/~AND~/g, " & ").replace(/~SQ~/g, "'").replace(/\s+/g, " ").trim();
   return text || null;
 }
 
@@ -138,11 +141,13 @@ function num(value: unknown): number {
 }
 
 if (check) {
-  const current = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) as { numbers?: Record<string, CtbVariantJourney[]> } : null;
+  const current = existsSync(OUT)
+    ? (JSON.parse(readFileSync(OUT, "utf8")) as { numbers?: Record<string, CtbVariantJourney[]> })
+    : null;
   const onDisk = current
-    ? `${Object.keys(current.numbers ?? {}).length} numbers, ${
-        Object.values(current.numbers ?? {}).reduce((sum, list) => sum + list.length, 0)
-      } journeys`
+    ? `${Object.keys(current.numbers ?? {}).length} numbers, ${Object.values(
+        current.numbers ?? {},
+      ).reduce((sum, list) => sum + list.length, 0)} journeys`
     : "nothing";
   console.log(`data/ctb-variants.json now: ${onDisk}`);
   console.log(`what the cache holds: ${summary}`);
@@ -158,4 +163,6 @@ if (skipped.length > 0) {
       .join(" ")}${skipped.length > 20 ? " …" : ""}`,
   );
 }
-console.log("  next: tsx scripts/build-stop-index.mts --routes-only, then npm run audit:ctb-standard");
+console.log(
+  "  next: tsx scripts/build-stop-index.mts --routes-only, then npm run audit:ctb-standard",
+);
