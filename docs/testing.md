@@ -37,17 +37,20 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
-| Layer-focused checks | this checkout | During feature work | Run the tests and audits that cover the changed behavior for fast feedback |
-| Worker schedule (tests) | this checkout, `scripts/test/scheduled-jobs.test.mjs` | On `npm test` | Pins the `wrangler.jsonc` cron list to the routing table, walks the Sunday and 28-day gates, and fails if any workflow re-adds a `schedule:` |
+| Focused local check | this checkout | Only when it materially reduces risk or CI is unavailable/failing | Select the smallest check for the changed behavior; avoid rerunning the full CI suite during ordinary iterations |
+| Worker schedule tests | this checkout, `scripts/test/scheduled-jobs.test.mjs` | Included in `npm test` and run locally only when needed | Pins the `wrangler.jsonc` cron list to the routing table and checks time-slot gates and workflow dispatches |
 | Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
 | Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Manual dispatch and PRs touching dependency files; the weekly run is dispatched Monday 02:05 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON` | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
-| Full regression review | this checkout | Same gate as CI, or before integration | `npm run review:app` — all suites, data checks, route audit and build |
+| Optional local full review | this checkout | Explicit user request, or CI unavailable/failing | `npm run review:app` — the same tests, typechecking, data checks, route audit and build that CI runs |
 
-Focused local checks remain useful during development; they are not substitutes for the required
-full CI check before merge. A defect isolated to an untouched feature may still be reported as
-unverified during feature work, but the full suite must pass at the merge gate. Run
-`npm run data:check` and `npm run audit:routes` when the layer changes generated data or
-route-catalogue behavior.
+**Default local policy:** do not automatically run `npm test`, `npm run typecheck`, `npm run review:app`,
+`npm run data:check`, `npm run audit:routes`, `npm run build`, or Wrangler's deploy dry-run during
+ordinary development; CI will repeat those checks. Use focused local inspection or a narrow check
+only when it materially reduces risk, and rely on the full CI result before integration. Do not
+claim skipped checks passed. If CI is unavailable or reports a failure, investigate locally with
+the smallest relevant command; run the full gate only when the user asks or the issue requires it.
+Data/catalogue changes may warrant focused data validation, but do not run a broad refresh just to
+obtain a test result.
 
 GitHub Actions does not deploy. The Cloudflare Worker bundle is validated with Wrangler's
 non-deploying dry run; Cloudflare Workers Builds remains the production deploy runner. The actual
@@ -159,5 +162,7 @@ committed files, needs network access and can take minutes. Do not run it inside
 2. Prefer a general rule over a route-specific example. If a real route is used as a fixture, say
    in the test why that shape is being pinned.
 3. If the change alters a documented rule, update `docs/logic-spec.md` in the same commit.
-4. Run `npm run review:app` before committing. A change that only passes `npm test` is not
-   verified.
+4. Avoid rerunning the full CI gate locally by default; rely on CI for the complete check. Run the
+   narrowest relevant local check only when it materially reduces risk or CI is unavailable/failing.
+   Do not describe checks skipped locally as passed; the full CI result remains required before
+   integration.
