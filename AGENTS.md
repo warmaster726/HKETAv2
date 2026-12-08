@@ -30,16 +30,11 @@ This file is the short operating guide for people and AI agents working in this 
 
 ## Development and validation
 
-Use Node.js **24 or newer** (`package.json` is the version authority), then install dependencies with `npm ci`.
+Use Node.js **24 or newer** (`package.json` is the version authority), then install dependencies with `npm ci` when dependencies are not already available. `npm run dev` starts the app locally.
 
-```bash
-npm run dev
-npm test
-npm run typecheck
-npm run review:app
-```
+**Fast local development rule:** GitHub Actions CI is the authoritative full review gate. To avoid duplicating CI work, do not run `npm test`, `npm run typecheck`, `npm run review:app`, `npm run data:check`, `npm run audit:routes`, `npm run build`, or Wrangler's deploy dry-run automatically during ordinary local iterations. Prefer focused code review and let CI run the full gate. Run a narrow local check only when it materially reduces risk or CI is unavailable/failing; run the full local gate only when the user explicitly asks. Never report skipped checks as passed, and say clearly when CI has not confirmed them. This rule does not bypass commit-identity hooks or required CI before integration.
 
-`npm run review:app` is the full review gate and includes tests, typechecking, data validation, route audit, and production build. Data refreshes can access external services, take a long time, be rate-limited, and rewrite generated files; read [`docs/data-sources.md`](docs/data-sources.md) before running them. Review the generated diff and verify the source coverage; do not run a refresh merely to make an old audit look current.
+`npm run review:app` remains the full review command for explicit local review: tests, typechecking, data validation, route audit, and production build. Data refreshes can access external services, take a long time, be rate-limited, and rewrite generated files; read [`docs/data-sources.md`](docs/data-sources.md) before running them. Review the generated diff and verify source coverage; do not run a refresh merely to make an old audit look current.
 
 ## Commit identity — mandatory
 
