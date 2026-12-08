@@ -39,8 +39,6 @@ export interface FeedTriggerEnv {
   GITHUB_REPOSITORY?: string;
   /** Fine-grained token with Actions:write on that repository, and nothing else. */
   GITHUB_DISPATCH_TOKEN?: string;
-  /** Workflow file name. Defaults to the Citybus monitor so a missing variable is still correct. */
-  GITHUB_WORKFLOW_FILE?: string;
   /** Branch the workflow is dispatched from. The gate reads data from the checked-out ref. */
   GITHUB_WORKFLOW_REF?: string;
   /** Override the feed base. Exists for tests and for a future TD host move. */
@@ -95,7 +93,7 @@ async function dispatchWorkflow(
   // trust a value that arrived from outside its own checkout.
   return dispatchGithubWorkflow(
     env,
-    env.GITHUB_WORKFLOW_FILE?.trim() || DEFAULT_WORKFLOW_FILE,
+    DEFAULT_WORKFLOW_FILE,
     {trigger: "feed-revision", revision, requested_at: now.toISOString()},
   );
 }
