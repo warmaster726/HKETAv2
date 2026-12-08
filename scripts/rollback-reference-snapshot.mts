@@ -14,25 +14,35 @@ import {
   type RawReferenceSnapshot,
   type ReferenceManifest,
 } from "../apps/web/src/data/referenceSnapshotSchema.js";
-import { CloudflareKvClient, pruneReferenceSnapshots, readReferenceNamespaceId } from "./lib/reference-kv.mts";
+import {
+  CloudflareKvClient,
+  pruneReferenceSnapshots,
+  readReferenceNamespaceId,
+} from "./lib/reference-kv.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_ROOT = join(ROOT, ".cache", "reference-snapshot", "rollback");
 const revision = process.argv[2] ?? "";
 if (!/^[a-f0-9]{64}$/.test(revision)) {
-  throw new Error("Usage: npm run rollback:reference-snapshot -- <64-character retained reference revision>");
+  throw new Error(
+    "Usage: npm run rollback:reference-snapshot -- <64-character retained reference revision>",
+  );
 }
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 if (!apiToken || !accountId) {
-  throw new Error("Rollback requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the process environment");
+  throw new Error(
+    "Rollback requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the process environment",
+  );
 }
 const namespaceId = await readReferenceNamespaceId(join(ROOT, "wrangler.jsonc"));
 const kv = new CloudflareKvClient({ accountId, apiToken, namespaceId });
 const directory = join(CACHE_ROOT, revision);
 await mkdir(directory, { recursive: true });
 
-async function readStoredManifest(key: string): Promise<{ bytes: Uint8Array; manifest: ReferenceManifest } | null> {
+async function readStoredManifest(
+  key: string,
+): Promise<{ bytes: Uint8Array; manifest: ReferenceManifest } | null> {
   const bytes = await kv.get(key);
   if (!bytes) return null;
   let value: unknown;
@@ -46,16 +56,20 @@ async function readStoredManifest(key: string): Promise<{ bytes: Uint8Array; man
 
 const archivedManifestKey = `snapshots/${revision}/manifest.json`;
 const archivedManifestBytes = await kv.get(archivedManifestKey);
-if (!archivedManifestBytes) throw new Error(`No archived KV manifest exists for revision ${revision}`);
+if (!archivedManifestBytes)
+  throw new Error(`No archived KV manifest exists for revision ${revision}`);
 await writeFile(join(directory, "archived-manifest.json"), archivedManifestBytes);
 let archivedValue: unknown;
 try {
-  archivedValue = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(archivedManifestBytes));
+  archivedValue = JSON.parse(
+    new TextDecoder("utf-8", { fatal: true }).decode(archivedManifestBytes),
+  );
 } catch {
   throw new Error("The archived manifest is not valid UTF-8 JSON");
 }
 const manifest = await validateReferenceManifest(archivedValue);
-if (manifest.revision !== revision) throw new Error("Archived manifest revision does not match the requested revision");
+if (manifest.revision !== revision)
+  throw new Error("Archived manifest revision does not match the requested revision");
 
 const parsedEntries: Array<[ReferenceDatasetName, unknown]> = [];
 for (const name of REFERENCE_DATASET_NAMES) {
@@ -68,7 +82,9 @@ for (const name of REFERENCE_DATASET_NAMES) {
 }
 const parsed = Object.fromEntries(parsedEntries) as RawReferenceSnapshot["datasets"];
 if (!validReferenceSnapshotDatasets(parsed)) {
-  throw new Error("The archived release no longer satisfies this client's cross-dataset invariants");
+  throw new Error(
+    "The archived release no longer satisfies this client's cross-dataset invariants",
+  );
 }
 
 const active = await readStoredManifest("manifest.json");
@@ -86,5 +102,5 @@ else if (previous) retained.add(previous.manifest.revision);
 const removed = await pruneReferenceSnapshots(kv, retained);
 console.log(
   `Restored Workers KV reference-data pointer to ${revision}; ` +
-  `retained ${retained.size} release(s), pruned ${removed.length} archived key(s). No app deployment was made.`,
+    `retained ${retained.size} release(s), pruned ${removed.length} archived key(s). No app deployment was made.`,
 );

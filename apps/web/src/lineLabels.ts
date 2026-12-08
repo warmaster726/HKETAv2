@@ -134,13 +134,18 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     const mark = patternMarkOf(sources.alternate, lang, sources.catalogue);
     if (mark) naming.push(mark);
   }
-  const own = line.service.kind === "kmb" && line.arrivals.length ? null : serviceMark(line.service, line.description, lang);
+  const own =
+    line.service.kind === "kmb" && line.arrivals.length
+      ? null
+      : serviceMark(line.service, line.description, lang);
 
   const departures = line.arrivals.map((arrival) => {
-    const announced = (arrival as Arrival & {announcedPattern?: boolean}).announcedPattern === true;
+    const announced =
+      (arrival as Arrival & { announcedPattern?: boolean }).announcedPattern === true;
     const resolution = announced
       ? undefined
-      : (arrival.resolution ?? (sources.catalogue ? resolveDeparture(arrival, sources.catalogue) : undefined));
+      : (arrival.resolution ??
+        (sources.catalogue ? resolveDeparture(arrival, sources.catalogue) : undefined));
     const marks: LineMark[] = resolution ? [] : [...naming];
     if (announced) {
       /*
@@ -150,15 +155,33 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
        * one names the pattern its own feed record announced.
        */
       const native = sources.catalogue
-        ? resolveDeparture({...arrival, alternatives: undefined, resolution: undefined, journeyAmbiguous: false}, sources.catalogue)
+        ? resolveDeparture(
+            { ...arrival, alternatives: undefined, resolution: undefined, journeyAmbiguous: false },
+            sources.catalogue,
+          )
         : undefined;
       if (native?.entry) {
         marks.push(...entryMarks(native.entry, boundOf(native.entry, native.siblings), lang));
       } else {
-        const ownService = serviceMark(arrival.service, arrival.routeDescription ?? line.description, lang);
+        const ownService = serviceMark(
+          arrival.service,
+          arrival.routeDescription ?? line.description,
+          lang,
+        );
         if (ownService) marks.push(ownService);
         if (sources.patternAt && arrival.seq != null) {
-          const pattern = sources.patternAt({operator:arrival.service.operator,route:arrival.service.kind === "gmb" ? arrival.service.routeCode ?? undefined : arrival.service.route,direction:"direction" in arrival.service ? arrival.service.direction : undefined}, arrival.stop.stopId, arrival.seq);
+          const pattern = sources.patternAt(
+            {
+              operator: arrival.service.operator,
+              route:
+                arrival.service.kind === "gmb"
+                  ? (arrival.service.routeCode ?? undefined)
+                  : arrival.service.route,
+              direction: "direction" in arrival.service ? arrival.service.direction : undefined,
+            },
+            arrival.stop.stopId,
+            arrival.seq,
+          );
           if (pattern) {
             const mark = patternMarkOf(pattern, lang, sources.catalogue);
             if (mark) marks.push(mark);
@@ -172,7 +195,7 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     const resolved = resolution?.entry;
     if (resolved?.operator === "CTB" && resolved.variant !== undefined) {
       const pattern = patternMarkOf(
-        {entry:resolved,siblings:[...boundOf(resolved, resolution!.siblings)]},
+        { entry: resolved, siblings: [...boundOf(resolved, resolution!.siblings)] },
         lang,
         sources.catalogue,
       );
@@ -183,18 +206,27 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
     }
     // NLB's variant name belongs to one bus. A row assembled from that bus must not lend
     // its name to the ordinary departures beside it.
-    const description = arrival.service.kind === "nlb"
-      ? arrival.routeDescription ?? null
-      : arrival.routeDescription ?? line.description;
+    const description =
+      arrival.service.kind === "nlb"
+        ? (arrival.routeDescription ?? null)
+        : (arrival.routeDescription ?? line.description);
     // A resolved minibus row has already been named (or left unnamed) from its whole published
     // bound by `entryMarks`; reading its catalogue description again would elect a second
     // verdict from the bus alone. NLB differs: `routeVariantName` is per-departure even when
     // its routeId resolves, so retain that tag on this arrival only, unless the resolved
     // catalogue has already supplied the same words.
-    const service = resolved && arrival.service.kind !== "ctb" && arrival.service.kind !== "nlb"
-      ? null
-      : serviceMark(arrival.service, description, lang);
-    if (service && !(resolved && arrival.service.kind === "nlb" && marks.some(mark => mark.text === service.text))) {
+    const service =
+      resolved && arrival.service.kind !== "ctb" && arrival.service.kind !== "nlb"
+        ? null
+        : serviceMark(arrival.service, description, lang);
+    if (
+      service &&
+      !(
+        resolved &&
+        arrival.service.kind === "nlb" &&
+        marks.some((mark) => mark.text === service.text)
+      )
+    ) {
       marks.push(service);
     }
     /*
@@ -203,7 +235,18 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
      * the only thing that marks a variant at a kerb the variant shares with the ordinary service.
      */
     if (!resolution && sources.patternAt && arrival.seq != null) {
-      const pattern = sources.patternAt({operator:arrival.service.operator,route:arrival.service.kind === "gmb" ? arrival.service.routeCode ?? undefined : arrival.service.route,direction:"direction" in arrival.service ? arrival.service.direction : undefined}, arrival.stop.stopId, arrival.seq);
+      const pattern = sources.patternAt(
+        {
+          operator: arrival.service.operator,
+          route:
+            arrival.service.kind === "gmb"
+              ? (arrival.service.routeCode ?? undefined)
+              : arrival.service.route,
+          direction: "direction" in arrival.service ? arrival.service.direction : undefined,
+        },
+        arrival.stop.stopId,
+        arrival.seq,
+      );
       if (pattern) {
         const mark = patternMarkOf(pattern, lang, sources.catalogue);
         if (mark) marks.push(mark);
@@ -216,22 +259,54 @@ export function lineMarks(line: MarkableLine, sources: MarkSources = {}): LineMa
      * journey. The route choices remain available elsewhere, but the stop row adds no generic
      * ambiguity-status wording.
      */
-    const ambiguousJourney = resolution?.status === "ambiguous" || Boolean(arrival.journeyAmbiguous);
+    const ambiguousJourney =
+      resolution?.status === "ambiguous" || Boolean(arrival.journeyAmbiguous);
     if (ambiguousJourney) {
       // Keep only labels supported by every possible native advertisement. The representative
       // is retained for compatibility, never promoted into evidence about this bus.
       const observations = arrival.alternatives ?? [arrival];
-      const candidateLists=resolution?.status === "ambiguous" ? resolution.candidates.map(entry=>entryMarks(entry,boundOf(entry,resolution.siblings),lang)) : [];
-      const consensus=candidateLists.length ? candidateLists[0]!.filter(mark=>mark.special && candidateLists.every(list=>list.some(other=>markKey(other)===markKey(mark)))) : [];
-      if(!consensus.length && resolution?.status === "ambiguous" && resolution.candidates.every(row=>!isStandardVariant(row, boundOf(row, resolution.siblings)))) {
-        consensus.push({reason:"pattern",text:translate(lang,"stop.nonStandardPattern"),special:true});
+      const candidateLists =
+        resolution?.status === "ambiguous"
+          ? resolution.candidates.map((entry) =>
+              entryMarks(entry, boundOf(entry, resolution.siblings), lang),
+            )
+          : [];
+      const consensus = candidateLists.length
+        ? candidateLists[0]!.filter(
+            (mark) =>
+              mark.special &&
+              candidateLists.every((list) =>
+                list.some((other) => markKey(other) === markKey(mark)),
+              ),
+          )
+        : [];
+      if (
+        !consensus.length &&
+        resolution?.status === "ambiguous" &&
+        resolution.candidates.every(
+          (row) => !isStandardVariant(row, boundOf(row, resolution.siblings)),
+        )
+      ) {
+        consensus.push({
+          reason: "pattern",
+          text: translate(lang, "stop.nonStandardPattern"),
+          special: true,
+        });
       }
-      const agreed = marks.filter(mark => observations.every(observation => {
-        const ownService = serviceMark(observation.service, observation.routeDescription ?? null, lang);
-        const ownNote = departureMark(observation, lang);
-        return [ownService, ownNote].some(candidate => candidate && markKey(candidate) === markKey(mark));
-      }));
-      return unique([...agreed,...consensus]);
+      const agreed = marks.filter((mark) =>
+        observations.every((observation) => {
+          const ownService = serviceMark(
+            observation.service,
+            observation.routeDescription ?? null,
+            lang,
+          );
+          const ownNote = departureMark(observation, lang);
+          return [ownService, ownNote].some(
+            (candidate) => candidate && markKey(candidate) === markKey(mark),
+          );
+        }),
+      );
+      return unique([...agreed, ...consensus]);
     }
     return unique(marks);
   });
@@ -353,11 +428,7 @@ function patternMarkOf(
  * raw string: a pattern the operator never described must fall through to "Alternate 1", not
  * to a pill reading "—".
  */
-function patternName(
-  entry: StopAlternate,
-  lang: Lang,
-  catalogue?: readonly RouteEntry[],
-): string {
+function patternName(entry: StopAlternate, lang: Lang, catalogue?: readonly RouteEntry[]): string {
   const siblings = catalogue ? entriesOfBound(catalogue, entry.entry) : entry.siblings;
   return journeyName(entry.entry, siblings, lang);
 }
@@ -396,7 +467,12 @@ function serviceMark(
   if (service.kind === "gmb") return gmbMark(description, lang);
   if (service.kind === "nlb" && description) {
     const text = pickName(description, lang);
-    if (text) return {reason: "pattern", text: displayName(text), special: remarkKind(description) === "service"};
+    if (text)
+      return {
+        reason: "pattern",
+        text: displayName(text),
+        special: remarkKind(description) === "service",
+      };
   }
 
   return null;

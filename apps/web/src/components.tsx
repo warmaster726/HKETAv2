@@ -53,7 +53,9 @@ function Segmented<T extends string>({
         return (
           <button
             key={option.id}
-            ref={(button) => { buttons.current[index] = button; }}
+            ref={(button) => {
+              buttons.current[index] = button;
+            }}
             type="button"
             role="radio"
             aria-checked={active}
@@ -105,12 +107,7 @@ export function LanguageSwitch() {
     title: language.title,
   }));
   return (
-    <Segmented
-      label={t("settings.language")}
-      value={lang}
-      options={options}
-      onChange={setLang}
-    />
+    <Segmented label={t("settings.language")} value={lang} options={options} onChange={setLang} />
   );
 }
 
@@ -137,7 +134,6 @@ export function SettingsBar({
   );
 }
 
-
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl bg-sunken px-2 py-2.5 text-center">
@@ -147,9 +143,17 @@ export function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+export function Card({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <section className={`overflow-hidden rounded-2xl border border-border bg-raised shadow-card ${className}`}>
+    <section
+      className={`overflow-hidden rounded-2xl border border-border bg-raised shadow-card ${className}`}
+    >
       {children}
     </section>
   );
@@ -281,13 +285,23 @@ export function LogoMark({ size = 26 }: { size?: number }) {
       className="shrink-0"
     >
       <rect width="512" height="512" rx="120" fill="var(--brand-mark)" />
-      <path d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z" fill="var(--brand-mark-ink)" />
+      <path
+        d="M112 364V202c0-45 36-81 81-81h126c45 0 81 36 81 81v162c0 21-17 38-38 38H150c-21 0-38-17-38-38Z"
+        fill="var(--brand-mark-ink)"
+      />
       <rect x="151" y="153" width="210" height="127" rx="31" fill="var(--brand-mark)" />
       <rect x="252" y="170" width="8" height="92" rx="4" fill="var(--brand-mark-ink)" />
       <rect x="151" y="316" width="49" height="29" rx="14.5" fill="var(--brand-signal)" />
       <rect x="312" y="316" width="49" height="29" rx="14.5" fill="var(--brand-signal)" />
       <rect x="168" y="365" width="176" height="15" rx="7.5" fill="var(--brand-mark)" />
-      <circle cx="376" cy="133" r="68" fill="var(--brand-signal)" stroke="var(--brand-mark)" strokeWidth="16" />
+      <circle
+        cx="376"
+        cy="133"
+        r="68"
+        fill="var(--brand-signal)"
+        stroke="var(--brand-mark)"
+        strokeWidth="16"
+      />
       <rect x="370" y="103" width="12" height="36" rx="6" fill="var(--brand-mark)" />
       <polygon points="371,127 380,125 399,143 392,151" fill="var(--brand-mark)" />
       <circle cx="376" cy="133" r="6" fill="var(--brand-mark)" />

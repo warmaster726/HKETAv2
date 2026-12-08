@@ -122,8 +122,9 @@ interface PreparedRoute {
 
 /** The published names of one terminus, deduplicated and prepared once. */
 function prepareTerminus(names: RouteEntry["origin"]): PreparedName[] {
-  return [...new Set([names.en, names.tc, names.sc].filter((name): name is string => Boolean(name)))]
-    .map(prepareName);
+  return [
+    ...new Set([names.en, names.tc, names.sc].filter((name): name is string => Boolean(name))),
+  ].map(prepareName);
 }
 
 /**
@@ -170,10 +171,7 @@ function prepareRoutes(routes: readonly RouteEntry[]): PreparedRoute[] {
  * would otherwise land on the first letter the rider types. The app calls this once the
  * directory has loaded, when there is nothing else to do.
  */
-export function warmSearchIndex(
-  stops: readonly StopInfo[],
-  routes: readonly RouteEntry[],
-): void {
+export function warmSearchIndex(stops: readonly StopInfo[], routes: readonly RouteEntry[]): void {
   prepareStops(stops);
   prepareRoutes(routes);
   gridOf(stops);
@@ -321,13 +319,17 @@ function matchesMixedAbbreviation(name: PreparedName, query: PreparedQuery): boo
     const token = tokens[tokenIndex]!;
     if (word[0] === token[offset]) {
       // A separately typed fragment is allowed to stop anywhere within one word.
-      if (offset === 0 && word.startsWith(token) && visit(wordIndex + 1, tokenIndex + 1, 0)) return true;
+      if (offset === 0 && word.startsWith(token) && visit(wordIndex + 1, tokenIndex + 1, 0))
+        return true;
       // A compact token can expand a complete word, or just that word's initial.
       if (word.length > 1 && token.startsWith(word, offset)) {
         const end = offset + word.length;
-        if (end === token.length
-          ? visit(wordIndex + 1, tokenIndex + 1, 0)
-          : visit(wordIndex + 1, tokenIndex, end)) return true;
+        if (
+          end === token.length
+            ? visit(wordIndex + 1, tokenIndex + 1, 0)
+            : visit(wordIndex + 1, tokenIndex, end)
+        )
+          return true;
       }
       // Three or more letters can stand for an unfinished word even without a space.
       // Whole words were handled above; trying longer fragments first keeps common
@@ -336,14 +338,20 @@ function matchesMixedAbbreviation(name: PreparedName, query: PreparedQuery): boo
       while (prefix < word.length && token[offset + prefix] === word[prefix]) prefix += 1;
       for (let length = Math.min(prefix, word.length - 1); length >= 3; length -= 1) {
         const end = offset + length;
-        if (end === token.length
-          ? visit(wordIndex + 1, tokenIndex + 1, 0)
-          : visit(wordIndex + 1, tokenIndex, end)) return true;
+        if (
+          end === token.length
+            ? visit(wordIndex + 1, tokenIndex + 1, 0)
+            : visit(wordIndex + 1, tokenIndex, end)
+        )
+          return true;
       }
       const end = offset + 1;
-      if (end === token.length
-        ? visit(wordIndex + 1, tokenIndex + 1, 0)
-        : visit(wordIndex + 1, tokenIndex, end)) return true;
+      if (
+        end === token.length
+          ? visit(wordIndex + 1, tokenIndex + 1, 0)
+          : visit(wordIndex + 1, tokenIndex, end)
+      )
+        return true;
     }
     (failed ??= new Set<number>()).add(key);
     return false;
@@ -521,7 +529,6 @@ export function searchStops(
   return hits;
 }
 
-
 /* ------------------------------------------------------------- route search -- */
 
 /** Route codes are printed without spaces or punctuation: "5C", "N21A", "69X". */
@@ -694,11 +701,47 @@ function companyPhraseAt(
  * Terminus" still match on "terminus"; "to" leaves "Kwa Wan" of "To Kwa Wan" still findable.
  */
 const CONNECTOR_WORDS = new Set([
-  "to", "towards", "toward", "via", "going", "the", "at", "for", "direction",
-  "bus", "buses", "route", "routes", "rte", "line", "service",
-  "no", "number", "num",
-  "去", "往", "至", "到", "向", "經", "经", "途經", "途经", "開往", "开往",
-  "巴士", "公交", "路線", "路线", "線", "綫", "线", "號", "号", "號線", "号线",
+  "to",
+  "towards",
+  "toward",
+  "via",
+  "going",
+  "the",
+  "at",
+  "for",
+  "direction",
+  "bus",
+  "buses",
+  "route",
+  "routes",
+  "rte",
+  "line",
+  "service",
+  "no",
+  "number",
+  "num",
+  "去",
+  "往",
+  "至",
+  "到",
+  "向",
+  "經",
+  "经",
+  "途經",
+  "途经",
+  "開往",
+  "开往",
+  "巴士",
+  "公交",
+  "路線",
+  "路线",
+  "線",
+  "綫",
+  "线",
+  "號",
+  "号",
+  "號線",
+  "号线",
   "方向",
 ]);
 
@@ -709,7 +752,19 @@ const CONNECTOR_WORDS = new Set([
  * same run as the place: "往尖沙咀" is 往 + 尖沙咀, and "5號線" is 5 + 號線. They are peeled off
  * the word rather than dropped whole, because the rest of the word is the place.
  */
-const CONNECTOR_PREFIXES = ["開往", "开往", "途經", "途经", "往", "去", "至", "到", "向", "經", "经"];
+const CONNECTOR_PREFIXES = [
+  "開往",
+  "开往",
+  "途經",
+  "途经",
+  "往",
+  "去",
+  "至",
+  "到",
+  "向",
+  "經",
+  "经",
+];
 
 /** “Towards”: peeled off any word, because the rest of it is still the place. */
 const DIRECTION_SUFFIXES = ["方向"];
@@ -783,8 +838,7 @@ const GLUED_CJK_NUMBER = /^([\u3400-\u9fff]+?)(\d+[a-z][a-z0-9]*|\d+)$/;
 
 function splitGluedToken(token: string): string[] {
   const latin = GLUED_COMPANY_PREFIXES.find(
-    (candidate) =>
-      token.startsWith(candidate) && isRouteNumberToken(token.slice(candidate.length)),
+    (candidate) => token.startsWith(candidate) && isRouteNumberToken(token.slice(candidate.length)),
   );
   if (latin) return [latin, token.slice(latin.length)];
 
@@ -912,7 +966,7 @@ export function parseRouteQuery(rawQuery: string): ParsedRouteQuery {
   const operators: Operator[] = [];
   let region: GmbRegion | null = null;
 
-  for (let i = 0; i < tokens.length; ) {
+  for (let i = 0; i < tokens.length;) {
     const phrase = companyPhraseAt(tokens, i);
     if (!phrase) {
       i += 1;
@@ -1162,11 +1216,7 @@ export function searchRoutes(
   // no token was taken out — the whole remaining text compacted ("5 C", and a code made only of
   // letters). The place words only constrain the first reading; in the second they *are* the
   // number, so requiring them of a terminus as well would leave the code unreachable.
-  const codeQueries = parsed.code
-    ? [parsed.code]
-    : parsed.compactCode
-      ? [parsed.compactCode]
-      : [];
+  const codeQueries = parsed.code ? [parsed.code] : parsed.compactCode ? [parsed.compactCode] : [];
   const nameQuery = parsed.code && parsed.name ? prepareQuery(parsed.name) : null;
   const literalQuery = parsed.literal ? prepareQuery(parsed.literal) : null;
   if (codeQueries.length === 0 && !literalQuery) return [];
@@ -1199,8 +1249,10 @@ export function searchRoutes(
     if (a.score !== b.score) return a.score - b.score;
     const byCode = compareCodes(a.code, b.code);
     if (byCode !== 0) return byCode;
-    if (a.entry.operator !== b.entry.operator) return a.entry.operator.localeCompare(b.entry.operator);
-    if (a.entry.direction !== b.entry.direction) return a.entry.direction.localeCompare(b.entry.direction);
+    if (a.entry.operator !== b.entry.operator)
+      return a.entry.operator.localeCompare(b.entry.operator);
+    if (a.entry.direction !== b.entry.direction)
+      return a.entry.direction.localeCompare(b.entry.direction);
     // Within one line, the ordinary service is listed before its special variants, so the
     // variant rows read as variations on the row above them rather than as other routes.
     //
@@ -1266,18 +1318,25 @@ export function codeMatchList(
 }
 
 /** Equal code matches share the result budget across companies before extra patterns. */
-function operatorFairOrder<T extends {entry: RouteEntry}>(hits: readonly T[]): T[] {
+function operatorFairOrder<T extends { entry: RouteEntry }>(hits: readonly T[]): T[] {
   const queues = new Map<Operator, T[]>();
   for (const hit of hits) {
     const list = queues.get(hit.entry.operator) ?? [];
-    list.push(hit); queues.set(hit.entry.operator, list);
+    list.push(hit);
+    queues.set(hit.entry.operator, list);
   }
-  for (const list of queues.values()) list.sort((a,b) =>
-    (a.entry.variant ?? 0) - (b.entry.variant ?? 0) || (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1));
+  for (const list of queues.values())
+    list.sort(
+      (a, b) =>
+        (a.entry.variant ?? 0) - (b.entry.variant ?? 0) ||
+        (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1),
+    );
   const result: T[] = [];
-  while (result.length < hits.length) for (const list of queues.values()) {
-    const hit = list.shift(); if (hit) result.push(hit);
-  }
+  while (result.length < hits.length)
+    for (const list of queues.values()) {
+      const hit = list.shift();
+      if (hit) result.push(hit);
+    }
   return result;
 }
 
@@ -1292,7 +1351,8 @@ function pairsJointly(a: RouteEntry, b: RouteEntry): boolean {
 
 /** A franchised pair is KMB/LWB with Citybus; a minibus never joins one. */
 function isFranchisedPair(a: Operator, b: Operator): boolean {
-  const franchise = (operator: Operator) => operator === "KMB" || operator === "LWB" || operator === "CTB";
+  const franchise = (operator: Operator) =>
+    operator === "KMB" || operator === "LWB" || operator === "CTB";
   return franchise(a) && franchise(b);
 }
 

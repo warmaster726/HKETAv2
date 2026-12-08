@@ -51,9 +51,7 @@ const BUDGET = Number(values.budget);
 const INCLUDE_TEMPORARY = values["include-temporary"] === true;
 
 if (!existsSync(CACHE)) {
-  console.error(
-    `no census at ${CACHE}\nrun: tsx scripts/fetch-ctb-mobile-variants.mts --all`,
-  );
+  console.error(`no census at ${CACHE}\nrun: tsx scripts/fetch-ctb-mobile-variants.mts --all`);
   process.exit(2);
 }
 
@@ -136,7 +134,9 @@ for (const [code, rows] of Object.entries(census.numbers)) {
 
 /** What the row costs once written: ids only — the badge, termini and fare come with them. */
 const rowBytes = (rows) =>
-  Buffer.byteLength(JSON.stringify(rows.map(({ code, dir, variant, stops }) => ({ code, dir, v: 1, stops }))));
+  Buffer.byteLength(
+    JSON.stringify(rows.map(({ code, dir, variant, stops }) => ({ code, dir, v: 1, stops }))),
+  );
 
 const durable = planned.filter((row) => !row.temporary);
 const temporary = planned.filter((row) => row.temporary);
@@ -156,7 +156,7 @@ const catalogueGzip = gzipSync(catalogueRaw).length;
  */
 const fareStopsPath = join(ROOT, "data", "fare-stops.json");
 const fareStopsRaw = existsSync(fareStopsPath) ? readFileSync(fareStopsPath) : null;
-const fareBook = fareStopsRaw ? JSON.parse(fareStopsRaw.toString("utf8")).ctb ?? {} : {};
+const fareBook = fareStopsRaw ? (JSON.parse(fareStopsRaw.toString("utf8")).ctb ?? {}) : {};
 
 const priceOf = (row) => {
   const table = fareBook[`${row.code}|${row.dir}`];
@@ -190,7 +190,15 @@ const fareTableFor = (rows) =>
 
 const budgetBytes = (catalogueGzip * BUDGET) / 100;
 const gzipOf = (rows) => gzipSync(Buffer.from(JSON.stringify(rows.map((row) => row.stops)))).length;
-const cost: { all: number; allGzip: number; durable: number; durableGzip: number; temporaryGzip: number; allShare: number; durableShare: number } = {
+const cost: {
+  all: number;
+  allGzip: number;
+  durable: number;
+  durableGzip: number;
+  temporaryGzip: number;
+  allShare: number;
+  durableShare: number;
+} = {
   all: rowBytes(planned),
   allGzip: gzipOf(planned),
   durable: rowBytes(durable),
@@ -206,7 +214,11 @@ cost.durableShare = (100 * cost.durableGzip) / catalogueGzip;
 const shipping = INCLUDE_TEMPORARY ? planned : durable;
 const shippingGzip = INCLUDE_TEMPORARY ? cost.allGzip : cost.durableGzip;
 const fits = shippingGzip <= budgetBytes;
-const decision = !fits ? "resolve-all" : INCLUDE_TEMPORARY ? "materialise-all" : "materialise-durable";
+const decision = !fits
+  ? "resolve-all"
+  : INCLUDE_TEMPORARY
+    ? "materialise-all"
+    : "materialise-durable";
 
 const fareBudgetBytes = fareStopsRaw ? (gzipSync(fareStopsRaw).length * BUDGET) / 100 : 0;
 const fareCost = {

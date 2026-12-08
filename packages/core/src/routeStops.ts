@@ -123,13 +123,15 @@ export function callAtStop<R extends { seq: number; stop: { operator: Operator; 
     // A single native call is unambiguous when the ETA feed's numbering is offset, but reject
     // an impossible out-of-range number instead of attaching it to an unrelated stop.
     if (strictRepeatedCall && publishedSeq !== null) {
-      const sequences = rows.map(row => row.seq);
-      if (publishedSeq < Math.min(...sequences) || publishedSeq > Math.max(...sequences)) return null;
+      const sequences = rows.map((row) => row.seq);
+      if (publishedSeq < Math.min(...sequences) || publishedSeq > Math.max(...sequences))
+        return null;
     }
     return first;
   }
   // Tracking must not guess which lap was tapped when the native pole repeats.
-  if (strictRepeatedCall) return publishedSeq === null ? null : atStop.find(row => row.seq === publishedSeq) ?? null;
+  if (strictRepeatedCall)
+    return publishedSeq === null ? null : (atStop.find((row) => row.seq === publishedSeq) ?? null);
   if (publishedSeq === null) return first;
   // The visit the feed numbered. `reduce` without a seed keeps the earliest of two equally near
   // calls, which is the one a rider scrolling the list reaches first.

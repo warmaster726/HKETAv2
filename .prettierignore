@@ -1,0 +1,14 @@
+# Generated or vendored content is validated by its own generators/tests.
+node_modules/
+**/node_modules/
+**/dist/
+coverage/
+data/
+apps/web/public/data/
+packages/*/src/data/**/*.json
+**/fixtures/**
+brand/
+package-lock.json
+
+# Historical audit captures are immutable references, not source formatting targets.
+scan-report.md

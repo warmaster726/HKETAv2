@@ -101,7 +101,7 @@ export function StopDetailView({
   // One query per pole: each answers independently, so the list fills in as poles reply
   // rather than freezing until the slowest one does.
   const plan = useMemo(() => stopPoleQueries(cluster, index.stops), [cluster, index.stops]);
-  const poles = plan.map(query => query.pole);
+  const poles = plan.map((query) => query.pole);
   const poleQueries = useQueries({
     queries: poles.map((pole) => ({
       queryKey: ["pole-lines", pole.operator, pole.stopId],
@@ -116,7 +116,14 @@ export function StopDetailView({
   // Annotate arrival-only calls at each native pole before scoped/joint merging.
   // Keep all rows and predictions, regardless of fare; unknown order stays unlabelled.
   const merged = useMemo(
-    () => scopedStopLines(plan, poleQueries.map(q => q.data), stopFareBook(), routes, followedContext),
+    () =>
+      scopedStopLines(
+        plan,
+        poleQueries.map((q) => q.data),
+        stopFareBook(),
+        routes,
+        followedContext,
+      ),
     // The fare book loads with the catalogue; both must trigger a fresh arrival-only check.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [plan, routes, followedContext, poleQueries.map((q) => q.dataUpdatedAt).join(",")],
@@ -145,7 +152,10 @@ export function StopDetailView({
       alternateAt(
         {
           operator: line.service.operator,
-          route: line.service.kind === "gmb" ? line.service.routeCode ?? undefined : line.service.route,
+          route:
+            line.service.kind === "gmb"
+              ? (line.service.routeCode ?? undefined)
+              : line.service.route,
           direction: "direction" in line.service ? line.service.direction : undefined,
         },
         line.stop.stopId,
@@ -196,7 +206,10 @@ export function StopDetailView({
             </span>
             {updated && (
               <span className={`text-[11px] ${stale ? "font-medium text-danger" : "text-faint"}`}>
-                · {stale ? t("stop.updatedStale", { time: updated }) : t("stop.updated", { time: updated })}
+                ·{" "}
+                {stale
+                  ? t("stop.updatedStale", { time: updated })
+                  : t("stop.updated", { time: updated })}
               </span>
             )}
           </div>
@@ -312,7 +325,8 @@ export function StopLineRow({
   const first = collapsed[0] ?? null;
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
-  const later = collapsed.slice(1, MAX_LISTED_DEPARTURES)
+  const later = collapsed
+    .slice(1, MAX_LISTED_DEPARTURES)
     .filter((arrival) => departureTimeForFollowing(arrival) !== null);
   /*
    * The expanded list is one entry per actual ETA when the shared pattern is resolved. When it
@@ -331,18 +345,28 @@ export function StopLineRow({
    * the ordinary bus three lines down, which is exactly the mistake this screen used to make.
    * `marks.row` is what a line with nothing predicted carries in place of a bus.
    */
-  const marks = lineMarks({ ...line, arrivals: presented }, { alternate, patternAt, catalogue, lang });
-  const specials = new Set(presented.filter((_,i) => marks.departures[i]?.some(mark => mark.special)));
-  const hasSpecialDeparture = withTime.some(arrival => specials.has(arrival));
+  const marks = lineMarks(
+    { ...line, arrivals: presented },
+    { alternate, patternAt, catalogue, lang },
+  );
+  const specials = new Set(
+    presented.filter((_, i) => marks.departures[i]?.some((mark) => mark.special)),
+  );
+  const hasSpecialDeparture = withTime.some((arrival) => specials.has(arrival));
   /** The marks of the departure a row is counting down to, in the order the row shows them. */
   const marksOf = (arrival: StopBoardArrival | null): LineMark[] => {
     if (arrival === null) return marks.row;
     const index = presented.indexOf(arrival);
-    return index >= 0 ? (marks.departures[index] ?? []) : lineMarks({...line,arrivals:[arrival]}, {alternate,patternAt,catalogue,lang}).departures[0] ?? [];
+    return index >= 0
+      ? (marks.departures[index] ?? [])
+      : (lineMarks({ ...line, arrivals: [arrival] }, { alternate, patternAt, catalogue, lang })
+          .departures[0] ?? []);
   };
   const nextMarks = marksOf(first);
   // A journey remark already printed as a violet departure mark needs no second plain-text copy.
-  const firstRemark = nextMarks.some(mark => mark.reason === "departure") ? null : remarkTag(first, lang);
+  const firstRemark = nextMarks.some((mark) => mark.reason === "departure")
+    ? null
+    : remarkTag(first, lang);
   const arrivalOnly = line.arrivalOnly === true;
   /** The marks the line owns and no departure can (see `unclaimedMarks`). */
   const unclaimed = unclaimedMarks(marks);
@@ -398,7 +422,7 @@ export function StopLineRow({
     // this departure appear under the wrong service.
     const entry = catalogue
       ? entryForDeparture(arrival, catalogue, line.destination)
-      : arrival.resolution?.entry ?? null;
+      : (arrival.resolution?.entry ?? null);
     if (entry) return [entry.serviceType ?? 1];
     const candidates = arrival.alternatives?.length ? arrival.alternatives : [arrival];
     return [...new Set(candidates.map(arrivalServiceType))].sort((a, b) => a - b);
@@ -407,20 +431,25 @@ export function StopLineRow({
   // copied service can erase the evidence that made its remaining counterpart ambiguous, or
   // merge a different subset into a row that cannot be followed.
   const collapsedWithTime = withTime;
-  const typesByArrival = new Map(collapsedWithTime.map(arrival => [arrival, serviceTypesFor(arrival)]));
-  const noPredictionTypes = arrivals.filter(arrival => arrival.gtfsNoPrediction).flatMap(serviceTypesFor);
-  const types = [...new Set([
-    ...[...typesByArrival.values()].flat(),
-    ...noPredictionTypes,
-  ])].sort((a, b) => a - b);
+  const typesByArrival = new Map(
+    collapsedWithTime.map((arrival) => [arrival, serviceTypesFor(arrival)]),
+  );
+  const noPredictionTypes = arrivals
+    .filter((arrival) => arrival.gtfsNoPrediction)
+    .flatMap(serviceTypesFor);
+  const types = [...new Set([...[...typesByArrival.values()].flat(), ...noPredictionTypes])].sort(
+    (a, b) => a - b,
+  );
   const activeVariant = variant !== null && types.includes(variant) ? variant : null;
   const journeyName = (type: number) => {
-    const resolution = withTime.find(arrival => arrival.resolution?.siblings.some(entry => entry.serviceType === type))?.resolution;
-    const entry = resolution?.siblings.find(entry => entry.serviceType === type);
+    const resolution = withTime.find((arrival) =>
+      arrival.resolution?.siblings.some((entry) => entry.serviceType === type),
+    )?.resolution;
+    const entry = resolution?.siblings.find((entry) => entry.serviceType === type);
     if (!entry) {
       // Service type 1 is the ordinary service; without a catalogue row it must not acquire a
       // stand-in "Journey 1" chip. A later type with no row has no better words to offer.
-      return type === 1 ? "" : t("route.variant.journeyN", {n:types.indexOf(type)+1});
+      return type === 1 ? "" : t("route.variant.journeyN", { n: types.indexOf(type) + 1 });
     }
     const siblings = catalogue ? entriesOfBound(catalogue, entry) : resolution!.siblings;
     return catalogueJourneyName(entry, siblings, lang);
@@ -437,12 +466,14 @@ export function StopLineRow({
   const shown = listed;
   // A filter controls visibility only: following still resolves this unchanged, pre-collapsed
   // record, never a service type chosen from the filter. Live and scheduled timestamps are valid.
-  const canTraceDeparture = (arrival: StopBoardArrival) => departureTimeForFollowing(arrival) !== null && (
-    catalogue
-      ? (arrival.resolution?.status === "resolved" || (!arrival.journeyAmbiguous && arrival.resolution?.status !== "ambiguous")) &&
+  const canTraceDeparture = (arrival: StopBoardArrival) =>
+    departureTimeForFollowing(arrival) !== null &&
+    (catalogue
+      ? (arrival.resolution?.status === "resolved" ||
+          (!arrival.journeyAmbiguous && arrival.resolution?.status !== "ambiguous")) &&
         entryForDeparture(arrival, catalogue, line.destination) !== null
-      : arrival.resolution?.status === "resolved" || (arrival.resolution?.status !== "ambiguous" && !arrival.journeyAmbiguous)
-  );
+      : arrival.resolution?.status === "resolved" ||
+        (arrival.resolution?.status !== "ambiguous" && !arrival.journeyAmbiguous));
 
   return (
     <div>
@@ -463,7 +494,9 @@ export function StopLineRow({
           */}
           <RouteBadge
             label={routeLabel(line.service)}
-            operator={joint && withTime.length === 0 ? stopOperator : cycleOperator(arrivals, line.operator)}
+            operator={
+              joint && withTime.length === 0 ? stopOperator : cycleOperator(arrivals, line.operator)
+            }
             operators={line.operators}
           />
 
@@ -471,20 +504,29 @@ export function StopLineRow({
               does not fit truncates here rather than printing over the prediction beside it. */}
           <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] font-semibold leading-tight">
-              <span className="min-w-0 max-w-full line-clamp-2">{displayName(pickName(line.destination, lang))}</span>
-              {arrivalOnly && <span className="shrink-0 text-[11px] font-medium text-muted"> · {t("stop.arrivalOnly")}</span>}
+              <span className="min-w-0 max-w-full line-clamp-2">
+                {displayName(pickName(line.destination, lang))}
+              </span>
+              {arrivalOnly && (
+                <span className="shrink-0 text-[11px] font-medium text-muted">
+                  {" "}
+                  · {t("stop.arrivalOnly")}
+                </span>
+              )}
               {/* On a joint route the rider needs to know whose bus the next one is. */}
-              {joint && first?.etaIso && <OperatorBadge operator={runnerOf(first)} route={routeLabel(first.service)} compact />}
+              {joint && first?.etaIso && (
+                <OperatorBadge
+                  operator={runnerOf(first)}
+                  route={routeLabel(first.service)}
+                  compact
+                />
+              )}
             </p>
             {/* Two lines, not one: on a phone the column is barely 100 px and the minibus
                 variant name is the thing that tells two rows apart — truncating it to
                 "Minibus · Special Se…" hides exactly the information it was added for. */}
             <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-faint">
-              {firstRemark && (
-                <span className="font-medium text-muted">
-                  {firstRemark} ·{" "}
-                </span>
-              )}
+              {firstRemark && <span className="font-medium text-muted">{firstRemark} · </span>}
               <span className={joint ? "font-medium text-muted" : undefined}>
                 {lineOperatorName(line.operators, line.service, joint, lang)}
               </span>
@@ -493,7 +535,9 @@ export function StopLineRow({
                 at North Point and $5.7 after the harbour crossing — so this is the number a
                 rider standing at the pole actually pays, not the end-to-end fare.
               */}
-              {fare !== null && <span className="num font-medium text-muted"> · {money(fare)}</span>}
+              {fare !== null && (
+                <span className="num font-medium text-muted"> · {money(fare)}</span>
+              )}
               {/* A minibus run the operator named is a mark like any other — grey while the
                   name describes how the route always runs, violet when the name is the reason
                   this journey differs. It rides on the departures, not here. */}
@@ -525,16 +569,39 @@ export function StopLineRow({
             </p>
             {joint && expanded && (
               <div className="mt-1 space-y-0.5">
-                {nextOperatorDepartures(arrivals, line.operators, now).map(({ operator, arrival: bus }) => {
-                  const info = etaDisplay(bus, now, lang);
-                  const price = bus ? serviceBoardingFare(stopFareBook(), bus.service, bus.stop.stopId, gmbFareBook().flat, undefined, gmbFareBook().byStop) : null;
-                  return <div key={operator} className="flex flex-wrap items-center gap-1 text-[11px] text-muted">
-                    <OperatorBadge operator={operator} route={routeLabel(line.service)} compact />
-                    <span className="num">{info.primary}{info.secondary ? ` · ${info.secondary}` : ""}</span>
-                    {price !== null && <span className="num"> · {money(price)}</span>}
-                    {bus?.arrivalOnly && <span> · {t("stop.arrivalOnly")}</span>}
-                  </div>;
-                })}
+                {nextOperatorDepartures(arrivals, line.operators, now).map(
+                  ({ operator, arrival: bus }) => {
+                    const info = etaDisplay(bus, now, lang);
+                    const price = bus
+                      ? serviceBoardingFare(
+                          stopFareBook(),
+                          bus.service,
+                          bus.stop.stopId,
+                          gmbFareBook().flat,
+                          undefined,
+                          gmbFareBook().byStop,
+                        )
+                      : null;
+                    return (
+                      <div
+                        key={operator}
+                        className="flex flex-wrap items-center gap-1 text-[11px] text-muted"
+                      >
+                        <OperatorBadge
+                          operator={operator}
+                          route={routeLabel(line.service)}
+                          compact
+                        />
+                        <span className="num">
+                          {info.primary}
+                          {info.secondary ? ` · ${info.secondary}` : ""}
+                        </span>
+                        {price !== null && <span className="num"> · {money(price)}</span>}
+                        {bus?.arrivalOnly && <span> · {t("stop.arrivalOnly")}</span>}
+                      </div>
+                    );
+                  },
+                )}
               </div>
             )}
             {/*
@@ -551,14 +618,18 @@ export function StopLineRow({
           </div>
 
           <div className="shrink-0 text-right">
-            <p className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}>
+            <p
+              className={`flex items-center justify-end gap-1 text-[15px] font-semibold leading-none ${tone.text}`}
+            >
               {display.tone === "live" && <LiveSignal />}
               <span className="num" aria-hidden="true">
                 {display.primary}
               </span>
               <span className="sr-only">{etaDescription(display, lang)}</span>
             </p>
-            {!arrivalOnly && first?.arrivalOnly && <p className="mt-1 text-[11px] text-muted">{t("stop.arrivalOnly")}</p>}
+            {!arrivalOnly && first?.arrivalOnly && (
+              <p className="mt-1 text-[11px] text-muted">{t("stop.arrivalOnly")}</p>
+            )}
             {display.secondary && (
               <p className={`num mt-1 text-[11px] ${tone.sub}`}>{display.secondary}</p>
             )}
@@ -599,13 +670,17 @@ export function StopLineRow({
             */}
             <p className="break-words text-[13px] font-semibold leading-snug text-text">
               {displayName(pickName(line.destination, lang))}
-              {arrivalOnly && <span className="font-medium text-muted"> · {t("stop.arrivalOnly")}</span>}
+              {arrivalOnly && (
+                <span className="font-medium text-muted"> · {t("stop.arrivalOnly")}</span>
+              )}
             </p>
             <p>
               {lineOperatorName(line.operators, line.service, joint, lang)}
               {fare !== null && (
                 <span className="num font-medium text-muted">
-                  {arrivalOnly ? ` · ${money(fare)}` : t("stop.boardingHere", { fare: money(fare) })}
+                  {arrivalOnly
+                    ? ` · ${money(fare)}`
+                    : t("stop.boardingHere", { fare: money(fare) })}
                 </span>
               )}
             </p>
@@ -631,8 +706,9 @@ export function StopLineRow({
                 {t("stop.all")}
               </VariantChip>
               {types.map((type) => {
-                const noPrediction = arrivals.some(arrival =>
-                  arrival.gtfsNoPrediction && arrivalServiceType(arrival) === type);
+                const noPrediction = arrivals.some(
+                  (arrival) => arrival.gtfsNoPrediction && arrivalServiceType(arrival) === type,
+                );
                 const name = journeyName(type);
                 if (!name && !noPrediction) return null;
                 return (
@@ -654,9 +730,7 @@ export function StopLineRow({
           ) : listed.length === 0 ? (
             <p className="text-[13px] text-muted">{t("stop.noPrediction")}</p>
           ) : shown.length === 0 ? (
-            <p className="text-[13px] text-muted">
-              {t("stop.noneJourney")}
-            </p>
+            <p className="text-[13px] text-muted">{t("stop.noneJourney")}</p>
           ) : (
             <ul className="space-y-1.5">
               {shown.map((arrival, i) => (
@@ -667,9 +741,11 @@ export function StopLineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   marks={marksOf(arrival)}
-                  onTrace={canTraceDeparture(arrival)
-                    ? () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))
-                    : undefined}
+                  onTrace={
+                    canTraceDeparture(arrival)
+                      ? () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))
+                      : undefined
+                  }
                 />
               ))}
             </ul>
@@ -710,7 +786,9 @@ function VariantChip({
           ? special
             ? "border-special bg-special-soft text-special"
             : "border-accent bg-accent-soft text-accent"
-          : special ? "border-special bg-special-soft text-special hover:bg-raised" : "border-border bg-raised text-muted hover:bg-sunken"
+          : special
+            ? "border-special bg-special-soft text-special hover:bg-raised"
+            : "border-border bg-raised text-muted hover:bg-sunken"
       }`}
     >
       {special && (
@@ -746,7 +824,9 @@ function DepartureRow({
   const display = etaDisplay(arrival, now, lang);
   const tone = toneClasses(display.tone);
   const ordinal = ordinalOf(index, t, lang);
-  const remark = marks.some(mark => mark.reason === "departure") ? null : remarkTag(arrival, lang);
+  const remark = marks.some((mark) => mark.reason === "departure")
+    ? null
+    : remarkTag(arrival, lang);
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
@@ -774,8 +854,12 @@ function DepartureRow({
             {remark}
           </span>
         )}
-        {showRunner && <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />}
-        {arrival.arrivalOnly && <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>}
+        {showRunner && (
+          <OperatorBadge operator={runner} route={routeLabel(arrival.service)} compact />
+        )}
+        {arrival.arrivalOnly && (
+          <span className="text-[11px] text-muted"> · {t("stop.arrivalOnly")}</span>
+        )}
       </span>
       <span className={`num shrink-0 text-[12px] ${tone.sub}`}>
         {arrival.etaIso && !scheduled ? clockOf(arrival.etaIso) : ""}
@@ -794,7 +878,12 @@ function DepartureRow({
    * question a rider asks, and it needs this exact bus — so the tap carries the departure
    * into the line view rather than opening the route clean.
    */
-  if (!onTrace) return <li><div className="flex items-center gap-3 text-[13px]">{body}</div></li>;
+  if (!onTrace)
+    return (
+      <li>
+        <div className="flex items-center gap-3 text-[13px]">{body}</div>
+      </li>
+    );
   return (
     <li>
       <button

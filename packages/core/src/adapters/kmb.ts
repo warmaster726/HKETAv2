@@ -11,29 +11,28 @@ export const KMB_BASE = "https://data.etabus.gov.hk/v1/transport/kmb";
  */
 export function parseKmbStopEta(payload: unknown, stopId: string): Arrival[] {
   const parsed = kmbStopEta.parse(payload);
-  return parsed.data.filter(row => !row.stop || row.stop === stopId).map((row) => {
-    const service: ServiceRef = {
-      kind: "kmb",
-      operator: row.co,
-      route: row.route,
-      direction: row.dir,
-      serviceType: row.service_type,
-    };
-    return {
-      service,
-      stop: { operator: row.co, stopId },
-      etaSeq: row.eta_seq ?? 1,
-      etaIso: row.eta ?? null,
-      destination: names(row.dest_en, row.dest_tc, row.dest_sc),
-      remark:
-        row.rmk_en || row.rmk_tc
-          ? names(row.rmk_en, row.rmk_tc, row.rmk_sc)
-          : null,
-      state: arrivalState(row.eta, row.rmk_en),
-      seq: row.seq ?? null,
-      dataTimestamp: row.data_timestamp ?? null,
-    };
-  });
+  return parsed.data
+    .filter((row) => !row.stop || row.stop === stopId)
+    .map((row) => {
+      const service: ServiceRef = {
+        kind: "kmb",
+        operator: row.co,
+        route: row.route,
+        direction: row.dir,
+        serviceType: row.service_type,
+      };
+      return {
+        service,
+        stop: { operator: row.co, stopId },
+        etaSeq: row.eta_seq ?? 1,
+        etaIso: row.eta ?? null,
+        destination: names(row.dest_en, row.dest_tc, row.dest_sc),
+        remark: row.rmk_en || row.rmk_tc ? names(row.rmk_en, row.rmk_tc, row.rmk_sc) : null,
+        state: arrivalState(row.eta, row.rmk_en),
+        seq: row.seq ?? null,
+        dataTimestamp: row.data_timestamp ?? null,
+      };
+    });
 }
 
 /**
@@ -77,7 +76,13 @@ export function parseKmbStops(payload: unknown): StopInfo[] {
 }
 
 /** Ordered stop ids for one route/direction/service_type. */
-export function parseKmbRouteStop(payload: unknown): Array<{ stopId: string; seq: number; direction: "O" | "I"; route: string; serviceType: number }> {
+export function parseKmbRouteStop(payload: unknown): Array<{
+  stopId: string;
+  seq: number;
+  direction: "O" | "I";
+  route: string;
+  serviceType: number;
+}> {
   const parsed = kmbRouteStop.parse(payload);
   return parsed.data.map((r) => ({
     stopId: r.stop,
@@ -97,6 +102,5 @@ export const kmbUrls = {
   eta: (stop: string, route: string, serviceType: number) =>
     `${KMB_BASE}/eta/${stop}/${route}/${serviceType}`,
   /** Whole route in one call: every stop's predictions, both directions. */
-  routeEta: (route: string, serviceType: number) =>
-    `${KMB_BASE}/route-eta/${route}/${serviceType}`,
+  routeEta: (route: string, serviceType: number) => `${KMB_BASE}/route-eta/${route}/${serviceType}`,
 };

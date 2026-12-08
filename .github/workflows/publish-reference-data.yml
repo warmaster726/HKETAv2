@@ -11,42 +11,42 @@ on:
   workflow_dispatch:
     inputs:
       trigger:
-        description: 'Where the run came from: worker-schedule or manual. Logged only.'
+        description: "Where the run came from: worker-schedule or manual. Logged only."
         required: false
         type: string
         default: manual
       requested_at:
-        description: 'When the dispatcher requested this run, ISO 8601. Informational.'
+        description: "When the dispatcher requested this run, ISO 8601. Informational."
         required: false
         type: string
-        default: ''
+        default: ""
       refresh_sources:
-        description: 'Refresh operator/government source data and regenerate the snapshot before publishing'
+        description: "Refresh operator/government source data and regenerate the snapshot before publishing"
         required: true
         type: boolean
         default: false
       refresh_stop_directory:
-        description: 'Also run the full stop directory census (includes thousands of Citybus requests)'
+        description: "Also run the full stop directory census (includes thousands of Citybus requests)"
         required: true
         type: boolean
         default: false
       refresh_gmb_fares:
-        description: 'Refresh TD GMB fare XML and generate the workflow-local OD sidecar (scheduled every 28 days)'
+        description: "Refresh TD GMB fare XML and generate the workflow-local OD sidecar (scheduled every 28 days)"
         required: true
         type: boolean
         default: false
       publish_gmb_od:
-        description: 'Write the validated GMB OD matrix to a separate, unreferenced KV staging key (not read by the app)'
+        description: "Write the validated GMB OD matrix to a separate, unreferenced KV staging key (not read by the app)"
         required: true
         type: boolean
         default: false
       publish_reference_snapshot:
-        description: 'Publish the active five-dataset reference snapshot; enable for the scheduled weekly release'
+        description: "Publish the active five-dataset reference snapshot; enable for the scheduled weekly release"
         required: true
         type: boolean
         default: false
       refresh_public_holidays:
-        description: 'Refresh the government holiday calendar (scheduled every 84 days; validates 120-day forward coverage)'
+        description: "Refresh the government holiday calendar (scheduled every 84 days; validates 120-day forward coverage)"
         required: true
         type: boolean
         default: false

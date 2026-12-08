@@ -38,12 +38,18 @@ test("the current GMB boarding view uses the exact native final-destination proj
     "2000410|1": { ids: ["20003337", "20003338"], f: [14.5, null] },
   };
   assert.equal(serviceBoardingFare({}, service, "20003337", undefined, undefined, byStop), 14.5);
-  assert.deepEqual(serviceFareAtStop({}, [entry], service, "20003337", undefined, undefined, undefined, byStop), {
-    amount: 14.5,
-    basis: "boarding",
-  });
+  assert.deepEqual(
+    serviceFareAtStop({}, [entry], service, "20003337", undefined, undefined, undefined, byStop),
+    {
+      amount: 14.5,
+      basis: "boarding",
+    },
+  );
   // A known stop with no positive fare is not silently filled by the route-level fare.
-  assert.equal(serviceFareAtStop({}, [entry], service, "20003338", undefined, undefined, undefined, byStop), null);
+  assert.equal(
+    serviceFareAtStop({}, [entry], service, "20003338", undefined, undefined, undefined, byStop),
+    null,
+  );
 });
 
 test("a flat fare is the boarding fare only when no exact per-stop projection exists", () => {

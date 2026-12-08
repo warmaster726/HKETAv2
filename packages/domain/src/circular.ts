@@ -23,7 +23,8 @@ export interface Names {
 }
 
 /** Only explicit service annotations, never a place such as Loop Road. NFKC folds （）. */
-const CIRCULAR_ANNOTATION = /[([]\s*(?:circular(?:\s+route)?|loop(?:\s+route)?|循環[線綫]?|循环[线綫]?)\s*[)\]]/gi;
+const CIRCULAR_ANNOTATION =
+  /[([]\s*(?:circular(?:\s+route)?|loop(?:\s+route)?|循環[線綫]?|循环[线綫]?)\s*[)\]]/gi;
 
 function hasCircularAnnotation(value: string | null | undefined): boolean {
   // String.match avoids sharing a stateful RegExp.test lastIndex across routes.
@@ -82,21 +83,31 @@ export function isCircularRoute(input: {
     if ([endpoint?.en, endpoint?.tc, endpoint?.sc].some(hasCircularAnnotation)) return true;
   }
   const remark = input.remark?.normalize("NFKC").trim() ?? "";
-  if (hasCircularAnnotation(remark) || /循環|循环/i.test(remark) ||
-      /^(?:circular|loop)[.!]?$/i.test(remark) ||
-      /\b(?:circular|loop)\s+(?:route|service)\b/i.test(remark)) return true;
+  if (
+    hasCircularAnnotation(remark) ||
+    /循環|循环/i.test(remark) ||
+    /^(?:circular|loop)[.!]?$/i.test(remark) ||
+    /\b(?:circular|loop)\s+(?:route|service)\b/i.test(remark)
+  )
+    return true;
   if (samePlace(input.origin ?? null, input.destination ?? null)) return true;
   const stops = input.stops ?? [];
   // Two stops are never a loop: a return trip ends where it started only when it went away.
   if (stops.length <= 2 || !stops[0]) return false;
-  if (stops[0] === stops[stops.length - 1] && stops.some(id => id !== stops[0])) return true;
+  if (stops[0] === stops[stops.length - 1] && stops.some((id) => id !== stops[0])) return true;
   const stopNames = input.stopNames ?? [];
   // Missing names are not evidence. Keep the two physical pole IDs/calls separate.
-  return stopNames.length === stops.length &&
+  return (
+    stopNames.length === stops.length &&
     samePlace(stopNames[0], stopNames[stopNames.length - 1]) &&
-    stopNames.slice(1, -1).some(name =>
-      [name?.en, name?.tc, name?.sc].some(value => Boolean(placeKey(value))) &&
-      !samePlace(name, stopNames[0]));
+    stopNames
+      .slice(1, -1)
+      .some(
+        (name) =>
+          [name?.en, name?.tc, name?.sc].some((value) => Boolean(placeKey(value))) &&
+          !samePlace(name, stopNames[0]),
+      )
+  );
 }
 
 /**
@@ -105,7 +116,10 @@ export function isCircularRoute(input: {
  * One. The row that exists *is* the loop; there is no second one to offer, and a switch that
  * offers it produces a screen with nothing on it.
  */
-export function boundsOf(input: { circular: boolean; bounds: readonly ("O" | "I")[] }): ("O" | "I")[] {
+export function boundsOf(input: {
+  circular: boolean;
+  bounds: readonly ("O" | "I")[];
+}): ("O" | "I")[] {
   if (!input.circular) return [...input.bounds];
   const only = input.bounds[0];
   return only ? [only] : [];
@@ -117,7 +131,10 @@ export function boundsOf(input: { circular: boolean; bounds: readonly ("O" | "I"
  * Not "outbound": the bus ends where it started, so a word that implies a journey to somewhere
  * else is wrong. The UI prints this instead of a direction pill.
  */
-export function boundLabel(circular: boolean, bound: "O" | "I"): "circular" | "outbound" | "inbound" {
+export function boundLabel(
+  circular: boolean,
+  bound: "O" | "I",
+): "circular" | "outbound" | "inbound" {
   if (circular) return "circular";
   return bound === "O" ? "outbound" : "inbound";
 }

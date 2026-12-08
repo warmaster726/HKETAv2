@@ -47,8 +47,10 @@ export function variantName(
      */
     return "";
   }
-  if (kind.kind === "journey") return kind.n !== undefined
-    ? translate(lang, "route.variant.journeyN", {n:kind.n}) : translate(lang, "route.variant.journey");
+  if (kind.kind === "journey")
+    return kind.n !== undefined
+      ? translate(lang, "route.variant.journeyN", { n: kind.n })
+      : translate(lang, "route.variant.journey");
   if (kind.kind === "alternate") {
     return kind.n !== undefined
       ? translate(lang, "route.variant.alternateN", { n: kind.n })
@@ -108,7 +110,15 @@ const OPERATOR_STYLE: Record<Operator, string> = {
   GMB: "bg-sunken text-muted",
 };
 
-export function OperatorBadge({ operator, route, compact = false }: { operator: Operator; route?: string; compact?: boolean }) {
+export function OperatorBadge({
+  operator,
+  route,
+  compact = false,
+}: {
+  operator: Operator;
+  route?: string;
+  compact?: boolean;
+}) {
   const { lang } = useLanguage();
   const company = routeDisplayOperator(operator, route);
   return (
@@ -212,7 +222,7 @@ export function RouteBadge({
 }) {
   const { lang } = useLanguage();
   const company = routeDisplayOperator(operator, label);
-  const joint = plateCompanies(operators?.map(op => routeDisplayOperator(op, label)));
+  const joint = plateCompanies(operators?.map((op) => routeDisplayOperator(op, label)));
 
   return (
     <span
@@ -249,7 +259,9 @@ export function operatorNames(
   lang: Lang = "en",
   route?: string | null,
 ): string {
-  const unique = [...new Set(operators.map(op => routeDisplayOperator(op, route)))].sort((a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b]);
+  const unique = [...new Set(operators.map((op) => routeDisplayOperator(op, route)))].sort(
+    (a, b) => OPERATOR_ORDER[a] - OPERATOR_ORDER[b],
+  );
   // "KMB + CTB" rather than "KMB + Citybus": a joint label shares the row with the
   // departures that follow it, and the long form pushed them out of view. In Chinese both
   // forms are two characters, so the short one is the name itself.
@@ -273,7 +285,12 @@ export function operatorName(service: ServiceRef, short = false, lang: Lang = "e
     const region = regionName(service.region, lang);
     if (region) return region;
   }
-  return operatorNames([service.operator], short, lang, service.kind === "gmb" ? null : service.route);
+  return operatorNames(
+    [service.operator],
+    short,
+    lang,
+    service.kind === "gmb" ? null : service.route,
+  );
 }
 
 /**
@@ -420,7 +437,11 @@ export function money(amount: number): string {
   return `$${amount.toFixed(1)}`;
 }
 
-export function routeLabel(service: { kind: string; route?: string; routeCode?: string | null }): string {
+export function routeLabel(service: {
+  kind: string;
+  route?: string;
+  routeCode?: string | null;
+}): string {
   const raw = service.kind === "gmb" ? service.routeCode : service.route;
   return raw ? raw.toUpperCase() : "—";
 }
@@ -436,7 +457,9 @@ export function routeLabel(service: { kind: string; route?: string; routeCode?: 
  * switch is a control rather than a claim, and `routeSeq` gives minibuses a real direction.)
  */
 export function directionLabel(
-  entry: { operator: string; direction: string } & Partial<Pick<RouteEntry, "origin" | "destination" | "stops">>,
+  entry: { operator: string; direction: string } & Partial<
+    Pick<RouteEntry, "origin" | "destination" | "stops">
+  >,
   lang: Lang = "en",
 ): string {
   if (entry.operator === "GMB") return "";
@@ -492,8 +515,22 @@ export function sentenceCase(text: string | null | undefined): string {
  */
 const TITLE_CASE_EXCEPTIONS = new Set([
   // The operators' own names are three letters and would fail `looksLikeCode`'s length test.
-  "MTR", "HKU", "IFC", "HZMB", "APM", "KMB", "LWB", "NWFB", "CTB", "GMB", "BBI",
-  "HK", "KLN", "NT", "TST", "HKCEC",
+  "MTR",
+  "HKU",
+  "IFC",
+  "HZMB",
+  "APM",
+  "KMB",
+  "LWB",
+  "NWFB",
+  "CTB",
+  "GMB",
+  "BBI",
+  "HK",
+  "KLN",
+  "NT",
+  "TST",
+  "HKCEC",
 ]);
 
 /**
@@ -521,21 +558,17 @@ export function displayName(name: string | null | undefined): string {
   const capitals = (name.match(/[A-Z]/g) ?? []).length;
   if (capitals / letters.length < 0.7) return name;
 
-  const titled = name
-    .toLowerCase()
-    .replace(/\b[\p{L}\p{N}][\p{L}\p{N}'’.]*/gu, (word) => {
-      const upper = word.toUpperCase();
-      if (TITLE_CASE_EXCEPTIONS.has(upper) || looksLikeCode(word)) return upper;
-      return word.charAt(0).toUpperCase() + word.slice(1);
-    });
+  const titled = name.toLowerCase().replace(/\b[\p{L}\p{N}][\p{L}\p{N}'’.]*/gu, (word) => {
+    const upper = word.toUpperCase();
+    if (TITLE_CASE_EXCEPTIONS.has(upper) || looksLikeCode(word)) return upper;
+    return word.charAt(0).toUpperCase() + word.slice(1);
+  });
 
   // Title case keeps conjunctions and prepositions small: "Mong Kok and Wong Tai",
   // not "Mong Kok And Wong Tai" — but never the first word.
   return titled
     .split(" ")
-    .map((word, i) =>
-      i > 0 && MINOR_WORDS.has(word.toLowerCase()) ? word.toLowerCase() : word,
-    )
+    .map((word, i) => (i > 0 && MINOR_WORDS.has(word.toLowerCase()) ? word.toLowerCase() : word))
     .join(" ");
 }
 
@@ -571,7 +604,7 @@ export function clusterTitle(
   _ambiguous: boolean,
   lang: Lang = "en",
 ): string {
-  return stopLabel(cluster.name, {lang});
+  return stopLabel(cluster.name, { lang });
 }
 
 /** Names that appear more than once in a list, as bases, so callers can disambiguate. */
@@ -678,7 +711,11 @@ export function etaDisplay(arrival: Arrival | null, now: number, lang: Lang = "e
     return { primary: translate(lang, "eta.noPrediction"), secondary: null, tone: "muted" };
   }
   if (minutes <= 0) {
-    return { primary: translate(lang, "eta.due"), secondary: clockOf(arrival.etaIso), tone: "live" };
+    return {
+      primary: translate(lang, "eta.due"),
+      secondary: clockOf(arrival.etaIso),
+      tone: "live",
+    };
   }
   return {
     primary: translate(lang, "eta.minutes", { n: minutes }),

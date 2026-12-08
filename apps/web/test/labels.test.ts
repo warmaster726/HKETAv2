@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { isSpecialVariant, isStandardVariant } from "@hkbus/core";
 import type { Arrival, LocalizedNames, RouteEntry, ServiceRef, StopAlternate } from "@hkbus/core";
-import { entryMarks, journeyMark, lineMarks, unclaimedMarks, type LineMark } from "../src/lineLabels.js";
+import {
+  entryMarks,
+  journeyMark,
+  lineMarks,
+  unclaimedMarks,
+  type LineMark,
+} from "../src/lineLabels.js";
 import { variantName } from "../src/ui.js";
 
 /**
@@ -99,9 +105,12 @@ test("a bus at a kerb is marked as a special trip, not as KMB's code for one", (
    * several pills sit together with nothing else to separate them.
    */
   const third = arrival(kmbService(3), { at: "2026-11-06T09:00:00+08:00" });
-  const marks = lineMarks(
-    { service: kmbService(3), stop: { stopId: "x" }, description: null, arrivals: [third] },
-  );
+  const marks = lineMarks({
+    service: kmbService(3),
+    stop: { stopId: "x" },
+    description: null,
+    arrivals: [third],
+  });
   assert.equal(marksAt(marks, 0)[0]?.text, "Special trip");
 });
 
@@ -312,7 +321,9 @@ test("a kerb only one pattern calls at names every bus standing there", () => {
     { alternate },
   );
 
-  assert.deepEqual(texts(marksAt(marks, 0)), ["Mon–Fri morning departure, terminates at Tai Hang Road"]);
+  assert.deepEqual(texts(marksAt(marks, 0)), [
+    "Mon–Fri morning departure, terminates at Tai Hang Road",
+  ]);
   assert.deepEqual(texts(marksAt(marks, 1)), texts(marksAt(marks, 0)));
 });
 
@@ -425,7 +436,12 @@ test("a catalogue row is marked exactly when the line is special", () => {
    * prints it, violet only when the name itself says the journey differs.
    */
   const gmb = (description?: LocalizedNames): RouteEntry =>
-    routeEntry({ operator: "GMB", routeId: 2000001, routeSeq: 1, ...(description ? { description } : {}) });
+    routeEntry({
+      operator: "GMB",
+      routeId: 2000001,
+      routeSeq: 1,
+      ...(description ? { description } : {}),
+    });
 
   const plain = gmb();
   const short = gmb(names("Short working"));
@@ -488,7 +504,10 @@ test("a minibus with no published name prints nothing", () => {
 test("a catalogue row is marked by the same two attributes as a departure", () => {
   // The line page has no departures, so it asks the row-shaped question — and gets the same
   // answers: a KMB service type is a service, a Citybus alternate is a pattern.
-  const kmb = entryMarks(routeEntry({ serviceType: 2 }), boundWithStandard(routeEntry({ serviceType: 2 })));
+  const kmb = entryMarks(
+    routeEntry({ serviceType: 2 }),
+    boundWithStandard(routeEntry({ serviceType: 2 })),
+  );
   assert.deepEqual(reasons(kmb), ["service"]);
   assert.equal(kmb[0]?.text, "Special trip");
 
@@ -512,10 +531,20 @@ test("a catalogue row the operator never distinguished earns nothing", () => {
 });
 
 test("a minibus catalogue row is violet only when it is not the bound's standard", () => {
-  const short = routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Special departure") });
+  const short = routeEntry({
+    operator: "GMB",
+    routeId: 1,
+    routeSeq: 1,
+    description: names("Special departure"),
+  });
   assert.equal(entryMarks(short, boundWithStandard(short))[0]?.special, true);
 
-  const overnight = routeEntry({ operator: "GMB", routeId: 1, routeSeq: 1, description: names("Overnight service") });
+  const overnight = routeEntry({
+    operator: "GMB",
+    routeId: 1,
+    routeSeq: 1,
+    description: names("Overnight service"),
+  });
   const bound = boundWithStandard(overnight);
   // The words are a schedule note, not a journey name; the ordinary row earns no pill at all.
   assert.equal(isSpecialVariant(overnight), false);
@@ -612,14 +641,23 @@ test("the plate takes its verdict from the pill, not from the row's own code", (
   const evening = { reason: "service" as const, label: "Special trip 2", special: true };
   assert.deepEqual(journeyMark({ ...evening, special: false, reason: null }), []);
   // Non-standard with no description: the pill's own words, so the two can never disagree.
-  assert.deepEqual(journeyMark(evening).map((mark) => mark.text), ["Special trip 2"]);
-  assert.deepEqual(journeyMark(evening).map((mark) => mark.reason), ["service"]);
+  assert.deepEqual(
+    journeyMark(evening).map((mark) => mark.text),
+    ["Special trip 2"],
+  );
+  assert.deepEqual(
+    journeyMark(evening).map((mark) => mark.reason),
+    ["service"],
+  );
   // Non-standard with the operator's words: those are used, the verdict is unchanged.
   const described = journeyMark(
     { reason: "pattern" as const, label: "Alternate route", special: true },
     routeEntry({ operator: "CTB", variant: 1, description: names("Via Inspiration Lake") }),
   );
-  assert.deepEqual(described.map((mark) => mark.text), ["Via Inspiration Lake"]);
+  assert.deepEqual(
+    described.map((mark) => mark.text),
+    ["Via Inspiration Lake"],
+  );
   assert.equal(described[0]?.special, true);
 });
 
@@ -647,7 +685,10 @@ test("the operator's description renames the plate, and only the plate", () => {
     { reason: "pattern", label: variantName(night, siblings), special: true },
     night,
   );
-  assert.deepEqual(plate.map((mark) => mark.text), ["Night, from Tin Yan Estate"]);
+  assert.deepEqual(
+    plate.map((mark) => mark.text),
+    ["Night, from Tin Yan Estate"],
+  );
   assert.equal(plate[0]?.special, true);
   // With no description published, the plate falls back to the counted pill's words.
   const silent = routeEntry({ operator: "CTB", variant: 2 });
@@ -660,10 +701,22 @@ test("the operator's description renames the plate, and only the plate", () => {
 });
 
 test("NLB pattern names mark only the departure the feed actually names", () => {
-  const service:ServiceRef={kind:'nlb',operator:'NLB',route:'1',direction:'O',routeId:1};
-  const named=arrival(service,{description:names('via Sha Tsui','經沙咀')});
-  const ordinary=arrival(service);
-  const marks=lineMarks({service,description:names("via Sha Tsui"),arrivals:[named,ordinary]});
-  assert.ok(marks.departures[0]!.some(mark=>mark.reason==='pattern' && /Sha Tsui/i.test(mark.text)));
-  assert.equal(marks.departures[1]!.length,0);
+  const service: ServiceRef = {
+    kind: "nlb",
+    operator: "NLB",
+    route: "1",
+    direction: "O",
+    routeId: 1,
+  };
+  const named = arrival(service, { description: names("via Sha Tsui", "經沙咀") });
+  const ordinary = arrival(service);
+  const marks = lineMarks({
+    service,
+    description: names("via Sha Tsui"),
+    arrivals: [named, ordinary],
+  });
+  assert.ok(
+    marks.departures[0]!.some((mark) => mark.reason === "pattern" && /Sha Tsui/i.test(mark.text)),
+  );
+  assert.equal(marks.departures[1]!.length, 0);
 });

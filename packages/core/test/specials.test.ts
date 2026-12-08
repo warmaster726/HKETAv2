@@ -122,7 +122,9 @@ describe("specialDepartures", () => {
   });
 
   it("still shows a special that has no time yet", () => {
-    const rows = [{ service: kmb("N21"), etaIso: null, remark: names("Final Bus"), state: "no-signal" }];
+    const rows = [
+      { service: kmb("N21"), etaIso: null, remark: names("Final Bus"), state: "no-signal" },
+    ];
     assert.equal(specialDepartures(rows).length, 1);
   });
 

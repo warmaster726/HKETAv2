@@ -79,9 +79,7 @@ test("KMB fares are the published ones, not a guess", { skip }, () => {
 });
 
 test("no fare is zero, negative or non-finite", { skip }, () => {
-  const bad = all.filter(
-    (r) => r.fare !== undefined && !(Number.isFinite(r.fare) && r.fare > 0),
-  );
+  const bad = all.filter((r) => r.fare !== undefined && !(Number.isFinite(r.fare) && r.fare > 0));
   assert.equal(bad.length, 0, `bad fares: ${bad.slice(0, 5).map((r) => `${r.code}=${r.fare}`)}`);
 });
 
@@ -121,24 +119,31 @@ test("Citybus pattern notes are sentences, not empty strings", { skip }, () => {
   }
 });
 
-test("every priced route direction has a fare table, with the full fare at the top", { skip }, () => {
-  const priced = all.filter((r) => typeof r.fare === "number" && r.o !== "GMB");
-  const tables = priced.filter((r) => stopFares[`${r.o}:${r.code}:${r.dir}`]);
-  // KMB's stop list carries a fare at every stop; Citybus publishes one for 338 of the 560
-  // directions its priced numbers cover, so this is a coverage floor rather than a total.
-  assert.ok(tables.length > 1600, `expected wholesale tables, got ${tables.length}`);
-  for (const row of priced) {
-    const table = stopFares[`${row.o}:${row.code}:${row.dir}`];
-    if (table) assert.ok(table.full > 0, `${row.code} has no full fare`);
-  }
-});
+test(
+  "every priced route direction has a fare table, with the full fare at the top",
+  { skip },
+  () => {
+    const priced = all.filter((r) => typeof r.fare === "number" && r.o !== "GMB");
+    const tables = priced.filter((r) => stopFares[`${r.o}:${r.code}:${r.dir}`]);
+    // KMB's stop list carries a fare at every stop; Citybus publishes one for 338 of the 560
+    // directions its priced numbers cover, so this is a coverage floor rather than a total.
+    assert.ok(tables.length > 1600, `expected wholesale tables, got ${tables.length}`);
+    for (const row of priced) {
+      const table = stopFares[`${row.o}:${row.code}:${row.dir}`];
+      if (table) assert.ok(table.full > 0, `${row.code} has no full fare`);
+    }
+  },
+);
 
 test("1A is priced as a staircase, not a single number", { skip }, () => {
   const table = stopFares["KMB:1A:O"];
   assert.equal(table?.full, 8.2);
   const values = Object.values(table?.cheap ?? {});
   // $7.9 from Kwun Tong, $6.7 at Tsim Sha Tsui, $5.8 at the last few stops before the pier.
-  assert.deepEqual([...new Set(values)].sort((a, b) => b - a), [7.9, 6.7, 5.8]);
+  assert.deepEqual(
+    [...new Set(values)].sort((a, b) => b - a),
+    [7.9, 6.7, 5.8],
+  );
 });
 
 test("a cross-harbour Citybus number charges less after the tunnel", { skip }, () => {
@@ -154,14 +159,45 @@ test("a jointly operated number charges the same on both operators", { skip }, (
   // charge one fare. KMB publishes it live; Citybus does not, which is how the retired
   // price list survived so long. If the two disagree, the Citybus figure is the wrong one.
   const joint = [
-    "101", "102", "104", "106", "107", "108", "109", "110", "111", "112", "113", "115",
-    "116", "117", "118", "171", "182", "601", "603", "606", "619", "621", "641", "671",
-    "680", "681", "690", "904", "905", "914",
+    "101",
+    "102",
+    "104",
+    "106",
+    "107",
+    "108",
+    "109",
+    "110",
+    "111",
+    "112",
+    "113",
+    "115",
+    "116",
+    "117",
+    "118",
+    "171",
+    "182",
+    "601",
+    "603",
+    "606",
+    "619",
+    "621",
+    "641",
+    "671",
+    "680",
+    "681",
+    "690",
+    "904",
+    "905",
+    "914",
   ];
   let compared = 0;
   for (const code of joint) {
-    const ctb = rows("CTB", code).map((r) => r.fare).filter((fare) => typeof fare === "number");
-    const kmb = rows("KMB", code).map((r) => r.fare).filter((fare) => typeof fare === "number");
+    const ctb = rows("CTB", code)
+      .map((r) => r.fare)
+      .filter((fare) => typeof fare === "number");
+    const kmb = rows("KMB", code)
+      .map((r) => r.fare)
+      .filter((fare) => typeof fare === "number");
     if (ctb.length === 0 || kmb.length === 0) continue;
     compared += 1;
     assert.equal(
@@ -188,7 +224,13 @@ test("a stop nobody boards at has no fare, not the full one", () => {
   // stop of 1 at Central arrives in the catalogue unpriced. Quoting the full fare there is
   // a price the rider cannot pay: the bus is dropping off, not picking up.
   assert.equal(
-    boardingFare({ "CTB:1:O": { full: 4.8, cheap: { A: 3.1 }, noboard: ["Z"] } }, "CTB", "1", "O", "Z"),
+    boardingFare(
+      { "CTB:1:O": { full: 4.8, cheap: { A: 3.1 }, noboard: ["Z"] } },
+      "CTB",
+      "1",
+      "O",
+      "Z",
+    ),
     null,
   );
 });
@@ -198,7 +240,11 @@ test("a stop priced by another pattern of the same number keeps its fare", () =>
   // on the school-day run, and the table is the union of both.
   const book = { "CTB:11:O": { full: 5.6, cheap: { B: 4.2 }, noboard: ["Z"] } };
   assert.equal(boardingFare(book, "CTB", "11", "O", "B"), 4.2);
-  assert.equal(boardingFare(book, "CTB", "11", "O", "C"), 5.6, "an unlisted stop costs the full fare");
+  assert.equal(
+    boardingFare(book, "CTB", "11", "O", "C"),
+    5.6,
+    "an unlisted stop costs the full fare",
+  );
 });
 
 test("nobody-boards stops are recorded for both operators, and never priced", { skip }, () => {
@@ -247,52 +293,56 @@ test("a blank fare says which kind of blank it is", () => {
   assert.equal(boardingFareStatus(undefined, "KMB", "40E", "O", "bbiStop"), "unpublished");
 });
 
-test("every KMB number and direction is priced, however many rows the website prints", { skip }, () => {
-  /*
-   * Three KMB directions had no fare at all — 45 inbound, 78 outbound, 241X outbound — because
-   * the operator's own stop list and the open data's did not line up: KMB prints a second
-   * "ALIGHTING STOP" row for the terminus, and for 78 prints Sha Tau Kok twice. A
-   * position-by-position join rejected the whole run over one extra row, and the app showed an
-   * empty fare column down the entire route.
-   *
-   * The join now walks both lists in order and may pass over rows the open data does not list.
-   * This pins the result: every KMB number and direction in the catalogue has a table, and no
-   * alignment invents a stop the feed does not have.
-   */
-  const pairs = new Set(
-    (routes ?? []).filter((row) => row.o === "KMB").map((row) => `${row.code}:${row.dir}`),
-  );
-  const priced = new Set(
-    Object.keys(stopFares)
-      .filter((key) => key.startsWith("KMB:"))
-      .map((key) => key.slice(4)),
-  );
-  // Same tolerance as the variant test above: a number the operator's fare page refuses has no
-  // table to build, and the message names it rather than letting the gap hide in a count.
-  const missing = [...pairs].filter((pair) => !priced.has(pair));
-  assert.ok(
-    missing.length <= 2,
-    `no fare table for: ${missing.join(", ")} (${missing.length} of ${pairs.size})`,
-  );
-
-  for (const [key, table] of Object.entries(aligned)) {
-    const [code, direction] = key.split("|");
+test(
+  "every KMB number and direction is priced, however many rows the website prints",
+  { skip },
+  () => {
     /*
-     * An alignment outlives the number it was measured for. `data/fare-stops.json` is a cache of
-     * KMB's own price pages, so it still lists numbers the feed has since withdrawn — 8A went out
-     * of the open-data route list on 8 November and the cached table was the last thing that
-     * mentioned it. Nothing can price a number the catalogue does not publish, so only the
-     * alignments that meet a catalogue row are asked for a table; the rest are history.
+     * Three KMB directions had no fare at all — 45 inbound, 78 outbound, 241X outbound — because
+     * the operator's own stop list and the open data's did not line up: KMB prints a second
+     * "ALIGHTING STOP" row for the terminus, and for 78 prints Sha Tau Kok twice. A
+     * position-by-position join rejected the whole run over one extra row, and the app showed an
+     * empty fare column down the entire route.
+     *
+     * The join now walks both lists in order and may pass over rows the open data does not list.
+     * This pins the result: every KMB number and direction in the catalogue has a table, and no
+     * alignment invents a stop the feed does not have.
      */
-    if (!pairs.has(`${code}:${direction}`)) continue;
-    assert.ok(table.ids.length > 0, `${key} aligned no stops`);
-    assert.equal(table.f.length, table.ids.length, `${key} fares and stops disagree`);
-    assert.ok(
-      stopFares[`KMB:${code}:${direction}`],
-      `${key} aligned but the fare book has no ${code} ${direction}`,
+    const pairs = new Set(
+      (routes ?? []).filter((row) => row.o === "KMB").map((row) => `${row.code}:${row.dir}`),
     );
-  }
-});
+    const priced = new Set(
+      Object.keys(stopFares)
+        .filter((key) => key.startsWith("KMB:"))
+        .map((key) => key.slice(4)),
+    );
+    // Same tolerance as the variant test above: a number the operator's fare page refuses has no
+    // table to build, and the message names it rather than letting the gap hide in a count.
+    const missing = [...pairs].filter((pair) => !priced.has(pair));
+    assert.ok(
+      missing.length <= 2,
+      `no fare table for: ${missing.join(", ")} (${missing.length} of ${pairs.size})`,
+    );
+
+    for (const [key, table] of Object.entries(aligned)) {
+      const [code, direction] = key.split("|");
+      /*
+       * An alignment outlives the number it was measured for. `data/fare-stops.json` is a cache of
+       * KMB's own price pages, so it still lists numbers the feed has since withdrawn — 8A went out
+       * of the open-data route list on 8 November and the cached table was the last thing that
+       * mentioned it. Nothing can price a number the catalogue does not publish, so only the
+       * alignments that meet a catalogue row are asked for a table; the rest are history.
+       */
+      if (!pairs.has(`${code}:${direction}`)) continue;
+      assert.ok(table.ids.length > 0, `${key} aligned no stops`);
+      assert.equal(table.f.length, table.ids.length, `${key} fares and stops disagree`);
+      assert.ok(
+        stopFares[`KMB:${code}:${direction}`],
+        `${key} aligned but the fare book has no ${code} ${direction}`,
+      );
+    }
+  },
+);
 
 test("a KMB stop that sells no ticket is one the operator priced at zero", { skip }, () => {
   /*

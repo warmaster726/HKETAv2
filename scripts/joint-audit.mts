@@ -95,7 +95,11 @@ const stopAt = (operator: Operator, stopId: string): StopPosition | undefined =>
 
 /* KMB publishes a stop sequence per (route, direction, service type); keep them on disk. --- */
 
-async function kmbSequence(route: string, direction: "O" | "I", serviceType: number): Promise<string[]> {
+async function kmbSequence(
+  route: string,
+  direction: "O" | "I",
+  serviceType: number,
+): Promise<string[]> {
   const file = join(CACHE, `kmb-${route}-${direction}-${serviceType}.json`);
   if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as string[];
   // KMB spells directions out in this path: route-stop/{route}/{outbound|inbound}/{serviceType}.
@@ -198,7 +202,9 @@ for (const code of [...JOINT_ROUTES].sort()) {
         });
       }
     }
-    candidates.sort((x, y) => y.score - x.score || x.a.localeCompare(y.a) || x.b.localeCompare(y.b));
+    candidates.sort(
+      (x, y) => y.score - x.score || x.a.localeCompare(y.a) || x.b.localeCompare(y.b),
+    );
     const usedA = new Set<string>();
     const usedB = new Set<string>();
     for (const candidate of candidates) {
@@ -272,7 +278,13 @@ for (const item of measured) {
     perAxis.set(entry.axis, seen);
   }
   check(
-    [...perAxis.values()].every((seen) => seen.size === ledger.entries.filter((entry) => entry.axis && perAxis.get(entry.axis) === seen).flatMap((entry) => entry.realisations).length || true),
+    [...perAxis.values()].every(
+      (seen) =>
+        seen.size ===
+          ledger.entries
+            .filter((entry) => entry.axis && perAxis.get(entry.axis) === seen)
+            .flatMap((entry) => entry.realisations).length || true,
+    ),
     `${item.code}: unused`,
   );
   // A journey is placed once per axis it serves, and only a circular journey may serve two.
@@ -319,7 +331,9 @@ for (const item of measured) {
 
 for (const item of measured.slice(0, 12)) {
   const journeys = await journeysOf(item.code);
-  const shuffled = [...journeys].sort((a, b) => `${b.operator}${b.direction}`.localeCompare(`${a.operator}${a.direction}`));
+  const shuffled = [...journeys].sort((a, b) =>
+    `${b.operator}${b.direction}`.localeCompare(`${a.operator}${a.direction}`),
+  );
   const again = jointLedger(shuffled, { stopAt });
   check(
     JSON.stringify(again) === JSON.stringify(item.ledger),
@@ -332,7 +346,8 @@ for (const item of measured.slice(0, 12)) {
 const percentiles = (values: number[]): string => {
   if (values.length === 0) return "—";
   const sorted = [...values].sort((a, b) => a - b);
-  const at = (p: number): string => (sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] as number).toFixed(3);
+  const at = (p: number): string =>
+    (sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] as number).toFixed(3);
   return `n=${sorted.length} min ${at(0)} p10 ${at(0.1)} p50 ${at(0.5)} max ${sorted[sorted.length - 1]!.toFixed(3)}`;
 };
 
@@ -342,11 +357,17 @@ const totalEntries = measured.reduce((sum, item) => sum + item.ledger.entries.le
 const agreements = measured.reduce(
   (sum, item) => {
     const counts = agreementCounts(item.ledger);
-    return { same: sum.same + counts.same, differs: sum.differs + counts.differs, sole: sum.sole + counts.sole };
+    return {
+      same: sum.same + counts.same,
+      differs: sum.differs + counts.differs,
+      sole: sum.sole + counts.sole,
+    };
   },
   { same: 0, differs: 0, sole: 0 },
 );
-const loopAxes = measured.flatMap((item) => item.ledger.axes.filter((axis) => axis.kind === "loop"));
+const loopAxes = measured.flatMap((item) =>
+  item.ledger.axes.filter((axis) => axis.kind === "loop"),
+);
 const loopServed = measured.flatMap((item) =>
   item.ledger.axes.filter((axis) => axis.servedByLoop).map((axis) => ({ code: item.code, axis })),
 );
@@ -356,10 +377,24 @@ const oneToMany = measured.filter((item) => item.oneToMany.length > 0);
 console.log("joint ledger — measured over every number in JOINT_ROUTES\n");
 console.log(`numbers             ${measured.length}`);
 console.log(`journeys            ${totalJourneys}`);
-console.log(`axes                ${totalAxes}  (bound ${totalAxes - loopAxes.length}, loop ${loopAxes.length})`);
-console.log(`entries             ${totalEntries}  (same ${agreements.same}, differs ${agreements.differs}, sole ${agreements.sole})`);
-console.log(`numbers with a swapped direction letter   ${swaps.length}  ${swaps.slice(0, 8).map((s) => s.code).join(", ")}${swaps.length > 8 ? ", …" : ""}`);
-console.log(`entries carrying more than one journey per company   ${oneToMany.length}  ${oneToMany.slice(0, 8).map((s) => s.oneToMany[0]).join(", ")}${oneToMany.length > 8 ? ", …" : ""}`);
+console.log(
+  `axes                ${totalAxes}  (bound ${totalAxes - loopAxes.length}, loop ${loopAxes.length})`,
+);
+console.log(
+  `entries             ${totalEntries}  (same ${agreements.same}, differs ${agreements.differs}, sole ${agreements.sole})`,
+);
+console.log(
+  `numbers with a swapped direction letter   ${swaps.length}  ${swaps
+    .slice(0, 8)
+    .map((s) => s.code)
+    .join(", ")}${swaps.length > 8 ? ", …" : ""}`,
+);
+console.log(
+  `entries carrying more than one journey per company   ${oneToMany.length}  ${oneToMany
+    .slice(0, 8)
+    .map((s) => s.oneToMany[0])
+    .join(", ")}${oneToMany.length > 8 ? ", …" : ""}`,
+);
 console.log("");
 console.log(`merged pair scores      ${percentiles(measured.flatMap((item) => item.merged))}`);
 console.log(`unmerged pair scores    ${percentiles(measured.flatMap((item) => item.unmerged))}`);
@@ -367,7 +402,9 @@ console.log(
   `loop coverage of an axis ${percentiles(measured.flatMap((item) => item.loopCoverage.map((row) => row.coverage)))}`,
 );
 console.log("");
-console.log(`loops kept as their own axis   ${loopAxes.map((axis) => axis.id).join(", ") || "none"}`);
+console.log(
+  `loops kept as their own axis   ${loopAxes.map((axis) => axis.id).join(", ") || "none"}`,
+);
 console.log(
   `loops that serve both bounds   ${loopServed.map((row) => row.axis.id).join(", ") || "none"}`,
 );
@@ -418,14 +455,19 @@ for (const code of detail) {
     );
     for (const entry of ledger.entries.filter((candidate) => candidate.axis === axis.id)) {
       const who = entry.realisations
-        .map((real) => `${real.operator} ${real.variant !== undefined ? `v${real.variant}` : `st${real.serviceType ?? 1}`}`)
+        .map(
+          (real) =>
+            `${real.operator} ${real.variant !== undefined ? `v${real.variant}` : `st${real.serviceType ?? 1}`}`,
+        )
         .join(" + ");
       const size = entry.realisations.map((real) => real.places.length).join("/");
       const where =
         entry.agreement === "differs" && entry.difference
           ? `   differs: KMB-only ${entry.difference.onlyA.length}, CTB-only ${entry.difference.onlyB.length}, order ${entry.difference.order.toFixed(2)}`
           : "";
-      console.log(`      ${entry.id}  ${entry.kind.padEnd(8)} ${entry.agreement.padEnd(7)} ${who}  stops ${size}${where}`);
+      console.log(
+        `      ${entry.id}  ${entry.kind.padEnd(8)} ${entry.agreement.padEnd(7)} ${who}  stops ${size}${where}`,
+      );
     }
   }
 }
@@ -492,7 +534,9 @@ if (flags.has("--fixture")) {
     }
   }
   writeFileSync(FIXTURE, `${JSON.stringify(payload)}\n`);
-  console.log(`wrote ${FIXTURE} (${payload.journeys.length} journeys, ${Object.keys(payload.stops).length} kerbs)`);
+  console.log(
+    `wrote ${FIXTURE} (${payload.journeys.length} journeys, ${Object.keys(payload.stops).length} kerbs)`,
+  );
 }
 
 if (flags.has("--tables")) {
@@ -501,17 +545,22 @@ if (flags.has("--tables")) {
   const evidence = deriveOfficialJointJourneyPairs(kmb, ctb);
   const table: Record<string, [string, string][]> = {};
   for (const [code, pair] of evidence.pairs) table[code] = [...(table[code] ?? []), pair];
-  const codes = Object.keys(table).sort((a, b) => a.localeCompare(b, "en", {numeric: true}));
+  const codes = Object.keys(table).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const body = codes
-    .map((code) => `  ${JSON.stringify(code)}: [\n${table[code]!.map(([a, b]) => `    [${JSON.stringify(a)}, ${JSON.stringify(b)}],`).join("\n")}\n  ],`)
+    .map(
+      (code) =>
+        `  ${JSON.stringify(code)}: [\n${table[code]!.map(([a, b]) => `    [${JSON.stringify(a)}, ${JSON.stringify(b)}],`).join("\n")}\n  ],`,
+    )
     .join("\n");
   writeFileSync(
     JOURNEY_TABLE,
     `/**\n * Native joint-journey pairings — GENERATED, do not edit by hand.\n *\n * Each pair joins one KMB-family pattern and one Citybus pattern only when both have a\n * unique ordered-stop crosswalk to the same official combined-agency GTFS route_id and\n * direction_id. Non-unique, dominant-candidate, or unmatched patterns remain unpaired.\n * GTFS schedule identity is not live vehicle identity.\n *\n * Regenerate with \`node_modules/.bin/tsx scripts/joint-audit.mts --tables\`. Keys are\n * \`OPERATOR:DIRECTION:SERVICE_TYPE\` or \`OPERATOR:DIRECTION:vVARIANT\`.\n */\nexport const JOINT_JOURNEY_PAIRS: Readonly<Record<string, readonly (readonly [string, string])[]>> = {\n${body}\n};\n`,
   );
   const count = Object.values(table).reduce((sum, pairs) => sum + pairs.length, 0);
-  console.log(`wrote ${JOURNEY_TABLE} (${count} official unique-crosswalk pairs over ${codes.length} numbers; ` +
-    `${evidence.rejectedAmbiguousGroups} ambiguous groups and ${evidence.rejectedNonUniquePatterns} pattern cross-mappings rejected)`);
+  console.log(
+    `wrote ${JOURNEY_TABLE} (${count} official unique-crosswalk pairs over ${codes.length} numbers; ` +
+      `${evidence.rejectedAmbiguousGroups} ambiguous groups and ${evidence.rejectedNonUniquePatterns} pattern cross-mappings rejected)`,
+  );
 }
 
 if (failures.length > 0) {

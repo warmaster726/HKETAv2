@@ -19,13 +19,18 @@ const files: Record<ReferenceDatasetName, URL> = {
   stops: new URL("../../../data/stops.index.json", import.meta.url),
   routes: new URL("../../../data/routes.index.json", import.meta.url),
   rail: new URL("../../../data/rail-stations.index.json", import.meta.url),
-  relationships: new URL("../../../packages/core/src/data/reference-relationships.json", import.meta.url),
+  relationships: new URL(
+    "../../../packages/core/src/data/reference-relationships.json",
+    import.meta.url,
+  ),
   holidays: new URL("../../../packages/domain/src/data/public-holidays.json", import.meta.url),
 };
-const bytes = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => [name, readFileSync(files[name])])) as
-  Record<ReferenceDatasetName, Buffer>;
-const datasets = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => [name, JSON.parse(bytes[name].toString("utf8"))])) as
-  RawReferenceSnapshot["datasets"];
+const bytes = Object.fromEntries(
+  REFERENCE_DATASET_NAMES.map((name) => [name, readFileSync(files[name])]),
+) as Record<ReferenceDatasetName, Buffer>;
+const datasets = Object.fromEntries(
+  REFERENCE_DATASET_NAMES.map((name) => [name, JSON.parse(bytes[name].toString("utf8"))]),
+) as RawReferenceSnapshot["datasets"];
 const descriptor = (name: ReferenceDatasetName) => ({
   schemaVersion: { stops: 6, routes: 2, rail: 1, relationships: 1, holidays: 1 }[name],
   sha256: createHash("sha256").update(bytes[name]).digest("hex"),
@@ -33,10 +38,12 @@ const descriptor = (name: ReferenceDatasetName) => ({
 });
 
 async function manifest(): Promise<ReferenceManifest> {
-  const descriptors = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => [name, descriptor(name)])) as
-    ReferenceManifest["datasets"];
-  const hashes = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => [name, descriptors[name].sha256])) as
-    Record<ReferenceDatasetName, string>;
+  const descriptors = Object.fromEntries(
+    REFERENCE_DATASET_NAMES.map((name) => [name, descriptor(name)]),
+  ) as ReferenceManifest["datasets"];
+  const hashes = Object.fromEntries(
+    REFERENCE_DATASET_NAMES.map((name) => [name, descriptors[name].sha256]),
+  ) as Record<ReferenceDatasetName, string>;
   return {
     manifestSchema: 1,
     revision: await referenceRevision(hashes),
@@ -81,22 +88,30 @@ describe("versioned reference snapshot contract", () => {
       new Uint8Array(bytes.holidays),
     );
     expect(parsed.value).toEqual(datasets.holidays);
-    await expect(parseAndVerifyReferenceDataset(
-      "holidays",
-      { ...release.datasets.holidays, byteLength: release.datasets.holidays.byteLength + 1 },
-      new Uint8Array(bytes.holidays),
-    )).rejects.toThrow(/length/);
-    await expect(parseAndVerifyReferenceDataset(
-      "holidays",
-      { ...release.datasets.holidays, sha256: "0".repeat(64) },
-      new Uint8Array(bytes.holidays),
-    )).rejects.toThrow(/hash/);
+    await expect(
+      parseAndVerifyReferenceDataset(
+        "holidays",
+        { ...release.datasets.holidays, byteLength: release.datasets.holidays.byteLength + 1 },
+        new Uint8Array(bytes.holidays),
+      ),
+    ).rejects.toThrow(/length/);
+    await expect(
+      parseAndVerifyReferenceDataset(
+        "holidays",
+        { ...release.datasets.holidays, sha256: "0".repeat(64) },
+        new Uint8Array(bytes.holidays),
+      ),
+    ).rejects.toThrow(/hash/);
   });
 
   it("rejects a mismatched revision, unknown contract or a partial relationship pair", async () => {
     const release = await manifest();
-    await expect(validateReferenceManifest({ ...release, revision: "0".repeat(64) })).rejects.toThrow(/revision/);
-    await expect(validateReferenceManifest({ ...release, clientContract: 2 })).rejects.toThrow(/unsupported/);
+    await expect(
+      validateReferenceManifest({ ...release, revision: "0".repeat(64) }),
+    ).rejects.toThrow(/revision/);
+    await expect(validateReferenceManifest({ ...release, clientContract: 2 })).rejects.toThrow(
+      /unsupported/,
+    );
 
     const broken = structuredClone(datasets);
     broken.relationships.jointRoutes = broken.relationships.jointRoutes.slice(1);
@@ -109,9 +124,11 @@ describe("versioned reference snapshot contract", () => {
       3,
     );
     expect([...accepted]).toEqual([1, 2, 3]);
-    await expect(referenceSnapshotSchemaTesting.readBoundedResponseBody(
-      new Response(new Uint8Array([1, 2, 3, 4])),
-      3,
-    )).rejects.toThrow(/size limit/);
+    await expect(
+      referenceSnapshotSchemaTesting.readBoundedResponseBody(
+        new Response(new Uint8Array([1, 2, 3, 4])),
+        3,
+      ),
+    ).rejects.toThrow(/size limit/);
   });
 });

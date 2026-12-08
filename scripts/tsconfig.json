@@ -8,9 +8,5 @@
     "noUnusedLocals": false,
     "noUnusedParameters": false
   },
-  "include": [
-    "./*.mts",
-    "./lib/*.mts",
-    "./test/*.mts"
-  ]
+  "include": ["./*.mts", "./lib/*.mts", "./test/*.mts"]
 }

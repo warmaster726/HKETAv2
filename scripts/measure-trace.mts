@@ -21,8 +21,20 @@ type Case = {
 };
 
 const CASES: Case[] = [
-  { label: "KMB 102 outbound", operator: "KMB", route: "102", direction: "outbound", serviceType: 1 },
-  { label: "KMB 968 outbound", operator: "KMB", route: "968", direction: "outbound", serviceType: 1 },
+  {
+    label: "KMB 102 outbound",
+    operator: "KMB",
+    route: "102",
+    direction: "outbound",
+    serviceType: 1,
+  },
+  {
+    label: "KMB 968 outbound",
+    operator: "KMB",
+    route: "968",
+    direction: "outbound",
+    serviceType: 1,
+  },
   { label: "CTB 11 outbound", operator: "CTB", route: "11", direction: "outbound" },
   { label: "CTB 5B outbound", operator: "CTB", route: "5B", direction: "outbound" },
 ];
@@ -53,7 +65,9 @@ async function stopIds(c: Case): Promise<string[]> {
 async function predictions(c: Case, stops: string[]): Promise<Map<number, number[]>> {
   const bySeq = new Map<number, number[]>();
   if (c.operator === "KMB") {
-    const rows = parseKmbRouteEta(await get<unknown>(kmbUrls.routeEta(c.route, c.serviceType ?? 1)));
+    const rows = parseKmbRouteEta(
+      await get<unknown>(kmbUrls.routeEta(c.route, c.serviceType ?? 1)),
+    );
     for (const row of rows) {
       if (row.direction !== (c.direction === "outbound" ? "O" : "I")) continue;
       if (row.serviceType !== (c.serviceType ?? 1)) continue;
@@ -67,7 +81,11 @@ async function predictions(c: Case, stops: string[]): Promise<Map<number, number
     const answers = await Promise.all(
       group.map(async (stopId) => ({
         stopId,
-        arrivals: parseCtbStopEta(await get<unknown>(ctbUrls.eta(stopId, c.route)), stopId, c.route),
+        arrivals: parseCtbStopEta(
+          await get<unknown>(ctbUrls.eta(stopId, c.route)),
+          stopId,
+          c.route,
+        ),
       })),
     );
     for (const { stopId, arrivals } of answers) {
@@ -89,7 +107,8 @@ async function predictions(c: Case, stops: string[]): Promise<Map<number, number
   return bySeq;
 }
 
-const percent = (part: number, whole: number) => `${part}/${whole} (${Math.round((100 * part) / whole)}%)`;
+const percent = (part: number, whole: number) =>
+  `${part}/${whole} (${Math.round((100 * part) / whole)}%)`;
 
 for (const c of CASES) {
   const before = requests;
@@ -109,7 +128,9 @@ for (const c of CASES) {
     const resolved = traced.filter((t) => t.atMs != null).length;
     const reach = traced.filter((t) => t.atMs != null).length;
     const lastTraced = Math.max(...traced.filter((t) => t.atMs != null).map((t) => t.seq));
-    const spanMin = Math.round((Math.max(...traced.filter((t) => t.atMs != null).map((t) => t.atMs!)) - anchor) / 60_000);
+    const spanMin = Math.round(
+      (Math.max(...traced.filter((t) => t.atMs != null).map((t) => t.atMs!)) - anchor) / 60_000,
+    );
     console.log(
       `${c.label}: ${stops.length} stops · traced ${percent(resolved, stops.length)} · ` +
         `reaches stop ${lastTraced} · first ${spanMin} min of the run · ${used} request(s)` +

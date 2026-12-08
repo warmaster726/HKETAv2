@@ -49,7 +49,9 @@ export function regionDecision(
 export function countryName(country: string, lang: Lang = "en"): string {
   if (country === "XX") return lang === "tc" ? "未知地區" : "an unknown location";
   try {
-    const name = new Intl.DisplayNames([lang === "tc" ? "zh-Hant-HK" : "en"], { type: "region" }).of(country);
+    const name = new Intl.DisplayNames([lang === "tc" ? "zh-Hant-HK" : "en"], {
+      type: "region",
+    }).of(country);
     if (name) return name;
   } catch {
     // `Intl.DisplayNames` missing or the code unrecognised: the code alone still means something.

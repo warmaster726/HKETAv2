@@ -52,12 +52,18 @@ for (const [file, hint] of [
   process.exit(3);
 }
 
-interface CensusJourney { dir: string; name?: string; stops: [string, number, number, number][] }
-interface CensusFile { numbers?: Record<string, CensusJourney[]> }
+interface CensusJourney {
+  dir: string;
+  name?: string;
+  stops: [string, number, number, number][];
+}
+interface CensusFile {
+  numbers?: Record<string, CensusJourney[]>;
+}
 const census = JSON.parse(readFileSync(CENSUS_FILE, "utf8")) as CensusFile;
 const routes = (JSON.parse(readFileSync(ROUTES_FILE, "utf8")) as RouteIndexFile).routes;
 const fareStops: FareStopsFile = existsSync(FARE_STOPS_FILE)
-  ? JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8")) as FareStopsFile
+  ? (JSON.parse(readFileSync(FARE_STOPS_FILE, "utf8")) as FareStopsFile)
   : { ctb: {} };
 
 /** The operator's ordinary journey for every number-direction it publishes one for. */
@@ -66,7 +72,10 @@ for (const [code, journeys] of Object.entries(census.numbers ?? {})) {
   for (const journey of journeys ?? []) {
     if (journey.dir !== "I" && journey.dir !== "O") continue;
     if (!/正常/.test(journey.name ?? "")) continue;
-    standard.set(`${code}|${journey.dir}`, journey.stops.map((stop) => stop[0]));
+    standard.set(
+      `${code}|${journey.dir}`,
+      journey.stops.map((stop) => stop[0]),
+    );
   }
 }
 
@@ -147,7 +156,12 @@ for (const [key, theirs] of standard) {
 
 /* ------------------------------------------------------------------ 3. live -- */
 
-let liveReport: { checked: number; agree: number; differ: { key: string; live: number; website: number }[]; failed: string[] } | null = null;
+let liveReport: {
+  checked: number;
+  agree: number;
+  differ: { key: string; live: number; website: number }[];
+  failed: string[];
+} | null = null;
 if (live) {
   const codes = [...new Set([...standard.keys()].map((key) => key.split("|")[0]))];
   liveReport = { checked: 0, agree: 0, differ: [], failed: [] };
@@ -178,7 +192,10 @@ if (live) {
  * in the next day's run and long enough that five reruns are one request. `--refresh` clears
  * the cache.
  */
-async function fetchCached(code: string, dir: "O" | "I"): Promise<{ data?: { stop?: unknown }[] } | null> {
+async function fetchCached(
+  code: string,
+  dir: "O" | "I",
+): Promise<{ data?: { stop?: unknown }[] } | null> {
   const { mkdirSync, writeFileSync } = await import("node:fs");
   const dirPath = join(ROOT, ".cache", "ctb-standard");
   mkdirSync(dirPath, { recursive: true });
@@ -197,7 +214,7 @@ async function fetchCached(code: string, dir: "O" | "I"): Promise<{ data?: { sto
   try {
     const res = await fetch(url, { headers: { accept: "application/json" } });
     if (!res.ok) return null;
-    const body = await res.json() as { data?: { stop?: unknown }[] };
+    const body = (await res.json()) as { data?: { stop?: unknown }[] };
     writeFileSync(file, JSON.stringify(body));
     await new Promise((resolve) => setTimeout(resolve, 250));
     return body;
@@ -249,7 +266,9 @@ if (asJson) {
   if (feedDivergence.length > 0) {
     const extra = feedDivergence.reduce((sum, row) => sum + (row.extraInFeed ?? 0), 0);
     const missing = feedDivergence.reduce((sum, row) => sum + (row.missingInFeed ?? 0), 0);
-    console.log(`  ${extra} stops in the feed's lists that the ordinary bus does not call at, ${missing} missing`);
+    console.log(
+      `  ${extra} stops in the feed's lists that the ordinary bus does not call at, ${missing} missing`,
+    );
     for (const row of feedDivergence.slice(0, 8)) {
       console.log(
         row.reason === "absent from the feed"

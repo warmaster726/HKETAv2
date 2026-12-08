@@ -43,11 +43,7 @@ import {
   useIsClipped,
   journeyName,
 } from "../ui.js";
-import {
-  fetchRouteStops,
-  fetchRouteTimeline,
-  routeStopsKey,
-} from "../data/routes.js";
+import { fetchRouteStops, fetchRouteTimeline, routeStopsKey } from "../data/routes.js";
 import { localDepartureInstanceIdAtPatternOrigin } from "../data/departure.js";
 import type { JointLineChoices } from "../data/jointLine.js";
 import { gmbFareBook, gmbRegionOf, stopFareBook, type StopIndex } from "../data/stopIndex.js";
@@ -216,26 +212,37 @@ export function RouteView({
   const jointPatternSelector = Boolean(joint && joint.journeys.length > 1);
   const routePatternSelector = !joint && variants.length > 1;
   const patternSelector = jointPatternSelector || routePatternSelector;
-  const selectedJointPatternNumber = jointPatternSelector && pressedJourney
-    ? joint!.journeys.findIndex((journey) => journey.id === pressedJourney.id) + 1
-    : 0;
+  const selectedJointPatternNumber =
+    jointPatternSelector && pressedJourney
+      ? joint!.journeys.findIndex((journey) => journey.id === pressedJourney.id) + 1
+      : 0;
   const selectedRoutePatternNumber = routePatternSelector
     ? variants.findIndex((row) => isCurrentEntry(row, entry)) + 1
     : 0;
   const selectedPatternNumber = selectedJointPatternNumber || selectedRoutePatternNumber;
-  const selectedPatternLabel = selectedPatternNumber > 0
-    ? t("route.pattern.number", { n: selectedPatternNumber })
-    : "";
+  const selectedPatternLabel =
+    selectedPatternNumber > 0 ? t("route.pattern.number", { n: selectedPatternNumber }) : "";
   const selectedPatternName = jointPatternSelector
-    ? pressedJourney?.special ? pressedJourney.label : ""
-    : routePatternSelector ? journeyName(entry, variants, lang) : "";
-  const marks: LineMark[] = joint && pressedJourney
-    ? jointPatternSelector && pressedJourney.special
-      ? [{ reason: pressedJourney.reason ?? "pattern", text: selectedPatternLabel, special: true } as LineMark]
-      : journeyMark(pressedJourney, pressedJourney.row, lang)
-    : routePatternSelector && selectedPatternName
-      ? entryMarks(entry, variants, lang).map((mark) => ({ ...mark, text: selectedPatternLabel }))
-      : entryMarks(entry, variants, lang);
+    ? pressedJourney?.special
+      ? pressedJourney.label
+      : ""
+    : routePatternSelector
+      ? journeyName(entry, variants, lang)
+      : "";
+  const marks: LineMark[] =
+    joint && pressedJourney
+      ? jointPatternSelector && pressedJourney.special
+        ? [
+            {
+              reason: pressedJourney.reason ?? "pattern",
+              text: selectedPatternLabel,
+              special: true,
+            } as LineMark,
+          ]
+        : journeyMark(pressedJourney, pressedJourney.row, lang)
+      : routePatternSelector && selectedPatternName
+        ? entryMarks(entry, variants, lang).map((mark) => ({ ...mark, text: selectedPatternLabel }))
+        : entryMarks(entry, variants, lang);
   // A minibus is published under a region, and the region is part of its name — "新界區專線小巴"
   // tells a rider which of the three routes numbered 69 this page is.
   const operatorLine = regionName(gmbRegionOf(index, entry), lang);
@@ -258,22 +265,23 @@ export function RouteView({
    * so the switch never appears for a loop and then disappears.
    */
   const circularStops = rows.length
-    ? rows.map(row => ({ id: `${row.stop.operator}:${row.stop.stopId}`, name: row.stop.name }))
-    : (entry.stops ?? []).map(id => ({
+    ? rows.map((row) => ({ id: `${row.stop.operator}:${row.stop.stopId}`, name: row.stop.name }))
+    : (entry.stops ?? []).map((id) => ({
         id: `${entry.operator}:${id}`,
         name: index.byKey.get(`${entry.operator}:${id}`)?.name,
       }));
   const circular = isCircularRoute({
     origin: entry.origin,
     destination: entry.destination,
-    stops: circularStops.map(stop => stop.id),
-    stopNames: circularStops.map(stop => stop.name),
+    stops: circularStops.map((stop) => stop.id),
+    stopNames: circularStops.map((stop) => stop.name),
   });
 
   // What boarding costs, stop by stop. One table per (operator, number, direction); the
   // stops not listed in it cost the full fare, which is why most rows repeat one number.
   const fareBook = stopFareBook();
-  const rawFareTable = fareBook[fareTableKey(entry.operator, entry.code, entry.direction, entry.routeId)];
+  const rawFareTable =
+    fareBook[fareTableKey(entry.operator, entry.code, entry.direction, entry.routeId)];
   const fareTable = fareTableForDate(rawFareTable);
   /*
    * A green minibus has no franchised-style stop fare table. TD publishes route totals and,
@@ -284,7 +292,8 @@ export function RouteView({
    */
   const gmb = gmbFareBook();
   const gmbKey = entry.routeId !== undefined ? `${entry.routeId}|${entry.routeSeq ?? 0}` : null;
-  const gmbFlat = entry.operator === "GMB" ? gmbFlatFare(gmb.flat, entry.routeId, entry.routeSeq) : null;
+  const gmbFlat =
+    entry.operator === "GMB" ? gmbFlatFare(gmb.flat, entry.routeId, entry.routeSeq) : null;
   const gmbLowest =
     entry.operator === "GMB" && gmbKey !== null && gmbFlat === null
       ? (gmb.lowest[gmbKey] ?? null)
@@ -300,14 +309,26 @@ export function RouteView({
   const fullFare =
     entry.operator === "GMB"
       ? (gmbFullFare(gmb.full, entry.routeId, entry.routeSeq) ?? entry.fare ?? null)
-      : (entry.operator === "NLB" ? fareTable?.full || null : entry.fare ?? null);
+      : entry.operator === "NLB"
+        ? fareTable?.full || null
+        : (entry.fare ?? null);
   const fareAt = (stopId: string) => {
-    const mapped = entry.operator === "GMB"
-      ? gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId)
-      : undefined;
+    const mapped =
+      entry.operator === "GMB"
+        ? gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId)
+        : undefined;
     return mapped !== undefined
       ? mapped
-      : gmbFlat ?? boardingFare(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
+      : (gmbFlat ??
+          boardingFare(
+            fareBook,
+            entry.operator,
+            entry.code,
+            entry.direction,
+            stopId,
+            entry.routeId,
+            new Date(),
+          ));
   };
   /*
    * A blank fare column means one of two things, and the route screen is the one place both
@@ -316,14 +337,25 @@ export function RouteView({
    * Telling them apart is the difference between an answer and a hole in the table.
    */
   const fareStatusAt = (stopId: string) => {
-    const mapped = entry.operator === "GMB"
-      ? gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId)
-      : undefined;
+    const mapped =
+      entry.operator === "GMB"
+        ? gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId)
+        : undefined;
     return mapped !== undefined
-      ? (mapped === null ? "unpublished" : "priced")
+      ? mapped === null
+        ? "unpublished"
+        : "priced"
       : gmbFlat !== null
         ? "priced"
-        : boardingFareStatus(fareBook, entry.operator, entry.code, entry.direction, stopId, entry.routeId, new Date());
+        : boardingFareStatus(
+            fareBook,
+            entry.operator,
+            entry.code,
+            entry.direction,
+            stopId,
+            entry.routeId,
+            new Date(),
+          );
   };
 
   /*
@@ -347,11 +379,19 @@ export function RouteView({
   const anchorSeq = anchorRow?.seq ?? null;
   // Only mint a session-local token when the tap resolves to this exact pattern's own first
   // native call. Short workings naturally begin at a later sequence on the ordinary route.
-  const departureInstanceId = anchor?.departureInstanceId ?? (anchor && anchorSeq !== null
-    ? localDepartureInstanceIdAtPatternOrigin(entry, rows.map(row => ({seq:row.seq,stop:row.stop})), {
-        stopKey: anchor.stopKey, seq: anchorSeq, atMs: anchor.atMs,
-      })
-    : null);
+  const departureInstanceId =
+    anchor?.departureInstanceId ??
+    (anchor && anchorSeq !== null
+      ? localDepartureInstanceIdAtPatternOrigin(
+          entry,
+          rows.map((row) => ({ seq: row.seq, stop: row.stop })),
+          {
+            stopKey: anchor.stopKey,
+            seq: anchorSeq,
+            atMs: anchor.atMs,
+          },
+        )
+      : null);
 
   const variantKeys = variants.map(routeStopsKey);
   const timeline = useQuery({
@@ -364,40 +404,50 @@ export function RouteView({
   });
 
   // Remembered timestamps belong to this exact native call list, not just its row numbers.
-  const followKey = `${key}:${JSON.stringify(variantKeys)}:${rows.map(routeRowKey).join(',')}:${anchor?.stopKey ?? ''}:${anchor?.seq ?? ''}:${anchor?.atMs ?? ''}:${departureInstanceId ?? ''}:${anchor?.scheduled === true}`;
-  const followMemory = useRef<{key: string; session: FollowSession} | null>(null);
-  const timelineUsable = timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
-  const followed = anchor && anchorSeq !== null ? followDepartureBestEffort(
-    rows.map(row => ({
-      seq: row.seq,
-      times: timelineUsable ? timeline.data!.byCall.get(routeRowKey(row)) ?? [] : [],
-    })),
-    anchorSeq, anchor.atMs, {
-      now,
-      observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
-      initialWindow: anchor.times,
-      departureInstanceId,
-      scheduledAnchor: anchor.scheduled === true,
-      previous: followMemory.current?.key === followKey ? followMemory.current.session : undefined,
-    },
-  ) : null;
+  const followKey = `${key}:${JSON.stringify(variantKeys)}:${rows.map(routeRowKey).join(",")}:${anchor?.stopKey ?? ""}:${anchor?.seq ?? ""}:${anchor?.atMs ?? ""}:${departureInstanceId ?? ""}:${anchor?.scheduled === true}`;
+  const followMemory = useRef<{ key: string; session: FollowSession } | null>(null);
+  const timelineUsable =
+    timeline.data && !timeline.isError && now - timeline.dataUpdatedAt <= 60_000;
+  const followed =
+    anchor && anchorSeq !== null
+      ? followDepartureBestEffort(
+          rows.map((row) => ({
+            seq: row.seq,
+            times: timelineUsable ? (timeline.data!.byCall.get(routeRowKey(row)) ?? []) : [],
+          })),
+          anchorSeq,
+          anchor.atMs,
+          {
+            now,
+            observedAt: timelineUsable ? timeline.dataUpdatedAt : Number.NEGATIVE_INFINITY,
+            initialWindow: anchor.times,
+            departureInstanceId,
+            scheduledAnchor: anchor.scheduled === true,
+            previous:
+              followMemory.current?.key === followKey ? followMemory.current.session : undefined,
+          },
+        )
+      : null;
   useEffect(() => {
-    if (followed) followMemory.current = {key:followKey, session:followed.session};
+    if (followed) followMemory.current = { key: followKey, session: followed.session };
     else followMemory.current = null;
   }, [followKey, followed]);
-  const followingLoading = Boolean(anchor) && (isLoading || timeline.isFetching || timeline.isLoading);
-  const lookupFailed = (row: (typeof rows)[number]) => timeline.isError ||
-    (timelineUsable && timeline.data?.failedCalls?.has(routeRowKey(row)));
-  const traced = new Map<number, FollowedStop>(followed?.stops.map(stop => [stop.seq,stop]) ?? []);
-  const hasCurrentMatch = followed?.stops.some(stop => stop.atMs !== null);
-  const predictionStatus = (state: FollowedStop["state"]) => t(
-    state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction",
+  const followingLoading =
+    Boolean(anchor) && (isLoading || timeline.isFetching || timeline.isLoading);
+  const lookupFailed = (row: (typeof rows)[number]) =>
+    timeline.isError || (timelineUsable && timeline.data?.failedCalls?.has(routeRowKey(row)));
+  const traced = new Map<number, FollowedStop>(
+    followed?.stops.map((stop) => [stop.seq, stop]) ?? [],
   );
+  const hasCurrentMatch = followed?.stops.some((stop) => stop.atMs !== null);
+  const predictionStatus = (state: FollowedStop["state"]) =>
+    t(state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction");
 
   /** Show upstream ETA cells only while the tapped departure is still ahead of the rider. */
-  const followsCall = (seq: number) => Boolean(anchor) && anchorSeq !== null && (
-    seq >= anchorSeq || (anchor!.atMs >= now && seq < anchorSeq)
-  );
+  const followsCall = (seq: number) =>
+    Boolean(anchor) &&
+    anchorSeq !== null &&
+    (seq >= anchorSeq || (anchor!.atMs >= now && seq < anchorSeq));
 
   const anchorLabel = anchor ? clockOf(new Date(anchor.atMs).toISOString()) : "";
   const anchorName = anchorRow?.stop.name ?? null;
@@ -561,13 +611,19 @@ export function RouteView({
                         <TogglePill
                           key={journey.id}
                           active={journey.active}
-                          ariaLabel={jointPatternSelector && journey.special
-                            ? `${label}: ${journey.label}`
-                            : undefined}
-                          title={jointPatternSelector && journey.special ? journey.label : undefined}
-                          mark={journey.reason
-                            ? { reason: journey.reason, text: label, special: true }
-                            : null}
+                          ariaLabel={
+                            jointPatternSelector && journey.special
+                              ? `${label}: ${journey.label}`
+                              : undefined
+                          }
+                          title={
+                            jointPatternSelector && journey.special ? journey.label : undefined
+                          }
+                          mark={
+                            journey.reason
+                              ? { reason: journey.reason, text: label, special: true }
+                              : null
+                          }
                           onClick={() => !journey.active && onSwitchVariant(journey.row)}
                         >
                           {label}
@@ -633,17 +689,24 @@ export function RouteView({
                           <TogglePill
                             key={entryKey(row)}
                             active={isCurrentEntry(row, entry)}
-                            ariaLabel={routePatternSelector && name ? `${label}: ${name}` : undefined}
+                            ariaLabel={
+                              routePatternSelector && name ? `${label}: ${name}` : undefined
+                            }
                             title={routePatternSelector && name ? name : undefined}
                             // The standard is a readable choice, not a violet exception.
-                            mark={name ? {
-                              reason: row.operator === "CTB" || row.variant !== undefined ? "pattern" : "service",
-                              text: label,
-                              special: true,
-                            } : null}
-                            onClick={() =>
-                              !isCurrentEntry(row, entry) && onSwitchVariant(row)
+                            mark={
+                              name
+                                ? {
+                                    reason:
+                                      row.operator === "CTB" || row.variant !== undefined
+                                        ? "pattern"
+                                        : "service",
+                                    text: label,
+                                    special: true,
+                                  }
+                                : null
                             }
+                            onClick={() => !isCurrentEntry(row, entry) && onSwitchVariant(row)}
                           >
                             {label}
                           </TogglePill>
@@ -654,7 +717,6 @@ export function RouteView({
                 )}
               </>
             )}
-
           </div>
           {patternSelector && selectedPatternName && (
             <div className="mt-2 rounded-xl bg-sunken px-3 py-2" aria-live="polite">
@@ -706,15 +768,22 @@ export function RouteView({
                     : "",
                 })}
               </p>
-              <p className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingEstimateNotice")}</p>
+              <p className="mt-1 text-[11px] leading-snug text-muted">
+                {t("route.followingEstimateNotice")}
+              </p>
               {followingLoading && (
                 <p role="status" className="mt-2 flex items-center gap-2 text-[11px] text-muted">
-                  <span aria-hidden="true" className="h-3 w-3 animate-spin motion-reduce:animate-none rounded-full border-2 border-accent border-t-transparent" />
+                  <span
+                    aria-hidden="true"
+                    className="h-3 w-3 animate-spin motion-reduce:animate-none rounded-full border-2 border-accent border-t-transparent"
+                  />
                   {t("route.tracing")}
                 </p>
               )}
               {!followingLoading && !hasCurrentMatch && (
-                <p role="status" className="mt-1 text-[11px] leading-snug text-muted">{t("route.followingUnavailable")}</p>
+                <p role="status" className="mt-1 text-[11px] leading-snug text-muted">
+                  {t("route.followingUnavailable")}
+                </p>
               )}
             </div>
             {onClearAnchor && (
@@ -742,11 +811,7 @@ export function RouteView({
           }
         />
 
-        {isError && (
-          <p className="px-4 py-4 text-sm text-danger">
-            {t("route.stopsError")}
-          </p>
-        )}
+        {isError && <p className="px-4 py-4 text-sm text-danger">{t("route.stopsError")}</p>}
         {isLoading && <SkeletonRows rows={6} showBadge={false} />}
         {!isLoading && !isError && rows.length === 0 && (
           // Say which of the two causes it is — "no stop list published" is not the same
@@ -766,86 +831,112 @@ export function RouteView({
             // — and not the stop. Keyed by stop, the two Chi Fu rows of 37B were one identity to
             // React, which then duplicated the child it could not tell apart: once per switch.
             <Fragment key={routeRowKey(row)}>
-            <li>
-              <button
-                type="button"
-                onClick={() => {
-                  const match = traced.get(row.seq);
-                  const followedContext = !lookupFailed(row) && departureInstanceId && match && match.departureInstanceId === departureInstanceId && match.atMs !== null
-                    ? {departureInstanceId,entry,stop:row.stop,seq:row.seq,callOrdinal:position+1,atMs:match.atMs}
-                    : undefined;
-                  onOpenStop(row.stop,followedContext);
-                }}
-                className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken ${
-                  row === anchorRow ? "bg-accent-soft" : ""
-                }`}
-              >
-                <span className="num w-6 shrink-0 text-right text-[11px] text-faint">{row.seq}</span>
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-[14px] font-semibold leading-tight">
-                    {stopLabel(row.stop.name, { lang })}
-                  </p>
-                  {entry.optionalStops?.includes(row.stop.stopId) && (
-                    <p className="mt-0.5 text-[11px] font-medium text-special">{t("route.someDeparturesOnly")}</p>
-                  )}
-                  <p className="num mt-0.5 text-[11px] text-faint">
-                    {row === anchorRow
-                      ? t("route.youTapped")
-                      : Number.isFinite(row.distanceM)
-                        ? t("stop.away", { distance: distanceLabel(row.distanceM) })
-                        : t("route.distanceUnknown")}
-                  </p>
-                </div>
-                {published > 0 && row.seq === published ? (
-                  <span className="shrink-0 text-right text-[11px] text-muted">
-                    {t("stop.arrivalOnly")}
+              <li>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const match = traced.get(row.seq);
+                    const followedContext =
+                      !lookupFailed(row) &&
+                      departureInstanceId &&
+                      match &&
+                      match.departureInstanceId === departureInstanceId &&
+                      match.atMs !== null
+                        ? {
+                            departureInstanceId,
+                            entry,
+                            stop: row.stop,
+                            seq: row.seq,
+                            callOrdinal: position + 1,
+                            atMs: match.atMs,
+                          }
+                        : undefined;
+                    onOpenStop(row.stop, followedContext);
+                  }}
+                  className={`flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors hover:bg-sunken ${
+                    row === anchorRow ? "bg-accent-soft" : ""
+                  }`}
+                >
+                  <span className="num w-6 shrink-0 text-right text-[11px] text-faint">
+                    {row.seq}
                   </span>
-                ) : typeof fareAt(row.stop.stopId) === "number" ? (
-                  <span
-                    className="num shrink-0 text-right text-[12px] font-semibold text-muted"
-                    title={t("route.fareHere")}
-                  >
-                    {money(fareAt(row.stop.stopId) as number)}
-                  </span>
-                ) : (
-                  fareStatusAt(row.stop.stopId) === "no-boarding" && (
-                    // Not a missing price: the operator sells no ticket at this kerb. A dash
-                    // says "checked, nothing here" where an empty cell says "we forgot".
-                    <span
-                      className="num shrink-0 text-right text-[12px] font-semibold text-faint"
-                      title={t("fare.noBoarding")}
-                      aria-label={t("fare.noBoarding")}
-                    >
-                      —
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-[14px] font-semibold leading-tight">
+                      {stopLabel(row.stop.name, { lang })}
+                    </p>
+                    {entry.optionalStops?.includes(row.stop.stopId) && (
+                      <p className="mt-0.5 text-[11px] font-medium text-special">
+                        {t("route.someDeparturesOnly")}
+                      </p>
+                    )}
+                    <p className="num mt-0.5 text-[11px] text-faint">
+                      {row === anchorRow
+                        ? t("route.youTapped")
+                        : Number.isFinite(row.distanceM)
+                          ? t("stop.away", { distance: distanceLabel(row.distanceM) })
+                          : t("route.distanceUnknown")}
+                    </p>
+                  </div>
+                  {published > 0 && row.seq === published ? (
+                    <span className="shrink-0 text-right text-[11px] text-muted">
+                      {t("stop.arrivalOnly")}
                     </span>
-                  )
-                )}
-                {followsCall(row.seq) && (
-                  <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
-                    {lookupFailed(row) && <span className="block text-[10px] font-normal text-muted">{t("route.etaLookupFailed")}</span>}
-                    {traced.get(row.seq)?.atMs != null
-                      ? <span title={predictionStatus(traced.get(row.seq)!.state)}>
-                          {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
-                          <span className="sr-only"> · {predictionStatus(traced.get(row.seq)!.state)}</span>
+                  ) : typeof fareAt(row.stop.stopId) === "number" ? (
+                    <span
+                      className="num shrink-0 text-right text-[12px] font-semibold text-muted"
+                      title={t("route.fareHere")}
+                    >
+                      {money(fareAt(row.stop.stopId) as number)}
+                    </span>
+                  ) : (
+                    fareStatusAt(row.stop.stopId) === "no-boarding" && (
+                      // Not a missing price: the operator sells no ticket at this kerb. A dash
+                      // says "checked, nothing here" where an empty cell says "we forgot".
+                      <span
+                        className="num shrink-0 text-right text-[12px] font-semibold text-faint"
+                        title={t("fare.noBoarding")}
+                        aria-label={t("fare.noBoarding")}
+                      >
+                        —
+                      </span>
+                    )
+                  )}
+                  {followsCall(row.seq) && (
+                    <span className="num shrink-0 text-right text-[13px] font-semibold text-accent">
+                      {lookupFailed(row) && (
+                        <span className="block text-[10px] font-normal text-muted">
+                          {t("route.etaLookupFailed")}
                         </span>
-                      : lookupFailed(row)
-                        ? ""
-                        : followingLoading
-                          ? <span aria-hidden="true" className="inline-block h-3 w-10 animate-pulse motion-reduce:animate-none rounded bg-sunken" />
-                          : (
-                            <span
-                              className="text-muted"
-                              title={t("route.noFollowPrediction")}
-                              aria-label={t("route.noFollowPrediction")}
-                            >
-                              —
-                            </span>
-                          )}
-                  </span>
-                )}
-                <Chevron />
-              </button>
-            </li>
+                      )}
+                      {traced.get(row.seq)?.atMs != null ? (
+                        <span title={predictionStatus(traced.get(row.seq)!.state)}>
+                          {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
+                          <span className="sr-only">
+                            {" "}
+                            · {predictionStatus(traced.get(row.seq)!.state)}
+                          </span>
+                        </span>
+                      ) : lookupFailed(row) ? (
+                        ""
+                      ) : followingLoading ? (
+                        <span
+                          aria-hidden="true"
+                          className="inline-block h-3 w-10 animate-pulse motion-reduce:animate-none rounded bg-sunken"
+                        />
+                      ) : (
+                        <span
+                          className="text-muted"
+                          title={t("route.noFollowPrediction")}
+                          aria-label={t("route.noFollowPrediction")}
+                        >
+                          —
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  <Chevron />
+                </button>
+              </li>
             </Fragment>
           ))}
         </ul>

@@ -7,7 +7,16 @@ import { parseKmbStopEta, parseKmbStops, parseKmbRouteStop } from "../src/adapte
 import { parseCtbStopEta, parseCtbStop, parseCtbRouteStop } from "../src/adapters/ctb.js";
 import { parseGmbStopEta, parseGmbStop, parseGmbRouteStop } from "../src/adapters/gmb.js";
 import { minutesUntil, serviceKey, sortArrivals } from "../src/normalize.js";
-import { clusterNearbyStops, dedupeStopsByProximity, haversineMeters, nearestStops, selectNearbyStops, poleCodeOf, stopNameBase, stopKind } from "../src/geo.js";
+import {
+  clusterNearbyStops,
+  dedupeStopsByProximity,
+  haversineMeters,
+  nearestStops,
+  selectNearbyStops,
+  poleCodeOf,
+  stopNameBase,
+  stopKind,
+} from "../src/geo.js";
 import { searchRoutes, searchStops } from "../src/search.js";
 
 const fixture = (name: string): unknown =>
@@ -137,7 +146,10 @@ test("CTB: route-stop direction is normalized to O/I from the payload", () => {
   const rows = parseCtbRouteStop(fixture("ctb.route-stop.json"));
   assert.ok(rows.length > 0);
   assert.equal(rows[0]!.direction, "I", "requested inbound => payload dir I");
-  assert.ok(rows.every((r, i) => i === 0 || r.seq > rows[i - 1]!.seq), "seq ascending");
+  assert.ok(
+    rows.every((r, i) => i === 0 || r.seq > rows[i - 1]!.seq),
+    "seq ascending",
+  );
 });
 
 test("CTB: single stop payload gives numeric coordinates and bilingual name", () => {
@@ -187,8 +199,20 @@ test("GMB: identity resolver backfills route code and destination", () => {
 /* ------------------------------------------------------------------------- model */
 
 test("serviceKey distinguishes operator, direction and KMB service_type", () => {
-  const kmbA = { kind: "kmb", operator: "KMB", route: "1A", direction: "O", serviceType: 1 } as const;
-  const kmbB = { kind: "kmb", operator: "KMB", route: "1A", direction: "O", serviceType: 2 } as const;
+  const kmbA = {
+    kind: "kmb",
+    operator: "KMB",
+    route: "1A",
+    direction: "O",
+    serviceType: 1,
+  } as const;
+  const kmbB = {
+    kind: "kmb",
+    operator: "KMB",
+    route: "1A",
+    direction: "O",
+    serviceType: 2,
+  } as const;
   const ctb = { kind: "ctb", operator: "CTB", route: "1A", direction: "O" } as const;
   const keys = new Set([serviceKey(kmbA), serviceKey(kmbB), serviceKey(ctb)]);
   assert.equal(keys.size, 3, "same route number is NOT the same service");
@@ -227,21 +251,70 @@ test("haversineMeters is accurate enough for a 400 m radius", () => {
 
 test("nearestStops filters by radius and sorts by distance", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "far", name: { en: "", tc: "", sc: null }, lat: 22.35, lng: 114.2 },
-    { operator: "KMB" as const, stopId: "near", name: { en: "", tc: "", sc: null }, lat: 22.2864, lng: 114.1598 },
-    { operator: "CTB" as const, stopId: "mid", name: { en: "", tc: "", sc: null }, lat: 22.2866, lng: 114.1601 },
+    {
+      operator: "KMB" as const,
+      stopId: "far",
+      name: { en: "", tc: "", sc: null },
+      lat: 22.35,
+      lng: 114.2,
+    },
+    {
+      operator: "KMB" as const,
+      stopId: "near",
+      name: { en: "", tc: "", sc: null },
+      lat: 22.2864,
+      lng: 114.1598,
+    },
+    {
+      operator: "CTB" as const,
+      stopId: "mid",
+      name: { en: "", tc: "", sc: null },
+      lat: 22.2866,
+      lng: 114.1601,
+    },
   ];
-  const res = nearestStops(stops, { lat: 22.286355, lng: 114.159735 }, { limit: 5, maxMeters: 200 });
-  assert.deepEqual(res.map((s) => s.stopId), ["near", "mid"]);
+  const res = nearestStops(
+    stops,
+    { lat: 22.286355, lng: 114.159735 },
+    { limit: 5, maxMeters: 200 },
+  );
+  assert.deepEqual(
+    res.map((s) => s.stopId),
+    ["near", "mid"],
+  );
 });
 
 test("dedupeStopsByProximity collapses two operators sharing one kerb", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "k", name: { en: "", tc: "", sc: null }, lat: 22.28635, lng: 114.15973, distanceM: 1 },
-    { operator: "CTB" as const, stopId: "c", name: { en: "", tc: "", sc: null }, lat: 22.28637, lng: 114.15975, distanceM: 3 },
-    { operator: "KMB" as const, stopId: "other", name: { en: "", tc: "", sc: null }, lat: 22.2875, lng: 114.1605, distanceM: 150 },
+    {
+      operator: "KMB" as const,
+      stopId: "k",
+      name: { en: "", tc: "", sc: null },
+      lat: 22.28635,
+      lng: 114.15973,
+      distanceM: 1,
+    },
+    {
+      operator: "CTB" as const,
+      stopId: "c",
+      name: { en: "", tc: "", sc: null },
+      lat: 22.28637,
+      lng: 114.15975,
+      distanceM: 3,
+    },
+    {
+      operator: "KMB" as const,
+      stopId: "other",
+      name: { en: "", tc: "", sc: null },
+      lat: 22.2875,
+      lng: 114.1605,
+      distanceM: 150,
+    },
   ];
-  assert.deepEqual(dedupeStopsByProximity(stops).map((s) => s.stopId), ["k", "other"]);
+  assert.deepEqual(
+    dedupeStopsByProximity(stops).map((s) => s.stopId),
+    ["k", "other"],
+  );
 });
 
 /* ------------------------------------------------- selectNearbyStops (query set) */
@@ -275,7 +348,11 @@ test("selectNearbyStops respects maxStops and the radius", () => {
     lat: 22.286 + i * 0.002,
     lng: 114.16,
   }));
-  const picked = selectNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxStops: 3, maxMeters: 2000 });
+  const picked = selectNearbyStops(
+    stops,
+    { lat: 22.2863, lng: 114.1597 },
+    { maxStops: 3, maxMeters: 2000 },
+  );
   assert.equal(picked.length, 3);
   assert.ok(picked.every((p, i) => i === 0 || p.distanceM >= picked[i - 1]!.distanceM));
 });
@@ -283,7 +360,13 @@ test("selectNearbyStops respects maxStops and the radius", () => {
 /* ------------------------------------------------------- clusterNearbyStops */
 
 test("clusterNearbyStops keeps separate operators even at the same coordinates", () => {
-  const s = (operator: "KMB" | "CTB" | "GMB", stopId: string, lat: number, lng: number, name: string) => ({
+  const s = (
+    operator: "KMB" | "CTB" | "GMB",
+    stopId: string,
+    lat: number,
+    lng: number,
+    name: string,
+  ) => ({
     operator,
     stopId,
     name: { en: name, tc: "", sc: null },
@@ -296,7 +379,11 @@ test("clusterNearbyStops keeps separate operators even at the same coordinates",
     s("GMB", "20000284", 22.28637, 114.15975, "Central (Central Ferry Piers)"), // ~2 m away
     s("KMB", "FAR", 22.2885, 114.1605, "Man Yiu Street"), // 250 m away
   ];
-  const clusters = clusterNearbyStops(stops, { lat: 22.286355, lng: 114.159735 }, { maxMeters: 400 });
+  const clusters = clusterNearbyStops(
+    stops,
+    { lat: 22.286355, lng: 114.159735 },
+    { maxMeters: 400 },
+  );
 
   assert.equal(clusters.length, 4, "separate operators, minibus and far stop");
   const bus = clusters.find((c) => stopKind(c) === "bus")!;
@@ -313,13 +400,35 @@ test("clusterNearbyStops keeps separate operators even at the same coordinates",
 
 test("clusterNearbyStops keeps one display member per operator but every pole", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "a", name: { en: "Same stop", tc: "", sc: null }, pole: {heading:0}, lat: 22.2863, lng: 114.1597 },
-    { operator: "KMB" as const, stopId: "b", name: { en: "Same stop", tc: "", sc: null }, pole: {heading:0}, lat: 22.28632, lng: 114.15972 },
+    {
+      operator: "KMB" as const,
+      stopId: "a",
+      name: { en: "Same stop", tc: "", sc: null },
+      pole: { heading: 0 },
+      lat: 22.2863,
+      lng: 114.1597,
+    },
+    {
+      operator: "KMB" as const,
+      stopId: "b",
+      name: { en: "Same stop", tc: "", sc: null },
+      pole: { heading: 0 },
+      lat: 22.28632,
+      lng: 114.15972,
+    },
   ];
   const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 400 });
   assert.equal(clusters.length, 1);
-  assert.equal(clusters[0]!.members.length, 1, "one member per operator, so the row is not duplicated");
-  assert.equal(clusters[0]!.poles.length, 2, "but both poles are queryable — each serves different routes");
+  assert.equal(
+    clusters[0]!.members.length,
+    1,
+    "one member per operator, so the row is not duplicated",
+  );
+  assert.equal(
+    clusters[0]!.poles.length,
+    2,
+    "but both poles are queryable — each serves different routes",
+  );
 });
 
 test("clusterNearbyStops queries every KMB pole at a busy kerb (TST Star Ferry)", () => {
@@ -328,12 +437,16 @@ test("clusterNearbyStops queries every KMB pole at a busy kerb (TST Star Ferry)"
   const stops = Array.from({ length: 8 }, (_, i) => ({
     operator: "KMB" as const,
     stopId: `YT${905 + i}`,
-    pole: {terminal:true},
+    pole: { terminal: true },
     name: { en: `STAR FERRY, HARBOUR CITY (YT${905 + i})`, tc: "", sc: null },
     lat: 22.294426 + i * 0.00002,
     lng: 114.169193 + i * 0.00002,
   }));
-  const [cluster] = clusterNearbyStops(stops, { lat: 22.294426, lng: 114.169193 }, { maxMeters: 40 });
+  const [cluster] = clusterNearbyStops(
+    stops,
+    { lat: 22.294426, lng: 114.169193 },
+    { maxMeters: 40 },
+  );
   assert.equal(cluster!.members.length, 1);
   assert.equal(cluster!.poles.length, 8, "all eight poles are queried");
   assert.ok(
@@ -350,7 +463,11 @@ test("clusterNearbyStops honours maxClusters", () => {
     lat: 22.286 + i * 0.002,
     lng: 114.16,
   }));
-  const clusters = clusterNearbyStops(stops, { lat: 22.2863, lng: 114.1597 }, { maxMeters: 5000, maxClusters: 4 });
+  const clusters = clusterNearbyStops(
+    stops,
+    { lat: 22.2863, lng: 114.1597 },
+    { maxMeters: 5000, maxClusters: 4 },
+  );
   assert.equal(clusters.length, 4);
 });
 
@@ -358,8 +475,20 @@ test("clusterNearbyStops honours maxClusters", () => {
 
 test("searchStops ranks a prefix match above a substring match", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "a", name: { en: "Man Yiu Street", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
-    { operator: "KMB" as const, stopId: "b", name: { en: "Central Ferry Piers", tc: "", sc: null }, lat: 22.2852, lng: 114.1596 },
+    {
+      operator: "KMB" as const,
+      stopId: "a",
+      name: { en: "Man Yiu Street", tc: "", sc: null },
+      lat: 22.2863,
+      lng: 114.1597,
+    },
+    {
+      operator: "KMB" as const,
+      stopId: "b",
+      name: { en: "Central Ferry Piers", tc: "", sc: null },
+      lat: 22.2852,
+      lng: 114.1596,
+    },
   ];
   const hits = searchStops(stops, "central", { lat: 22.2863, lng: 114.1597 });
   assert.equal(hits.length, 1);
@@ -372,22 +501,43 @@ test("searchStops matches the Chinese name, and offers each company's stop", () 
    * waiting for decides which stop you stand at. Tapping either opens the place with both.
    */
   const stops = [
-    { operator: "KMB" as const, stopId: "a", name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null }, lat: 22.2975, lng: 114.1722 },
-    { operator: "CTB" as const, stopId: "b", name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null }, lat: 22.29752, lng: 114.17221 },
+    {
+      operator: "KMB" as const,
+      stopId: "a",
+      name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null },
+      lat: 22.2975,
+      lng: 114.1722,
+    },
+    {
+      operator: "CTB" as const,
+      stopId: "b",
+      name: { en: "Tsim Sha Tsui", tc: "尖沙咀", sc: null },
+      lat: 22.29752,
+      lng: 114.17221,
+    },
   ];
   const hits = searchStops(stops, "尖沙咀", { lat: 22.2863, lng: 114.1597 });
   assert.equal(hits.length, 2, "one row per company");
-  assert.deepEqual(
-    hits.map((hit) => hit.cluster.operators.join()).sort(),
-    ["CTB", "KMB"],
-  );
+  assert.deepEqual(hits.map((hit) => hit.cluster.operators.join()).sort(), ["CTB", "KMB"]);
   assert.ok(hits[0]!.cluster.distanceM > 1000, "distance is measured from the user, not the stop");
 });
 
 test("searchStops ignores punctuation: hkust finds H.K.U.S.T.", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "a", name: { en: "H.K.U.S.T. (North Gate)", tc: "", sc: null }, lat: 22.3375, lng: 114.2633 },
-    { operator: "KMB" as const, stopId: "b", name: { en: "Clear Water Bay Road", tc: "", sc: null }, lat: 22.335, lng: 114.26 },
+    {
+      operator: "KMB" as const,
+      stopId: "a",
+      name: { en: "H.K.U.S.T. (North Gate)", tc: "", sc: null },
+      lat: 22.3375,
+      lng: 114.2633,
+    },
+    {
+      operator: "KMB" as const,
+      stopId: "b",
+      name: { en: "Clear Water Bay Road", tc: "", sc: null },
+      lat: 22.335,
+      lng: 114.26,
+    },
   ];
   const hits = searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 });
   assert.equal(hits.length, 1);
@@ -404,25 +554,53 @@ test("searchStops matches a spelled-out name by its initials", () => {
       lng: 114.2633,
     },
   ];
-  assert.equal(searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 }).length, 1, "stop words are skipped in the acronym");
-  assert.equal(searchStops(stops, "HKUST", { lat: 22.2863, lng: 114.1597 }).length, 1, "case-insensitive");
-  assert.equal(searchStops(stops, "h.k.u.s.t.", { lat: 22.2863, lng: 114.1597 }).length, 1, "punctuated query");
+  assert.equal(
+    searchStops(stops, "hkust", { lat: 22.2863, lng: 114.1597 }).length,
+    1,
+    "stop words are skipped in the acronym",
+  );
+  assert.equal(
+    searchStops(stops, "HKUST", { lat: 22.2863, lng: 114.1597 }).length,
+    1,
+    "case-insensitive",
+  );
+  assert.equal(
+    searchStops(stops, "h.k.u.s.t.", { lat: 22.2863, lng: 114.1597 }).length,
+    1,
+    "punctuated query",
+  );
 });
 
 test("searchStops matches names typed without spaces", () => {
   const stops = [
-    { operator: "KMB" as const, stopId: "a", name: { en: "Tsim Sha Tsui", tc: "", sc: null }, lat: 22.2975, lng: 114.1722 },
+    {
+      operator: "KMB" as const,
+      stopId: "a",
+      name: { en: "Tsim Sha Tsui", tc: "", sc: null },
+      lat: 22.2975,
+      lng: 114.1722,
+    },
   ];
   assert.equal(searchStops(stops, "tsimshatsui", { lat: 22.2863, lng: 114.1597 }).length, 1);
 });
 
 test("searchStops returns nothing for an empty or unmatched query", () => {
   const stops = [
-    { operator: "GMB" as const, stopId: "a", name: { en: "Hollywood Road", tc: "", sc: null }, lat: 22.2863, lng: 114.1597 },
+    {
+      operator: "GMB" as const,
+      stopId: "a",
+      name: { en: "Hollywood Road", tc: "", sc: null },
+      lat: 22.2863,
+      lng: 114.1597,
+    },
   ];
   assert.equal(searchStops(stops, "   ", { lat: 22.2863, lng: 114.1597 }).length, 0);
   assert.equal(searchStops(stops, "zzz", { lat: 22.2863, lng: 114.1597 }).length, 0);
-  assert.equal(searchStops(stops, "road", { lat: 22.2863, lng: 114.1597 }).length, 1, "mid-word match works");
+  assert.equal(
+    searchStops(stops, "road", { lat: 22.2863, lng: 114.1597 }).length,
+    1,
+    "mid-word match works",
+  );
 });
 
 test("searchStops does not match an acronym across a word boundary", () => {
@@ -450,21 +628,66 @@ test("searchStops does not match an acronym across a word boundary", () => {
 /* ---------------------------------------------------------------- route search */
 
 const routeFixture = [
-  { operator: "KMB" as const, code: "5C", direction: "I" as const, origin: { en: "STAR FERRY", tc: "", sc: null }, destination: { en: "TSZ WAN SHAN (CENTRAL)", tc: "", sc: null }, serviceType: 1 },
-  { operator: "KMB" as const, code: "5C", direction: "O" as const, origin: { en: "TSZ WAN SHAN (CENTRAL)", tc: "", sc: null }, destination: { en: "STAR FERRY", tc: "", sc: null }, serviceType: 1 },
-  { operator: "CTB" as const, code: "5B", direction: "O" as const, origin: { en: "Kennedy Town", tc: "", sc: null }, destination: { en: "Wan Chai", tc: "", sc: null } },
-  { operator: "GMB" as const, code: "69", direction: "O" as const, origin: { en: "", tc: "", sc: null }, destination: { en: "Quarry Bay", tc: "", sc: null }, routeId: 2000410, routeSeq: 1 },
+  {
+    operator: "KMB" as const,
+    code: "5C",
+    direction: "I" as const,
+    origin: { en: "STAR FERRY", tc: "", sc: null },
+    destination: { en: "TSZ WAN SHAN (CENTRAL)", tc: "", sc: null },
+    serviceType: 1,
+  },
+  {
+    operator: "KMB" as const,
+    code: "5C",
+    direction: "O" as const,
+    origin: { en: "TSZ WAN SHAN (CENTRAL)", tc: "", sc: null },
+    destination: { en: "STAR FERRY", tc: "", sc: null },
+    serviceType: 1,
+  },
+  {
+    operator: "CTB" as const,
+    code: "5B",
+    direction: "O" as const,
+    origin: { en: "Kennedy Town", tc: "", sc: null },
+    destination: { en: "Wan Chai", tc: "", sc: null },
+  },
+  {
+    operator: "GMB" as const,
+    code: "69",
+    direction: "O" as const,
+    origin: { en: "", tc: "", sc: null },
+    destination: { en: "Quarry Bay", tc: "", sc: null },
+    routeId: 2000410,
+    routeSeq: 1,
+  },
 ];
 
 test("searchRoutes finds a route by number, ignoring case and punctuation", () => {
   const hits = searchRoutes(routeFixture, "5c");
   assert.equal(hits.length, 2, "both directions of 5C");
   assert.ok(hits.every((h) => h.entry.code === "5C"));
-  assert.equal(searchRoutes(routeFixture, " 5 C ")[0]!.entry.code, "5C", "stray spaces are ignored");
+  assert.equal(
+    searchRoutes(routeFixture, " 5 C ")[0]!.entry.code,
+    "5C",
+    "stray spaces are ignored",
+  );
 });
 
 test("searchRoutes ranks an exact code above a prefix", () => {
-  const hits = searchRoutes([...routeFixture, { operator: "KMB" as const, code: "5", direction: "O" as const, origin: { en: "", tc: "", sc: null }, destination: { en: "Kwun Tong", tc: "", sc: null }, serviceType: 1 }], "5");
+  const hits = searchRoutes(
+    [
+      ...routeFixture,
+      {
+        operator: "KMB" as const,
+        code: "5",
+        direction: "O" as const,
+        origin: { en: "", tc: "", sc: null },
+        destination: { en: "Kwun Tong", tc: "", sc: null },
+        serviceType: 1,
+      },
+    ],
+    "5",
+  );
   assert.equal(hits[0]!.entry.code, "5");
 });
 
@@ -481,7 +704,7 @@ test("clusterNearbyStops combines matching full-name poles independently of dist
     operator: "KMB" as const,
     stopId,
     name: { en: `SOY STREET MONG KOK (${stopId})`, tc: "", sc: null },
-    pole: {heading:0},
+    pole: { heading: 0 },
     lat,
     lng: 114.169,
   });
@@ -513,13 +736,22 @@ test("clusterNearbyStops combines matching full-name poles independently of dist
 });
 
 test("stopNameBase strips pole codes but keeps real names", () => {
-  assert.equal(stopNameBase({ en: "STAR FERRY, HARBOUR CITY (YT914)", tc: "x" }), "STAR FERRY HARBOUR CITY");
+  assert.equal(
+    stopNameBase({ en: "STAR FERRY, HARBOUR CITY (YT914)", tc: "x" }),
+    "STAR FERRY HARBOUR CITY",
+  );
   assert.equal(stopNameBase({ en: "SOY STREET MONG KOK (MK163)", tc: "x" }), "SOY STREET MONG KOK");
   assert.equal(stopNameBase({ en: "Central Ferry Piers", tc: "x" }), "CENTRAL FERRY PIERS");
 });
 
 test("searchStops returns one row per stop, not one per pole", () => {
-  const stop = (operator: "KMB" | "CTB" | "GMB", stopId: string, en: string, lat: number, lng: number) => ({
+  const stop = (
+    operator: "KMB" | "CTB" | "GMB",
+    stopId: string,
+    en: string,
+    lat: number,
+    lng: number,
+  ) => ({
     operator,
     stopId,
     name: { en, tc: "", sc: null },
@@ -539,7 +771,9 @@ test("searchStops returns one row per stop, not one per pole", () => {
    * same name and are different stops, so they are told apart by the pole code the row already
    * shows — which is what the list has always done when names repeat.
    */
-  const labels = hits.map((h) => `${stopNameBase(h.cluster.name)} ${poleCodeOf(h.cluster.name).code ?? ""}`.trim());
+  const labels = hits.map((h) =>
+    `${stopNameBase(h.cluster.name)} ${poleCodeOf(h.cluster.name).code ?? ""}`.trim(),
+  );
   assert.equal(new Set(labels).size, labels.length, "no two rows are the same stop");
 
   const busRows = hits.filter((h) => stopKind(h.cluster) === "bus");
@@ -575,17 +809,35 @@ test("poleCodeOf splits the operator's code from the name, and leaves real brack
   assert.equal(stopNameBase({ en: "HIU YAN ESTATE (KT512a)", tc: "" }), "HIU YAN ESTATE");
 });
 
-
 test("Citybus rejects an explicitly different stop or route rather than relabel its ETA", () => {
-  const raw = fixture("ctb.eta.json") as {data: Record<string,unknown>[]};
+  const raw = fixture("ctb.eta.json") as { data: Record<string, unknown>[] };
   const first = raw.data[0]!;
   const route = first.route as string;
-  const payload = {...raw,data:[{...first,stop:"correct"},{...first,stop:"different"},{...first,stop:"correct",route:"WRONG"}]};
-  assert.equal(parseCtbStopEta(payload,"correct",route).length,1);
+  const payload = {
+    ...raw,
+    data: [
+      { ...first, stop: "correct" },
+      { ...first, stop: "different" },
+      { ...first, stop: "correct", route: "WRONG" },
+    ],
+  };
+  assert.equal(parseCtbStopEta(payload, "correct", route).length, 1);
 });
 
 test("KMB rejects an explicitly different stop rather than relabel its ETA", () => {
-  const raw = fixture("kmb.stop-eta.json") as {data: Record<string,unknown>[]};
+  const raw = fixture("kmb.stop-eta.json") as { data: Record<string, unknown>[] };
   const first = raw.data[0]!;
-  assert.equal(parseKmbStopEta({...raw,data:[{...first,stop:"correct"},{...first,stop:"different"}]},"correct").length,1);
+  assert.equal(
+    parseKmbStopEta(
+      {
+        ...raw,
+        data: [
+          { ...first, stop: "correct" },
+          { ...first, stop: "different" },
+        ],
+      },
+      "correct",
+    ).length,
+    1,
+  );
 });

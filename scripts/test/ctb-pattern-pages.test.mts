@@ -1,31 +1,37 @@
 import assert from "node:assert/strict";
-import {test} from "node:test";
-import {ctbPatternPages} from "../lib/ctb-pattern-pages.mts";
+import { test } from "node:test";
+import { ctbPatternPages } from "../lib/ctb-pattern-pages.mts";
 
-const reset = () => new TypeError("fetch failed", {
-  cause: Object.assign(new Error("read ECONNRESET"), {code: "ECONNRESET"}),
-});
+const reset = () =>
+  new TypeError("fetch failed", {
+    cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
+  });
 
 test("Citybus route search reset falls back to known route-type candidates", async () => {
   const warnings = [];
   let attempts = 0;
-  const candidates = await ctbPatternPages("962X", [{routetype: "", company: ""}], async () => {
-    attempts++;
-    throw reset();
-  }, warning => warnings.push(warning));
+  const candidates = await ctbPatternPages(
+    "962X",
+    [{ routetype: "", company: "" }],
+    async () => {
+      attempts++;
+      throw reset();
+    },
+    (warning) => warnings.push(warning),
+  );
 
   assert.equal(attempts, 1, "raw-source helper owns the configured network retries");
   assert.deepEqual(candidates, [
-    {routetype: "D", company: "5"},
-    {routetype: "D", company: "7"},
-    {routetype: "M", company: "5"},
-    {routetype: "M", company: "7"},
-    {routetype: "P", company: "5"},
-    {routetype: "P", company: "7"},
-    {routetype: "S", company: "5"},
-    {routetype: "S", company: "7"},
-    {routetype: "T", company: "7"},
-    {routetype: "E", company: "5"},
+    { routetype: "D", company: "5" },
+    { routetype: "D", company: "7" },
+    { routetype: "M", company: "5" },
+    { routetype: "M", company: "7" },
+    { routetype: "P", company: "5" },
+    { routetype: "P", company: "7" },
+    { routetype: "S", company: "5" },
+    { routetype: "S", company: "7" },
+    { routetype: "T", company: "7" },
+    { routetype: "E", company: "5" },
   ]);
   assert.equal(warnings.length, 1);
   assert.equal(warnings[0].action, "enumerated route-type combinations");
@@ -33,16 +39,22 @@ test("Citybus route search reset falls back to known route-type candidates", asy
 });
 
 test("Citybus search still keeps discovered hints and search-result patterns", async () => {
-  const candidates = await ctbPatternPages("A1", [{routetype: "D", company: "5"}], async () =>
-    `<a href="?routenumber=A1&routetype=M&company=7">A1</a>`);
+  const candidates = await ctbPatternPages(
+    "A1",
+    [{ routetype: "D", company: "5" }],
+    async () => `<a href="?routenumber=A1&routetype=M&company=7">A1</a>`,
+  );
   assert.deepEqual(candidates.slice(0, 2), [
-    {routetype: "D", company: "5"},
-    {routetype: "M", company: "7"},
+    { routetype: "D", company: "5" },
+    { routetype: "M", company: "7" },
   ]);
 });
 
 test("permanent Citybus search refusals are not hidden by route enumeration", async () => {
-  await assert.rejects(ctbPatternPages("962X", [], async () => {
-    throw new Error("HTTP 403 from upstream");
-  }), /HTTP 403/);
+  await assert.rejects(
+    ctbPatternPages("962X", [], async () => {
+      throw new Error("HTTP 403 from upstream");
+    }),
+    /HTTP 403/,
+  );
 });

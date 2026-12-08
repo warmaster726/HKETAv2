@@ -85,9 +85,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = lang === "tc" ? "zh-Hant-HK" : "en-HK";
     // The tab title is interface text too, and `index.html` can only hold one language.
     document.title = translate(lang, "app.title");
-    document.querySelector('meta[name="description"]')?.setAttribute('content', translate(lang, "app.description"));
-    document.querySelector('link[rel="manifest"]')?.setAttribute('href',
-      lang === "tc" ? "/manifest-tc.webmanifest" : "/manifest.webmanifest");
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute("content", translate(lang, "app.description"));
+    document
+      .querySelector('link[rel="manifest"]')
+      ?.setAttribute("href", lang === "tc" ? "/manifest-tc.webmanifest" : "/manifest.webmanifest");
     try {
       localStorage.setItem(KEY, lang);
     } catch {

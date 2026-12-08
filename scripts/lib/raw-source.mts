@@ -50,9 +50,9 @@ const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value
 function describeFetchError(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   const parts = [error.message];
-  const cause = (error as {cause?: unknown}).cause;
+  const cause = (error as { cause?: unknown }).cause;
   if (cause instanceof Error) {
-    const code = (cause as {code?: unknown}).code;
+    const code = (cause as { code?: unknown }).code;
     parts.push(`cause: ${cause.message}${typeof code === "string" ? ` [${code}]` : ""}`);
   } else if (cause != null) {
     parts.push(`cause: ${String(cause)}`);
@@ -109,7 +109,7 @@ export async function captureRawSource(
 export async function fetchRawSourceTextWithMetadata(
   sourceUrl: string,
   options: FetchRawSourceOptions = {},
-): Promise<{text: string; metadata: RawSourceMetadata} | null> {
+): Promise<{ text: string; metadata: RawSourceMetadata } | null> {
   const retries = options.retries ?? 3;
   const timeoutMs = options.timeoutMs ?? 20_000;
   const fetchImpl = options.fetchImpl ?? fetch;
@@ -137,10 +137,13 @@ export async function fetchRawSourceTextWithMetadata(
       const metadata = await captureRawSource(sourceUrl, body, response, {
         snapshotRoot: options.snapshotRoot,
       });
-      return {text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(body), metadata};
+      return { text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(body), metadata };
     } catch (error) {
       if (attempt >= retries) {
-        throw new Error(`${sourceUrl} failed after ${attempt} attempt(s): ${describeFetchError(error)}`, {cause: error});
+        throw new Error(
+          `${sourceUrl} failed after ${attempt} attempt(s): ${describeFetchError(error)}`,
+          { cause: error },
+        );
       }
       await wait(retryDelayMs(attempt, options.baseDelayMs ?? 400, options.maxDelayMs ?? 8_000));
     }

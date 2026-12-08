@@ -40,7 +40,8 @@ export function shardKmbGtfsOverlapTargets(
   shardIndex: number,
   shardCount = 6,
 ): KmbGtfsOverlapShard {
-  if (!Number.isInteger(shardCount) || shardCount < 1) throw new RangeError("shardCount must be a positive integer");
+  if (!Number.isInteger(shardCount) || shardCount < 1)
+    throw new RangeError("shardCount must be a positive integer");
   if (!Number.isInteger(shardIndex) || shardIndex < 0 || shardIndex >= shardCount) {
     throw new RangeError("shardIndex must be within shardCount");
   }
@@ -57,10 +58,13 @@ export function shardKmbGtfsOverlapTargets(
     assignment.set(route, selected);
     loads[selected] = (loads[selected] ?? 0) + routeTypes.length;
   }
-  const routeTypes = targets.routeTypes.filter((target) => assignment.get(target.route) === shardIndex);
+  const routeTypes = targets.routeTypes.filter(
+    (target) => assignment.get(target.route) === shardIndex,
+  );
   const routesInShard = new Set(routeTypes.map((target) => target.route));
   const multiPatternBounds = targets.multiPatternBounds.filter((bound) =>
-    routesInShard.has(bound.slice(0, bound.lastIndexOf(":"))));
+    routesInShard.has(bound.slice(0, bound.lastIndexOf(":"))),
+  );
   return { routeTypes, multiPatternBounds, shardLoads: loads };
 }
 
@@ -88,28 +92,48 @@ export function findKmbGtfsOverlaps(
 
   const overlaps: KmbGtfsOverlapEvent[] = [];
   for (const observations of grouped.values()) {
-    const types = [...new Set(observations.flatMap((row) =>
-      row.service.kind === "kmb" ? [row.service.serviceType] : []))].sort((a, b) => a - b);
+    const types = [
+      ...new Set(
+        observations.flatMap((row) =>
+          row.service.kind === "kmb" ? [row.service.serviceType] : [],
+        ),
+      ),
+    ].sort((a, b) => a - b);
     if (types.length < 2) continue;
     const first = observations[0]!;
     if (first.service.kind !== "kmb" || !first.etaIso) continue;
-    const resolution = resolveDeparture({
-      ...first,
-      alternatives: observations,
-      journeyAmbiguous: true,
-    }, catalogue);
+    const resolution = resolveDeparture(
+      {
+        ...first,
+        alternatives: observations,
+        journeyAmbiguous: true,
+      },
+      catalogue,
+    );
     const evidence = resolution.gtfsEvidence;
     if (!evidence || evidence.supported.length < 2) continue;
-    const supportedServiceTypes = [...new Set(evidence.supported
-      .filter((entry) => entry.operator === "KMB")
-      .map((entry) => entry.serviceType ?? 1))].sort((a, b) => a - b);
+    const supportedServiceTypes = [
+      ...new Set(
+        evidence.supported
+          .filter((entry) => entry.operator === "KMB")
+          .map((entry) => entry.serviceType ?? 1),
+      ),
+    ].sort((a, b) => a - b);
     if (supportedServiceTypes.length < 2) continue;
-    const outsideServiceTypes = [...new Set(evidence.outsideWindow
-      .filter((entry) => entry.operator === "KMB")
-      .map((entry) => entry.serviceType ?? 1))].sort((a, b) => a - b);
-    const candidateServiceTypes = [...new Set(resolution.candidates
-      .filter((entry) => entry.operator === "KMB")
-      .map((entry) => entry.serviceType ?? 1))].sort((a, b) => a - b);
+    const outsideServiceTypes = [
+      ...new Set(
+        evidence.outsideWindow
+          .filter((entry) => entry.operator === "KMB")
+          .map((entry) => entry.serviceType ?? 1),
+      ),
+    ].sort((a, b) => a - b);
+    const candidateServiceTypes = [
+      ...new Set(
+        resolution.candidates
+          .filter((entry) => entry.operator === "KMB")
+          .map((entry) => entry.serviceType ?? 1),
+      ),
+    ].sort((a, b) => a - b);
     overlaps.push({
       route: first.service.route,
       direction: first.service.direction,
@@ -120,13 +144,18 @@ export function findKmbGtfsOverlaps(
       candidateServiceTypes,
       gtfsSupportedServiceTypes: supportedServiceTypes,
       gtfsOutsideWindowServiceTypes: outsideServiceTypes,
-      gtfsUnresolvedServiceTypes: candidateServiceTypes.filter((type) =>
-        !supportedServiceTypes.includes(type) && !outsideServiceTypes.includes(type)),
+      gtfsUnresolvedServiceTypes: candidateServiceTypes.filter(
+        (type) => !supportedServiceTypes.includes(type) && !outsideServiceTypes.includes(type),
+      ),
       basis: evidence.basis,
       evaluatedCount: evidence.evaluatedCount,
       candidateCount: evidence.candidateCount,
     });
   }
-  return overlaps.sort((a, b) =>
-    a.etaIso.localeCompare(b.etaIso) || a.route.localeCompare(b.route) || a.stopId.localeCompare(b.stopId));
+  return overlaps.sort(
+    (a, b) =>
+      a.etaIso.localeCompare(b.etaIso) ||
+      a.route.localeCompare(b.route) ||
+      a.stopId.localeCompare(b.stopId),
+  );
 }

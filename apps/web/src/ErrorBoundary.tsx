@@ -27,7 +27,9 @@ const RECOVERY_FLAG = "hkbus.boundary.recovered";
  */
 export function isChunkLoadError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /failed to fetch dynamically imported module|loading chunk \d+ failed|importing a module script failed|error loading dynamically imported module/i.test(message);
+  return /failed to fetch dynamically imported module|loading chunk \d+ failed|importing a module script failed|error loading dynamically imported module/i.test(
+    message,
+  );
 }
 
 function readFlag(): boolean {
