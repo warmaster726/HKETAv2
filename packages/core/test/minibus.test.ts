@@ -96,7 +96,11 @@ test("a KMB route still pairs its service variants and its opposite direction", 
     origin: { en: "Star Ferry", tc: "", sc: null },
     destination: { en: dest, tc: "", sc: null },
   });
-  const routes = [kmb(1, "O", "Kwun Tong"), kmb(2, "O", "Kwun Tong (Short Working)"), kmb(1, "I", "Star Ferry")];
+  const routes = [
+    kmb(1, "O", "Kwun Tong"),
+    kmb(2, "O", "Kwun Tong (Short Working)"),
+    kmb(1, "I", "Star Ferry"),
+  ];
 
   const variants = routeVariants(routes, routes[1]!);
   assert.deepEqual(
@@ -107,5 +111,9 @@ test("a KMB route still pairs its service variants and its opposite direction", 
 
   const opposite = oppositeDirection(routes, routes[1]!);
   assert.equal(opposite?.direction, "I");
-  assert.equal(opposite?.serviceType, 1, "falls back to the ordinary service of the other direction");
+  assert.equal(
+    opposite?.serviceType,
+    1,
+    "falls back to the ordinary service of the other direction",
+  );
 });

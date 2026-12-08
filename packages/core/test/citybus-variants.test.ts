@@ -85,7 +85,10 @@ test("a Citybus number with extra journeys is listed once per journey", { skip }
     // Every row is a journey: two distinct stops at least. (The ordinary row carries no stop
     // list of its own — it reads the feed's — so "not a copy of the ordinary run" is pinned by
     // the set comparison in citybusPatterns.test.ts, which rebuilds the primary's sequence.)
-    assert.ok(alternate.stops && new Set(alternate.stops).size > 1, `${alternate.code} ${alternate.v} has no stops`);
+    assert.ok(
+      alternate.stops && new Set(alternate.stops).size > 1,
+      `${alternate.code} ${alternate.v} has no stops`,
+    );
   }
   const sequences = alternates.map((row) => row.stops!.join());
   assert.equal(new Set(sequences).size, sequences.length, "two rows for 15 carry the same run");
@@ -102,7 +105,11 @@ test("the variant switch offers every journey, ordinary first", { skip }, () => 
   assert.equal(variants[0]?.variant, undefined, "the ordinary journey leads");
   // Whatever the rows are called on screen, no two of them read the same.
   const labels = variants.slice(1).map((row) => variantLabel(row, variants));
-  assert.equal(new Set(labels).size, labels.length, `two journeys share a label: ${labels.join(" / ")}`);
+  assert.equal(
+    new Set(labels).size,
+    labels.length,
+    `two journeys share a label: ${labels.join(" / ")}`,
+  );
 });
 
 test("the two rows are different services to the app", { skip }, () => {
@@ -117,7 +124,8 @@ test("no variant repeats its number's own stop list", { skip }, () => {
   assert.ok(variants.length > 20, `expected the rebuilt variants, got ${variants.length}`);
   for (const variant of variants) {
     const primary = all.find(
-      (r) => r.o === variant.o && r.code === variant.code && r.dir === variant.dir && r.v === undefined,
+      (r) =>
+        r.o === variant.o && r.code === variant.code && r.dir === variant.dir && r.v === undefined,
     );
     if (!primary?.stops) continue; // the ordinary row reads its stops from the feed
     assert.notDeepEqual(primary.stops, variant.stops, `${variant.code} ${variant.dir} is a copy`);
@@ -132,11 +140,19 @@ test("a Citybus alternate is marked special the way a KMB special trip is", { sk
     // The same violet sparkle the app puts on a KMB special departure, from the same
     // predicate: the operator says this bus is not the plain all-day journey, whichever word
     // it uses for that — KMB's service_type or Citybus's second stop list.
-    assert.equal(isSpecialVariant(entry(row)), true, `${row.code} ${row.dir} v${row.v} is not marked`);
+    assert.equal(
+      isSpecialVariant(entry(row)),
+      true,
+      `${row.code} ${row.dir} v${row.v} is not marked`,
+    );
     assert.equal(variantLabel(entry(row), [entry(row)]), "Alternate route");
   }
   for (const row of ctb.filter((r) => r.v === undefined)) {
-    assert.equal(isSpecialVariant(entry(row)), false, `${row.code} ${row.dir} should be the ordinary row`);
+    assert.equal(
+      isSpecialVariant(entry(row)),
+      false,
+      `${row.code} ${row.dir} should be the ordinary row`,
+    );
   }
   // Two alternates of one direction keep their numbers, so no two violet pills read alike.
   const fifteen = ctb.filter((r) => r.code === "15" && r.dir === "O" && r.v !== undefined);
@@ -164,14 +180,20 @@ test("a departure is placed on its pattern by the feed's own sequence", { skip }
   const at = patternSeqIndex(routes);
   const line = { operator: "CTB", route: "969", direction: "O" as const };
 
-  const plain = routes.find((r) => r.code === "969" && r.direction === "O" && r.variant === undefined)!;
+  const plain = routes.find(
+    (r) => r.code === "969" && r.direction === "O" && r.variant === undefined,
+  )!;
   const night = routes.find((r) => r.code === "969" && r.direction === "O" && r.variant === 2)!;
   const shared = (night.stops ?? []).find((stop) => (plain.stops ?? []).includes(stop))!;
   const nightAt = (night.stops ?? []).indexOf(shared) + 1;
   const plainAt = (plain.stops ?? []).indexOf(shared) + 1;
   assert.notEqual(nightAt, plainAt, "the two patterns call at this kerb at the same position");
 
-  assert.equal(at(line, shared, nightAt)?.entry.variant, 2, "a night bus was not placed on its pattern");
+  assert.equal(
+    at(line, shared, nightAt)?.entry.variant,
+    2,
+    "a night bus was not placed on its pattern",
+  );
   assert.equal(at(line, shared, plainAt), null, "the ordinary service is an alternative to itself");
 
   // A kerb only the night service calls at: its position there is the night pattern's, and the
@@ -179,7 +201,11 @@ test("a departure is placed on its pattern by the feed's own sequence", { skip }
   const own = (night.onlyStops ?? [])[0];
   if (own) {
     const ownAt = (night.stops ?? []).indexOf(own) + 1;
-    assert.equal(at(line, own, ownAt)?.entry.variant, 2, "the night service's own kerb says nothing");
+    assert.equal(
+      at(line, own, ownAt)?.entry.variant,
+      2,
+      "the night service's own kerb says nothing",
+    );
   }
 
   // No pattern of the number has this kerb at that position — the sequence came from somewhere
@@ -217,31 +243,37 @@ test("a departure is placed on its pattern by the feed's own sequence", { skip }
  * the app shows are meant to be the operator's own journeys, not our recollection of them.
  */
 const CENSUS = join(ROOT, "data", "ctb-variants.json");
-const census: Record<string, Array<{ dir: "O" | "I"; name: string; stops: Array<[string, number]> }>> =
-  existsSync(CENSUS) ? JSON.parse(readFileSync(CENSUS, "utf8")).numbers ?? {} : {};
+const census: Record<
+  string,
+  Array<{ dir: "O" | "I"; name: string; stops: Array<[string, number]> }>
+> = existsSync(CENSUS) ? (JSON.parse(readFileSync(CENSUS, "utf8")).numbers ?? {}) : {};
 const censusSkip = Object.keys(census).length === 0 ? "data/ctb-variants.json is missing" : false;
 
-test("the standard row is the operator's own ordinary journey", { skip: skip || censusSkip }, () => {
-  let checked = 0;
-  for (const [code, journeys] of Object.entries(census)) {
-    for (const journey of journeys) {
-      if (!/正常/.test(journey.name)) continue;
-      const row = all.find(
-        (r) => r.o === "CTB" && r.code === code && r.dir === journey.dir && r.v === undefined,
-      );
-      if (!row) continue;
-      checked += 1;
-      assert.deepEqual(
-        row.stops,
-        journey.stops.map((stop) => stop[0]),
-        `${code} ${journey.dir}: the standard row does not carry the operator's ordinary run`,
-      );
+test(
+  "the standard row is the operator's own ordinary journey",
+  { skip: skip || censusSkip },
+  () => {
+    let checked = 0;
+    for (const [code, journeys] of Object.entries(census)) {
+      for (const journey of journeys) {
+        if (!/正常/.test(journey.name)) continue;
+        const row = all.find(
+          (r) => r.o === "CTB" && r.code === code && r.dir === journey.dir && r.v === undefined,
+        );
+        if (!row) continue;
+        checked += 1;
+        assert.deepEqual(
+          row.stops,
+          journey.stops.map((stop) => stop[0]),
+          `${code} ${journey.dir}: the standard row does not carry the operator's ordinary run`,
+        );
+      }
     }
-  }
-  // 115 number-directions as of November 2026; the floor guards against an empty comparison
-  // passing as agreement.
-  assert.ok(checked >= 100, `expected the published standard journeys, checked ${checked}`);
-});
+    // 115 number-directions as of November 2026; the floor guards against an empty comparison
+    // passing as agreement.
+    assert.ok(checked >= 100, `expected the published standard journeys, checked ${checked}`);
+  },
+);
 
 test("the pattern note is the operator's own sentence", { skip }, () => {
   /*
@@ -272,7 +304,8 @@ test("the pattern note is the operator's own sentence", { skip }, () => {
     const journeys = census.numbers[row.code] ?? [];
     const carried = (row.stops ?? []).join();
     const mine = journeys.some(
-      (journey) => journey.dir === row.dir && (journey.stops ?? []).map((stop) => stop[0]).join() === carried,
+      (journey) =>
+        journey.dir === row.dir && (journey.stops ?? []).map((stop) => stop[0]).join() === carried,
     );
     assert.ok(
       mine || carried === "",
@@ -305,7 +338,10 @@ test("the pattern note is the operator's own sentence", { skip }, () => {
     "a label still reads like a timetable column",
   );
   for (const row of noted) {
-    assert.ok(!row.desc![0].includes("~"), `${row.code} ${row.dir} v${row.v} still carries site markup`);
+    assert.ok(
+      !row.desc![0].includes("~"),
+      `${row.code} ${row.dir} v${row.v} still carries site markup`,
+    );
   }
   // 7's outbound second pattern is the case the earlier round was about, and it still carries
   // the operator's words — now in both languages, with the verb the operator's own name needs.
@@ -332,14 +368,20 @@ test("every catalogue row has its own identity key", { skip }, () => {
 });
 
 test("a kerb only one Citybus pattern calls at names that pattern", { skip }, () => {
-  const entries = all.map((row) => expandRouteRow(row as unknown as Parameters<typeof expandRouteRow>[0]));
+  const entries = all.map((row) =>
+    expandRouteRow(row as unknown as Parameters<typeof expandRouteRow>[0]),
+  );
   const at = alternateIndex(entries);
   let marked = 0;
   for (const entry of entries) {
     if (entry.operator !== "CTB" || entry.variant === undefined) continue;
     for (const stopId of entry.onlyStops ?? []) {
       const found = at({ operator: "CTB", route: entry.code, direction: entry.direction }, stopId);
-      assert.equal(found?.entry.variant, entry.variant, `${entry.code} ${entry.direction} at ${stopId}`);
+      assert.equal(
+        found?.entry.variant,
+        entry.variant,
+        `${entry.code} ${entry.direction} at ${stopId}`,
+      );
       marked += 1;
     }
   }
@@ -384,7 +426,6 @@ test("a variant carries a fare, and its stops are priced", { skip }, () => {
   assert.ok(alternate);
   assert.equal(typeof alternate.fare, "number");
 });
-
 
 test("a kerb the ordinary service also serves claims nothing", { skip }, () => {
   /*

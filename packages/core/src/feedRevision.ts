@@ -52,12 +52,7 @@ export function feedRevisionUrl(base: string = TD_HEADWAY_GTFS_BASE): string {
  * monitor issue should not be told that it did.
  */
 export type FeedRevisionOutcome =
-  | "changed"
-  | "first-observation"
-  | "unchanged"
-  | "older-revision"
-  | "unreadable"
-  | "unreachable";
+  "changed" | "first-observation" | "unchanged" | "older-revision" | "unreadable" | "unreachable";
 
 export interface FeedRevisionDecision {
   outcome: FeedRevisionOutcome;
@@ -79,7 +74,10 @@ export interface FeedRevisionDecision {
  * reproduce the previous result or, worse, attach an older timetable to the catalogue. The
  * stored baseline is kept so the next forward move is still detected.
  */
-export function decideFeedRevision(previous: string | null, current: string | null): FeedRevisionDecision {
+export function decideFeedRevision(
+  previous: string | null,
+  current: string | null,
+): FeedRevisionDecision {
   if (current === null) {
     return {
       outcome: "unreadable",
@@ -132,12 +130,12 @@ export interface FeedWatchState {
   /** When that evaluation was dispatched, ISO 8601. */
   lastDispatchedAt: string | null;
   /** The most recent probe result, whether or not it dispatched. */
-  lastProbe: {at: string; outcome: FeedRevisionOutcome; revision: string | null} | null;
+  lastProbe: { at: string; outcome: FeedRevisionOutcome; revision: string | null } | null;
 }
 
 /** An empty state, used when the store has nothing (first run, or a fresh account). */
 export function emptyFeedWatchState(): FeedWatchState {
-  return {lastEvaluatedRevision: null, lastDispatchedAt: null, lastProbe: null};
+  return { lastEvaluatedRevision: null, lastDispatchedAt: null, lastProbe: null };
 }
 
 /**
@@ -151,14 +149,20 @@ export function parseFeedWatchState(raw: string | null | undefined): FeedWatchSt
   if (!raw) return emptyFeedWatchState();
   try {
     const value = JSON.parse(raw) as Partial<FeedWatchState>;
-    const revision = typeof value.lastEvaluatedRevision === "string" ? value.lastEvaluatedRevision : null;
+    const revision =
+      typeof value.lastEvaluatedRevision === "string" ? value.lastEvaluatedRevision : null;
     const probe = value.lastProbe;
     return {
       lastEvaluatedRevision: revision,
       lastDispatchedAt: typeof value.lastDispatchedAt === "string" ? value.lastDispatchedAt : null,
-      lastProbe: probe && typeof probe.at === "string" && typeof probe.outcome === "string"
-        ? {at: probe.at, outcome: probe.outcome, revision: typeof probe.revision === "string" ? probe.revision : null}
-        : null,
+      lastProbe:
+        probe && typeof probe.at === "string" && typeof probe.outcome === "string"
+          ? {
+              at: probe.at,
+              outcome: probe.outcome,
+              revision: typeof probe.revision === "string" ? probe.revision : null,
+            }
+          : null,
     };
   } catch {
     return emptyFeedWatchState();

@@ -153,9 +153,15 @@ test("an empty or company-only query asks for nothing yet", () => {
 
 test("a destination is searched in either published language", () => {
   const chinese = search("城巴 10 堅尼地城");
-  assert.deepEqual(chinese.map((hit) => hit.entry.code), ["10"]);
+  assert.deepEqual(
+    chinese.map((hit) => hit.entry.code),
+    ["10"],
+  );
   assert.equal(chinese[0]?.match, "code");
-  assert.deepEqual(search("城巴10堅尼地城").map((hit) => hit.entry.code), ["10"]);
+  assert.deepEqual(
+    search("城巴10堅尼地城").map((hit) => hit.entry.code),
+    ["10"],
+  );
   // A Chinese place on its own still finds the terminus, which is what the code query narrows.
   assert.ok(search("堅尼地城").some((hit) => hit.entry.code === "10"));
 });
@@ -164,7 +170,10 @@ test("a destination is searched in either published language", () => {
 
 test("a company narrows a number to that company's rows", () => {
   const kmb = search("KMB 5C");
-  assert.deepEqual(kmb.map((hit) => hit.entry.operator), ["KMB", "KMB"]);
+  assert.deepEqual(
+    kmb.map((hit) => hit.entry.operator),
+    ["KMB", "KMB"],
+  );
   assert.deepEqual(search("CTB 5C"), [], "5C is not a Citybus number");
   assert.deepEqual(codes("九巴 5c"), ["5C", "5C"]);
   assert.deepEqual(codes("city bus 5b"), ["5B", "5B"]);
@@ -173,7 +182,10 @@ test("a company narrows a number to that company's rows", () => {
 test("a company without a number narrows where the routes go", () => {
   const citybus = search("citybus kennedy town");
   assert.equal(citybus.length, 3, "the two 5B journeys and 10 reach Kennedy Town");
-  assert.ok(citybus.every((hit) => hit.entry.operator === "CTB"), "no other company's row");
+  assert.ok(
+    citybus.every((hit) => hit.entry.operator === "CTB"),
+    "no other company's row",
+  );
   assert.ok(citybus.every((hit) => hit.match === "name"));
   // The same place without the company word reaches the KMB rows too.
   assert.ok(
@@ -189,9 +201,9 @@ test("a number and a destination are one question, not two lists", () => {
   assert.ok(starFerry.length > 0);
   assert.ok(starFerry.every((hit) => hit.entry.code === "5C"));
   assert.ok(
-    starFerry.every((hit) => /star ferry/i.test(
-      `${hit.entry.origin.en} ${hit.entry.destination.en}`,
-    )),
+    starFerry.every((hit) =>
+      /star ferry/i.test(`${hit.entry.origin.en} ${hit.entry.destination.en}`),
+    ),
   );
   // The same question asked with the place first.
   assert.deepEqual(codes("star ferry 5c"), codes("5c star ferry"));
@@ -199,13 +211,20 @@ test("a number and a destination are one question, not two lists", () => {
 
 test("a minibus region narrows the number across the three companies", () => {
   assert.equal(search("gmb 69").length, 5, "every published 69 minibus");
-  assert.deepEqual(search("NT GMB 69").map((hit) => hit.entry.origin.en), ["Sheung Shui"]);
   assert.deepEqual(
-    search("hki minibus 69").map((hit) => hit.entry.origin.en).sort(),
+    search("NT GMB 69").map((hit) => hit.entry.origin.en),
+    ["Sheung Shui"],
+  );
+  assert.deepEqual(
+    search("hki minibus 69")
+      .map((hit) => hit.entry.origin.en)
+      .sort(),
     ["Cyberport", "Quarry Bay"],
   );
   assert.deepEqual(
-    search("九龍小巴 69").map((hit) => hit.entry.origin.en).sort(),
+    search("九龍小巴 69")
+      .map((hit) => hit.entry.origin.en)
+      .sort(),
     ["Kowloon City", "Laguna City"],
   );
   // A region the catalogue cannot place is not evidence for the filter.
@@ -221,7 +240,10 @@ test("company labels follow the plate the app prints, so Long Win is LWB", () =>
 
 test("a number that merely contains the typed digits does not join a place query", () => {
   const hits = search("central pier 3");
-  assert.deepEqual(hits.map((hit) => hit.entry.code), ["12", "25"]);
+  assert.deepEqual(
+    hits.map((hit) => hit.entry.code),
+    ["12", "25"],
+  );
   assert.ok(
     hits.every((hit) => hit.match === "name"),
     "Central Pier 3 is a place, not a request for every 3 in the catalogue",
@@ -237,8 +259,10 @@ test("the exact number still leads, with its neighbours kept in reserve", () => 
   const listed = codeMatchList(pool, "KMB 104").map((hit) => hit.entry.code);
   assert.deepEqual(listed, ["104", "104", "104X"]);
 
-  const combined = codeMatchList(searchRoutes(catalogue, "kmb 104 kennedy town", 24), "kmb 104 kennedy town")
-    .map((hit) => hit.entry.code);
+  const combined = codeMatchList(
+    searchRoutes(catalogue, "kmb 104 kennedy town", 24),
+    "kmb 104 kennedy town",
+  ).map((hit) => hit.entry.code);
   assert.deepEqual(combined, ["104", "104", "104X"], "the place narrows without losing the family");
 });
 
@@ -258,7 +282,16 @@ test("a connector word is a direction, not part of the place", () => {
 });
 
 test("a route marker is a label on the number, not a place", () => {
-  for (const query of ["No. 5C", "no 5C", "number 5C", "route 5C", "rte 5C", "line 5C", "5C bus", "5C號線"]) {
+  for (const query of [
+    "No. 5C",
+    "no 5C",
+    "number 5C",
+    "route 5C",
+    "rte 5C",
+    "line 5C",
+    "5C bus",
+    "5C號線",
+  ]) {
     const parsed = parseRouteQuery(query);
     assert.equal(parsed.code, "5C", `"${query}" is still route 5C`);
     assert.equal(parsed.name, "", `"${query}" asks for no place`);
@@ -268,12 +301,20 @@ test("a route marker is a label on the number, not a place", () => {
 
 test("Chinese connectors glued to the place are peeled off it", () => {
   const cases = [
-    "5C往尖沙咀", "往尖沙咀5C", "5C 往尖沙咀方向", "5C 往 尖沙咀 方向", "5C 途經 旺角", "5C 經旺角",
+    "5C往尖沙咀",
+    "往尖沙咀5C",
+    "5C 往尖沙咀方向",
+    "5C 往 尖沙咀 方向",
+    "5C 途經 旺角",
+    "5C 經旺角",
   ];
   for (const query of cases) {
     const parsed = parseRouteQuery(query);
     assert.equal(parsed.code, "5C", `"${query}" keeps its number`);
-    assert.ok(!/往|經|方向|途/.test(parsed.name), `"${query}" leaves the connector out of the name`);
+    assert.ok(
+      !/往|經|方向|途/.test(parsed.name),
+      `"${query}" leaves the connector out of the name`,
+    );
   }
   assert.equal(parseRouteQuery("5C往尖沙咀").name, "尖沙咀");
   assert.equal(parseRouteQuery("往尖沙咀5C").name, "尖沙咀");
@@ -314,10 +355,15 @@ test("a minibus region named after the minibus word is still a region", () => {
     assert.notEqual(parsed.region, null, `"${query}" names a region`);
     assert.equal(parsed.name, "", `"${query}" leaves no place behind`);
   }
-  assert.deepEqual(search("gmb nt 69").map((hit) => hit.entry.origin.en), ["Sheung Shui"]);
+  assert.deepEqual(
+    search("gmb nt 69").map((hit) => hit.entry.origin.en),
+    ["Sheung Shui"],
+  );
   assert.deepEqual(codes("gmb 69 nt"), codes("NT GMB 69"));
   assert.deepEqual(
-    search("gmb kowloon 69").map((hit) => hit.entry.origin.en).sort(),
+    search("gmb kowloon 69")
+      .map((hit) => hit.entry.origin.en)
+      .sort(),
     ["Kowloon City", "Laguna City"],
   );
   // Kowloon Bay is a place, not a region, and a region word without a number asks for nothing.
@@ -332,7 +378,10 @@ test("a Chinese place keeps the number that belongs to it", () => {
   assert.equal(pier.name, "中環3號碼頭");
   assert.equal(pier.compactCode, "", "there is no number reading of a Chinese name");
   const hits = search("中環3號碼頭");
-  assert.deepEqual(hits.map((hit) => hit.entry.code), ["12"]);
+  assert.deepEqual(
+    hits.map((hit) => hit.entry.code),
+    ["12"],
+  );
   assert.equal(hits[0]?.match, "name");
 
   // Numbers the reader did type apart are still numbers.
@@ -354,9 +403,13 @@ test("only the words that cannot belong to a terminus are dropped", () => {
   );
   assert.ok(
     parseRouteQuery("ping yuen road near tsuen wan").name.includes("near"),
-    "a terminus may say \"near\"; the search must not drop it",
+    'a terminus may say "near"; the search must not drop it',
   );
   // A name that ends in a marker keeps the marker when it carries no number.
   assert.equal(parseRouteQuery("循環線").name, "循環線");
-  assert.equal(parseRouteQuery("屯門方向").name, "屯門", "a direction word names where the route goes");
+  assert.equal(
+    parseRouteQuery("屯門方向").name,
+    "屯門",
+    "a direction word names where the route goes",
+  );
 });

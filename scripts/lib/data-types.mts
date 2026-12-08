@@ -1,6 +1,10 @@
 /** Shared data shapes for the repository's offline builders and audits. */
 export type Direction = "I" | "O";
-export type LocalizedNames = [english: string, traditionalChinese: string, simplifiedChinese: string];
+export type LocalizedNames = [
+  english: string,
+  traditionalChinese: string,
+  simplifiedChinese: string,
+];
 export type FareStopTuple = [id: string, adult: number, child: number, elderly: number];
 
 export interface RouteRow {
@@ -63,7 +67,12 @@ export interface FareStopsFile {
   kmb?: Record<string, FareTable>;
   ctb?: Record<string, FareTable>;
   ctbSections?: Record<string, FareTable[]>;
-  sourceWarnings?: Array<{sourceUrl: string; action: string; staleAgeHours: number | null; reason: string}>;
+  sourceWarnings?: Array<{
+    sourceUrl: string;
+    action: string;
+    staleAgeHours: number | null;
+    reason: string;
+  }>;
   [field: string]: unknown;
 }
 

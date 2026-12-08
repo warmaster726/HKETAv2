@@ -1,15 +1,19 @@
-import {samePlace} from '@hkbus/domain';
-import {entryKey} from './variants.js';
-import {jointBoardingKey} from './poleEvidence.js';
-import {evaluateGtfsScheduleEvidence} from './gtfsSchedule.js';
-import {evaluateKmbScheduleEvidence} from './kmbScheduleEvidence.js';
-import type {Arrival, RouteEntry, ServiceRef} from './types.js';
+import { samePlace } from "@hkbus/domain";
+import { entryKey } from "./variants.js";
+import { jointBoardingKey } from "./poleEvidence.js";
+import { evaluateGtfsScheduleEvidence } from "./gtfsSchedule.js";
+import { evaluateKmbScheduleEvidence } from "./kmbScheduleEvidence.js";
+import type { Arrival, RouteEntry, ServiceRef } from "./types.js";
 
 /** Resolve a native call against published order, including every occurrence of a stop ID. */
-export function entriesAtCall(entries: readonly RouteEntry[], stopId: string, seq: number | null): RouteEntry[] {
-  return entries.filter(entry => {
-    if (entry.stops?.length) return seq !== null
-      ? entry.stops[seq - 1] === stopId : entry.stops.includes(stopId);
+export function entriesAtCall(
+  entries: readonly RouteEntry[],
+  stopId: string,
+  seq: number | null,
+): RouteEntry[] {
+  return entries.filter((entry) => {
+    if (entry.stops?.length)
+      return seq !== null ? entry.stops[seq - 1] === stopId : entry.stops.includes(stopId);
     if (entry.endCall?.[2] && seq !== null) {
       if (seq > entry.endCall[2]) return false;
       if (seq === entry.endCall[2]) return entry.endCall[0] === stopId;
@@ -20,10 +24,10 @@ export function entriesAtCall(entries: readonly RouteEntry[], stopId: string, se
 }
 
 export interface GtfsDepartureEvidence {
-  source: 'td-gtfs';
-  status: 'supported' | 'outside-window' | 'mixed';
+  source: "td-gtfs";
+  status: "supported" | "outside-window" | "mixed";
   /** How precise the published time evidence is at this call. */
-  basis: 'origin-window' | 'terminal-window' | 'stop-window' | 'route-envelope';
+  basis: "origin-window" | "terminal-window" | "stop-window" | "route-envelope";
   /** Candidate patterns inside an applicable origin, terminal, stop-time window or route envelope. */
   supported: RouteEntry[];
   /** Candidate patterns outside the applicable published window/envelope. */
@@ -39,9 +43,9 @@ export interface GtfsDepartureEvidence {
 }
 
 export interface KmbDepartureEvidence {
-  source: 'kmb-getschedule';
-  status: 'supported' | 'mixed';
-  basis: 'origin-window';
+  source: "kmb-getschedule";
+  status: "supported" | "mixed";
+  basis: "origin-window";
   supported: RouteEntry[];
   excludedByGtfs: RouteEntry[];
   unresolved: RouteEntry[];
@@ -56,7 +60,7 @@ export interface FollowedDepartureContext {
   /** Exact native pattern selected at the first call. */
   entry: RouteEntry;
   /** Native stop and route-call sequence for this matched downstream prediction. */
-  stop: {operator: string; stopId: string};
+  stop: { operator: string; stopId: string };
   seq: number;
   /** One-based position in the exact pattern's own call list. */
   callOrdinal: number;
@@ -65,14 +69,14 @@ export interface FollowedDepartureContext {
 }
 
 export interface DepartureResolution {
-  status: 'resolved' | 'ambiguous' | 'unknown';
+  status: "resolved" | "ambiguous" | "unknown";
   candidates: RouteEntry[];
   /** Same-number native journeys, for consistent pattern labels. */
   siblings: RouteEntry[];
   /** The selected journey only when official native identity evidence is unique. */
   entry: RouteEntry | null;
   /** A unique source-backed match; local-follow means the exact event matched an origin-confirmed follow session. */
-  resolutionSource?: 'native' | 'td-gtfs' | 'kmb-getschedule' | 'local-follow';
+  resolutionSource?: "native" | "td-gtfs" | "kmb-getschedule" | "local-follow";
   /** Present when this exact observation was linked to an origin-confirmed local follow session. */
   departureInstanceId?: string;
   arrivalOnly: boolean;
@@ -89,10 +93,14 @@ interface CatalogueIndex {
 const indexes = new WeakMap<readonly RouteEntry[], CatalogueIndex>();
 function nativeKey(service: ServiceRef): string {
   switch (service.kind) {
-    case 'kmb': return `KMB:${service.route}:${service.direction}:${service.serviceType}`;
-    case 'ctb': return `CTB:${service.route}:${service.direction}`;
-    case 'nlb': return `NLB:${service.routeId}`;
-    case 'gmb': return `GMB:${service.routeId}:${service.routeSeq}`;
+    case "kmb":
+      return `KMB:${service.route}:${service.direction}:${service.serviceType}`;
+    case "ctb":
+      return `CTB:${service.route}:${service.direction}`;
+    case "nlb":
+      return `NLB:${service.routeId}`;
+    case "gmb":
+      return `GMB:${service.routeId}:${service.routeSeq}`;
   }
 }
 function followedEntryFor(
@@ -100,25 +108,36 @@ function followedEntryFor(
   observationsByEntry: ReadonlyMap<RouteEntry, readonly Arrival[]>,
   context: FollowedDepartureContext | undefined,
 ): RouteEntry | null {
-  if (!context?.departureInstanceId || !Number.isInteger(context.seq) || context.seq <= 0 ||
-      !Number.isInteger(context.callOrdinal) || context.callOrdinal <= 0 ||
-      !Number.isFinite(context.atMs)) return null;
-  const target = candidates.find(entry => entryKey(entry) === entryKey(context.entry));
+  if (
+    !context?.departureInstanceId ||
+    !Number.isInteger(context.seq) ||
+    context.seq <= 0 ||
+    !Number.isInteger(context.callOrdinal) ||
+    context.callOrdinal <= 0 ||
+    !Number.isFinite(context.atMs)
+  )
+    return null;
+  const target = candidates.find((entry) => entryKey(entry) === entryKey(context.entry));
   if (!target) return null;
-  const namespace = (operator: string) => operator === 'LWB' ? 'KMB' : operator;
-  if (target.stops?.length && target.stops[context.callOrdinal - 1] !== context.stop.stopId) return null;
-  const linked = (observationsByEntry.get(target) ?? []).some(observation =>
-    nativeMatch(target, observation.service) &&
-    namespace(observation.stop.operator) === namespace(context.stop.operator) &&
-    observation.stop.stopId === context.stop.stopId &&
-    (target.stops?.length ? true : observation.seq === context.seq) &&
-    observation.etaIso !== null && Date.parse(observation.etaIso) === context.atMs);
+  const namespace = (operator: string) => (operator === "LWB" ? "KMB" : operator);
+  if (target.stops?.length && target.stops[context.callOrdinal - 1] !== context.stop.stopId)
+    return null;
+  const linked = (observationsByEntry.get(target) ?? []).some(
+    (observation) =>
+      nativeMatch(target, observation.service) &&
+      namespace(observation.stop.operator) === namespace(context.stop.operator) &&
+      observation.stop.stopId === context.stop.stopId &&
+      (target.stops?.length ? true : observation.seq === context.seq) &&
+      observation.etaIso !== null &&
+      Date.parse(observation.etaIso) === context.atMs,
+  );
   return linked ? target : null;
 }
 
 function siblingKey(service: ServiceRef): string {
-  return service.kind === 'gmb' ? `GMB:${service.routeId}`
-    : `${service.operator === 'LWB' ? 'KMB' : service.operator}:${service.route}:${service.direction}`;
+  return service.kind === "gmb"
+    ? `GMB:${service.routeId}`
+    : `${service.operator === "LWB" ? "KMB" : service.operator}:${service.route}:${service.direction}`;
 }
 
 /** Canonical line identity for deciding whether observations may share a pattern resolution. */
@@ -126,59 +145,89 @@ function resolutionLineKey(service: ServiceRef): string {
   const joint = jointBoardingKey(service);
   if (joint) return `joint:${joint}`;
   switch (service.kind) {
-    case 'kmb': return `${service.operator}:${service.route}:${service.direction}`;
-    case 'ctb': return `CTB:${service.route}:${service.direction}`;
-    case 'nlb': return `NLB:${service.routeId}`;
-    case 'gmb': return `GMB:${service.routeId}:${service.routeSeq}`;
+    case "kmb":
+      return `${service.operator}:${service.route}:${service.direction}`;
+    case "ctb":
+      return `CTB:${service.route}:${service.direction}`;
+    case "nlb":
+      return `NLB:${service.routeId}`;
+    case "gmb":
+      return `GMB:${service.routeId}:${service.routeSeq}`;
   }
 }
 
 function indexFor(catalogue: readonly RouteEntry[]): CatalogueIndex {
   const cached = indexes.get(catalogue);
   if (cached) return cached;
-  const index: CatalogueIndex = {native:new Map(),siblings:new Map()};
+  const index: CatalogueIndex = { native: new Map(), siblings: new Map() };
   for (const entry of catalogue) {
-    const op = entry.operator === 'LWB' ? 'KMB' : entry.operator;
+    const op = entry.operator === "LWB" ? "KMB" : entry.operator;
     const base = `${op}:${entry.code}:${entry.direction}`;
-    const key = op === 'GMB' ? `GMB:${entry.routeId}:${entry.routeSeq}`
-      : op === 'NLB' ? `NLB:${entry.routeId}` : op === 'KMB' ? `${base}:${entry.serviceType ?? 1}` : base;
-    const siblings = op === 'GMB' ? `GMB:${entry.routeId}` : base;
-    index.native.set(key,[...(index.native.get(key) ?? []),entry]);
-    index.siblings.set(siblings,[...(index.siblings.get(siblings) ?? []),entry]);
+    const key =
+      op === "GMB"
+        ? `GMB:${entry.routeId}:${entry.routeSeq}`
+        : op === "NLB"
+          ? `NLB:${entry.routeId}`
+          : op === "KMB"
+            ? `${base}:${entry.serviceType ?? 1}`
+            : base;
+    const siblings = op === "GMB" ? `GMB:${entry.routeId}` : base;
+    index.native.set(key, [...(index.native.get(key) ?? []), entry]);
+    index.siblings.set(siblings, [...(index.siblings.get(siblings) ?? []), entry]);
   }
-  indexes.set(catalogue,index);
+  indexes.set(catalogue, index);
   return index;
 }
 
 function nativeMatch(entry: RouteEntry, service: ServiceRef): boolean {
-  const operator = service.operator === 'LWB' ? 'KMB' : service.operator;
-  if ((entry.operator === 'LWB' ? 'KMB' : entry.operator) !== operator) return false;
+  const operator = service.operator === "LWB" ? "KMB" : service.operator;
+  if ((entry.operator === "LWB" ? "KMB" : entry.operator) !== operator) return false;
   switch (service.kind) {
-    case 'kmb': return entry.code === service.route && entry.direction === service.direction && (entry.serviceType ?? 1) === service.serviceType;
-    case 'ctb': return entry.code === service.route && entry.direction === service.direction;
-    case 'nlb': return entry.code === service.route && entry.direction === service.direction && entry.routeId === service.routeId;
-    case 'gmb': return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
+    case "kmb":
+      return (
+        entry.code === service.route &&
+        entry.direction === service.direction &&
+        (entry.serviceType ?? 1) === service.serviceType
+      );
+    case "ctb":
+      return entry.code === service.route && entry.direction === service.direction;
+    case "nlb":
+      return (
+        entry.code === service.route &&
+        entry.direction === service.direction &&
+        entry.routeId === service.routeId
+      );
+    case "gmb":
+      return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
   }
 }
 /** Published native advertisements, before resolving any particular stop occurrence. */
-export function nativeJourneyEntries(service:ServiceRef,catalogue:readonly RouteEntry[]):RouteEntry[] {
-  return (indexFor(catalogue).native.get(nativeKey(service)) ?? []).filter(entry=>nativeMatch(entry,service));
+export function nativeJourneyEntries(
+  service: ServiceRef,
+  catalogue: readonly RouteEntry[],
+): RouteEntry[] {
+  return (indexFor(catalogue).native.get(nativeKey(service)) ?? []).filter((entry) =>
+    nativeMatch(entry, service),
+  );
 }
 
 function finalCall(entry: RouteEntry, arrival: Arrival): boolean {
   const id = arrival.stop.stopId;
   const seq = arrival.seq;
-  if (entry.stops?.length) return seq !== null
-    ? seq === entry.stops.length && entry.stops[seq - 1] === id
-    : entry.stops.at(-1) === id && !entry.stops.slice(0,-1).includes(id);
+  if (entry.stops?.length)
+    return seq !== null
+      ? seq === entry.stops.length && entry.stops[seq - 1] === id
+      : entry.stops.at(-1) === id && !entry.stops.slice(0, -1).includes(id);
   const end = entry.endCall;
-  return Boolean(end && end[0] === id && (seq !== null && end[2] !== undefined
-    ? seq === end[2] : !end[1]));
+  return Boolean(
+    end && end[0] === id && (seq !== null && end[2] !== undefined ? seq === end[2] : !end[1]),
+  );
 }
 
 /** A stop-key fallback is safe only when the sequence is plausible and the route proves one call. */
 function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean {
-  if (entry.stops?.length) return seq <= entry.stops.length && entry.stops.filter(id => id === stopId).length === 1;
+  if (entry.stops?.length)
+    return seq <= entry.stops.length && entry.stops.filter((id) => id === stopId).length === 1;
   // Compact entries expose only the terminal and whether its ID repeats at the origin.
   const end = entry.endCall;
   return Boolean(end && end[0] === stopId && !end[1] && end[2] !== undefined && seq <= end[2]);
@@ -187,17 +236,29 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
 function isKmbDuplicateServiceTypeSet(observations: readonly Arrival[]): boolean {
   if (observations.length < 2) return false;
   const first = observations[0]!;
-  if (first.service.kind !== 'kmb' || first.service.operator !== 'KMB' ||
-      (first.state !== 'live' && first.state !== 'scheduled') || !first.etaIso ||
-      first.stop.operator !== 'KMB') return false;
+  if (
+    first.service.kind !== "kmb" ||
+    first.service.operator !== "KMB" ||
+    (first.state !== "live" && first.state !== "scheduled") ||
+    !first.etaIso ||
+    first.stop.operator !== "KMB"
+  )
+    return false;
   const types = new Set<number>();
   for (const observation of observations) {
     const service = observation.service;
-    if (service.kind !== 'kmb' || service.operator !== 'KMB' ||
-        service.route !== first.service.route || service.direction !== first.service.direction ||
-        (observation.state !== 'live' && observation.state !== 'scheduled') ||
-        observation.state !== first.state || observation.etaIso !== first.etaIso ||
-        observation.stop.operator !== first.stop.operator || observation.stop.stopId !== first.stop.stopId) return false;
+    if (
+      service.kind !== "kmb" ||
+      service.operator !== "KMB" ||
+      service.route !== first.service.route ||
+      service.direction !== first.service.direction ||
+      (observation.state !== "live" && observation.state !== "scheduled") ||
+      observation.state !== first.state ||
+      observation.etaIso !== first.etaIso ||
+      observation.stop.operator !== first.stop.operator ||
+      observation.stop.stopId !== first.stop.stopId
+    )
+      return false;
     types.add(service.serviceType);
   }
   return types.size > 1;
@@ -213,42 +274,72 @@ function gtfsEvidenceOf(
     const rows = observations.get(entry) ?? [];
     const schedules = entry.gtfsSchedules?.length
       ? entry.gtfsSchedules
-      : entry.gtfsSchedule ? [entry.gtfsSchedule] : [];
-    if (excludeUnmapped && entry.operator === 'KMB' && schedules.length === 0) {
-      return {entry, fit: 'unmapped' as const, evaluations: []};
+      : entry.gtfsSchedule
+        ? [entry.gtfsSchedule]
+        : [];
+    if (excludeUnmapped && entry.operator === "KMB" && schedules.length === 0) {
+      return { entry, fit: "unmapped" as const, evaluations: [] };
     }
     const perObservation = rows.map((observation) => {
-      const evaluations = schedules.map((schedule) => evaluateGtfsScheduleEvidence(schedule, observation));
-      const fit = evaluations.some((evaluation) => evaluation.fit === 'supported') ? 'supported'
-        : evaluations.length > 0 && evaluations.every((evaluation) => evaluation.fit === 'outside-window')
-          ? 'outside-window' : 'not-applicable';
-      return {fit, evaluations};
+      const evaluations = schedules.map((schedule) =>
+        evaluateGtfsScheduleEvidence(schedule, observation),
+      );
+      const fit = evaluations.some((evaluation) => evaluation.fit === "supported")
+        ? "supported"
+        : evaluations.length > 0 &&
+            evaluations.every((evaluation) => evaluation.fit === "outside-window")
+          ? "outside-window"
+          : "not-applicable";
+      return { fit, evaluations };
     });
-    const fit = perObservation.length > 0 && perObservation.every((row) => row.fit === 'supported') ? 'supported'
-      : perObservation.length > 0 && perObservation.every((row) => row.fit === 'outside-window') ? 'outside-window'
-      : 'not-applicable';
-    return {entry, fit, evaluations: perObservation.flatMap((row) => row.evaluations)};
+    const fit =
+      perObservation.length > 0 && perObservation.every((row) => row.fit === "supported")
+        ? "supported"
+        : perObservation.length > 0 && perObservation.every((row) => row.fit === "outside-window")
+          ? "outside-window"
+          : "not-applicable";
+    return { entry, fit, evaluations: perObservation.flatMap((row) => row.evaluations) };
   });
-  const evaluated = scored.filter((row) => row.fit === 'supported' || row.fit === 'outside-window');
+  const evaluated = scored.filter((row) => row.fit === "supported" || row.fit === "outside-window");
   if (!evaluated.length) return undefined;
 
-  const supported = scored.filter((row) => row.fit === 'supported').map((row) => row.entry);
-  const outsideWindow = scored.filter((row) => row.fit === 'outside-window').map((row) => row.entry);
-  const unmapped = scored.filter((row) => row.fit === 'unmapped').map((row) => row.entry);
-  const complete = scored.every((row) => row.fit !== 'not-applicable');
-  const recommended = allowResolution && complete && supported.length === 1 && outsideWindow.length === evaluated.length - 1
-    ? supported[0]!
-    : null;
-  const status: GtfsDepartureEvidence['status'] = scored.every((row) => row.fit === 'outside-window')
-    ? 'outside-window'
-    : scored.every((row) => row.fit === 'supported') ? 'supported' : 'mixed';
-  const bases = scored.flatMap(row => row.evaluations.map(evaluation => evaluation.basis));
-  const basis: GtfsDepartureEvidence['basis'] = bases.includes('route-envelope') ? 'route-envelope'
-    : bases.includes('stop-window') ? 'stop-window'
-    : bases.includes('terminal-window') ? 'terminal-window' : 'origin-window';
+  const supported = scored.filter((row) => row.fit === "supported").map((row) => row.entry);
+  const outsideWindow = scored
+    .filter((row) => row.fit === "outside-window")
+    .map((row) => row.entry);
+  const unmapped = scored.filter((row) => row.fit === "unmapped").map((row) => row.entry);
+  const complete = scored.every((row) => row.fit !== "not-applicable");
+  const recommended =
+    allowResolution &&
+    complete &&
+    supported.length === 1 &&
+    outsideWindow.length === evaluated.length - 1
+      ? supported[0]!
+      : null;
+  const status: GtfsDepartureEvidence["status"] = scored.every(
+    (row) => row.fit === "outside-window",
+  )
+    ? "outside-window"
+    : scored.every((row) => row.fit === "supported")
+      ? "supported"
+      : "mixed";
+  const bases = scored.flatMap((row) => row.evaluations.map((evaluation) => evaluation.basis));
+  const basis: GtfsDepartureEvidence["basis"] = bases.includes("route-envelope")
+    ? "route-envelope"
+    : bases.includes("stop-window")
+      ? "stop-window"
+      : bases.includes("terminal-window")
+        ? "terminal-window"
+        : "origin-window";
 
   return {
-    source: 'td-gtfs', status, basis, supported, outsideWindow, unmapped, recommended,
+    source: "td-gtfs",
+    status,
+    basis,
+    supported,
+    outsideWindow,
+    unmapped,
+    recommended,
     candidateCount: scored.length,
     evaluatedCount: evaluated.length,
   };
@@ -260,31 +351,39 @@ function kmbScheduleEvidenceOf(
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
   gtfsEvidence: GtfsDepartureEvidence | undefined,
 ): KmbDepartureEvidence | undefined {
-  if (!candidates.some(entry => entry.operator === 'KMB' && entry.kmbScheduleEvidence)) return undefined;
-  const scored = candidates.map(entry => {
-    const profile = entry.operator === 'KMB' ? entry.kmbScheduleEvidence : undefined;
+  if (!candidates.some((entry) => entry.operator === "KMB" && entry.kmbScheduleEvidence))
+    return undefined;
+  const scored = candidates.map((entry) => {
+    const profile = entry.operator === "KMB" ? entry.kmbScheduleEvidence : undefined;
     const rows = observations.get(entry) ?? [];
-    const kmbSupported = Boolean(profile && rows.some(row =>
-      evaluateKmbScheduleEvidence(profile,row).fit === 'supported'));
+    const kmbSupported = Boolean(
+      profile && rows.some((row) => evaluateKmbScheduleEvidence(profile, row).fit === "supported"),
+    );
     const gtfsOutside = gtfsEvidence?.outsideWindow.includes(entry) ?? false;
     const supported = kmbSupported && !gtfsOutside;
-    return {entry,supported,excludedByGtfs:gtfsOutside && !kmbSupported};
+    return { entry, supported, excludedByGtfs: gtfsOutside && !kmbSupported };
   });
-  const supported = scored.filter(row => row.supported).map(row => row.entry);
-  const excludedByGtfs = scored.filter(row => row.excludedByGtfs).map(row => row.entry);
-  const unresolved = scored.filter(row => !row.supported && !row.excludedByGtfs).map(row => row.entry);
-  const recommended = supported.length === 1 && excludedByGtfs.length === candidates.length - 1 && unresolved.length === 0
-    ? supported[0]! : null;
+  const supported = scored.filter((row) => row.supported).map((row) => row.entry);
+  const excludedByGtfs = scored.filter((row) => row.excludedByGtfs).map((row) => row.entry);
+  const unresolved = scored
+    .filter((row) => !row.supported && !row.excludedByGtfs)
+    .map((row) => row.entry);
+  const recommended =
+    supported.length === 1 &&
+    excludedByGtfs.length === candidates.length - 1 &&
+    unresolved.length === 0
+      ? supported[0]!
+      : null;
   return {
-    source:'kmb-getschedule',
-    status:recommended ? 'supported' : 'mixed',
-    basis:'origin-window',
+    source: "kmb-getschedule",
+    status: recommended ? "supported" : "mixed",
+    basis: "origin-window",
     supported,
     excludedByGtfs,
     unresolved,
     recommended,
-    candidateCount:candidates.length,
-    evaluatedCount:supported.length+excludedByGtfs.length,
+    candidateCount: candidates.length,
+    evaluatedCount: supported.length + excludedByGtfs.length,
   };
 }
 
@@ -307,31 +406,42 @@ export function resolveDeparture(
   let observationsShareLine = true;
   for (const observation of observations) {
     if (resolutionLineKey(observation.service) !== expectedLine) observationsShareLine = false;
-    const seq = observation.seq !== null && Number.isInteger(observation.seq) && observation.seq > 0 ? observation.seq : null;
-    const native = nativeJourneyEntries(observation.service,catalogue);
+    const seq =
+      observation.seq !== null && Number.isInteger(observation.seq) && observation.seq > 0
+        ? observation.seq
+        : null;
+    const native = nativeJourneyEntries(observation.service, catalogue);
     let candidates = entriesAtCall(native, observation.stop.stopId, seq);
-    let evidence = {...observation,seq};
+    let evidence = { ...observation, seq };
     // Some ETA feeds number calls differently from the route-stop list (for example when a
     // stop is missing from the directory). If the numbered call matches nothing, the physical
     // stop can still identify a pattern when every candidate proves it is a single visit. A
     // repeated pole remains unresolved rather than guessing which lap the bus is on.
     if (!candidates.length && seq !== null) {
       const atStop = entriesAtCall(native, observation.stop.stopId, null);
-      if (atStop.length && atStop.every(entry => hasUniqueCall(entry, observation.stop.stopId, seq))) {
+      if (
+        atStop.length &&
+        atStop.every((entry) => hasUniqueCall(entry, observation.stop.stopId, seq))
+      ) {
         candidates = atStop;
-        evidence = {...observation,seq:null};
+        evidence = { ...observation, seq: null };
       }
     }
     // Circular patterns may describe the same physical endpoint using a turnaround name
     // on one catalogue row and the origin on another. Such text cannot break a shared-prefix
     // tie. Destination narrows only journeys with genuinely different published endpoints.
-    const endpoints = new Set(candidates.map(entry => entry.stops?.at(-1) ?? entry.endCall?.[0]));
-    if (observation.service.kind === 'ctb' && endpoints.size > 1 && !endpoints.has(undefined)) {
-      const named = candidates.filter(entry => samePlace(entry.destination, observation.destination));
+    const endpoints = new Set(candidates.map((entry) => entry.stops?.at(-1) ?? entry.endCall?.[0]));
+    if (observation.service.kind === "ctb" && endpoints.size > 1 && !endpoints.has(undefined)) {
+      const named = candidates.filter((entry) =>
+        samePlace(entry.destination, observation.destination),
+      );
       if (named.length) candidates = named;
     }
     if (!candidates.length) complete = false;
-    arrivalOnly = arrivalOnly && candidates.length > 0 && candidates.every(entry => finalCall(entry, evidence));
+    arrivalOnly =
+      arrivalOnly &&
+      candidates.length > 0 &&
+      candidates.every((entry) => finalCall(entry, evidence));
     for (const candidate of candidates) {
       if (!all.includes(candidate)) all.push(candidate);
       observationsByEntry.set(candidate, [...(observationsByEntry.get(candidate) ?? []), evidence]);
@@ -346,44 +456,62 @@ export function resolveDeparture(
   // A route-follow session can carry an origin-confirmed pattern to a later call, but only
   // when this stop-board row is the exact same published ETA at the same native stop/call.
   // This local linkage is neither a physical-bus claim nor a schedule-time estimate.
-  const followedEntry = complete && observationsShareLine
-    ? followedEntryFor(all,observationsByEntry,followedContext)
-    : null;
-  const localEntry = nativeEntry && followedEntry && nativeEntry !== followedEntry
-    ? null : followedEntry;
+  const followedEntry =
+    complete && observationsShareLine
+      ? followedEntryFor(all, observationsByEntry, followedContext)
+      : null;
+  const localEntry =
+    nativeEntry && followedEntry && nativeEntry !== followedEntry ? null : followedEntry;
   // A complete schedule comparison may resolve a Citybus ambiguity. For an exact KMB copied
   // event, candidates with no eligible GTFS profile are excluded from the comparison but remain
   // in the native candidate list; a profile that exists but cannot evaluate this call is not
   // excluded. Neither path establishes the identity of a live vehicle.
-  const gtfsEligible = !nativeEntry && !localEntry && complete && all.length > 1 && observationsShareLine;
+  const gtfsEligible =
+    !nativeEntry && !localEntry && complete && all.length > 1 && observationsShareLine;
   const kmbDuplicateTypes = isKmbDuplicateServiceTypeSet(observations);
   const gtfsEvidence = gtfsEligible
-    ? gtfsEvidenceOf(all, observationsByEntry,
-      (arrival.service.kind === 'ctb' && all.every((candidate) => candidate.operator === 'CTB')) ||
-      kmbDuplicateTypes,
-      kmbDuplicateTypes)
+    ? gtfsEvidenceOf(
+        all,
+        observationsByEntry,
+        (arrival.service.kind === "ctb" &&
+          all.every((candidate) => candidate.operator === "CTB")) ||
+          kmbDuplicateTypes,
+        kmbDuplicateTypes,
+      )
     : undefined;
-  const gtfsEntry = arrival.service.kind === 'ctb' || kmbDuplicateTypes
-    ? gtfsEvidence?.recommended ?? null
-    : null;
-  const kmbScheduleEvidence = !nativeEntry && !localEntry && !gtfsEntry && complete && all.length > 1 &&
-    observationsShareLine && kmbDuplicateTypes
-    ? kmbScheduleEvidenceOf(all,observationsByEntry,gtfsEvidence)
-    : undefined;
+  const gtfsEntry =
+    arrival.service.kind === "ctb" || kmbDuplicateTypes
+      ? (gtfsEvidence?.recommended ?? null)
+      : null;
+  const kmbScheduleEvidence =
+    !nativeEntry &&
+    !localEntry &&
+    !gtfsEntry &&
+    complete &&
+    all.length > 1 &&
+    observationsShareLine &&
+    kmbDuplicateTypes
+      ? kmbScheduleEvidenceOf(all, observationsByEntry, gtfsEvidence)
+      : undefined;
   const kmbScheduleEntry = kmbScheduleEvidence?.recommended ?? null;
   const entry = nativeEntry ?? localEntry ?? gtfsEntry ?? kmbScheduleEntry;
   return {
     siblings,
-    status: !complete || !all.length ? 'unknown' : entry ? 'resolved' : 'ambiguous',
+    status: !complete || !all.length ? "unknown" : entry ? "resolved" : "ambiguous",
     candidates: all,
     entry,
-    ...(nativeEntry ? {resolutionSource: 'native' as const}
-      : localEntry ? {resolutionSource: 'local-follow' as const}
-        : gtfsEntry ? {resolutionSource: 'td-gtfs' as const}
-          : kmbScheduleEntry ? {resolutionSource: 'kmb-getschedule' as const} : {}),
-    ...(localEntry ? {departureInstanceId: followedContext!.departureInstanceId} : {}),
+    ...(nativeEntry
+      ? { resolutionSource: "native" as const }
+      : localEntry
+        ? { resolutionSource: "local-follow" as const }
+        : gtfsEntry
+          ? { resolutionSource: "td-gtfs" as const }
+          : kmbScheduleEntry
+            ? { resolutionSource: "kmb-getschedule" as const }
+            : {}),
+    ...(localEntry ? { departureInstanceId: followedContext!.departureInstanceId } : {}),
     arrivalOnly,
-    ...(gtfsEvidence ? {gtfsEvidence} : {}),
-    ...(kmbScheduleEvidence ? {kmbScheduleEvidence} : {}),
+    ...(gtfsEvidence ? { gtfsEvidence } : {}),
+    ...(kmbScheduleEvidence ? { kmbScheduleEvidence } : {}),
   };
 }

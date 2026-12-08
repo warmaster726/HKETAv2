@@ -57,7 +57,8 @@ export function dismissBootSplash(): void {
   // app takes over, so a screen reader does not hear "Loading…" over the real page.
   splash.setAttribute("aria-hidden", "true");
 
-  const elapsed = (typeof performance !== "undefined" ? performance.now() : moduleStart) - moduleStart;
+  const elapsed =
+    (typeof performance !== "undefined" ? performance.now() : moduleStart) - moduleStart;
   // Clamped at both ends: a clock that went backwards (or a fake one) must not stretch the
   // splash into a delay the rider would read as a hang.
   const wait = Math.min(MIN_VISIBLE_MS, Math.max(0, MIN_VISIBLE_MS - elapsed));

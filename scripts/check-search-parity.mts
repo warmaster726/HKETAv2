@@ -161,13 +161,18 @@ function referenceRoutes(rawQuery: string, limit = 12): string[] {
     if (a.score !== b.score) return a.score - b.score;
     const byCode = code(a.entry.code).localeCompare(code(b.entry.code), "en", { numeric: true });
     if (byCode !== 0) return byCode;
-    if (a.entry.operator !== b.entry.operator) return a.entry.operator.localeCompare(b.entry.operator);
-    if (a.entry.direction !== b.entry.direction) return a.entry.direction.localeCompare(b.entry.direction);
+    if (a.entry.operator !== b.entry.operator)
+      return a.entry.operator.localeCompare(b.entry.operator);
+    if (a.entry.direction !== b.entry.direction)
+      return a.entry.direction.localeCompare(b.entry.direction);
     return (a.entry.serviceType ?? 1) - (b.entry.serviceType ?? 1);
   });
   return hits
     .slice(0, limit)
-    .map((hit) => `${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? 1}`);
+    .map(
+      (hit) =>
+        `${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? 1}`,
+    );
 }
 
 let mismatches = 0;
@@ -224,7 +229,8 @@ const ROUTE_QUERIES = [
 let routeMismatches = 0;
 for (const query of ROUTE_QUERIES) {
   const fast = searchRoutes(routes, query, 12).map(
-    (hit) => `${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? 1}`,
+    (hit) =>
+      `${hit.entry.operator}:${hit.entry.code}:${hit.entry.direction}:${hit.entry.serviceType ?? 1}`,
   );
   const slow = referenceRoutes(query, 12);
   if (fast.length !== slow.length || fast.some((key, i) => key !== slow[i])) {

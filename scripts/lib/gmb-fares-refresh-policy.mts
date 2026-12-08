@@ -18,7 +18,9 @@ export function gmbFaresRefreshOptions(
   const forceRefresh = args.includes("--refresh") || args.includes("--refresh-gmb-xml");
   if (policy === "false" && !forceRefresh) {
     if (!artifactExists) {
-      throw new Error("Cannot skip the scheduled GMB fare refresh: data/gmb-fares.json is missing.");
+      throw new Error(
+        "Cannot skip the scheduled GMB fare refresh: data/gmb-fares.json is missing.",
+      );
     }
     return { skip: true, refresh: false };
   }

@@ -17,8 +17,8 @@
  *
  * `packages/core/src/feedRevision.ts` still owns the decision table. Nothing here duplicates it.
  */
-import {existsSync, readFileSync, writeFileSync, mkdirSync} from "node:fs";
-import {dirname} from "node:path";
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   decideFeedRevision,
   emptyFeedWatchState,
@@ -61,20 +61,22 @@ export function loadFeedWatchState(path: string): FeedWatchState {
 
 /** Write state atomically enough for a single-writer cache: one write, no partial JSON. */
 export function saveFeedWatchState(path: string, state: FeedWatchState): void {
-  mkdirSync(dirname(path), {recursive: true});
+  mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(state)}\n`);
 }
 
-async function probeRevision(feedBase?: string): Promise<{text: string | null; error: string | null}> {
+async function probeRevision(
+  feedBase?: string,
+): Promise<{ text: string | null; error: string | null }> {
   try {
     const response = await fetch(feedRevisionUrl(feedBase), {
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      headers: {accept: "text/plain", "user-agent": "hketa-feed-watch/0.1"},
+      headers: { accept: "text/plain", "user-agent": "hketa-feed-watch/0.1" },
     });
-    if (!response.ok) return {text: null, error: `HTTP ${response.status}`};
-    return {text: await response.text(), error: null};
+    if (!response.ok) return { text: null, error: `HTTP ${response.status}` };
+    return { text: await response.text(), error: null };
   } catch (error) {
-    return {text: null, error: error instanceof Error ? error.message : String(error)};
+    return { text: null, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -93,7 +95,7 @@ export async function decideFeedRevisionForRun(
   now: Date = new Date(),
 ): Promise<FeedRevisionResult> {
   const state = loadFeedWatchState(statePath);
-  const {text, error} = await probeRevision(request.feedBase);
+  const { text, error } = await probeRevision(request.feedBase);
   const revision = parseFeedRevisionDate(text);
   const decision = decideFeedRevision(state.lastEvaluatedRevision, revision);
 
@@ -104,7 +106,7 @@ export async function decideFeedRevisionForRun(
     saveFeedWatchState(statePath, {
       lastEvaluatedRevision: state.lastEvaluatedRevision,
       lastDispatchedAt: state.lastDispatchedAt,
-      lastProbe: {at: now.toISOString(), outcome: decision.outcome, revision},
+      lastProbe: { at: now.toISOString(), outcome: decision.outcome, revision },
     });
   } catch (saveError) {
     reason = `${reason} State write failed: ${saveError instanceof Error ? saveError.message : String(saveError)}`;
@@ -125,14 +127,18 @@ export async function decideFeedRevisionForRun(
  * Safe to call twice: the cache entry is replaced, and an older revision never overwrites a newer
  * baseline (which can happen if an overlapping run finishes late).
  */
-export function recordEvaluatedRevision(statePath: string, revision: string | null, now: Date = new Date()): FeedWatchState {
+export function recordEvaluatedRevision(
+  statePath: string,
+  revision: string | null,
+  now: Date = new Date(),
+): FeedWatchState {
   const state = loadFeedWatchState(statePath);
   if (!revision) return state;
   if (state.lastEvaluatedRevision && revision < state.lastEvaluatedRevision) return state;
   const next: FeedWatchState = {
     lastEvaluatedRevision: revision,
     lastDispatchedAt: now.toISOString(),
-    lastProbe: {at: now.toISOString(), outcome: "changed", revision},
+    lastProbe: { at: now.toISOString(), outcome: "changed", revision },
   };
   saveFeedWatchState(statePath, next);
   return next;
@@ -143,7 +149,11 @@ export function recordEvaluatedRevision(statePath: string, revision: string | nu
  * reporting a stale value. The Worker's schedule no longer gates anything, so this is housekeeping
  * and must never fail the run.
  */
-async function notifyCallback(request: FeedRevisionRequest, revision: string | null, now: Date): Promise<void> {
+async function notifyCallback(
+  request: FeedRevisionRequest,
+  revision: string | null,
+  now: Date,
+): Promise<void> {
   if (!request.callbackUrl || !request.callbackToken) return;
   try {
     await fetch(request.callbackUrl, {
@@ -154,7 +164,7 @@ async function notifyCallback(request: FeedRevisionRequest, revision: string | n
         "content-type": "application/json",
         "user-agent": "hketa-feed-watch/0.1",
       },
-      body: JSON.stringify({revision, at: now.toISOString()}),
+      body: JSON.stringify({ revision, at: now.toISOString() }),
     });
   } catch {
     // Deliberately ignored: the cache is the source of truth.

@@ -41,7 +41,10 @@ test("every command the data page promises is a real script", () => {
     .filter((name): name is string => typeof name === "string");
   assert.ok(commands.length >= 8, `expected the refresh chain, found ${commands.length} commands`);
   for (const command of new Set(commands)) {
-    assert.ok(pkg.scripts[command], `docs/data-sources.md names \`npm run ${command}\`, which does not exist`);
+    assert.ok(
+      pkg.scripts[command],
+      `docs/data-sources.md names \`npm run ${command}\`, which does not exist`,
+    );
   }
 });
 
@@ -60,9 +63,14 @@ test("the refresh chain runs in order", () => {
   const chain = pkg.scripts["data:refresh"] ?? "";
   // The two GTFS builders refresh and attach profiles after the searchable catalogue rebuild.
   // The full Citybus stop crawl remains the deliberately separate `npm run refresh:data` slow path.
-  const order = ["fares:ctb", "fares:index", "fares:stops", "data:routes", "gtfs:schedules", "gtfs:ctb-schedules"].map((name) =>
-    chain.indexOf(`npm run ${name}`),
-  );
+  const order = [
+    "fares:ctb",
+    "fares:index",
+    "fares:stops",
+    "data:routes",
+    "gtfs:schedules",
+    "gtfs:ctb-schedules",
+  ].map((name) => chain.indexOf(`npm run ${name}`));
   for (const check of ["data:check", "audit:routes"]) {
     assert.ok(
       chain.indexOf(`npm run ${check}`) > (order.at(-1) ?? -1),

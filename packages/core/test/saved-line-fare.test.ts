@@ -20,7 +20,7 @@ import { fareTableKey, serviceFareAtStop, type FareBook, type RouteEntry } from 
 const book: FareBook = {
   [fareTableKey("KMB", "1A", "O")]: {
     full: 8.2,
-    cheap: { "SAU_MAU_PING": 5.8 },
+    cheap: { SAU_MAU_PING: 5.8 },
     noboard: ["DROP_OFF_ONLY"],
   },
   [fareTableKey("CTB", "788", "I")]: { full: 7.7 },
@@ -119,7 +119,14 @@ describe("serviceFareAtStop", () => {
     const fare = serviceFareAtStop(
       book,
       gmbRoutes,
-      { kind: "gmb", operator: "GMB", region: "HKI", routeId: 2000410, routeSeq: 1, routeCode: "69" },
+      {
+        kind: "gmb",
+        operator: "GMB",
+        region: "HKI",
+        routeId: 2000410,
+        routeSeq: 1,
+        routeCode: "69",
+      },
       "20004100",
     );
     assert.deepEqual(fare, { amount: 14.5, basis: "route" });
@@ -130,7 +137,14 @@ describe("serviceFareAtStop", () => {
     const fare = serviceFareAtStop(
       book,
       gmbRoutes,
-      { kind: "gmb", operator: "GMB", region: "HKI", routeId: 2000999, routeSeq: 1, routeCode: "69" },
+      {
+        kind: "gmb",
+        operator: "GMB",
+        region: "HKI",
+        routeId: 2000999,
+        routeSeq: 1,
+        routeCode: "69",
+      },
       "20004100",
     );
     assert.deepEqual(fare, { amount: 9.9, basis: "route" });
@@ -140,7 +154,14 @@ describe("serviceFareAtStop", () => {
     const fare = serviceFareAtStop(
       book,
       gmbRoutes,
-      { kind: "gmb", operator: "GMB", region: "HKI", routeId: 2001234, routeSeq: 1, routeCode: "69" },
+      {
+        kind: "gmb",
+        operator: "GMB",
+        region: "HKI",
+        routeId: 2001234,
+        routeSeq: 1,
+        routeCode: "69",
+      },
       "20004100",
     );
     assert.equal(fare, null);

@@ -123,7 +123,12 @@ test("one company is a plate of one colour, with no line under it", () => {
 test("a departure whose time has gone reads as no prediction, not as a clock time", () => {
   const now = Date.parse("2026-11-08T10:30:00+08:00");
   const gone = (state: "live" | "scheduled") => ({
-    service: { kind: "kmb" as const, operator: "KMB" as const, route: "1", direction: "O" as const },
+    service: {
+      kind: "kmb" as const,
+      operator: "KMB" as const,
+      route: "1",
+      direction: "O" as const,
+    },
     stop: { operator: "KMB" as const, stopId: "x" },
     etaIso: "2026-11-08T08:31:00+08:00",
     etaSeq: 1,
@@ -150,28 +155,57 @@ test("a departure whose time has gone reads as no prediction, not as a clock tim
   assert.equal(etaDisplay(boundary, now + 1, "en").primary, "No prediction");
   assert.equal(etaDisplay(boundary, now + 1, "tc").primary, "暫無預測");
   // A scheduled time retains its clock format; it never becomes a live Due countdown.
-  assert.equal(etaDisplay({...boundary, state: "scheduled"}, now, "en").primary, "10:27");
-  assert.equal(etaDisplay({...boundary, state: "scheduled"}, now + 1, "en").primary, "No prediction");
+  assert.equal(etaDisplay({ ...boundary, state: "scheduled" }, now, "en").primary, "10:27");
+  assert.equal(
+    etaDisplay({ ...boundary, state: "scheduled" }, now + 1, "en").primary,
+    "No prediction",
+  );
 });
-
 
 test("route search calls a published NLB loop Circular, while a one-way service keeps its bound", () => {
-  const loop = {operator: "NLB", direction: "O", origin: {en: "Yat Tung Estate", tc: "", sc: null},
-    destination: {en: "Tung Chung Station Bus Terminus (Circular)", tc: "東涌站巴士總站（循環線）", sc: null}};
+  const loop = {
+    operator: "NLB",
+    direction: "O",
+    origin: { en: "Yat Tung Estate", tc: "", sc: null },
+    destination: {
+      en: "Tung Chung Station Bus Terminus (Circular)",
+      tc: "東涌站巴士總站（循環線）",
+      sc: null,
+    },
+  };
   assert.equal(directionLabel(loop, "en"), "Circular");
   assert.equal(directionLabel(loop, "tc"), "循環線");
-  assert.equal(directionLabel({...loop, destination: {en: "Tung Chung Station Bus Terminus", tc: "", sc: null}}, "en"), "Outbound");
-  assert.equal(directionLabel({operator: "GMB", direction: "O"}, "en"), "");
+  assert.equal(
+    directionLabel(
+      { ...loop, destination: { en: "Tung Chung Station Bus Terminus", tc: "", sc: null } },
+      "en",
+    ),
+    "Outbound",
+  );
+  assert.equal(directionLabel({ operator: "GMB", direction: "O" }, "en"), "");
 });
-
 
 test("merged stop titles omit generated operator/ID suffixes and pole codes, not geographic qualifiers", () => {
   const title = (en: string, tc: string, operator: "KMB" | "CTB" = "KMB") => ({
-    name:{en,tc,sc:null}, operators:[operator],members:[{operator,stopId:"001115"}],
+    name: { en, tc, sc: null },
+    operators: [operator],
+    members: [{ operator, stopId: "001115" }],
   });
-  assert.equal(clusterTitle(title("Ngau Chi Wan Village (WT215)","牛池灣村 (WT215)"),true,"en"),"Ngau Chi Wan Village");
-  assert.equal(clusterTitle(title("Ngau Chi Wan Village (WT215)","牛池灣村 (WT215)"),true,"tc"),"牛池灣村");
-  assert.equal(clusterTitle(title("Pokfield Road","蒲飛路","CTB"),true,"en"),"Pokfield Road");
-  assert.equal(clusterTitle(title("Central (Ferry Piers)","中環（渡輪碼頭）"),true,"en"),"Central (Ferry Piers)");
-  assert.equal(clusterTitle(title("Pokfield Road, Pok Fu Lam Road","蒲飛路，薄扶林道","CTB"),true,"en"),"Pokfield Road, Pok Fu Lam Road");
+  assert.equal(
+    clusterTitle(title("Ngau Chi Wan Village (WT215)", "牛池灣村 (WT215)"), true, "en"),
+    "Ngau Chi Wan Village",
+  );
+  assert.equal(
+    clusterTitle(title("Ngau Chi Wan Village (WT215)", "牛池灣村 (WT215)"), true, "tc"),
+    "牛池灣村",
+  );
+  assert.equal(clusterTitle(title("Pokfield Road", "蒲飛路", "CTB"), true, "en"), "Pokfield Road");
+  assert.equal(
+    clusterTitle(title("Central (Ferry Piers)", "中環（渡輪碼頭）"), true, "en"),
+    "Central (Ferry Piers)",
+  );
+  assert.equal(
+    clusterTitle(title("Pokfield Road, Pok Fu Lam Road", "蒲飛路，薄扶林道", "CTB"), true, "en"),
+    "Pokfield Road, Pok Fu Lam Road",
+  );
 });

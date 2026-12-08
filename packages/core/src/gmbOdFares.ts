@@ -15,9 +15,7 @@ export interface GmbOdFareTable {
 export type GmbOdFareBook = Record<string, GmbOdFareTable>;
 
 /** A stop may be named by its exact native sequence or by its stop ID. */
-export type GmbOdEndpoint =
-  | { seq: number }
-  | { stopId: string; occurrence?: number };
+export type GmbOdEndpoint = { seq: number } | { stopId: string; occurrence?: number };
 
 export interface GmbOdFareRequest {
   routeId: number;
@@ -27,11 +25,36 @@ export interface GmbOdFareRequest {
 }
 
 export type GmbOdFareResult =
-  | { status: "priced"; fare: number; routeId: number; routeSeq: number; onSeq: number; offSeq: number; boardingStopId: string; alightingStopId: string }
-  | { status: "ambiguous-stop"; endpoint: "boarding" | "alighting"; stopId: string; candidateSeqs: number[] }
-  | { status: "unavailable"; reason: "journey-not-found" | "invalid-endpoint" | "stop-not-found" | "wrong-sequence-order" | "no-published-cell" };
+  | {
+      status: "priced";
+      fare: number;
+      routeId: number;
+      routeSeq: number;
+      onSeq: number;
+      offSeq: number;
+      boardingStopId: string;
+      alightingStopId: string;
+    }
+  | {
+      status: "ambiguous-stop";
+      endpoint: "boarding" | "alighting";
+      stopId: string;
+      candidateSeqs: number[];
+    }
+  | {
+      status: "unavailable";
+      reason:
+        | "journey-not-found"
+        | "invalid-endpoint"
+        | "stop-not-found"
+        | "wrong-sequence-order"
+        | "no-published-cell";
+    };
 
-function resolveSequence(endpoint: GmbOdEndpoint, ids: readonly string[]):
+function resolveSequence(
+  endpoint: GmbOdEndpoint,
+  ids: readonly string[],
+):
   | { sequence: number }
   | { error: "invalid-endpoint" | "stop-not-found" }
   | { ambiguous: number[]; stopId: string } {
@@ -41,12 +64,18 @@ function resolveSequence(endpoint: GmbOdEndpoint, ids: readonly string[]):
     }
     return { sequence: endpoint.seq };
   }
-  if (typeof endpoint.stopId !== "string" || endpoint.stopId.length === 0 ||
-      (endpoint.occurrence !== undefined && (!Number.isSafeInteger(endpoint.occurrence) || endpoint.occurrence < 1))) {
+  if (
+    typeof endpoint.stopId !== "string" ||
+    endpoint.stopId.length === 0 ||
+    (endpoint.occurrence !== undefined &&
+      (!Number.isSafeInteger(endpoint.occurrence) || endpoint.occurrence < 1))
+  ) {
     return { error: "invalid-endpoint" };
   }
   const candidates: number[] = [];
-  ids.forEach((id, index) => { if (id === endpoint.stopId) candidates.push(index + 1); });
+  ids.forEach((id, index) => {
+    if (id === endpoint.stopId) candidates.push(index + 1);
+  });
   if (candidates.length === 0) return { error: "stop-not-found" };
   if (endpoint.occurrence !== undefined) {
     const sequence = candidates[endpoint.occurrence - 1];
@@ -61,8 +90,12 @@ export function queryGmbOdFare(
   book: GmbOdFareBook | undefined,
   request: GmbOdFareRequest,
 ): GmbOdFareResult {
-  if (!Number.isSafeInteger(request.routeId) || request.routeId <= 0 ||
-      !Number.isSafeInteger(request.routeSeq) || request.routeSeq <= 0) {
+  if (
+    !Number.isSafeInteger(request.routeId) ||
+    request.routeId <= 0 ||
+    !Number.isSafeInteger(request.routeSeq) ||
+    request.routeSeq <= 0
+  ) {
     return { status: "unavailable", reason: "invalid-endpoint" };
   }
   const key = `${request.routeId}|${request.routeSeq}`;
@@ -74,19 +107,31 @@ export function queryGmbOdFare(
 
   const boarding = resolveSequence(request.boarding, table.ids);
   if ("ambiguous" in boarding) {
-    return { status: "ambiguous-stop", endpoint: "boarding", stopId: boarding.stopId, candidateSeqs: boarding.ambiguous };
+    return {
+      status: "ambiguous-stop",
+      endpoint: "boarding",
+      stopId: boarding.stopId,
+      candidateSeqs: boarding.ambiguous,
+    };
   }
   if ("error" in boarding) return { status: "unavailable", reason: boarding.error };
   const alighting = resolveSequence(request.alighting, table.ids);
   if ("ambiguous" in alighting) {
-    return { status: "ambiguous-stop", endpoint: "alighting", stopId: alighting.stopId, candidateSeqs: alighting.ambiguous };
+    return {
+      status: "ambiguous-stop",
+      endpoint: "alighting",
+      stopId: alighting.stopId,
+      candidateSeqs: alighting.ambiguous,
+    };
   }
   if ("error" in alighting) return { status: "unavailable", reason: alighting.error };
   const onSeq = boarding.sequence;
   const offSeq = alighting.sequence;
   if (onSeq >= offSeq) return { status: "unavailable", reason: "wrong-sequence-order" };
 
-  const cell = table.fares.find((row) => Array.isArray(row) && row.length === 3 && row[0] === onSeq && row[1] === offSeq);
+  const cell = table.fares.find(
+    (row) => Array.isArray(row) && row.length === 3 && row[0] === onSeq && row[1] === offSeq,
+  );
   if (!cell || !Number.isFinite(cell[2]) || cell[2] < 0) {
     return { status: "unavailable", reason: "no-published-cell" };
   }

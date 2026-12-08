@@ -116,7 +116,7 @@ export const ctbStopEta = kmbEnvelope.extend({
 
 /** Empty numeric flags mean unknown, not zero/GPS-present. Keep numeric-string support. */
 const nlbFlag = z.preprocess(
-  value => typeof value === "string" && !value.trim() ? null : value,
+  (value) => (typeof value === "string" && !value.trim() ? null : value),
   z.coerce.number().nullish(),
 );
 
@@ -266,4 +266,3 @@ export const gmbStop = kmbEnvelope.extend({
     })
     .passthrough(),
 });
-

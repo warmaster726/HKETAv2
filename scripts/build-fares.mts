@@ -30,8 +30,13 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CtbFarePattern, FareNumberEntry, RouteIndexFile, RouteRow } from "./lib/data-types.mts";
-import {fetchRawSourceText} from "./lib/raw-source.mts";
+import type {
+  CtbFarePattern,
+  FareNumberEntry,
+  RouteIndexFile,
+  RouteRow,
+} from "./lib/data-types.mts";
+import { fetchRawSourceText } from "./lib/raw-source.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -103,9 +108,7 @@ async function kmbFare(code, bound, serviceType) {
   }
   const stops = parsed?.data?.routeStops;
   if (!Array.isArray(stops) || stops.length === 0) return null;
-  const fares = stops
-    .map((s) => Number(s.AirFare))
-    .filter((n) => Number.isFinite(n) && n > 0);
+  const fares = stops.map((s) => Number(s.AirFare)).filter((n) => Number.isFinite(n) && n > 0);
   if (fares.length === 0) return null;
   return {
     // The first stop's fare is the end-to-end fare; anything above it would be a data error.
@@ -172,7 +175,10 @@ const stripTags = (html) =>
  */
 function splitRouteContent(text) {
   // "Felix Villas-- Happy Valley (Upper)", "A-> B", and a bare "A - B" all occur.
-  const parts = text.split(/\s*(?:--|→|->|–)\s*|\s+-\s+/).map((s) => s.trim()).filter(Boolean);
+  const parts = text
+    .split(/\s*(?:--|→|->|–)\s*|\s+-\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   if (parts.length >= 2) return [parts[0], parts.slice(1).join(" - ")];
   return [text.trim(), ""];
 }
@@ -289,7 +295,10 @@ function readCtbPrices() {
     console.log("Citybus: data/ctb-fares.json missing — run scripts/build-ctb-fares.mts first");
     return null;
   }
-  return (JSON.parse(readFileSync(CTB_FARES_FILE, "utf8")) as { numbers?: Record<string, number> }).numbers ?? {};
+  return (
+    (JSON.parse(readFileSync(CTB_FARES_FILE, "utf8")) as { numbers?: Record<string, number> })
+      .numbers ?? {}
+  );
 }
 
 async function buildCtbFares(codes: string[]): Promise<Record<string, FareNumberEntry>> {
@@ -337,7 +346,9 @@ async function buildCtbFares(codes: string[]): Promise<Record<string, FareNumber
 /* ------------------------------------------------------------------------ main -- */
 
 const catalogue = (JSON.parse(readFileSync(ROUTES_FILE, "utf8")) as RouteIndexFile).routes;
-const ctbCodes: string[] = [...new Set(catalogue.filter((r: RouteRow) => r.o === "CTB").map((r: RouteRow) => r.code))];
+const ctbCodes: string[] = [
+  ...new Set(catalogue.filter((r: RouteRow) => r.o === "CTB").map((r: RouteRow) => r.code)),
+];
 
 const kmb = onlyCtb ? {} : await buildKmbFares();
 const ctb = onlyKmb ? {} : await buildCtbFares(ctbCodes);
@@ -355,7 +366,10 @@ const out = {
    * minibus file on 2026-11-02 with 126 routes priced lower than the copy taken that morning.
    */
   sources: {
-    kmb: { endpoint: "search.kmb.hk getstops (AirFare per stop)", readAt: new Date().toISOString() },
+    kmb: {
+      endpoint: "search.kmb.hk getstops (AirFare per stop)",
+      readAt: new Date().toISOString(),
+    },
     ctb: {
       endpoint: "data/ctb-fares.json (hkbus.app route and fare list); remarks from citybus.com.hk",
       readAt: new Date().toISOString(),

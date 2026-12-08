@@ -58,17 +58,19 @@ const TERMINUS_WORDS: Record<string, string> = {
  */
 export function normalizeTerminus(name: LocalizedNames | null | undefined): string {
   const raw = name?.en || name?.tc || "";
-  return raw
-    .toUpperCase()
-    .replace(/[().,\-/]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => TERMINUS_WORDS[word] ?? word)
-    // After the mapping, not before: a word that maps to nothing is a word that is not part
-    // of the name ("CIRCULAR"), and leaving its empty string in place would leave the
-    // trailing space that made the comparison below fail.
-    .filter(Boolean)
-    .join(" ");
+  return (
+    raw
+      .toUpperCase()
+      .replace(/[().,\-/]/g, " ")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => TERMINUS_WORDS[word] ?? word)
+      // After the mapping, not before: a word that maps to nothing is a word that is not part
+      // of the name ("CIRCULAR"), and leaving its empty string in place would leave the
+      // trailing space that made the comparison below fail.
+      .filter(Boolean)
+      .join(" ")
+  );
 }
 
 export function terminusCompatible(
@@ -100,10 +102,11 @@ export function jointPartnerBound(
   if (!pairs) return null;
   const kmbSide = operator === "KMB" || operator === "LWB";
   if (!kmbSide && operator !== "CTB") return null;
-  const partners = new Set(pairs.flatMap(([kmbBound, ctbBound]) =>
-    direction === (kmbSide ? kmbBound : ctbBound)
-      ? [kmbSide ? ctbBound : kmbBound]
-      : []));
+  const partners = new Set(
+    pairs.flatMap(([kmbBound, ctbBound]) =>
+      direction === (kmbSide ? kmbBound : ctbBound) ? [kmbSide ? ctbBound : kmbBound] : [],
+    ),
+  );
   return partners.size === 1 ? [...partners][0]! : null;
 }
 
@@ -177,15 +180,15 @@ export function jointOperatorsForRoute(route: string | null | undefined): Operat
  * This is what a route plate, an operator label and the line page all read, so the two rows a
  * joint number used to appear on cannot disagree about who runs it.
  */
-export function jointOperatorsOf(
-  operator: Operator,
-  route: string | null | undefined,
-): Operator[] {
+export function jointOperatorsOf(operator: Operator, route: string | null | undefined): Operator[] {
   const known = jointOperatorsForRoute(route);
   if (known.length === 0) return [operator];
   if (operator !== "KMB" && operator !== "LWB" && operator !== "CTB") return [operator];
   const kmbFamily = operator === "KMB" || operator === "LWB";
-  return [operator, ...known.filter((found) => found !== operator && !(kmbFamily && found === "KMB"))];
+  return [
+    operator,
+    ...known.filter((found) => found !== operator && !(kmbFamily && found === "KMB")),
+  ];
 }
 
 /** Is this route number jointly operated? */
@@ -236,11 +239,13 @@ export function runnerOf(arrival: {
  * the last bus listed is the one that just left, and its company is the last cycle. With no
  * arrivals at all there is nothing to read, so the row's own company stands.
  */
-export function cycleOperator<T extends {
-  service: { operator: Operator };
-  remark?: LocalizedNames | null;
-  etaIso?: string | null;
-}>(arrivals: readonly T[], fallback: Operator): Operator {
+export function cycleOperator<
+  T extends {
+    service: { operator: Operator };
+    remark?: LocalizedNames | null;
+    etaIso?: string | null;
+  },
+>(arrivals: readonly T[], fallback: Operator): Operator {
   if (arrivals.length === 0) return fallback;
   const next = arrivals.find((arrival) => arrival.etaIso) ?? arrivals[arrivals.length - 1]!;
   return runnerOf(next);
@@ -252,15 +257,23 @@ export function orderedOperators(operators: readonly Operator[]): Operator[] {
 }
 
 /** Both companies' own next buses; missing predictions never borrow the partner's answer. */
-export function nextOperatorDepartures<T extends {
-  service: { operator: Operator };
-  remark?: LocalizedNames | null;
-  etaIso: string | null;
-}>(arrivals: readonly T[], operators: readonly Operator[], now: number): Array<{ operator: Operator; arrival: T | null }> {
-  const future = upcomingOnly(arrivals, now).sort((a, b) =>
-    (a.etaIso ? Date.parse(a.etaIso) : Infinity) - (b.etaIso ? Date.parse(b.etaIso) : Infinity));
-  return [...new Set(operators)].map(operator => ({
+export function nextOperatorDepartures<
+  T extends {
+    service: { operator: Operator };
+    remark?: LocalizedNames | null;
+    etaIso: string | null;
+  },
+>(
+  arrivals: readonly T[],
+  operators: readonly Operator[],
+  now: number,
+): Array<{ operator: Operator; arrival: T | null }> {
+  const future = upcomingOnly(arrivals, now).sort(
+    (a, b) =>
+      (a.etaIso ? Date.parse(a.etaIso) : Infinity) - (b.etaIso ? Date.parse(b.etaIso) : Infinity),
+  );
+  return [...new Set(operators)].map((operator) => ({
     operator,
-    arrival: future.find(arrival => runnerOf(arrival) === operator) ?? null,
+    arrival: future.find((arrival) => runnerOf(arrival) === operator) ?? null,
   }));
 }

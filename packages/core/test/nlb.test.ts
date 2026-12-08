@@ -48,8 +48,7 @@ const row = (route: string, dest: string, extra: Record<string, unknown> = {}) =
   dest,
   eta_seq: null,
   eta: "2026-11-08T00:10:00+08:00",
-  rmk:
-    "Actual arrival time can be affected by traffic conditions, please wait at the bus stop in advance",
+  rmk: "Actual arrival time can be affected by traffic conditions, please wait at the bus stop in advance",
   routeVariantName: "",
   departed: 0,
   noGPS: 0,
@@ -106,20 +105,26 @@ test("an empty eta is no prediction, not a time at the epoch", () => {
 });
 
 test("departed means left the first stop: retain downstream buses, classify by both flags", () => {
-  const buses = parseNlbStopEta(payload([
-    row("N38", "Tung Chung Station Bus Terminus", { departed: 0, noGPS: 0 }),
-    row("N38", "Tung Chung Station Bus Terminus", { departed: 0, noGPS: 1 }),
-    row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: 0 }),
-    row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: 1 }),
-    row("N38", "Tung Chung Station Bus Terminus", { departed: null, noGPS: null }),
-    row("N38", "Tung Chung Station Bus Terminus", { departed: "1", noGPS: "0" }),
-    row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: "" }),
-  ]), "78", journeys, atStop);
+  const buses = parseNlbStopEta(
+    payload([
+      row("N38", "Tung Chung Station Bus Terminus", { departed: 0, noGPS: 0 }),
+      row("N38", "Tung Chung Station Bus Terminus", { departed: 0, noGPS: 1 }),
+      row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: 0 }),
+      row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: 1 }),
+      row("N38", "Tung Chung Station Bus Terminus", { departed: null, noGPS: null }),
+      row("N38", "Tung Chung Station Bus Terminus", { departed: "1", noGPS: "0" }),
+      row("N38", "Tung Chung Station Bus Terminus", { departed: 1, noGPS: "" }),
+    ]),
+    "78",
+    journeys,
+    atStop,
+  );
   assert.equal(buses.length, 7, "an in-service bus with a future arrival is not discarded");
-  assert.deepEqual(buses.map(bus => bus.state), [
-    "scheduled", "scheduled", "live", "scheduled", "scheduled", "live", "scheduled",
-  ]);
-  assert.ok(buses.every(bus => bus.etaIso === "2026-11-08T00:10:00+08:00"));
+  assert.deepEqual(
+    buses.map((bus) => bus.state),
+    ["scheduled", "scheduled", "live", "scheduled", "scheduled", "live", "scheduled"],
+  );
+  assert.ok(buses.every((bus) => bus.etaIso === "2026-11-08T00:10:00+08:00"));
 });
 
 test("the feed's own paragraph never becomes a remark on the row", () => {
@@ -232,109 +237,171 @@ test("the grace keeps a departure through three minutes past its prediction", ()
 });
 
 test("NLB patterns stay selectable by number and bound, not locked to a journey id", async () => {
-  const { routeVariants, isSpecialVariant, alternateIndex } = await import('../src/variants.js');
-  const { expandRouteRow } = await import('../src/catalogue.js');
-  const { readFileSync } = await import('node:fs');
-  const raw = JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
+  const { routeVariants, isSpecialVariant, alternateIndex } = await import("../src/variants.js");
+  const { expandRouteRow } = await import("../src/catalogue.js");
+  const { readFileSync } = await import("node:fs");
+  const raw = JSON.parse(
+    readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"),
+  );
   const entries: RouteEntry[] = raw.routes.map(expandRouteRow);
-  const eleven = entries.filter(r=>r.operator==='NLB' && r.code==='11');
-  assert.equal(eleven.length,4);
-  assert.ok(entries.filter(r=>r.operator==='NLB' && r.code==='7S').every(isSpecialVariant));
-  const standard = eleven.find(r=>r.variant===undefined && eleven.some(s=>s.direction===r.direction && s.variant!==undefined))!;
-  const variants = routeVariants(entries,standard);
-  assert.ok(variants.length>1);
-  assert.equal(variants[0]!.variant,undefined);
+  const eleven = entries.filter((r) => r.operator === "NLB" && r.code === "11");
+  assert.equal(eleven.length, 4);
+  assert.ok(entries.filter((r) => r.operator === "NLB" && r.code === "7S").every(isSpecialVariant));
+  const standard = eleven.find(
+    (r) =>
+      r.variant === undefined &&
+      eleven.some((s) => s.direction === r.direction && s.variant !== undefined),
+  )!;
+  const variants = routeVariants(entries, standard);
+  assert.ok(variants.length > 1);
+  assert.equal(variants[0]!.variant, undefined);
   assert.ok(isSpecialVariant(variants[1]!));
-  assert.notEqual(variants[0]!.routeId,variants[1]!.routeId);
-  const own = variants.find(v=>v.variant && v.onlyStops?.length);
-  if (own) assert.equal(alternateIndex(entries)({operator:'NLB',route:'11',direction:own.direction},own.onlyStops![0]!)?.entry.routeId,own.routeId);
+  assert.notEqual(variants[0]!.routeId, variants[1]!.routeId);
+  const own = variants.find((v) => v.variant && v.onlyStops?.length);
+  if (own)
+    assert.equal(
+      alternateIndex(entries)(
+        { operator: "NLB", route: "11", direction: own.direction },
+        own.onlyStops![0]!,
+      )?.entry.routeId,
+      own.routeId,
+    );
 });
 
 test("NLB holiday fares use Hong Kong's date, Sundays and official general holidays", async () => {
-  const { isHongKongHoliday } = await import('../src/calendar.js');
-  const { boardingFare, boardingFareStatus, fareTableForDate } = await import('../src/fares.js');
-  const { readFileSync } = await import('node:fs');
-  const { stopFares: book } = JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
-  const saturday=new Date('2026-11-07T12:00:00+08:00');
-  const sunday=new Date('2026-11-08T12:00:00+08:00');
-  assert.equal(isHongKongHoliday(saturday),false);
-  assert.equal(isHongKongHoliday(sunday),true);
-  assert.equal(isHongKongHoliday(new Date('2026-12-25T12:00:00+08:00')),true);
-  assert.equal(isHongKongHoliday(new Date('2026-11-07T16:01:00Z')),true,'already Sunday in Hong Kong');
-  assert.equal(boardingFare(book,'NLB','1','O','1',1,saturday),12.7);
-  assert.equal(boardingFare(book,'NLB','1','O','1',1,sunday),21.4);
-  const entry=Object.entries(book).find(([key,table])=>key.startsWith('NLB:7S:') && (table as {noboard:string[]}).noboard.includes('305'))!;
-  assert.ok(entry,'Mui Wo is recorded as arrival-only even when a repeated fare was supplied');
-  const [,code,dir,id]=entry[0].split(':');
-  assert.equal(boardingFareStatus(book,'NLB',code!,dir as 'O'|'I','305',Number(id),sunday),'no-boarding');
-  const holidayOnly = { 'NLB:1R:O:3':{full:56.5,priced:[],holiday:{A:56.5}} };
-  assert.equal(boardingFare(holidayOnly,'NLB','1R','O','A',3,saturday),null);
-  assert.equal(boardingFare(holidayOnly,'NLB','1R','O','A',3,sunday),56.5);
-  assert.equal(fareTableForDate(holidayOnly['NLB:1R:O:3'],saturday),undefined);
-  assert.equal(fareTableForDate(holidayOnly['NLB:1R:O:3'],sunday)?.full,56.5);
+  const { isHongKongHoliday } = await import("../src/calendar.js");
+  const { boardingFare, boardingFareStatus, fareTableForDate } = await import("../src/fares.js");
+  const { readFileSync } = await import("node:fs");
+  const { stopFares: book } = JSON.parse(
+    readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"),
+  );
+  const saturday = new Date("2026-11-07T12:00:00+08:00");
+  const sunday = new Date("2026-11-08T12:00:00+08:00");
+  assert.equal(isHongKongHoliday(saturday), false);
+  assert.equal(isHongKongHoliday(sunday), true);
+  assert.equal(isHongKongHoliday(new Date("2026-12-25T12:00:00+08:00")), true);
+  assert.equal(
+    isHongKongHoliday(new Date("2026-11-07T16:01:00Z")),
+    true,
+    "already Sunday in Hong Kong",
+  );
+  assert.equal(boardingFare(book, "NLB", "1", "O", "1", 1, saturday), 12.7);
+  assert.equal(boardingFare(book, "NLB", "1", "O", "1", 1, sunday), 21.4);
+  const entry = Object.entries(book).find(
+    ([key, table]) =>
+      key.startsWith("NLB:7S:") && (table as { noboard: string[] }).noboard.includes("305"),
+  )!;
+  assert.ok(entry, "Mui Wo is recorded as arrival-only even when a repeated fare was supplied");
+  const [, code, dir, id] = entry[0].split(":");
+  assert.equal(
+    boardingFareStatus(book, "NLB", code!, dir as "O" | "I", "305", Number(id), sunday),
+    "no-boarding",
+  );
+  const holidayOnly = { "NLB:1R:O:3": { full: 56.5, priced: [], holiday: { A: 56.5 } } };
+  assert.equal(boardingFare(holidayOnly, "NLB", "1R", "O", "A", 3, saturday), null);
+  assert.equal(boardingFare(holidayOnly, "NLB", "1R", "O", "A", 3, sunday), 56.5);
+  assert.equal(fareTableForDate(holidayOnly["NLB:1R:O:3"], saturday), undefined);
+  assert.equal(fareTableForDate(holidayOnly["NLB:1R:O:3"], sunday)?.full, 56.5);
 });
 
 test("same-destination batch rows do not claim an alternate on a shared stop", () => {
   const map = new Map(journeys);
-  map.set(14,{...map.get(14)!,variant:1});
-  map.set(18,{...map.get(18)!,variant:undefined});
-  const [bus]=parseNlbStopEta(payload([row('11','Tung Chung Station Bus Terminus')]),'78',map,[14,18]);
-  assert.equal(bus?.service.kind==='nlb' && bus.service.routeId,18);
+  map.set(14, { ...map.get(14)!, variant: 1 });
+  map.set(18, { ...map.get(18)!, variant: undefined });
+  const [bus] = parseNlbStopEta(
+    payload([row("11", "Tung Chung Station Bus Terminus")]),
+    "78",
+    map,
+    [14, 18],
+  );
+  assert.equal(bus?.service.kind === "nlb" && bus.service.routeId, 18);
 });
 
 test("joint summaries keep both operators and advance colour ownership past an expired bus", async () => {
-  const { nextOperatorDepartures, cycleOperator } = await import('../src/joint.js');
-  const now=Date.parse('2026-11-08T10:30:00+08:00');
-  const list=[
-    {service:{operator:'KMB' as const},etaIso:'2026-11-08T08:31:00+08:00'},
-    {service:{operator:'CTB' as const},etaIso:'2026-11-08T10:32:00+08:00'},
-    {service:{operator:'KMB' as const},etaIso:'2026-11-08T10:35:00+08:00'},
+  const { nextOperatorDepartures, cycleOperator } = await import("../src/joint.js");
+  const now = Date.parse("2026-11-08T10:30:00+08:00");
+  const list = [
+    { service: { operator: "KMB" as const }, etaIso: "2026-11-08T08:31:00+08:00" },
+    { service: { operator: "CTB" as const }, etaIso: "2026-11-08T10:32:00+08:00" },
+    { service: { operator: "KMB" as const }, etaIso: "2026-11-08T10:35:00+08:00" },
   ];
-  const summaries=nextOperatorDepartures(list,['KMB','CTB'],now);
-  assert.equal(summaries[0]!.arrival,list[2]);
-  assert.equal(summaries[1]!.arrival,list[1]);
-  assert.equal(cycleOperator(upcomingOnly(list,now),'KMB'),'CTB');
-  assert.equal(nextOperatorDepartures([list[1]!],['KMB','CTB'],now)[0]!.arrival,null);
+  const summaries = nextOperatorDepartures(list, ["KMB", "CTB"], now);
+  assert.equal(summaries[0]!.arrival, list[2]);
+  assert.equal(summaries[1]!.arrival, list[1]);
+  assert.equal(cycleOperator(upcomingOnly(list, now), "KMB"), "CTB");
+  assert.equal(nextOperatorDepartures([list[1]!], ["KMB", "CTB"], now)[0]!.arrival, null);
 });
 
 test("NLB explicit short-workings use counted special-trip pills, not longest-as-standard", async () => {
-  const { expandRouteRow } = await import('../src/catalogue.js');
-  const { routeVariants, variantKind } = await import('../src/variants.js');
-  const { readFileSync } = await import('node:fs');
-  const raw=JSON.parse(readFileSync(new URL('../../../data/routes.index.json',import.meta.url),'utf8'));
-  const entries:RouteEntry[]=raw.routes.map(expandRouteRow);
-  const four=entries.find(r=>r.operator==='NLB' && r.routeId===9)!;
-  const patterns=routeVariants(entries,four);
-  assert.equal(patterns[0]?.routeId,9);
-  assert.equal(patterns[1]?.routeId,12);
-  assert.deepEqual(variantKind(patterns[1]!,patterns),{kind:'special',n:1});
-  const eleven=entries.find(r=>r.operator==='NLB' && r.routeId===14)!;
-  const inbound=routeVariants(entries,eleven);
-  assert.deepEqual(inbound.map(r=>r.routeId),[14,17,18]);
-  assert.deepEqual(variantKind(inbound[2]!,inbound),{kind:'special',n:2});
-  const one=entries.find(r=>r.operator==='NLB' && r.routeId===1)!;
-  assert.equal(one.patterns?.length,3);
-  assert.ok(one.optionalStops?.includes('2'));
-  assert.equal(one.variant,undefined,'a note is not a separately published stop sequence');
+  const { expandRouteRow } = await import("../src/catalogue.js");
+  const { routeVariants, variantKind } = await import("../src/variants.js");
+  const { readFileSync } = await import("node:fs");
+  const raw = JSON.parse(
+    readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"),
+  );
+  const entries: RouteEntry[] = raw.routes.map(expandRouteRow);
+  const four = entries.find((r) => r.operator === "NLB" && r.routeId === 9)!;
+  const patterns = routeVariants(entries, four);
+  assert.equal(patterns[0]?.routeId, 9);
+  assert.equal(patterns[1]?.routeId, 12);
+  assert.deepEqual(variantKind(patterns[1]!, patterns), { kind: "special", n: 1 });
+  const eleven = entries.find((r) => r.operator === "NLB" && r.routeId === 14)!;
+  const inbound = routeVariants(entries, eleven);
+  assert.deepEqual(
+    inbound.map((r) => r.routeId),
+    [14, 17, 18],
+  );
+  assert.deepEqual(variantKind(inbound[2]!, inbound), { kind: "special", n: 2 });
+  const one = entries.find((r) => r.operator === "NLB" && r.routeId === 1)!;
+  assert.equal(one.patterns?.length, 3);
+  assert.ok(one.optionalStops?.includes("2"));
+  assert.equal(one.variant, undefined, "a note is not a separately published stop sequence");
 });
 
 test("NLB retains a published per-bus variant name, but does not manufacture one", () => {
-  const [named,ordinary]=parseNlbStopEta(payload([
-    row('11','Tai O',{routeVariantName:'via Sha Tsui'}),row('11','Tai O',{routeVariantName:'  '}),
-  ]),'78',journeys,atStop);
-  assert.equal(named?.routeDescription?.en,'via Sha Tsui');
-  assert.equal(ordinary?.routeDescription,null);
+  const [named, ordinary] = parseNlbStopEta(
+    payload([
+      row("11", "Tai O", { routeVariantName: "via Sha Tsui" }),
+      row("11", "Tai O", { routeVariantName: "  " }),
+    ]),
+    "78",
+    journeys,
+    atStop,
+  );
+  assert.equal(named?.routeDescription?.en, "via Sha Tsui");
+  assert.equal(ordinary?.routeDescription, null);
 });
-
 
 test("circular destinations match despite width, punctuation, spaces and translated annotations", () => {
   const map = new Map<number, NlbJourney>([
-    [95, {code: "39M", direction: "O", orig: names("Tung Chung Station Bus Terminus", null, null),
-      dest: names("Mun Tung Estate  (Circular Route)", "滿東邨 (循環線)", "满东邨 (循环线)")}],
-    [96, {code: "39M", direction: "I", orig: names("Other", null, null), dest: names("Another Terminus", null, null)}],
+    [
+      95,
+      {
+        code: "39M",
+        direction: "O",
+        orig: names("Tung Chung Station Bus Terminus", null, null),
+        dest: names("Mun Tung Estate  (Circular Route)", "滿東邨 (循環線)", "满东邨 (循环线)"),
+      },
+    ],
+    [
+      96,
+      {
+        code: "39M",
+        direction: "I",
+        orig: names("Other", null, null),
+        dest: names("Another Terminus", null, null),
+      },
+    ],
   ]);
-  for (const destination of ["  MUN TUNG ESTATE（Circular） ", "Mun Tung Estate", "滿東邨（循環線）", "满东邨 (循环线)"]) {
-    const [bus] = parseNlbStopEta(payload([row("39M", destination, {departed: 1})]), "78", map, [...map.keys()]);
+  for (const destination of [
+    "  MUN TUNG ESTATE（Circular） ",
+    "Mun Tung Estate",
+    "滿東邨（循環線）",
+    "满东邨 (循环线)",
+  ]) {
+    const [bus] = parseNlbStopEta(payload([row("39M", destination, { departed: 1 })]), "78", map, [
+      ...map.keys(),
+    ]);
     assert.equal(bus?.service.kind === "nlb" && bus.service.routeId, 95, destination);
     assert.equal(bus?.destination.en, "Mun Tung Estate  (Circular Route)");
   }
@@ -348,12 +415,22 @@ test("unrecognised destinations never choose an arbitrary opposing bound", () =>
 
 test("resolve a terminating arrival before excluding it from boarding", () => {
   const map = new Map<number, NlbJourney>([
-    [44, {...journey("N38", "O", "Yat Tung Estate", "Tung Chung Station Bus Terminus"), endsHere: true}],
+    [
+      44,
+      {
+        ...journey("N38", "O", "Yat Tung Estate", "Tung Chung Station Bus Terminus"),
+        endsHere: true,
+      },
+    ],
     [45, journey("N38", "I", "Tung Chung Station Bus Terminus", "Yat Tung Estate")],
   ]);
-  const incoming = payload([row("N38", "Tung Chung Station Bus Terminus", {departed: 1})]);
-  assert.equal(parseNlbStopEta(incoming, "78", map, [44, 45]).length, 0, "not reassigned to Yat Tung");
-  const [tracked] = parseNlbStopEta(incoming, "78", map, [44, 45], {includeArrivalOnly: true});
+  const incoming = payload([row("N38", "Tung Chung Station Bus Terminus", { departed: 1 })]);
+  assert.equal(
+    parseNlbStopEta(incoming, "78", map, [44, 45]).length,
+    0,
+    "not reassigned to Yat Tung",
+  );
+  const [tracked] = parseNlbStopEta(incoming, "78", map, [44, 45], { includeArrivalOnly: true });
   assert.equal(tracked?.service.kind === "nlb" && tracked.service.routeId, 44);
   assert.equal(tracked?.state, "live", "the same final call can still be traced as an arrival");
   const [boarding] = parseNlbStopEta(payload([row("N38", "Yat Tung Estate")]), "78", map, [44, 45]);
@@ -361,11 +438,22 @@ test("resolve a terminating arrival before excluding it from boarding", () => {
 });
 
 test("bad timestamps and a different pole's rows cannot become countdowns", () => {
-  const buses = parseNlbStopEta(payload([
-    row("N38", "Tung Chung Station Bus Terminus", {eta: "not-a-time", departed: 1}),
-    row("N38", "Tung Chung Station Bus Terminus", {eta: "  ", departed: 1}),
-    row("N38", "Tung Chung Station Bus Terminus", {stop: "79", departed: 1}),
-  ]), "78", journeys, atStop);
+  const buses = parseNlbStopEta(
+    payload([
+      row("N38", "Tung Chung Station Bus Terminus", { eta: "not-a-time", departed: 1 }),
+      row("N38", "Tung Chung Station Bus Terminus", { eta: "  ", departed: 1 }),
+      row("N38", "Tung Chung Station Bus Terminus", { stop: "79", departed: 1 }),
+    ]),
+    "78",
+    journeys,
+    atStop,
+  );
   assert.equal(buses.length, 2);
-  assert.deepEqual(buses.map(bus => [bus.etaIso, bus.state]), [[null, "no-signal"], [null, "no-signal"]]);
+  assert.deepEqual(
+    buses.map((bus) => [bus.etaIso, bus.state]),
+    [
+      [null, "no-signal"],
+      [null, "no-signal"],
+    ],
+  );
 });

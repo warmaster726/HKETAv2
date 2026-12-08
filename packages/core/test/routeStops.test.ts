@@ -73,7 +73,11 @@ test("a stop the directory has never seen is drawn, named, without a distance", 
     "GMB",
     [
       { stopId: "1", seq: 1 },
-      { stopId: "999", seq: 2, name: names("Queen's Road West, near Shek Tong Tsui Complex", null, null) },
+      {
+        stopId: "999",
+        seq: 2,
+        name: names("Queen's Road West, near Shek Tong Tsui Complex", null, null),
+      },
       { stopId: "2", seq: 3 },
     ],
     lookup,
@@ -110,7 +114,10 @@ test("rows come out in the order the vehicle calls, whatever order they arrived"
     rows.map((r) => r.seq),
     [1, 2, 3],
   );
-  assert.ok(rows.every((r) => Number.isNaN(r.distanceM)), "no origin means no distance");
+  assert.ok(
+    rows.every((r) => Number.isNaN(r.distanceM)),
+    "no origin means no distance",
+  );
 });
 
 /*
@@ -161,19 +168,20 @@ test("when the number and the list disagree, the stop still decides the call", (
   assert.equal(callAtStop(rows, "CTB:002770", 1)?.seq, 2);
 });
 
-
 test("tracking requires an exact occurrence at a repeated pole without changing ordinary callers", () => {
-  const rows = [{seq:1,stop:{operator:'CTB' as const,stopId:'loop'}},
-    {seq:3,stop:{operator:'CTB' as const,stopId:'only'}},
-    {seq:5,stop:{operator:'CTB' as const,stopId:'loop'}}];
-  assert.equal(callAtStop(rows,'CTB:loop',null,true),null);
-  assert.equal(callAtStop(rows,'CTB:loop',4,true),null);
-  assert.equal(callAtStop(rows,'CTB:loop',5,true)?.seq,5);
+  const rows = [
+    { seq: 1, stop: { operator: "CTB" as const, stopId: "loop" } },
+    { seq: 3, stop: { operator: "CTB" as const, stopId: "only" } },
+    { seq: 5, stop: { operator: "CTB" as const, stopId: "loop" } },
+  ];
+  assert.equal(callAtStop(rows, "CTB:loop", null, true), null);
+  assert.equal(callAtStop(rows, "CTB:loop", 4, true), null);
+  assert.equal(callAtStop(rows, "CTB:loop", 5, true)?.seq, 5);
   // A unique pole needs no loop disambiguation when the feed sequence is a plausible offset;
   // an impossible out-of-range number still cannot anchor a different call.
-  assert.equal(callAtStop(rows,'CTB:only',1,true)?.seq,3);
-  assert.equal(callAtStop(rows,'CTB:only',99,true),null);
-  assert.equal(callAtStop(rows,'CTB:only',null,true)?.seq,3);
-  assert.equal(callAtStop(rows,'CTB:only',99)?.seq,3);
-  assert.equal(callAtStop(rows,'CTB:loop',4)?.seq,5);
+  assert.equal(callAtStop(rows, "CTB:only", 1, true)?.seq, 3);
+  assert.equal(callAtStop(rows, "CTB:only", 99, true), null);
+  assert.equal(callAtStop(rows, "CTB:only", null, true)?.seq, 3);
+  assert.equal(callAtStop(rows, "CTB:only", 99)?.seq, 3);
+  assert.equal(callAtStop(rows, "CTB:loop", 4)?.seq, 5);
 });

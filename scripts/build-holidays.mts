@@ -11,17 +11,24 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { fetchRawSourceText } from "./lib/raw-source.mts";
-import { coversNextQuarterWithMargin, holidayRefreshOptions } from "./lib/holiday-refresh-policy.mts";
+import {
+  coversNextQuarterWithMargin,
+  holidayRefreshOptions,
+} from "./lib/holiday-refresh-policy.mts";
 
 const FEED = "https://www.1823.gov.hk/common/ical/en.ics";
-const OUT = fileURLToPath(new URL("../packages/domain/src/data/public-holidays.json", import.meta.url));
+const OUT = fileURLToPath(
+  new URL("../packages/domain/src/data/public-holidays.json", import.meta.url),
+);
 const refreshOptions = holidayRefreshOptions(
   process.env.PUBLIC_HOLIDAYS_REFRESH,
   process.argv,
   existsSync(OUT),
 );
 if (refreshOptions.skip) {
-  console.log("Public-holiday refresh is not due; retaining the last validated government calendar.");
+  console.log(
+    "Public-holiday refresh is not due; retaining the last validated government calendar.",
+  );
   process.exit(0);
 }
 
@@ -44,12 +51,17 @@ const holidays = [...text.matchAll(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g)]
 if (holidays.length < 30 || holidays.length > 500) {
   throw new Error(`expected 30–500 public holidays, found ${holidays.length}; refusing to write`);
 }
-if (new Set(holidays).size !== holidays.length) throw new Error("government calendar contains duplicate dates; refusing to write");
+if (new Set(holidays).size !== holidays.length)
+  throw new Error("government calendar contains duplicate dates; refusing to write");
 
 const capturedAt = new Date().toISOString();
 if (!coversNextQuarterWithMargin(holidays, capturedAt)) {
-  const requiredThrough = new Date(Date.now() + 120 * 24 * 60 * 60 * 1_000).toISOString().slice(0, 10);
-  throw new Error(`Government holiday calendar ends at ${holidays.at(-1)}; expected coverage through at least ${requiredThrough}. Refusing to replace the last validated calendar.`);
+  const requiredThrough = new Date(Date.now() + 120 * 24 * 60 * 60 * 1_000)
+    .toISOString()
+    .slice(0, 10);
+  throw new Error(
+    `Government holiday calendar ends at ${holidays.at(-1)}; expected coverage through at least ${requiredThrough}. Refusing to replace the last validated calendar.`,
+  );
 }
 const value = {
   schemaVersion: 1,
@@ -58,4 +70,6 @@ const value = {
   holidays,
 };
 await writeFile(OUT, `${JSON.stringify(value, null, 2)}\n`);
-console.log(`${holidays.length} holidays, ${holidays[0]} to ${holidays.at(-1)} fetched ${capturedAt} -> ${OUT}`);
+console.log(
+  `${holidays.length} holidays, ${holidays[0]} to ${holidays.at(-1)} fetched ${capturedAt} -> ${OUT}`,
+);

@@ -77,8 +77,8 @@
     --ctb: #a9c2ff;
     --ctb-soft: #1b2e53;
     --brand-mark: #a6dfcf;
-  --brand-mark-ink: #102521;
-  --brand-signal: #d88d30;
+    --brand-mark-ink: #102521;
+    --brand-signal: #d88d30;
     --brand-mark: #a6dfcf;
     --brand-mark-ink: #102521;
     --brand-signal: #d88d30;
@@ -163,12 +163,14 @@
    * The CJK fallbacks stay at the end: the UI is English, but a stop whose English
    * name is missing still needs glyphs.
    */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
-    system-ui, ui-sans-serif, Roboto, "Helvetica Neue", Arial,
-    "PingFang HK", "Noto Sans HK", "Microsoft JhengHei", sans-serif;
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui,
+    ui-sans-serif, Roboto, "Helvetica Neue", Arial, "PingFang HK", "Noto Sans HK",
+    "Microsoft JhengHei", sans-serif;
   /* Tabular digits stop the countdown from jittering as numbers change. */
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", "Segoe UI Mono",
-    "Roboto Mono", Menlo, Consolas, monospace;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", "Segoe UI Mono", "Roboto Mono", Menlo,
+    Consolas, monospace;
 
   /* A small, deliberate type scale instead of one-off pixel values. */
   --text-micro: 0.6875rem;
@@ -203,8 +205,8 @@
     font-synthesis-weight: none;
     text-rendering: optimizeLegibility;
     /* Respect notches/rounded corners when installed as a PWA or widget window. */
-    padding: env(safe-area-inset-top) env(safe-area-inset-right)
-      env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
   }
   :focus-visible {
     outline: 2px solid var(--accent);
@@ -226,7 +228,9 @@
   /* Numbers that change on a timer must never shift width. */
   .num {
     font-variant-numeric: tabular-nums;
-    font-feature-settings: "tnum" 1, "zero" 1;
+    font-feature-settings:
+      "tnum" 1,
+      "zero" 1;
   }
   ::selection {
     background-color: var(--accent-soft);
@@ -261,7 +265,6 @@
     }
   }
 }
-
 
 /* HKETA v2 visual refresh — quiet surfaces, clear hierarchy, strong arrival contrast. */
 .app-topbar {

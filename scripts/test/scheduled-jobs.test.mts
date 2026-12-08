@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   SCHEDULED_CRONS,
@@ -33,8 +33,14 @@ test("every deployed cron is routed, and every route is deployed", () => {
 
 test("no workflow carries a schedule of its own", () => {
   // The Worker owns all standing time triggers; a GitHub `schedule:` would be a second owner.
-  for (const file of ["ci.yml", "ctb-pattern-monitor.yml", "kmb-gtfs-overlap-monitor.yml",
-    "publish-reference-data.yml", "rollback-reference-data.yml", "security-audit.yml"]) {
+  for (const file of [
+    "ci.yml",
+    "ctb-pattern-monitor.yml",
+    "kmb-gtfs-overlap-monitor.yml",
+    "publish-reference-data.yml",
+    "rollback-reference-data.yml",
+    "security-audit.yml",
+  ]) {
     const text = read(`.github/workflows/${file}`);
     assert.doesNotMatch(text, /^\s{2}schedule:/m, `${file} still has a schedule: trigger`);
     assert.doesNotMatch(text, /^\s*- cron:/m, `${file} still declares a cron entry`);
@@ -58,26 +64,38 @@ test("the KMB final-unresolved scan is dispatched to a workflow with a visible J
   assert.match(workflow, /actions\/upload-artifact@v6/);
   assert.match(workflow, /retention-days: 14/);
 
-  let request: {url: string; init?: RequestInit} | undefined;
-  const result = await dispatchWorkflow({
-    GITHUB_REPOSITORY: "warmaster726/HKETAv2",
-    GITHUB_DISPATCH_TOKEN: "test-token",
-    GITHUB_WORKFLOW_REF: "main",
-  }, job.workflow!, job.inputs!(at), async (url, init) => {
-    request = {url: String(url), init};
-    return new Response(null, {status: 204});
-  });
+  let request: { url: string; init?: RequestInit } | undefined;
+  const result = await dispatchWorkflow(
+    {
+      GITHUB_REPOSITORY: "warmaster726/HKETAv2",
+      GITHUB_DISPATCH_TOKEN: "test-token",
+      GITHUB_WORKFLOW_REF: "main",
+    },
+    job.workflow!,
+    job.inputs!(at),
+    async (url, init) => {
+      request = { url: String(url), init };
+      return new Response(null, { status: 204 });
+    },
+  );
   assert.equal(result.ok, true);
   assert.ok(request);
   assert.match(request.url, /actions\/workflows\/kmb-gtfs-overlap-monitor\.yml\/dispatches$/);
-  assert.deepEqual(JSON.parse(String(request.init?.body)), {ref: "main", inputs: job.inputs!(at)});
+  assert.deepEqual(JSON.parse(String(request.init?.body)), {
+    ref: "main",
+    inputs: job.inputs!(at),
+  });
 });
 
 test("the weekly publisher runs on Sundays, and only after the anchor", () => {
   const sunday = (day: string): Date => new Date(`${day}T01:45:00Z`);
   assert.equal(isReferencePublishDue(sunday("2026-12-06")), true);
   assert.equal(isReferencePublishDue(sunday("2026-12-13")), true);
-  assert.equal(isReferencePublishDue(sunday("2026-12-15")), false, "a Tuesday is not a publish day");
+  assert.equal(
+    isReferencePublishDue(sunday("2026-12-15")),
+    false,
+    "a Tuesday is not a publish day",
+  );
   assert.equal(isReferencePublishDue(sunday("2026-11-29")), false, "before the anchor");
 });
 
@@ -131,29 +149,47 @@ test("the government holiday calendar refreshes quarterly, every 84 days from th
 
 test("the grouped hourly trigger alternates KMB and CTB at minute zero", () => {
   const hourly = "0 * * * *";
-  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T00:00:00Z")).map((job) => job.name),
-    ["kmb-final-unresolved-pattern-monitor"]);
-  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T01:00:00Z")).map((job) => job.name),
-    ["ctb-feed-watch"]);
-  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T02:00:00Z")).map((job) => job.name),
-    ["kmb-final-unresolved-pattern-monitor"]);
-  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T01:17:00Z")), [],
-    "the old CTB minute-17 slot must not run after consolidation");
+  assert.deepEqual(
+    scheduledJobs(hourly, new Date("2026-12-07T00:00:00Z")).map((job) => job.name),
+    ["kmb-final-unresolved-pattern-monitor"],
+  );
+  assert.deepEqual(
+    scheduledJobs(hourly, new Date("2026-12-07T01:00:00Z")).map((job) => job.name),
+    ["ctb-feed-watch"],
+  );
+  assert.deepEqual(
+    scheduledJobs(hourly, new Date("2026-12-07T02:00:00Z")).map((job) => job.name),
+    ["kmb-final-unresolved-pattern-monitor"],
+  );
+  assert.deepEqual(
+    scheduledJobs(hourly, new Date("2026-12-07T01:17:00Z")),
+    [],
+    "the old CTB minute-17 slot must not run after consolidation",
+  );
   // An expression nobody declared starts nothing; the handler logs that rather than guessing.
   assert.deepEqual(scheduledJobs("0 0 * * *", new Date("2026-12-13T01:45:00Z")), []);
 });
 
 test("the grouped Sunday/Monday trigger routes only the publisher and audit slots", () => {
   const grouped = "5,45 1,2 * * SUN,MON";
-  assert.deepEqual(scheduledJobs(grouped, new Date("2026-12-06T01:45:00Z")).map((job) => job.name),
-    ["reference-data-publish"]);
-  assert.deepEqual(scheduledJobs(grouped, new Date("2026-12-07T02:05:00Z")).map((job) => job.name),
-    ["dependency-audit"]);
+  assert.deepEqual(
+    scheduledJobs(grouped, new Date("2026-12-06T01:45:00Z")).map((job) => job.name),
+    ["reference-data-publish"],
+  );
+  assert.deepEqual(
+    scheduledJobs(grouped, new Date("2026-12-07T02:05:00Z")).map((job) => job.name),
+    ["dependency-audit"],
+  );
   for (const time of [
-    "2026-12-06T01:05:00Z", "2026-12-06T02:05:00Z", "2026-12-06T02:45:00Z",
-    "2026-12-07T01:05:00Z", "2026-12-07T01:45:00Z", "2026-12-07T02:45:00Z",
+    "2026-12-06T01:05:00Z",
+    "2026-12-06T02:05:00Z",
+    "2026-12-06T02:45:00Z",
+    "2026-12-07T01:05:00Z",
+    "2026-12-07T01:45:00Z",
+    "2026-12-07T02:45:00Z",
     "2026-11-29T01:45:00Z",
-  ]) assert.deepEqual(scheduledJobs(grouped, new Date(time)), [], time);
+  ])
+    assert.deepEqual(scheduledJobs(grouped, new Date(time)), [], time);
 });
 
 test("the publisher workflow consumes GMB, holiday and detached OD staging decisions", () => {
@@ -165,13 +201,25 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
   assert.match(workflow, /publish_gmb_od:\n\s+description:.*staging key/);
   assert.match(workflow, /publish_reference_snapshot:\n\s+description:.*active five-dataset/);
   assert.match(workflow, /publish_reference_snapshot != true/);
-  assert.match(workflow, /Assemble active reference snapshot\n\s+if: inputs\.publish_reference_snapshot == true/);
-  assert.match(workflow, /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.publish_reference_snapshot == true/);
+  assert.match(
+    workflow,
+    /Assemble active reference snapshot\n\s+if: inputs\.publish_reference_snapshot == true/,
+  );
+  assert.match(
+    workflow,
+    /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.publish_reference_snapshot == true/,
+  );
   assert.match(workflow, /publish:gmb-od-staging/);
   assert.match(workflow, /inputs\.refresh_gmb_fares == true && inputs\.refresh_sources != true/);
-  assert.match(workflow, /inputs\.refresh_public_holidays == true && inputs\.refresh_sources != true/);
+  assert.match(
+    workflow,
+    /inputs\.refresh_public_holidays == true && inputs\.refresh_sources != true/,
+  );
   assert.match(workflow, /inputs\.publish_gmb_od == true/);
-  assert.match(workflow, /publish_gmb_od == true && \(inputs\.refresh_sources != true \|\| inputs\.refresh_gmb_fares != true\)/);
+  assert.match(
+    workflow,
+    /publish_gmb_od == true && \(inputs\.refresh_sources != true \|\| inputs\.refresh_gmb_fares != true\)/,
+  );
   assert.match(workflow, /workflow-local OD sidecar/);
 });
 
@@ -192,52 +240,73 @@ test("the dispatcher asks for the sources weekly and refreshes the census and GM
   assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_stop_directory, false);
   assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_gmb_fares, false);
   assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).publish_gmb_od, false);
-  assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_public_holidays, false);
+  assert.equal(
+    plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_public_holidays,
+    false,
+  );
   const gmbSunday = scheduledJobs(cron, new Date("2026-12-20T01:45:00Z"))[0]!;
   assert.equal(gmbSunday.inputs!(new Date("2026-12-20T01:45:00Z")).refresh_stop_directory, false);
   assert.equal(gmbSunday.inputs!(new Date("2026-12-20T01:45:00Z")).refresh_gmb_fares, true);
   assert.equal(gmbSunday.inputs!(new Date("2026-12-20T01:45:00Z")).publish_gmb_od, true);
   const holidaySunday = scheduledJobs(cron, new Date("2027-02-28T01:45:00Z"))[0]!;
-  assert.equal(holidaySunday.inputs!(new Date("2027-02-28T01:45:00Z")).refresh_public_holidays, true);
+  assert.equal(
+    holidaySunday.inputs!(new Date("2027-02-28T01:45:00Z")).refresh_public_holidays,
+    true,
+  );
 });
 
 test("a dispatch names the workflow, the branch and the token without leaking it", async () => {
-  const calls: Array<{url: string; init?: RequestInit}> = [];
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetcher: typeof fetch = async (url, init) => {
-    calls.push({url: String(url), init});
-    return new Response(null, {status: 204});
+    calls.push({ url: String(url), init });
+    return new Response(null, { status: 204 });
   };
   const env = {
     GITHUB_REPOSITORY: "warmaster726/HKETAv2",
     GITHUB_DISPATCH_TOKEN: "test-token",
     GITHUB_WORKFLOW_REF: "main",
   };
-  const result = await dispatchWorkflow(env, "security-audit.yml", {trigger: "worker-schedule"}, fetcher);
+  const result = await dispatchWorkflow(
+    env,
+    "security-audit.yml",
+    { trigger: "worker-schedule" },
+    fetcher,
+  );
   assert.equal(result.ok, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0]!.url,
-    "https://api.github.com/repos/warmaster726/HKETAv2/actions/workflows/security-audit.yml/dispatches");
+  assert.equal(
+    calls[0]!.url,
+    "https://api.github.com/repos/warmaster726/HKETAv2/actions/workflows/security-audit.yml/dispatches",
+  );
   assert.equal(calls[0]!.url.includes("test-token"), false);
-  assert.equal((calls[0]!.init?.headers as Record<string, string>).authorization, "Bearer test-token");
+  assert.equal(
+    (calls[0]!.init?.headers as Record<string, string>).authorization,
+    "Bearer test-token",
+  );
   assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
     ref: "main",
-    inputs: {trigger: "worker-schedule"},
+    inputs: { trigger: "worker-schedule" },
   });
 });
 
 test("the scheduled publisher dispatch explicitly requests the active release and due OD stage", async () => {
-  const calls: Array<{url: string; init?: RequestInit}> = [];
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetcher: typeof fetch = async (url, init) => {
-    calls.push({url: String(url), init});
-    return new Response(null, {status: 204});
+    calls.push({ url: String(url), init });
+    return new Response(null, { status: 204 });
   };
   const at = new Date("2026-12-20T01:45:00Z");
   const publisher = scheduledJobs("5,45 1,2 * * SUN,MON", at)[0]!;
-  const result = await dispatchWorkflow({
-    GITHUB_REPOSITORY: "warmaster726/HKETAv2",
-    GITHUB_DISPATCH_TOKEN: "test-token",
-    GITHUB_WORKFLOW_REF: "main",
-  }, publisher.workflow!, publisher.inputs!(at), fetcher);
+  const result = await dispatchWorkflow(
+    {
+      GITHUB_REPOSITORY: "warmaster726/HKETAv2",
+      GITHUB_DISPATCH_TOKEN: "test-token",
+      GITHUB_WORKFLOW_REF: "main",
+    },
+    publisher.workflow!,
+    publisher.inputs!(at),
+    fetcher,
+  );
   assert.equal(result.ok, true);
   assert.equal(calls.length, 1);
   assert.match(calls[0]!.url, /actions\/workflows\/publish-reference-data\.yml\/dispatches$/);
@@ -257,17 +326,29 @@ test("the scheduled publisher dispatch explicitly requests the active release an
 });
 
 test("a refused dispatch is reported, not thrown", async () => {
-  const fetcher: typeof fetch = async () => new Response('{"message":"Bad credentials"}', {status: 401});
+  const fetcher: typeof fetch = async () =>
+    new Response('{"message":"Bad credentials"}', { status: 401 });
   const refused = await dispatchWorkflow(
-    {GITHUB_REPOSITORY: "o/r", GITHUB_DISPATCH_TOKEN: "t"}, "security-audit.yml", {}, fetcher);
+    { GITHUB_REPOSITORY: "o/r", GITHUB_DISPATCH_TOKEN: "t" },
+    "security-audit.yml",
+    {},
+    fetcher,
+  );
   assert.equal(refused.ok, false);
   assert.match(refused.reason, /401/);
 
   // A missing token is the failure mode that would silently stop every weekly job, so it gets
   // its own sentence and no request is attempted.
   let called = false;
-  const missing = await dispatchWorkflow({GITHUB_REPOSITORY: "o/r"}, "security-audit.yml", {},
-    async () => { called = true; return new Response(null, {status: 204}); });
+  const missing = await dispatchWorkflow(
+    { GITHUB_REPOSITORY: "o/r" },
+    "security-audit.yml",
+    {},
+    async () => {
+      called = true;
+      return new Response(null, { status: 204 });
+    },
+  );
   assert.equal(missing.ok, false);
   assert.match(missing.reason, /GITHUB_DISPATCH_TOKEN/);
   assert.equal(called, false);

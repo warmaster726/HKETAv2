@@ -11,7 +11,11 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { CloudflareKvClient, pruneReferenceSnapshots, readReferenceNamespaceId } from "./lib/reference-kv.mts";
+import {
+  CloudflareKvClient,
+  pruneReferenceSnapshots,
+  readReferenceNamespaceId,
+} from "./lib/reference-kv.mts";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -45,21 +49,25 @@ async function readReleaseInputs(): Promise<{
   bytes: Record<ReferenceDatasetName, Uint8Array>;
   datasets: RawReferenceSnapshot["datasets"];
 }> {
-  const raw = await Promise.all(REFERENCE_DATASET_NAMES.map(async (name) => [
-    name,
-    new Uint8Array(await readFile(DATASET_FILES[name])),
-  ] as const));
+  const raw = await Promise.all(
+    REFERENCE_DATASET_NAMES.map(
+      async (name) => [name, new Uint8Array(await readFile(DATASET_FILES[name]))] as const,
+    ),
+  );
   const bytes = Object.fromEntries(raw) as Record<ReferenceDatasetName, Uint8Array>;
-  const parsed = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => {
-    let value: unknown;
-    try {
-      value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes[name]));
-    } catch {
-      throw new Error(`${DATASET_FILES[name]} is not valid UTF-8 JSON`);
-    }
-    if (!validReferenceDataset(name, value)) throw new Error(`${name} dataset failed application schema validation`);
-    return [name, value];
-  })) as RawReferenceSnapshot["datasets"];
+  const parsed = Object.fromEntries(
+    REFERENCE_DATASET_NAMES.map((name) => {
+      let value: unknown;
+      try {
+        value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes[name]));
+      } catch {
+        throw new Error(`${DATASET_FILES[name]} is not valid UTF-8 JSON`);
+      }
+      if (!validReferenceDataset(name, value))
+        throw new Error(`${name} dataset failed application schema validation`);
+      return [name, value];
+    }),
+  ) as RawReferenceSnapshot["datasets"];
   if (!validReferenceSnapshotDatasets(parsed)) {
     throw new Error("Stop, route and relationship datasets are not a compatible catalogue release");
   }
@@ -70,7 +78,7 @@ async function readOptionalJson(path: string): Promise<Record<string, unknown> |
   try {
     const value: unknown = JSON.parse(await readFile(path, "utf8"));
     return typeof value === "object" && value !== null && !Array.isArray(value)
-      ? value as Record<string, unknown>
+      ? (value as Record<string, unknown>)
       : null;
   } catch {
     return null;
@@ -95,21 +103,27 @@ function sourceMetadata(datasets: RawReferenceSnapshot["datasets"]): Record<stri
   };
 }
 
-async function fullSourceMetadata(datasets: RawReferenceSnapshot["datasets"]): Promise<Record<string, unknown>> {
+async function fullSourceMetadata(
+  datasets: RawReferenceSnapshot["datasets"],
+): Promise<Record<string, unknown>> {
   const base = sourceMetadata(datasets);
   const [kmbGtfs, ctbGtfs] = await Promise.all([
     readOptionalJson(join(ROOT, "data", "kmb-gtfs-schedules.json")),
     readOptionalJson(join(ROOT, "data", "ctb-gtfs-schedules.json")),
   ]);
   const relationships = base.relationships as Record<string, unknown>;
-  relationships.kmbGtfs = kmbGtfs ? {
-    revisionDate: kmbGtfs.revisionDate ?? null,
-    generatedAt: kmbGtfs.generatedAt ?? null,
-  } : null;
-  relationships.ctbGtfs = ctbGtfs ? {
-    revisionDate: ctbGtfs.revisionDate ?? null,
-    generatedAt: ctbGtfs.generatedAt ?? null,
-  } : null;
+  relationships.kmbGtfs = kmbGtfs
+    ? {
+        revisionDate: kmbGtfs.revisionDate ?? null,
+        generatedAt: kmbGtfs.generatedAt ?? null,
+      }
+    : null;
+  relationships.ctbGtfs = ctbGtfs
+    ? {
+        revisionDate: ctbGtfs.revisionDate ?? null,
+        generatedAt: ctbGtfs.generatedAt ?? null,
+      }
+    : null;
   return base;
 }
 
@@ -151,7 +165,9 @@ async function readStoredManifest(
   try {
     value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
-    throw new Error(`Stored ${key} is not valid UTF-8 JSON; refusing to replace the active release`);
+    throw new Error(
+      `Stored ${key} is not valid UTF-8 JSON; refusing to replace the active release`,
+    );
   }
   return { bytes, manifest: await validateReferenceManifest(value) };
 }
@@ -160,7 +176,9 @@ async function publish(revision: string): Promise<void> {
   const apiToken = process.env.CLOUDFLARE_API_TOKEN;
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   if (!apiToken || !accountId) {
-    throw new Error("Publishing requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the process environment");
+    throw new Error(
+      "Publishing requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the process environment",
+    );
   }
   const namespaceId = await readReferenceNamespaceId(join(ROOT, "wrangler.jsonc"));
   const kv = new CloudflareKvClient({ accountId, apiToken, namespaceId });
@@ -170,9 +188,13 @@ async function publish(revision: string): Promise<void> {
 
   // KV is eventually consistent, so keep each complete release under immutable revision keys.
   // The active pointer is changed only after all five datasets and the archived manifest are stored.
-  await Promise.all(REFERENCE_DATASET_NAMES.map((name) =>
-    kv.put(`snapshots/${revision}/${name}.json`, bytes[name], { byteLength: bytes[name].byteLength }),
-  ));
+  await Promise.all(
+    REFERENCE_DATASET_NAMES.map((name) =>
+      kv.put(`snapshots/${revision}/${name}.json`, bytes[name], {
+        byteLength: bytes[name].byteLength,
+      }),
+    ),
+  );
   await kv.put(`snapshots/${revision}/manifest.json`, manifestBytes);
 
   // Preserve the previously active complete release for rollback. Re-publishing the same content
@@ -190,7 +212,7 @@ async function publish(revision: string): Promise<void> {
   const removed = await pruneReferenceSnapshots(kv, retained);
   console.log(
     `Published ${revision} to Workers KV (${REFERENCE_DATASET_NAMES.length} datasets); ` +
-    `retained ${retained.size} release(s), pruned ${removed.length} archived key(s).`,
+      `retained ${retained.size} release(s), pruned ${removed.length} archived key(s).`,
   );
 }
 
@@ -198,9 +220,9 @@ const { bytes, datasets } = await readReleaseInputs();
 const manifest = await makeManifest(bytes, datasets);
 const directory = join(OUTPUT_DIR, manifest.revision);
 await mkdir(directory, { recursive: true });
-await Promise.all(REFERENCE_DATASET_NAMES.map((name) =>
-  writeFile(join(directory, `${name}.json`), bytes[name]),
-));
+await Promise.all(
+  REFERENCE_DATASET_NAMES.map((name) => writeFile(join(directory, `${name}.json`), bytes[name])),
+);
 const manifestPath = join(OUTPUT_DIR, "manifest.json");
 const manifestBody = `${JSON.stringify(manifest, null, 2)}\n`;
 await Promise.all([
@@ -210,10 +232,16 @@ await Promise.all([
 ]);
 
 const totalBytes = Object.values(bytes).reduce((sum, body) => sum + body.byteLength, 0);
-const sourceManifestHash = createHash("sha256").update(await readFile(manifestPath)).digest("hex");
-console.log(`Reference release ${manifest.revision}: ${(totalBytes / 1024 / 1024).toFixed(2)} MiB, manifest sha256 ${sourceManifestHash}`);
+const sourceManifestHash = createHash("sha256")
+  .update(await readFile(manifestPath))
+  .digest("hex");
+console.log(
+  `Reference release ${manifest.revision}: ${(totalBytes / 1024 / 1024).toFixed(2)} MiB, manifest sha256 ${sourceManifestHash}`,
+);
 for (const name of REFERENCE_DATASET_NAMES) {
-  console.log(`  ${name}: ${manifest.datasets[name].byteLength} bytes, sha256 ${manifest.datasets[name].sha256}`);
+  console.log(
+    `  ${name}: ${manifest.datasets[name].byteLength} bytes, sha256 ${manifest.datasets[name].sha256}`,
+  );
 }
 if (UPLOAD) await publish(manifest.revision);
 else console.log(`Validated/staged under ${OUTPUT_DIR}; no KV upload requested.`);

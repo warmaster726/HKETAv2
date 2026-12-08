@@ -46,10 +46,28 @@ const { values, positionals } = parseArgs({
 });
 const DELAY_MS = Number(values.delay);
 
-interface CachedStop { id: string; seq: number; adult: number | null; child: number | null; elderly: number | null }
-interface CachedJourney { key: string; name: string; nameEn: string | null; dir: string; token?: string; stops: CachedStop[] }
+interface CachedStop {
+  id: string;
+  seq: number;
+  adult: number | null;
+  child: number | null;
+  elderly: number | null;
+}
+interface CachedJourney {
+  key: string;
+  name: string;
+  nameEn: string | null;
+  dir: string;
+  token?: string;
+  stops: CachedStop[];
+}
 type NumberCache = Record<string, CachedJourney[] | { error: string }>;
-interface CacheFile { fetchedAt?: string; namesAt?: string; requests?: number; numbers: NumberCache }
+interface CacheFile {
+  fetchedAt?: string;
+  namesAt?: string;
+  requests?: number;
+  numbers: NumberCache;
+}
 
 let cookie = "";
 let requests = 0;
@@ -87,7 +105,9 @@ async function get(path) {
  * the same in all three, which is why the same `lid` indexes the same direction either way.
  */
 async function directions(code, l = 0) {
-  const html = await get(`routesearch.php?rtype=&skey=${encodeURIComponent(code)}&l=${l}&savecookie=`);
+  const html = await get(
+    `routesearch.php?rtype=&skey=${encodeURIComponent(code)}&l=${l}&savecookie=`,
+  );
   const lids = [];
   for (const chunk of html.split('id="stopname_').slice(1)) {
     const lid = chunk.split('"')[0];
@@ -104,7 +124,12 @@ async function variantsOf(lid, code, l = 0) {
     const key = fields[2] ?? "";
     if (key.split("-")[0] !== code || seen.has(key)) continue;
     const meta = (fields[4] ?? "").split("***");
-    seen.set(key, { key, name: fields[3] ?? "", dir: meta[meta.length - 1] ?? "", token: match[1] });
+    seen.set(key, {
+      key,
+      name: fields[3] ?? "",
+      dir: meta[meta.length - 1] ?? "",
+      token: match[1],
+    });
   }
   return [...seen.values()];
 }
@@ -173,7 +198,10 @@ async function fetchNumber(code) {
  * English slot: the app prints the operator's own sentence or nothing, and a Chinese name
  * repeated into an English field is how a mixed-language label got shipped last time.
  */
-async function attachEnglishNames(numbers: NumberCache, codes: string[]): Promise<{ named: number; unnamed: number }> {
+async function attachEnglishNames(
+  numbers: NumberCache,
+  codes: string[],
+): Promise<{ named: number; unnamed: number }> {
   let named = 0;
   let unnamed = 0;
   for (const code of codes) {
@@ -210,14 +238,17 @@ function allCitybusNumbers() {
   const codes = new Set<string>();
   const add = (list: unknown) => {
     if (!Array.isArray(list)) return;
-    for (const code of list) if (typeof code === "string" || typeof code === "number") codes.add(String(code));
+    for (const code of list)
+      if (typeof code === "string" || typeof code === "number") codes.add(String(code));
   };
   const read = (name: string): Record<string, unknown> | null => {
     const file = join(ROOT, "data", name);
     if (!existsSync(file)) return null;
     try {
       const value: unknown = JSON.parse(readFileSync(file, "utf8"));
-      return value !== null && typeof value === "object" ? value as Record<string, unknown> : null;
+      return value !== null && typeof value === "object"
+        ? (value as Record<string, unknown>)
+        : null;
     } catch {
       return null;
     }
@@ -237,15 +268,15 @@ function allCitybusNumbers() {
   });
 }
 
-const codes = values.all
-  ? allCitybusNumbers()
-  : positionals.filter((arg) => !arg.startsWith("--"));
+const codes = values.all ? allCitybusNumbers() : positionals.filter((arg) => !arg.startsWith("--"));
 if (codes.length === 0) {
   console.error("usage: tsx scripts/fetch-ctb-mobile-variants.mts <number>... | --all [--refresh]");
   process.exit(2);
 }
 
-const previous: CacheFile = existsSync(CACHE) ? JSON.parse(readFileSync(CACHE, "utf8")) as CacheFile : { numbers: {} };
+const previous: CacheFile = existsSync(CACHE)
+  ? (JSON.parse(readFileSync(CACHE, "utf8")) as CacheFile)
+  : { numbers: {} };
 const numbers: NumberCache = values.refresh ? {} : { ...previous.numbers };
 
 if (values.names) {
@@ -274,7 +305,9 @@ if (values.names) {
 
 const todo = codes.filter((code) => !numbers[code]);
 
-console.error(`${codes.length} number(s), ${todo.length} to fetch${values.refresh ? " (refresh)" : ""}`);
+console.error(
+  `${codes.length} number(s), ${todo.length} to fetch${values.refresh ? " (refresh)" : ""}`,
+);
 let done = 0;
 for (const code of todo) {
   try {
@@ -293,4 +326,6 @@ writeFileSync(
   JSON.stringify({ fetchedAt: new Date().toISOString(), requests, numbers }, null, 1),
 );
 const failed = Object.values(numbers).filter((row) => !Array.isArray(row)).length;
-console.error(`wrote ${CACHE}: ${Object.keys(numbers).length} numbers, ${requests} requests, ${failed} failed`);
+console.error(
+  `wrote ${CACHE}: ${Object.keys(numbers).length} numbers, ${requests} requests, ${failed} failed`,
+);

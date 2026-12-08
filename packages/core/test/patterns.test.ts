@@ -42,7 +42,11 @@ test("a kerb both patterns serve names neither", () => {
 });
 
 test("two variants serving the same kerb name neither", () => {
-  const alsoCalls = entry({ variant: 2, stops: ["001", "TAI_HANG", "900"], onlyStops: ["TAI_HANG"] });
+  const alsoCalls = entry({
+    variant: 2,
+    stops: ["001", "TAI_HANG", "900"],
+    onlyStops: ["TAI_HANG"],
+  });
   assert.equal(patternAtStop([primary, viaTaiHang, alsoCalls], "TAI_HANG"), null);
 });
 

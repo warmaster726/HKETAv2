@@ -37,14 +37,14 @@
     // Owner/repository whose workflow the feed-watch trigger dispatches.
     "GITHUB_REPOSITORY": "warmaster726/HKETAv2",
     // Pin the dispatch branch in review; the Citybus workflow filename defaults in feedWatch.ts.
-    "GITHUB_WORKFLOW_REF": "main"
+    "GITHUB_WORKFLOW_REF": "main",
   },
 
   // Retain the Durable Object history: v1 created the SQLite class and v2 removed it.
   // Dropping v1 makes Wrangler unable to replay the deleted_classes tombstone.
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["RuntimeAmbiguityReportStore"] },
-    { "tag": "v2", "deleted_classes": ["RuntimeAmbiguityReportStore"] }
+    { "tag": "v2", "deleted_classes": ["RuntimeAmbiguityReportStore"] },
   ],
 
   // Per-IP abuse backstop for the relay and /api paths (never for page/asset loads).
@@ -63,28 +63,26 @@
     {
       "name": "API_RATE_LIMITER",
       "namespace_id": "1001",
-      "simple": { "limit": 600, "period": 60 }
-    }
+      "simple": { "limit": 600, "period": 60 },
+    },
   ],
 
   // Place Worker execution close to the HKUST backend.
   "placement": {
-    "hostname": "hkust.edu.hk"
+    "hostname": "hkust.edu.hk",
   },
 
   // Keep the pre-handler Workers Cache off so cache hits cannot skip the
   // Hong Kong-only region gate. The Worker’s caches.default calls remain
   // behind that gate and continue to cache the relay responses themselves.
   "cache": {
-    "enabled": false
+    "enabled": false,
   },
 
   // Runtime reference-data snapshots. The namespace is private to this Worker binding;
   // browsers can only read through the region-gated API routes below.
   // The namespace was created with `npx wrangler kv namespace create REFERENCE_DATA`.
-  "kv_namespaces": [
-    { "binding": "REFERENCE_DATA", "id": "68a88d6990b54e7a9d659d4a29aab273" }
-  ],
+  "kv_namespaces": [{ "binding": "REFERENCE_DATA", "id": "68a88d6990b54e7a9d659d4a29aab273" }],
 
   "assets": {
     "directory": "./apps/web/dist",
@@ -93,7 +91,7 @@
     "not_found_handling": "single-page-application",
     // Every page, asset and data request must pass through the Worker so its Hong Kong-only
     // network-location check applies consistently before static files are served.
-    "run_worker_first": true
+    "run_worker_first": true,
   },
 
   // The repository's only clock. No workflow carries a `schedule:` of its own. The Worker routes
@@ -108,7 +106,7 @@
   // The weekly publisher and audit share one expression and are routed by exact day/time gates.
   // `scripts/test/wrangler-config.test.mts` pins this list to the routing table.
   "triggers": {
-    "crons": ["0 * * * *", "5,45 1,2 * * SUN,MON"]
+    "crons": ["0 * * * *", "5,45 1,2 * * SUN,MON"],
   },
 
   // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by
@@ -130,14 +128,14 @@
   // Preview's placement explicit and leave its pre-handler cache off for the same gate.
   "previews": {
     "placement": {
-      "hostname": "hkust.edu.hk"
+      "hostname": "hkust.edu.hk",
     },
     "cache": {
-      "enabled": false
-    }
+      "enabled": false,
+    },
   },
 
   "observability": {
-    "enabled": true
-  }
+    "enabled": true,
+  },
 }

@@ -11,26 +11,27 @@ export const CTB_BASE = "https://rt.data.gov.hk/v2/transport/citybus";
  */
 export function parseCtbStopEta(payload: unknown, stopId: string, route: string): Arrival[] {
   const parsed = ctbStopEta.parse(payload);
-  return parsed.data.filter(row => (!row.stop || row.stop === stopId) &&
-    (!route || row.route === route)).map((row) => {
-    const service: ServiceRef = {
-      kind: "ctb",
-      operator: "CTB",
-      route: row.route || route,
-      direction: row.dir,
-    };
-    return {
-      service,
-      stop: { operator: "CTB", stopId },
-      etaSeq: row.eta_seq ?? 1,
-      etaIso: row.eta ?? null,
-      destination: names(row.dest_en, row.dest_tc, row.dest_sc),
-      remark: row.rmk_en || row.rmk_tc ? names(row.rmk_en, row.rmk_tc, row.rmk_sc) : null,
-      state: arrivalState(row.eta, row.rmk_en),
-      seq: row.seq ?? null,
-      dataTimestamp: row.data_timestamp ?? null,
-    };
-  });
+  return parsed.data
+    .filter((row) => (!row.stop || row.stop === stopId) && (!route || row.route === route))
+    .map((row) => {
+      const service: ServiceRef = {
+        kind: "ctb",
+        operator: "CTB",
+        route: row.route || route,
+        direction: row.dir,
+      };
+      return {
+        service,
+        stop: { operator: "CTB", stopId },
+        etaSeq: row.eta_seq ?? 1,
+        etaIso: row.eta ?? null,
+        destination: names(row.dest_en, row.dest_tc, row.dest_sc),
+        remark: row.rmk_en || row.rmk_tc ? names(row.rmk_en, row.rmk_tc, row.rmk_sc) : null,
+        state: arrivalState(row.eta, row.rmk_en),
+        seq: row.seq ?? null,
+        dataTimestamp: row.data_timestamp ?? null,
+      };
+    });
 }
 
 export function parseCtbStop(payload: unknown): StopInfo {
@@ -49,7 +50,9 @@ export function parseCtbStop(payload: unknown): StopInfo {
  * NOTE: Citybus direction is spelled `inbound`/`outbound` in the URL but comes
  * back as `I`/`O` in the payload — do not conflate the two spellings.
  */
-export function parseCtbRouteStop(payload: unknown): Array<{ stopId: string; seq: number; direction: "O" | "I" }> {
+export function parseCtbRouteStop(
+  payload: unknown,
+): Array<{ stopId: string; seq: number; direction: "O" | "I" }> {
   const parsed = ctbRouteStop.parse(payload);
   return parsed.data.map((r) => ({ stopId: r.stop, seq: r.seq, direction: r.dir }));
 }
@@ -57,6 +60,7 @@ export function parseCtbRouteStop(payload: unknown): Array<{ stopId: string; seq
 export const ctbUrls = {
   route: (route?: string) => `${CTB_BASE}/route/CTB${route ? `/${route}` : ""}`,
   stop: (id: string) => `${CTB_BASE}/stop/${id}`,
-  routeStop: (route: string, dir: "inbound" | "outbound") => `${CTB_BASE}/route-stop/CTB/${route}/${dir}`,
+  routeStop: (route: string, dir: "inbound" | "outbound") =>
+    `${CTB_BASE}/route-stop/CTB/${route}/${dir}`,
   eta: (stop: string, route: string) => `${CTB_BASE}/eta/CTB/${stop}/${route}`,
 };

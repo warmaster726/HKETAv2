@@ -122,8 +122,14 @@ export const MESSAGES = {
   "saved.showAria": { en: "Show details for {name} at {stop}", tc: "顯示 {name} 於 {stop} 的詳情" },
   "saved.hideAria": { en: "Hide details for {name} at {stop}", tc: "收起 {name} 於 {stop} 的詳情" },
   "saved.checking": { en: "Refreshing…", tc: "正在更新…" },
-  "saved.loadError": { en: "Could not update this saved line. Retrying automatically.", tc: "未能更新此已儲存路線，系統會自動重試。" },
-  "saved.noPrediction": { en: "No prediction for this line right now.", tc: "此路線暫時沒有預測。" },
+  "saved.loadError": {
+    en: "Could not update this saved line. Retrying automatically.",
+    tc: "未能更新此已儲存路線，系統會自動重試。",
+  },
+  "saved.noPrediction": {
+    en: "No prediction for this line right now.",
+    tc: "此路線暫時沒有預測。",
+  },
   "saved.more": { en: "+{n} more later", tc: "其後還有 {n} 班" },
   "saved.stopFallback": { en: "Saved stop", tc: "已儲存車站" },
   "saved.arrangeHint": {
@@ -145,13 +151,31 @@ export const MESSAGES = {
   "rail.within": { en: "within 1 km", tc: "1 公里內" },
   "rail.mtr": { en: "MTR", tc: "港鐵" },
   "rail.lightRail": { en: "Light Rail", tc: "輕鐵" },
-  "rail.loadingLocations": { en: "Loading official rail locations…", tc: "正在載入官方鐵路車站位置…" },
+  "rail.loadingLocations": {
+    en: "Loading official rail locations…",
+    tc: "正在載入官方鐵路車站位置…",
+  },
   "rail.loading": { en: "Loading arrivals…", tc: "正在載入到站時間…" },
-  "rail.dataError": { en: "Official rail locations could not be loaded.", tc: "無法載入官方鐵路車站位置資料。" },
-  "rail.scheduleError": { en: "Arrival information is temporarily unavailable.", tc: "到站資料暫時無法使用。" },
-  "rail.partial": { en: "Some arrival feeds could not be refreshed.", tc: "部分到站資料未能更新。" },
-  "rail.noNearby": { en: "No MTR station or Light Rail stop is within 1 km.", tc: "1 公里內沒有港鐵站或輕鐵站。" },
-  "rail.noArrivals": { en: "No upcoming trains are listed right now.", tc: "暫時沒有即將到站的列車。" },
+  "rail.dataError": {
+    en: "Official rail locations could not be loaded.",
+    tc: "無法載入官方鐵路車站位置資料。",
+  },
+  "rail.scheduleError": {
+    en: "Arrival information is temporarily unavailable.",
+    tc: "到站資料暫時無法使用。",
+  },
+  "rail.partial": {
+    en: "Some arrival feeds could not be refreshed.",
+    tc: "部分到站資料未能更新。",
+  },
+  "rail.noNearby": {
+    en: "No MTR station or Light Rail stop is within 1 km.",
+    tc: "1 公里內沒有港鐵站或輕鐵站。",
+  },
+  "rail.noArrivals": {
+    en: "No upcoming trains are listed right now.",
+    tc: "暫時沒有即將到站的列車。",
+  },
   "rail.direction.up": { en: "Up direction", tc: "上行方向" },
   "rail.direction.down": { en: "Down direction", tc: "下行方向" },
   "rail.routesAtStop": { en: "Routes at this stop", tc: "本站路線" },
@@ -161,8 +185,14 @@ export const MESSAGES = {
   "rail.arriving": { en: "Arriving", tc: "即將到站" },
   "rail.departing": { en: "Departing", tc: "即將開出" },
   "rail.destinationUnknown": { en: "Destination not provided", tc: "未有提供目的地" },
-  "rail.departures.show": { en: "Show train ETAs to {destination}", tc: "顯示往{destination}的列車到站時間" },
-  "rail.departures.hide": { en: "Hide train ETAs to {destination}", tc: "收起往{destination}的列車到站時間" },
+  "rail.departures.show": {
+    en: "Show train ETAs to {destination}",
+    tc: "顯示往{destination}的列車到站時間",
+  },
+  "rail.departures.hide": {
+    en: "Hide train ETAs to {destination}",
+    tc: "收起往{destination}的列車到站時間",
+  },
   "rail.timeUnavailable": { en: "Time unavailable", tc: "暫無時間預測" },
   "rail.retry": { en: "Try again", tc: "再試一次" },
   "rail.lineUnknown": { en: "MTR line {code}", tc: "港鐵路線 {code}" },
@@ -180,7 +210,10 @@ export const MESSAGES = {
     en: "Coordinates © Lands Department, HKSAR Government, via DATA.GOV.HK. Station, route and arrival data © MTR Corporation Limited.",
     tc: "座標資料 © 香港特別行政區政府地政總署，經 DATA.GOV.HK 提供；車站、路線及到站資料 © 港鐵公司。",
   },
-  "rail.coordinateSource": { en: "LandsD iGeoCom · DATA.GOV.HK", tc: "地政總署 iGeoCom · DATA.GOV.HK" },
+  "rail.coordinateSource": {
+    en: "LandsD iGeoCom · DATA.GOV.HK",
+    tc: "地政總署 iGeoCom · DATA.GOV.HK",
+  },
   "rail.mtrSource": { en: "MTR Open Data", tc: "港鐵開放數據" },
 
   /* --------------------------------------------------------------- location -- */
@@ -192,7 +225,10 @@ export const MESSAGES = {
     en: "A secure connection is needed to use your location — showing the default stop for now.",
     tc: "定位需要安全連線 — 現暫以預設車站為中心。",
   },
-  "location.keepDefault": { en: "Keep the default stop and browse from there", tc: "以預設車站繼續瀏覽" },
+  "location.keepDefault": {
+    en: "Keep the default stop and browse from there",
+    tc: "以預設車站繼續瀏覽",
+  },
   "location.noService": {
     en: "This browser has no location service, so the board is centred on the default stop.",
     tc: "此瀏覽器沒有定位服務，現以預設車站為中心。",
@@ -221,7 +257,10 @@ export const MESSAGES = {
   "stop.line": { en: "Line", tc: "路線" },
   "stop.lines": { en: "Lines at this stop", tc: "本站路線" },
   "stop.tapLine": { en: "Tap a line for later departures", tc: "點按路線查看稍後班次" },
-  "stop.loadError": { en: "Could not load arrivals for this stop.", tc: "無法載入本站的到站時間。" },
+  "stop.loadError": {
+    en: "Could not load arrivals for this stop.",
+    tc: "無法載入本站的到站時間。",
+  },
   "stop.noLines": { en: "No lines are listed for this stop.", tc: "本站沒有列出任何路線。" },
   "stop.noPrediction": { en: "No prediction for this line right now.", tc: "此路線暫時沒有預測。" },
   "stop.showDepartures": { en: "Show departures for {route}", tc: "顯示 {route} 的班次" },
@@ -266,11 +305,23 @@ export const MESSAGES = {
     tc: "正追蹤 {time} 的班次{from}",
   },
   "route.followingFrom": { en: " from {stop}", tc: "（{stop} 開出）" },
-  "route.inferredPrediction": {en:"Matched from arrival times — not live bus tracking",tc:"根據到站時間配對 — 並非巴士實時定位"},
-  "route.followingEstimateNotice": {en:"Times ahead follow this departure’s current predictions.",tc:"前方各站的時間跟隨此班次的即時預報。"},
-  "route.etaLookupFailed": {en:"Update failed",tc:"更新失敗"},
-  "route.selectedPrediction": {en:"Arrival prediction — not live bus tracking",tc:"到站預測 — 並非巴士實時定位"},
-  "route.noFollowPrediction": {en:"No current prediction for this departure",tc:"此班次暫無即時預報"},
+  "route.inferredPrediction": {
+    en: "Matched from arrival times — not live bus tracking",
+    tc: "根據到站時間配對 — 並非巴士實時定位",
+  },
+  "route.followingEstimateNotice": {
+    en: "Times ahead follow this departure’s current predictions.",
+    tc: "前方各站的時間跟隨此班次的即時預報。",
+  },
+  "route.etaLookupFailed": { en: "Update failed", tc: "更新失敗" },
+  "route.selectedPrediction": {
+    en: "Arrival prediction — not live bus tracking",
+    tc: "到站預測 — 並非巴士實時定位",
+  },
+  "route.noFollowPrediction": {
+    en: "No current prediction for this departure",
+    tc: "此班次暫無即時預報",
+  },
   "route.followingUnavailable": {
     en: "There are not enough current arrival times to follow this bus reliably. Open a stop to see the latest arrivals.",
     tc: "目前到站時間不足，未能可靠追蹤這班車。可開啟車站查看最新班次。",
@@ -301,10 +352,10 @@ export const MESSAGES = {
    */
   "route.variant.alternate": { en: "Alternate route", tc: "替代走線" },
   "route.variant.alternateN": { en: "Alternate {n}", tc: "替代走線 {n}" },
-  "route.variant.journey": {en:"Journey", tc:"走線"},
-  "route.variant.journeyN": {en:"Journey {n}", tc:"走線 {n}"},
-  "stop.nonStandardPattern": {en:"Alternative service",tc:"替代班次"},
-  "stop.noneJourney": {en:"No prediction for this journey", tc:"此走線暫無預報"},
+  "route.variant.journey": { en: "Journey", tc: "走線" },
+  "route.variant.journeyN": { en: "Journey {n}", tc: "走線 {n}" },
+  "stop.nonStandardPattern": { en: "Alternative service", tc: "替代班次" },
+  "stop.noneJourney": { en: "No prediction for this journey", tc: "此走線暫無預報" },
   "route.variant.special": { en: "Special trip", tc: "特別班次" },
   "route.variant.specialN": { en: "Special trip {n}", tc: "特別班次 {n}" },
   "route.pattern.number": { en: "Pattern {n}", tc: "走線 {n}" },
@@ -344,10 +395,16 @@ export const MESSAGES = {
   /* ----------------------------------------------------------------- errors -- */
   "error.offline": { en: "You appear to be offline.", tc: "似乎沒有網絡連線。" },
   "error.data": { en: "Stop information could not be loaded.", tc: "無法載入車站資料。" },
-  "error.http": { en: "Stop information is temporarily unavailable.", tc: "車站資料暫時無法使用。" },
+  "error.http": {
+    en: "Stop information is temporarily unavailable.",
+    tc: "車站資料暫時無法使用。",
+  },
   "error.html": { en: "Stop information could not be loaded.", tc: "無法載入車站資料。" },
   "error.json": { en: "Stop information could not be read.", tc: "無法讀取車站資料。" },
-  "error.upstream": { en: "Arrival information is temporarily unavailable.", tc: "到站資料暫時無法使用。" },
+  "error.upstream": {
+    en: "Arrival information is temporarily unavailable.",
+    tc: "到站資料暫時無法使用。",
+  },
   "error.offlineDetail": {
     en: "Check your internet connection and try again.",
     tc: "請檢查網絡連線後再試。",
@@ -380,7 +437,10 @@ export const MESSAGES = {
     en: "Reload the app and try again.",
     tc: "請重新載入應用程式再試。",
   },
-  "error.catalogue": { en: "Route search is temporarily unavailable.", tc: "路線搜尋暫時無法使用。" },
+  "error.catalogue": {
+    en: "Route search is temporarily unavailable.",
+    tc: "路線搜尋暫時無法使用。",
+  },
   "error.catalogueDetail": {
     en: "You can still search by stop.",
     tc: "你仍可搜尋車站。",
@@ -447,7 +507,11 @@ function fill(text: string, vars?: Record<string, string | number>): string {
 }
 
 /** The text of one key, in one language. The only place the table is read. */
-export function translate(lang: Lang, key: MessageKey, vars?: Record<string, string | number>): string {
+export function translate(
+  lang: Lang,
+  key: MessageKey,
+  vars?: Record<string, string | number>,
+): string {
   const entry = MESSAGES[key];
   const text = entry[lang] || entry.en;
   return fill(text, vars);

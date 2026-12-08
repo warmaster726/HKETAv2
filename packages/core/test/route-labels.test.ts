@@ -37,7 +37,8 @@ const rows = raw.routes;
 const entries = rows.map((row) => expandRouteRow(row));
 
 /** The strings that are the operator's timetable, not a rider's words. */
-const SHORTHAND = /\bSun\b|\bPH\b|routeing|\b(?:not )?omit\b|\bobserve\b|\b[Tt]erminat(?:e|ed)\b|\btermiate\b|\bDepatures\b|\bKTSP\b|^\[/;
+const SHORTHAND =
+  /\bSun\b|\bPH\b|routeing|\b(?:not )?omit\b|\bobserve\b|\b[Tt]erminat(?:e|ed)\b|\btermiate\b|\bDepatures\b|\bKTSP\b|^\[/;
 
 const ctbOf = (code: string, dir: "O" | "I") =>
   entries.filter((e) => e.operator === "CTB" && e.code === code && e.direction === dir);
@@ -48,7 +49,10 @@ test("every labelled row carries its label in English and in Chinese", () => {
   const missing = entries
     .filter((e) => e.description && Boolean(e.description.en || e.description.tc))
     .filter((e) => !e.description?.en || !e.description?.tc)
-    .map((e) => `${e.operator} ${e.code} ${e.direction} v${e.variant ?? "-"}: ${JSON.stringify(e.description)}`);
+    .map(
+      (e) =>
+        `${e.operator} ${e.code} ${e.direction} v${e.variant ?? "-"}: ${JSON.stringify(e.description)}`,
+    );
   assert.deepEqual(missing, [], "a label in one language only reads as untranslated in the other");
 });
 
@@ -74,7 +78,10 @@ test("a Citybus pattern remark says when the bus runs, in either language", () =
 });
 
 test("patternNote follows the language on screen and never returns nothing", () => {
-  const pattern = { note: "Express, Mon–Fri only, peak only", noteTc: "特快，只限星期一至五繁忙時間" };
+  const pattern = {
+    note: "Express, Mon–Fri only, peak only",
+    noteTc: "特快，只限星期一至五繁忙時間",
+  };
   assert.equal(patternNote(pattern, "en"), "Express, Mon–Fri only, peak only");
   assert.equal(patternNote(pattern, "tc"), "特快，只限星期一至五繁忙時間");
   // A remark with no Chinese published: the English is shown rather than a blank line.
@@ -186,11 +193,19 @@ test("minibus descriptions use one word per kind of service", () => {
     english.set(head, (english.get(head) ?? 0) + 1);
   }
   // The feed says 短程班次 seven ways and 特別班次 six; a rider reads one word for each kind.
-  for (const kind of ["Special departure", "Short working", "Supplementary service", "Overnight service"]) {
+  for (const kind of [
+    "Special departure",
+    "Short working",
+    "Supplementary service",
+    "Overnight service",
+  ]) {
     assert.ok((english.get(kind) ?? 0) > 0, `no minibus row is labelled "${kind}"`);
   }
   for (const label of english.keys()) {
-    assert.ok(!/short ?work/i.test(label) || label === "Short working", `"${label}" splits short workings`);
+    assert.ok(
+      !/short ?work/i.test(label) || label === "Short working",
+      `"${label}" splits short workings`,
+    );
   }
 });
 
@@ -208,7 +223,11 @@ test("the plain row is listed before the operator's alternates, whatever the inp
   const backwards = [...ctb9].reverse();
   const hits = searchRoutes(backwards, "9", 12).filter((hit) => hit.entry.operator === "CTB");
   const order = hits.map((hit) => hit.entry.variant ?? 0);
-  assert.deepEqual(order, [...order].sort((a, b) => a - b), `variants came back as ${order.join(",")}`);
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+    `variants came back as ${order.join(",")}`,
+  );
   assert.equal(order[0], 0, "the plain row is not first");
 });
 
@@ -224,7 +243,11 @@ test("the plain row is listed before the operator's alternates, whatever the inp
   const backwards = [...ctb9].reverse();
   const hits = searchRoutes(backwards, "9", 12).filter((hit) => hit.entry.operator === "CTB");
   const order = hits.map((hit) => hit.entry.variant ?? 0);
-  assert.deepEqual(order, [...order].sort((a, b) => a - b), `variants came back as ${order.join(",")}`);
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+    `variants came back as ${order.join(",")}`,
+  );
   assert.equal(order[0], 0, "the plain row is not first");
 });
 
@@ -244,7 +267,11 @@ test("a number published without a normal opens on its first running", () => {
     .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description?.tc)
     .map((e) => `${e.code}${e.direction}`)
     .sort();
-  assert.equal(named.length, 48, `expected 48 published-without-a-normal directions, got ${named.length}`);
+  assert.equal(
+    named.length,
+    48,
+    `expected 48 published-without-a-normal directions, got ${named.length}`,
+  );
   for (const code of ["9I", "9O", "4O", "55O", "347O", "720I", "980XI"]) {
     assert.ok(named.includes(code), `${code} has no normal run and no first-running name`);
   }
@@ -261,7 +288,11 @@ test("a number published without a normal opens on its first running", () => {
         e.variant !== undefined,
     );
     const same = siblings.filter((e) => e.stops?.join() === entry.stops?.join());
-    assert.deepEqual(same, [], `${entry.code} ${entry.direction}: the normal row repeats an alternate`);
+    assert.deepEqual(
+      same,
+      [],
+      `${entry.code} ${entry.direction}: the normal row repeats an alternate`,
+    );
     // A number published with a single running (101R's race-day service) has nothing to differ
     // from: the name is then the whole service rather than one of several patterns.
   }

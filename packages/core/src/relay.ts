@@ -121,12 +121,14 @@ export type CtbStopEtaQuery = { stop: string; routes: string[] } | { error: CtbQ
  */
 export function ctbStopEtaQuery(params: URLSearchParams): CtbStopEtaQuery {
   const stop = params.get("stop");
-  const routes = [...new Set(
-    (params.get("routes") ?? "")
-      .split(",")
-      .map((route) => route.trim())
-      .filter(Boolean),
-  )].slice(0, CTB_MAX_ROUTES);
+  const routes = [
+    ...new Set(
+      (params.get("routes") ?? "")
+        .split(",")
+        .map((route) => route.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, CTB_MAX_ROUTES);
 
   if (!stop || !/^\d{6}$/.test(stop)) return { error: "bad_stop" };
   if (routes.length === 0) return { error: "no_routes" };
@@ -142,7 +144,10 @@ export function ctbStopEtaQuery(params: URLSearchParams): CtbStopEtaQuery {
  * entries for one answer. Sorting the (already deduplicated) routes makes every permutation
  * of one question share one entry, and no parameter outside the parsed contract survives.
  */
-export function ctbStopEtaCacheUrl(origin: string, query: { stop: string; routes: string[] }): string {
+export function ctbStopEtaCacheUrl(
+  origin: string,
+  query: { stop: string; routes: string[] },
+): string {
   const routes = [...query.routes].sort();
   return `${origin}/api/stop-eta?stop=${query.stop}&routes=${encodeURIComponent(routes.join(","))}`;
 }

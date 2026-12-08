@@ -26,11 +26,10 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const ROUTES = join(ROOT, "data", "routes.index.json");
 const STOPS = join(ROOT, "data", "stops.index.json");
 const skip = !existsSync(ROUTES);
-const rows = skip
-  ? []
-  : (JSON.parse(readFileSync(ROUTES, "utf8")).routes as RawRouteRow[]);
-const ctbStopRoutes: Record<string, Array<{ route: string; dir: string }>> =
-  existsSync(STOPS) ? JSON.parse(readFileSync(STOPS, "utf8")).ctbStopRoutes ?? {} : {};
+const rows = skip ? [] : (JSON.parse(readFileSync(ROUTES, "utf8")).routes as RawRouteRow[]);
+const ctbStopRoutes: Record<string, Array<{ route: string; dir: string }>> = existsSync(STOPS)
+  ? (JSON.parse(readFileSync(STOPS, "utf8")).ctbStopRoutes ?? {})
+  : {};
 
 /** The three keys stored as `[en, tc, sc]` and read back as `LocalizedNames`. */
 const LOCALIZED = new Set(["orig", "dest", "desc"]);
@@ -96,17 +95,24 @@ test("every field the build writes arrives on the entry", { skip }, () => {
 });
 
 test("KMB getschedule gap profiles survive the generated route-index expansion", { skip }, () => {
-  const mapped = rows.filter(row => row.o === "KMB" && row.kmbSchedule);
+  const mapped = rows.filter((row) => row.o === "KMB" && row.kmbSchedule);
   assert.equal(mapped.length, 76);
-  assert.equal(mapped.reduce((sum,row) => sum + (row.kmbSchedule?.entries.length ?? 0),0),354);
-  const assessed = rows.filter(row => row.o === "KMB" && row.kmbStatus);
-  assert.equal(assessed.length,164);
-  assert.equal(assessed.filter(row => row.kmbStatus === "empty").length,86);
-  assert.equal(rows.find(row => row.o === "KMB" && row.code === "34" && row.dir === "I" && row.st === 2)?.kmbStatus,"empty");
+  assert.equal(
+    mapped.reduce((sum, row) => sum + (row.kmbSchedule?.entries.length ?? 0), 0),
+    354,
+  );
+  const assessed = rows.filter((row) => row.o === "KMB" && row.kmbStatus);
+  assert.equal(assessed.length, 164);
+  assert.equal(assessed.filter((row) => row.kmbStatus === "empty").length, 86);
+  assert.equal(
+    rows.find((row) => row.o === "KMB" && row.code === "34" && row.dir === "I" && row.st === 2)
+      ?.kmbStatus,
+    "empty",
+  );
   for (const row of mapped) {
     const entry = expandRouteRow(row);
-    assert.equal(entry.kmbScheduleEvidence?.source,"kmb-getschedule");
-    assert.equal(entry.kmbScheduleEvidence?.originStopId,row.kmbSchedule?.originStopId);
+    assert.equal(entry.kmbScheduleEvidence?.source, "kmb-getschedule");
+    assert.equal(entry.kmbScheduleEvidence?.originStopId, row.kmbSchedule?.originStopId);
   }
 });
 
@@ -167,8 +173,7 @@ test("every Citybus catalogue row names a bound the operator publishes", { skip 
   assert.ok(published.size > 0, "the stop index carries Citybus route relations to check against");
 
   const phantom = rows.filter(
-    (row) =>
-      row.o === "CTB" && !(published.get(row.code) ?? new Set<string>()).has(row.dir),
+    (row) => row.o === "CTB" && !(published.get(row.code) ?? new Set<string>()).has(row.dir),
   );
   assert.deepEqual(
     phantom.map((row) => `${row.code} ${row.dir}`),

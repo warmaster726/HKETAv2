@@ -113,7 +113,10 @@ async function fetchJson<T>(url: string, attempts = 4): Promise<T | null> {
  */
 async function cachedJson<T>(url: string): Promise<T | null> {
   mkdirSync(CACHE, { recursive: true });
-  const file = join(CACHE, `${url.replace(/^https?:\/\//, "").replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
+  const file = join(
+    CACHE,
+    `${url.replace(/^https?:\/\//, "").replace(/[^A-Za-z0-9._-]/g, "_")}.json`,
+  );
   if (!refresh && existsSync(file)) {
     const raw = read(file, "utf8");
     return raw === "null" ? null : (JSON.parse(raw) as T);
@@ -123,7 +126,11 @@ async function cachedJson<T>(url: string): Promise<T | null> {
   return value;
 }
 
-async function pool<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+async function pool<T, R>(
+  items: readonly T[],
+  limit: number,
+  run: (item: T) => Promise<R>,
+): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let next = 0;
   const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
@@ -201,8 +208,12 @@ for (const region of REGIONS) {
 
 /* --------------------------------------------------------- 2. the comparison -- */
 
-const missing = [...published.values()].filter((p) => !variantByKey.has(variantKey(p.routeId, p.routeSeq)));
-const unknown = [...variantByKey.values()].filter((v) => !published.has(variantKey(v.routeId, v.routeSeq)));
+const missing = [...published.values()].filter(
+  (p) => !variantByKey.has(variantKey(p.routeId, p.routeSeq)),
+);
+const unknown = [...variantByKey.values()].filter(
+  (v) => !published.has(variantKey(v.routeId, v.routeSeq)),
+);
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, "");
 
@@ -264,7 +275,12 @@ for (const variant of variants) {
     else if (a.length > 0 && b.includes(a)) terminus.descriptor += 1;
     else {
       terminus.different += 1;
-      terminusDifferent.push({ key: variantKey(variant.routeId, variant.routeSeq), field, ours, theirs: theirsName });
+      terminusDifferent.push({
+        key: variantKey(variant.routeId, variant.routeSeq),
+        field,
+        ours,
+        theirs: theirsName,
+      });
     }
   }
 }
@@ -287,13 +303,16 @@ for (const p of published.values()) {
   const key = variantKey(p.routeId, p.routeSeq);
   if (catalogueKeys.has(key)) continue;
   // The sibling is the other direction of the same route_id, if we ship one.
-  const siblings = (publishedRouteIds.get(p.routeId) ?? []).filter((s) => s.routeSeq !== p.routeSeq);
+  const siblings = (publishedRouteIds.get(p.routeId) ?? []).filter(
+    (s) => s.routeSeq !== p.routeSeq,
+  );
   const sibling = siblings.find((s) => catalogueKeys.has(variantKey(s.routeId, s.routeSeq)));
   if (!sibling) {
     folded.push({ published: p, siblingKey: "", kind: "nothing-in-catalogue" });
     continue;
   }
-  const reverse = norm(sibling.origEn) === norm(p.destEn) && norm(sibling.destEn) === norm(p.origEn);
+  const reverse =
+    norm(sibling.origEn) === norm(p.destEn) && norm(sibling.destEn) === norm(p.origEn);
   const same = norm(sibling.origEn) === norm(p.origEn) && norm(sibling.destEn) === norm(p.destEn);
   folded.push({
     published: p,
@@ -312,7 +331,9 @@ for (const stop of gmbStops) {
 }
 
 const badIds = gmbStops.filter((s) => !/^\d{8}$/.test(s.id));
-const outsideHk = gmbStops.filter((s) => !(22.1 <= s.lat && s.lat <= 22.6 && 113.8 <= s.lng && s.lng <= 114.5));
+const outsideHk = gmbStops.filter(
+  (s) => !(22.1 <= s.lat && s.lat <= 22.6 && 113.8 <= s.lng && s.lng <= 114.5),
+);
 const missingNames = gmbStops.filter((s) => !s.n[0] || !s.n[1]);
 const zeroCoords = gmbStops.filter((s) => s.lat === 0 || s.lng === 0);
 
@@ -358,7 +379,12 @@ for (const stop of sampleStops) {
   let rows: Array<{ route_id: number; route_seq: number; enabled?: boolean; eta?: unknown[] }> = [];
   try {
     const payload = await cachedJson<{
-      data: Array<{ route_id: number; route_seq: number; enabled?: boolean; eta?: unknown[] }> | null;
+      data: Array<{
+        route_id: number;
+        route_seq: number;
+        enabled?: boolean;
+        eta?: unknown[];
+      }> | null;
     }>(`${BASE}/eta/stop/${stop.id}`);
     rows = payload?.data ?? [];
   } catch (err) {
@@ -395,7 +421,13 @@ function pickSampleStops(list: RawStop[], count: number): RawStop[] {
 const sequenceSamples = [...variantByKey.values()]
   .filter((_, i, all) => i % Math.max(1, Math.floor(all.length / 12)) === 0)
   .slice(0, 12);
-const sequenceRuns: Array<{ variant: GmbVariant; stops: number; unknown: number; first: string; last: string }> = [];
+const sequenceRuns: Array<{
+  variant: GmbVariant;
+  stops: number;
+  unknown: number;
+  first: string;
+  last: string;
+}> = [];
 for (const variant of sequenceSamples) {
   try {
     const payload = await cachedJson<{
@@ -423,7 +455,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const pct = (n: number, of: number) => (of === 0 ? "0%" : `${((n / of) * 100).toFixed(1)}%`);
 const reverseFolded = folded.filter((f) => f.kind === "reverse-direction");
 const sameFolded = folded.filter((f) => f.kind === "same-journey");
-const otherFolded = folded.filter((f) => f.kind === "other-variant" || f.kind === "nothing-in-catalogue");
+const otherFolded = folded.filter(
+  (f) => f.kind === "other-variant" || f.kind === "nothing-in-catalogue",
+);
 
 const twoWayRoutes = [...publishedRouteIds.values()].filter((dirs) => dirs.length > 1);
 const oneWayRoutes = [...publishedRouteIds.values()].filter((dirs) => dirs.length === 1);
@@ -452,40 +486,53 @@ if (withdrawn.length > 0) {
 if (etaUnavailable) warnings.push(`the live arrival check was skipped: ${etaUnavailable}`);
 
 const problems: string[] = [];
-if (missing.length > 0) problems.push(`${missing.length} published directions are missing from the stop index`);
+if (missing.length > 0)
+  problems.push(`${missing.length} published directions are missing from the stop index`);
 if (twoWayIncomplete.length > 0) {
   problems.push(`${twoWayIncomplete.length} two-way routes can only be opened in one direction`);
 }
-if (reverseFolded.length > 0) problems.push(`${reverseFolded.length} published return directions cannot be opened in the app`);
-if (codeMismatch.length > 0) problems.push(`${codeMismatch.length} variants carry a different route number than published`);
+if (reverseFolded.length > 0)
+  problems.push(`${reverseFolded.length} published return directions cannot be opened in the app`);
+if (codeMismatch.length > 0)
+  problems.push(`${codeMismatch.length} variants carry a different route number than published`);
 if (terminus.different > 0) {
   warnings.push(
     `${plural(terminus.different, "terminus name disagrees", "terminus names disagree")} with the operator ` +
       `(of ${terminus.exact + terminus.descriptor + terminus.different} compared)`,
   );
 }
-if (badIds.length > 0) problems.push(`${badIds.length} stops do not have an 8-digit minibus stop id`);
+if (badIds.length > 0)
+  problems.push(`${badIds.length} stops do not have an 8-digit minibus stop id`);
 if (outsideHk.length > 0) problems.push(`${outsideHk.length} stops fall outside Hong Kong`);
 if (duplicateStopIds.length > 0) problems.push(`${duplicateStopIds.length} duplicate stop ids`);
-if (missingNames.length > 0) problems.push(`${missingNames.length} stops are missing an English or Chinese name`);
+if (missingNames.length > 0)
+  problems.push(`${missingNames.length} stops are missing an English or Chinese name`);
 if (sequenceProblems.length > 0) {
-  problems.push(`${sequenceProblems.length} sampled routes list stops that are not in the directory, or none at all`);
+  problems.push(
+    `${sequenceProblems.length} sampled routes list stops that are not in the directory, or none at all`,
+  );
 }
 if (etaRuns.some((r) => r.unresolved > 0)) {
   problems.push("live arrivals reference route variants that are not in the index");
 }
 
 const sample = (rows: string[], n = 8) => rows.slice(0, n).join("\n");
-const bullet = (lines: string[]) => (lines.length === 0 ? "_none_" : lines.map((l) => `- ${l}`).join("\n"));
+const bullet = (lines: string[]) =>
+  lines.length === 0 ? "_none_" : lines.map((l) => `- ${l}`).join("\n");
 
 /* Pre-computed fragments: nested template literals inside one big template are a trap. */
 const missingLines = bullet(
-  missing.slice(0, 12).map((m) => `${m.region} ${m.code} ${m.routeId}/${m.routeSeq}: ${m.origEn} → ${m.destEn}`),
+  missing
+    .slice(0, 12)
+    .map((m) => `${m.region} ${m.code} ${m.routeId}/${m.routeSeq}: ${m.origEn} → ${m.destEn}`),
 );
 const reverseLines = bullet(
   reverseFolded
     .slice(0, 12)
-    .map((f) => `${f.published.region} ${f.published.code} ${f.published.routeId}/${f.published.routeSeq}: ${f.published.origEn} → ${f.published.destEn} (ships as ${f.siblingKey})`),
+    .map(
+      (f) =>
+        `${f.published.region} ${f.published.code} ${f.published.routeId}/${f.published.routeSeq}: ${f.published.origEn} → ${f.published.destEn} (ships as ${f.siblingKey})`,
+    ),
 );
 const etaLines = etaRuns
   .map((r) => `| ${r.stop.n[0]} (${r.stop.id}) | ${r.rows} | ${r.unresolved} |`)
@@ -517,15 +564,20 @@ const FARES_OD_FILE = join(ROOT, "data", "gmb-fares-od.json");
 let fareLines: string[] = [];
 if (existsSync(FARES_FILE)) {
   const fares = JSON.parse(readFileSync(FARES_FILE, "utf8"));
-  const odPayload = existsSync(FARES_OD_FILE) ? JSON.parse(readFileSync(FARES_OD_FILE, "utf8")) : null;
+  const odPayload = existsSync(FARES_OD_FILE)
+    ? JSON.parse(readFileSync(FARES_OD_FILE, "utf8"))
+    : null;
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
   const full = fares.full ?? {};
   const od = odPayload?.od ?? {};
   const fareRows = odPayload?.counts?.fareRows ?? fares.counts?.fareRows ?? 0;
-  const variantCount = odPayload ? Object.keys(od).length : fares.counts?.variants ?? 0;
+  const variantCount = odPayload ? Object.keys(od).length : (fares.counts?.variants ?? 0);
   const zeroFare = odPayload
-    ? Object.values(od).filter((variant: any) => variant.fares?.length && variant.fares.every((row: any[]) => row[2] === 0)).length
+    ? Object.values(od).filter(
+        (variant: any) =>
+          variant.fares?.length && variant.fares.every((row: any[]) => row[2] === 0),
+      ).length
     : null;
   fareLines = [
     "TD's structured `FARE_GMB.xml` rows are kept by native route/direction and boarding/alighting sequence.",
@@ -608,11 +660,25 @@ const md = [
   `| Variant with no sibling in the catalogue | ${otherFolded.length} |`,
   "",
   ...(reverseFolded.length > 0
-    ? ["Return directions a rider cannot reach:", "", reverseLines, "", `_Showing up to 12 of ${reverseFolded.length}._`, ""]
+    ? [
+        "Return directions a rider cannot reach:",
+        "",
+        reverseLines,
+        "",
+        `_Showing up to 12 of ${reverseFolded.length}._`,
+        "",
+      ]
     : []),
-  ...(staleVariants.length > 0 ? ["Route ids the operator has moved on from:", "", staleLines, ""] : []),
+  ...(staleVariants.length > 0
+    ? ["Route ids the operator has moved on from:", "", staleLines, ""]
+    : []),
   ...(terminusDifferent.length > 0
-    ? ["Termini that disagree (the operator's own names include typos like \"Hosptil\"):", "", terminusLines, ""]
+    ? [
+        'Termini that disagree (the operator\'s own names include typos like "Hosptil"):',
+        "",
+        terminusLines,
+        "",
+      ]
     : []),
   "## 3. Stop integrity",
   "",
@@ -644,7 +710,10 @@ const md = [
   "| route | stops | unknown stop ids |",
   "|---|---|---|",
   sequenceRuns
-    .map((r) => `| ${r.variant.code} ${r.variant.routeId}/${r.variant.routeSeq} | ${r.stops} | ${r.unknown} |`)
+    .map(
+      (r) =>
+        `| ${r.variant.code} ${r.variant.routeId}/${r.variant.routeSeq} | ${r.stops} | ${r.unknown} |`,
+    )
     .join("\n"),
   "",
   "## 6. Fares",
@@ -653,30 +722,42 @@ const md = [
   "",
   "## Notes for whoever fixes this",
   "",
-  problems.length === 0 ? `${fixNote}
+  problems.length === 0
+    ? `${fixNote}
 
-Nothing is blocking.` : fixNote,
+Nothing is blocking.`
+    : fixNote,
   "",
 ].join("\n");
 
 mkdirSync(dirname(REPORT), { recursive: true });
 writeFileSync(REPORT, md);
 
-console.log(`GMB stops ${gmbStops.length}, variants ${variants.length}, catalogue rows ${catalogue.length}`);
+console.log(
+  `GMB stops ${gmbStops.length}, variants ${variants.length}, catalogue rows ${catalogue.length}`,
+);
 console.log(`published directions ${published.size} across ${publishedRouteIds.size} route ids`);
 console.log(
   `missing ${missing.length}, unknown ${unknown.length} (${rekeyed.length} re-keyed), code mismatch ${codeMismatch.length}, ` +
     `termini exact ${terminus.exact} / descriptor ${terminus.descriptor} / different ${terminus.different}`,
 );
-console.log(`folded: reverse ${reverseFolded.length}, same journey ${sameFolded.length}, other ${otherFolded.length}`);
-console.log(`stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, outside HK ${outsideHk.length}, coincident ${coincident.length}`);
-console.log(`eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`);
+console.log(
+  `folded: reverse ${reverseFolded.length}, same journey ${sameFolded.length}, other ${otherFolded.length}`,
+);
+console.log(
+  `stops: bad ids ${badIds.length}, dupes ${duplicateStopIds.length}, outside HK ${outsideHk.length}, coincident ${coincident.length}`,
+);
+console.log(
+  `eta sample: ${etaRuns.map((r) => `${r.stop.id} ${r.rows - r.unresolved}/${r.rows}`).join(", ")}`,
+);
 if (existsSync(FARES_FILE)) {
   const fareSummary = JSON.parse(readFileSync(FARES_FILE, "utf8"));
-  const odPayload = existsSync(FARES_OD_FILE) ? JSON.parse(readFileSync(FARES_OD_FILE, "utf8")) : null;
+  const odPayload = existsSync(FARES_OD_FILE)
+    ? JSON.parse(readFileSync(FARES_OD_FILE, "utf8"))
+    : null;
   console.log(
     `fares: ${odPayload?.counts?.fareRows ?? fareSummary.counts?.fareRows ?? 0} native OD cells across ` +
-      `${odPayload ? Object.keys(odPayload.od ?? {}).length : fareSummary.counts?.variants ?? 0} variants; ` +
+      `${odPayload ? Object.keys(odPayload.od ?? {}).length : (fareSummary.counts?.variants ?? 0)} variants; ` +
       `${Object.keys(fareSummary.flat ?? {}).length} flat projections` +
       `${odPayload ? " (local workflow sidecar present)" : " (matrix stored in KV; no local matrix copy)"}`,
   );

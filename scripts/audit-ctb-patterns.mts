@@ -35,7 +35,11 @@ const asJson = process.argv.includes("--json");
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 const stripTags = (value: string): string =>
-  value.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+  value
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
 const get = async (url: string, attempts = 2): Promise<string> => {
   for (let i = 0; i < attempts; i += 1) {
@@ -51,8 +55,14 @@ const get = async (url: string, attempts = 2): Promise<string> => {
 };
 
 /** Stop tables on one route page, parsed exactly as the build parses them. */
-interface PageSection { from: string; ids: string[] }
-interface FarePatternRef { routetype?: string; company?: string }
+interface PageSection {
+  from: string;
+  ids: string[];
+}
+interface FarePatternRef {
+  routetype?: string;
+  company?: string;
+}
 interface MissingPattern {
   code: string;
   page: string;
@@ -90,10 +100,15 @@ function sections(html: string): PageSection[] {
   return out;
 }
 
-const fares = (JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")) as {
-  ctb?: Record<string, { patterns?: FarePatternRef[] }>;
-}).ctb ?? {};
-const raw = JSON.parse(readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8")) as FareStopsFile;
+const fares =
+  (
+    JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")) as {
+      ctb?: Record<string, { patterns?: FarePatternRef[] }>;
+    }
+  ).ctb ?? {};
+const raw = JSON.parse(
+  readFileSync(join(ROOT, "data", "fare-stops.json"), "utf8"),
+) as FareStopsFile;
 
 /**
  * Every stop table the catalogue already holds, keyed `code|dir`.
@@ -143,7 +158,9 @@ const feedLists = new Map<string, Set<string>>();
 async function feedList(code: string, direction: "O" | "I"): Promise<Set<string>> {
   const key = `${code}|${direction}`;
   if (feedLists.has(key)) return feedLists.get(key);
-  const body = await get(`${FEED}/${encodeURIComponent(code)}/${direction === "O" ? "outbound" : "inbound"}`);
+  const body = await get(
+    `${FEED}/${encodeURIComponent(code)}/${direction === "O" ? "outbound" : "inbound"}`,
+  );
   let ids = [];
   try {
     const payload = JSON.parse(body) as { data?: { stop?: unknown }[] };
@@ -210,7 +227,11 @@ const throttled = read + unread > 0 && unread / (read + unread) >= 0.25;
 
 if (asJson) {
   console.log(
-    JSON.stringify({ multiPage: multiPage.length, read, unread, missing, blocked: blocked.length }, null, 1),
+    JSON.stringify(
+      { multiPage: multiPage.length, read, unread, missing, blocked: blocked.length },
+      null,
+      1,
+    ),
   );
 } else {
   console.log(`numbers advertising more than one route page: ${multiPage.length}`);

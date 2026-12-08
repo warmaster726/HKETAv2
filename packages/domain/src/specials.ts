@@ -84,9 +84,11 @@ export function isSpecialDeparture(departure: SpecialLike): boolean {
   // publish a schedule note *about a special journey* the remark is classed `service` first
   // (that test runs before this one), so that sentence still comes through with its words.
   const observations = departure.alternatives?.length ? departure.alternatives : [departure];
-  return observations.every(observation =>
-    (observation.service.kind === "kmb" && (observation.service.serviceType ?? 1) !== 1) ||
-    remarkKindOf(observation.remark?.en) === "service");
+  return observations.every(
+    (observation) =>
+      (observation.service.kind === "kmb" && (observation.service.serviceType ?? 1) !== 1) ||
+      remarkKindOf(observation.remark?.en) === "service",
+  );
 }
 
 /**
@@ -103,7 +105,8 @@ export function isSpecialDeparture(departure: SpecialLike): boolean {
 export function specialWords(departure: SpecialLike, lang: "en" | "tc" = "en"): string | null {
   const kind = remarkKindOf(departure.remark?.en);
   if (kind === "operator" || kind === "status") return null;
-  const chosen = lang === "tc" ? departure.remark?.tc || departure.remark?.en : departure.remark?.en;
+  const chosen =
+    lang === "tc" ? departure.remark?.tc || departure.remark?.en : departure.remark?.en;
   return (chosen ?? "").trim() || null;
 }
 

@@ -1,4 +1,4 @@
-import type {KmbRuntimeMonitorReport} from "../../workers/api/src/kmbRuntimeMonitor.ts";
+import type { KmbRuntimeMonitorReport } from "../../workers/api/src/kmbRuntimeMonitor.ts";
 
 type PatternAggregate = {
   route: string;
@@ -58,18 +58,27 @@ export function summarizeKmbUnresolvedPatterns(report: KmbRuntimeMonitorReport):
       else aggregate.unknownEvents++;
       if (event.gtfsOverlap) aggregate.gtfsOverlapEvents++;
       else aggregate.noGtfsOverlapEvents++;
-      if (event.gtfsSupportedServiceTypes.includes(candidate.serviceType)) aggregate.gtfsSupportedEvents++;
-      if (event.gtfsOutsideWindowServiceTypes.includes(candidate.serviceType)) aggregate.gtfsOutsideWindowEvents++;
-      if (event.gtfsUnmappedServiceTypes.includes(candidate.serviceType)) aggregate.gtfsUnmappedEvents++;
-      if (event.kmbGapSupportedServiceTypes.includes(candidate.serviceType)) aggregate.kmbGapSupportedEvents++;
-      for (const serviceType of event.observedServiceTypes) aggregate.observedServiceTypes.add(serviceType);
+      if (event.gtfsSupportedServiceTypes.includes(candidate.serviceType))
+        aggregate.gtfsSupportedEvents++;
+      if (event.gtfsOutsideWindowServiceTypes.includes(candidate.serviceType))
+        aggregate.gtfsOutsideWindowEvents++;
+      if (event.gtfsUnmappedServiceTypes.includes(candidate.serviceType))
+        aggregate.gtfsUnmappedEvents++;
+      if (event.kmbGapSupportedServiceTypes.includes(candidate.serviceType))
+        aggregate.kmbGapSupportedEvents++;
+      for (const serviceType of event.observedServiceTypes)
+        aggregate.observedServiceTypes.add(serviceType);
       aggregate.scheduleStatuses.add(candidate.scheduleStatus ?? "unknown");
     }
   }
 
-  const rows = [...patterns.values()].sort((a, b) =>
-    b.unresolvedEvents - a.unresolvedEvents || a.route.localeCompare(b.route) ||
-    a.direction.localeCompare(b.direction) || a.serviceType - b.serviceType);
+  const rows = [...patterns.values()].sort(
+    (a, b) =>
+      b.unresolvedEvents - a.unresolvedEvents ||
+      a.route.localeCompare(b.route) ||
+      a.direction.localeCompare(b.direction) ||
+      a.serviceType - b.serviceType,
+  );
   const shown = rows.slice(0, 50);
   const lines = [
     "## Final unresolved KMB patterns",
@@ -88,14 +97,26 @@ export function summarizeKmbUnresolvedPatterns(report: KmbRuntimeMonitorReport):
   ];
 
   for (const row of shown) {
-    lines.push(`| ${row.route} | ${row.direction} | ${row.serviceType} | ${row.unresolvedEvents} | ${row.ambiguousEvents} | ${row.unknownEvents} | ${row.gtfsOverlapEvents} | ${row.noGtfsOverlapEvents} | ${row.gtfsSupportedEvents} | ${row.gtfsOutsideWindowEvents} | ${row.gtfsUnmappedEvents} | ${row.kmbGapSupportedEvents} | ${[...row.observedServiceTypes].sort((a,b)=>a-b).join(", ")} | ${[...row.scheduleStatuses].sort().join(", ")} |`);
+    lines.push(
+      `| ${row.route} | ${row.direction} | ${row.serviceType} | ${row.unresolvedEvents} | ${row.ambiguousEvents} | ${row.unknownEvents} | ${row.gtfsOverlapEvents} | ${row.noGtfsOverlapEvents} | ${row.gtfsSupportedEvents} | ${row.gtfsOutsideWindowEvents} | ${row.gtfsUnmappedEvents} | ${row.kmbGapSupportedEvents} | ${[...row.observedServiceTypes].sort((a, b) => a - b).join(", ")} | ${[...row.scheduleStatuses].sort().join(", ")} |`,
+    );
   }
   if (rows.length > shown.length) {
-    lines.push("", `Showing ${shown.length} of ${rows.length} candidate patterns here; the JSON artifact contains the full aggregate and event details.`);
+    lines.push(
+      "",
+      `Showing ${shown.length} of ${rows.length} candidate patterns here; the JSON artifact contains the full aggregate and event details.`,
+    );
   }
   if (report.failures.length) {
-    lines.push("", "### Incomplete scan details", ...report.failures.map((failure) => `- ${failure}`));
+    lines.push(
+      "",
+      "### Incomplete scan details",
+      ...report.failures.map((failure) => `- ${failure}`),
+    );
   }
-  lines.push("", "Each event is an exact duplicated ETA observation across at least two KMB service types. This is a diagnostic, not proof of a single physical bus or a change to the app's resolver.");
+  lines.push(
+    "",
+    "Each event is an exact duplicated ETA observation across at least two KMB service types. This is a diagnostic, not proof of a single physical bus or a change to the app's resolver.",
+  );
   return `${lines.join("\n")}\n`;
 }

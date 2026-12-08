@@ -15,7 +15,9 @@ if (source === null) throw new Error(`${FEED} was not found`);
 const codes = lwbRouteCodesFrom(source);
 const capturedAt = new Date().toISOString();
 const body = codes.map((code) => `  ${JSON.stringify(code)},`).join("\n");
-await writeFile(OUT, `/**
+await writeFile(
+  OUT,
+  `/**
  * Published operator ownership — GENERATED, do not edit by hand.
  *
  * Source: ${FEED}
@@ -26,5 +28,6 @@ export const LWB_ROUTE_CODES_CAPTURED_AT: string = ${JSON.stringify(capturedAt)}
 export const LWB_ROUTE_CODES: readonly string[] = [
 ${body}
 ];
-`);
+`,
+);
 console.log(`${codes.length} LWB-owned route codes fetched ${capturedAt} -> ${OUT}`);

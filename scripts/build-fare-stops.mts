@@ -32,8 +32,8 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
-import {fetchCachedSourceText} from "./lib/cached-source.mts";
-import {ctbPatternPages} from "./lib/ctb-pattern-pages.mts";
+import { fetchCachedSourceText } from "./lib/cached-source.mts";
+import { ctbPatternPages } from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -130,7 +130,10 @@ const sections = (fares) => {
  */
 const PLATFORM_CODE = /\s*\(([A-Z]{2}\d{3})\)\s*$/;
 
-const normName = (value) => String(value ?? "").trim().toUpperCase();
+const normName = (value) =>
+  String(value ?? "")
+    .trim()
+    .toUpperCase();
 
 /** Same stop name, allowing the endpoint's 50-character truncation. */
 function sameName(apiName, siteName) {
@@ -194,7 +197,8 @@ async function kmbVariant(row, stopNames) {
   } catch {
     return { ok: false, reason: "bad-route-stop" };
   }
-  if (!Array.isArray(apiStops) || apiStops.length === 0) return { ok: false, reason: "no-route-stop" };
+  if (!Array.isArray(apiStops) || apiStops.length === 0)
+    return { ok: false, reason: "no-route-stop" };
   if (apiStops.length > siteStops.length) {
     // The open data lists a stop the operator's own list does not: there is no fare to give it.
     return { ok: false, reason: "api-longer", api: apiStops.length, site: siteStops.length };
@@ -422,7 +426,11 @@ function attributeDirection(section, wanted, perDirection) {
   if (!best || best.hits < 4) return null;
   const lead = best.score - (next?.score ?? 0);
   if (best.score >= 0.5 || (best.score >= 0.25 && lead >= 0.2)) {
-    return { dir: best.dir, why: `${(best.score * 100).toFixed(0)}% of its stops are on this direction`, score: best.score };
+    return {
+      dir: best.dir,
+      why: `${(best.score * 100).toFixed(0)}% of its stops are on this direction`,
+      score: best.score,
+    };
   }
   return null;
 }
@@ -497,12 +505,12 @@ async function buildCtb(codes, rowsByCode) {
     /** dir -> [section], best score first, one entry per distinct stop list. */
     const found = new Map();
     const pageCandidates = await ctbPatternPages(code, patterns, fetchText, (warning) => {
-      staleSourceWarnings.push({...warning, staleAgeHours: null});
+      staleSourceWarnings.push({ ...warning, staleAgeHours: null });
       console.warn(
         `Citybus route search failed; using enumerated route types for ${code}: ${warning.reason}`,
       );
     });
-    for (const {routetype, company} of pageCandidates) {
+    for (const { routetype, company } of pageCandidates) {
       const url = `${CTB_INFO}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(
         code,
       )}&route=${encodeURIComponent(code)}&routetype=${routetype}&company=${company}`;
@@ -513,7 +521,12 @@ async function buildCtb(codes, rowsByCode) {
         // placed, and note that a refusal is recorded rather than swallowed.
         const placed = attributeDirection(section, wanted, perDirection);
         if (!placed) {
-          refused.push({ code, page: `${routetype}|${company}`, from: section.from, stops: section.ids.length });
+          refused.push({
+            code,
+            page: `${routetype}|${company}`,
+            from: section.from,
+            stops: section.ids.length,
+          });
           continue;
         }
         const list = found.get(placed.dir) ?? [];
@@ -588,7 +601,9 @@ function samePlace(a, b) {
 
 const catalogue = JSON.parse(readFileSync(ROUTES_FILE, "utf8")).routes;
 const stopIndex = JSON.parse(readFileSync(STOPS_FILE, "utf8"));
-const fares = existsSync(FARES_FILE) ? JSON.parse(readFileSync(FARES_FILE, "utf8")) : { kmb: {}, ctb: {} };
+const fares = existsSync(FARES_FILE)
+  ? JSON.parse(readFileSync(FARES_FILE, "utf8"))
+  : { kmb: {}, ctb: {} };
 
 const stopNames = new Map(
   stopIndex.stops.filter((s) => s.o === "KMB").map((s) => [s.id, s.n?.[0] ?? s.name ?? ""]),
@@ -613,7 +628,10 @@ const ctbBuild = onlyKmb ? { out: {}, sectionsOut: {} } : await buildCtb(ctbCode
 const ctb = ctbBuild.out;
 
 // A one-sided run keeps the other half: the two sources fail for different reasons.
-const previous: FareStopsFile = existsSync(OUT_FILE) && !refresh ? JSON.parse(readFileSync(OUT_FILE, "utf8")) as FareStopsFile : {};
+const previous: FareStopsFile =
+  existsSync(OUT_FILE) && !refresh
+    ? (JSON.parse(readFileSync(OUT_FILE, "utf8")) as FareStopsFile)
+    : {};
 
 const out = {
   version: 1,

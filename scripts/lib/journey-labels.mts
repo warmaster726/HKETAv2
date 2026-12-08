@@ -27,7 +27,10 @@
 /** Day and period words, so both a tidy-up and an audit can agree on what was handled. */
 const DAYS = [
   // "Sun & PH", "Sunday & Public Holiday", "Saturdays, Sundays & public holidays"
-  [/\bSun(?:day)?s?\s*(?:&|and)\s*(?:P\.?\s?H\.?|Public\s+Holidays?)\b/gi, "Sundays & public holidays"],
+  [
+    /\bSun(?:day)?s?\s*(?:&|and)\s*(?:P\.?\s?H\.?|Public\s+Holidays?)\b/gi,
+    "Sundays & public holidays",
+  ],
   [/\bSundays?\s*(?:&|and)\s*(?:Public\s+)?Holidays\b/gi, "Sundays & public holidays"],
   [/\bSun(?:day)?s\s*(?:&|and)\s*P\.?\s?H\.?\b/gi, "Sundays & public holidays"],
   [/\bMon(?:day)?\s*[-–—]\s*(?:to\s*)?Fri(?:day)?\b/gi, "Mon–Fri"],
@@ -85,7 +88,10 @@ const PHRASES = [
   [/\bSat\s+(?=Sun)/gi, "Saturdays, "],
   // "… & public holidays Route, via X": the word says what kind of entry this is, which the
   // row already is.
-  [/(Sundays & public holidays|Saturdays, Sundays & public holidays|Mon–\w+|School days)\s+route\b/gi, "$1"],
+  [
+    /(Sundays & public holidays|Saturdays, Sundays & public holidays|Mon–\w+|School days)\s+route\b/gi,
+    "$1",
+  ],
 
   // Initials the operator spells out elsewhere, and its own Chinese confirms: 香港摩天輪,
   // 銅鑼灣道.
@@ -193,7 +199,10 @@ export function tidyChineseLabel(raw) {
   // "星期一至六晨早循環班次，往華富 ( 南)" — the stray spaces are from the timetable's own
   // markup, not from the name.
   s = s.replace(/\s*\(\s*/g, "（").replace(/\s*\)\s*/g, "）");
-  s = s.replace(/\s*,\s*/g, "，").replace(/\s+/g, " ").trim();
+  s = s
+    .replace(/\s*,\s*/g, "，")
+    .replace(/\s+/g, " ")
+    .trim();
 
   // 「星期日及假日路線 (不經遮打道)」 is a *journey*, not a line: the operator's other entries
   // say 班次 for the same idea, so the odd one out is brought into line. 正常路線 is the
@@ -269,7 +278,6 @@ export function citybusRemark(raw) {
   }
   return zh.length > 0 ? { en, tc: zh.join("，") } : { en, tc: null };
 }
-
 
 /* ------------------------------------------------------------- minibus labels -- */
 
@@ -378,25 +386,30 @@ const GMB_EN_FALLBACK: [RegExp, string][] = [
   [/^evening departures?$/i, "Evening departure"],
   [/^peak hours? departures?$/i, "Peak-hour departure"],
   // A class word with a place after it is the class plus that place, not a new class.
-  [/^(?:special|supplementary|additional) (?:service|departure|route)\s+(?=(?:to|from|via)\s)/i, "Special departure "],
+  [
+    /^(?:special|supplementary|additional) (?:service|departure|route)\s+(?=(?:to|from|via)\s)/i,
+    "Special departure ",
+  ],
 ];
 
 /** The bracket the minibus feed hangs off a description: "(omits X)", "(To X)", "(via X)". */
 function refineBracket(text) {
-  return text
-    .replace(/\s*\(\s*/g, " (")
-    .replace(/\s*\)/g, ")")
-    .replace(/\bomits?\b/gi, "not via")
-    // "(Terminate at Wo Yi Hop Road)" is a bracket about a terminus, said the way the
-    // timetable says it.
-    .replace(/\(\s*terminat(?:e|es|ed)\s+at\s+/gi, "(terminating at ")
-    // "(Departure before 10:00 am)" already follows a class word: the noun is the bracket's
-    // own, and repeating it makes the label stutter.
-    .replace(/\(\s*departures?\s+(?=(?:before|after|not|via)\b)/gi, "(")
-    .replace(/\(\s*[Tt]o /g, "(to ")
-    .replace(/\(\s*[Vv]ia /g, "(via ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return (
+    text
+      .replace(/\s*\(\s*/g, " (")
+      .replace(/\s*\)/g, ")")
+      .replace(/\bomits?\b/gi, "not via")
+      // "(Terminate at Wo Yi Hop Road)" is a bracket about a terminus, said the way the
+      // timetable says it.
+      .replace(/\(\s*terminat(?:e|es|ed)\s+at\s+/gi, "(terminating at ")
+      // "(Departure before 10:00 am)" already follows a class word: the noun is the bracket's
+      // own, and repeating it makes the label stutter.
+      .replace(/\(\s*departures?\s+(?=(?:before|after|not|via)\b)/gi, "(")
+      .replace(/\(\s*[Tt]o /g, "(to ")
+      .replace(/\(\s*[Vv]ia /g, "(via ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 /**
@@ -418,7 +431,10 @@ export function refineMinibusDescription(desc) {
     .replace(/\bHosptial\b/gi, "Hospital")
     .trim();
   const bracketText = (head.match(/\([^)]*\)/g) ?? []).join(" ");
-  const plainHead = head.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim();
+  const plainHead = head
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const bracket = refineBracket(bracketText);
 
   const zh = String(rawTc ?? "").trim();
@@ -455,8 +471,12 @@ export function refineMinibusDescription(desc) {
   const rest = zh.slice(zhHead.length);
   // "Morning special departure (Morning)": the bracket said the same thing as the head.
   const words = new Set(en.toLowerCase().split(/\s+/));
-  const bracketInner = bracket.replace(/^\(|\)$/g, "").toLowerCase().trim();
-  const redundant = bracketInner !== "" && bracketInner.split(/\s+/).every((word) => words.has(word));
+  const bracketInner = bracket
+    .replace(/^\(|\)$/g, "")
+    .toLowerCase()
+    .trim();
+  const redundant =
+    bracketInner !== "" && bracketInner.split(/\s+/).every((word) => words.has(word));
   const english = [en, redundant ? "" : bracket].filter(Boolean).join(" ").trim();
 
   return [
@@ -476,8 +496,9 @@ function replaceHead(raw, canonical) {
   const text = String(raw ?? "").trim();
   if (!text) return "";
   const head = text.split(/[（(]/)[0].trim();
-  const generic = /^(短程|短途|特別|特别|輔助|额外|額外|附加|通宵)(服務|服务)?(路線|路线)?(班次)?$/.test(head);
-  const sc = { "額外班次": "额外班次", "特別班次": "特别班次" }[canonical] ?? canonical;
+  const generic =
+    /^(短程|短途|特別|特别|輔助|额外|額外|附加|通宵)(服務|服务)?(路線|路线)?(班次)?$/.test(head);
+  const sc = { 額外班次: "额外班次", 特別班次: "特别班次" }[canonical] ?? canonical;
   return generic ? `${sc}${text.slice(head.length)}` : text;
 }
 

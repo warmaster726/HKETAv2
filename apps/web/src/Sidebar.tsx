@@ -32,7 +32,8 @@ export function Sidebar({
   // return keyboard focus to the menu button when it closes.
   useEffect(() => {
     if (!mobileOpen) return;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const frame = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
@@ -61,7 +62,9 @@ export function Sidebar({
         }`}
         aria-label={t("sidebar.navigation")}
       >
-        <div className={`flex h-16 shrink-0 items-center ${expanded ? "justify-between px-4" : "justify-center px-2"}`}>
+        <div
+          className={`flex h-16 shrink-0 items-center ${expanded ? "justify-between px-4" : "justify-center px-2"}`}
+        >
           {expanded && (
             <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-faint">
               {t("sidebar.navigation")}
@@ -137,9 +140,11 @@ export function Sidebar({
 
   function trapTab(event: ReactKeyboardEvent<HTMLElement>) {
     if (event.key !== "Tab") return;
-    const controls = [...event.currentTarget.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    )];
+    const controls = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ];
     if (controls.length === 0) return;
     const first = controls[0]!;
     const last = controls.at(-1)!;
@@ -238,13 +243,19 @@ function NavItem({
             : "text-muted hover:bg-sunken hover:text-text"
       } ${expanded ? "justify-start" : "justify-center px-0"}`}
     >
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? "bg-raised/70" : ""}`}>
+      <span
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? "bg-raised/70" : ""}`}
+      >
         <Icon name={icon} />
       </span>
       {expanded && (
         <span className="min-w-0 flex-1">
           <span className="block break-words leading-snug">{label}</span>
-          {hint && <span className="mt-0.5 block break-words text-[10px] font-normal leading-snug text-faint">{hint}</span>}
+          {hint && (
+            <span className="mt-0.5 block break-words text-[10px] font-normal leading-snug text-faint">
+              {hint}
+            </span>
+          )}
         </span>
       )}
     </button>
