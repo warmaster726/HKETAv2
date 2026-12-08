@@ -100,3 +100,45 @@ test('forbidden responses fail loudly rather than being treated as absent data',
   );
   assert.deepEqual(await snapshotFiles(snapshotRoot), []);
 });
+
+test('network errors retain the underlying cause and exhaust attempts before failing', async t => {
+  const snapshotRoot = await tempSnapshotRoot(t);
+  let calls = 0;
+  const cause = Object.assign(new Error('socket disconnected'), {code:'ECONNRESET'});
+  await assert.rejects(
+    fetchRawSourceText('https://raw.example.test/unreachable', {
+      retries:4,
+      baseDelayMs:0,
+      snapshotRoot,
+      fetchImpl: async () => {
+        calls += 1;
+        throw new TypeError('fetch failed', {cause});
+      },
+    }),
+    error => {
+      assert.match(error.message, /failed after 4 attempt\(s\): fetch failed/);
+      assert.match(error.message, /socket disconnected \[ECONNRESET\]/);
+      assert.equal(error.cause.cause, cause);
+      return true;
+    },
+  );
+  assert.equal(calls, 4);
+  assert.deepEqual(await snapshotFiles(snapshotRoot), []);
+});
+
+test('network failures can recover on a later attempt', async t => {
+  const snapshotRoot = await tempSnapshotRoot(t);
+  let calls = 0;
+  const result = await fetchRawSourceText('https://raw.example.test/recover', {
+    retries:4,
+    baseDelayMs:0,
+    timeoutMs:30_000,
+    snapshotRoot,
+    fetchImpl: async () => {
+      if (++calls < 4) throw new TypeError('fetch failed');
+      return new Response('complete', {status:200});
+    },
+  });
+  assert.equal(calls, 4);
+  assert.equal(result, 'complete');
+});
