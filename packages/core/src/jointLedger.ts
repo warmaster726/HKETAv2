@@ -241,7 +241,8 @@ export function realisationKey(journey: {
   serviceType?: number;
   variant?: number;
 }): string {
-  if (journey.variant !== undefined) return `${journey.operator}:${journey.direction}:v${journey.variant}`;
+  if (journey.variant !== undefined)
+    return `${journey.operator}:${journey.direction}:v${journey.variant}`;
   const type = journey.serviceType ?? 1;
   return `${journey.operator}:${journey.direction}:${type}`;
 }
@@ -595,7 +596,9 @@ export function jointLedger(
 
   const { places, clusterOf } = clusterPlaces(journeys, options.stopAt, tolerance);
   const placeById = new Map(places.map((place) => [place.id, place]));
-  const facts = journeys.map((journey) => factsOf(journey, clusterOf, options.stopAt, loopTolerance));
+  const facts = journeys.map((journey) =>
+    factsOf(journey, clusterOf, options.stopAt, loopTolerance),
+  );
 
   /* Which axis each journey runs on -------------------------------------------------------- */
 
@@ -722,7 +725,8 @@ export function jointLedger(
 
   for (const loop of loops) {
     const served = drafts.filter(
-      (draft) => draft.kind === "bound" && shareOf(draft.spine.places, loop.places) >= loopCoversAxis,
+      (draft) =>
+        draft.kind === "bound" && shareOf(draft.spine.places, loop.places) >= loopCoversAxis,
     );
     if (served.length >= 2) {
       for (const draft of served) {
@@ -732,7 +736,8 @@ export function jointLedger(
     }
     // A circular number whose other company also publishes a circular: one axis, two buses.
     const existingLoop = drafts.find(
-      (draft) => draft.kind === "loop" && agreementBetween(draft.spine.places, loop.places).score >= axisBar,
+      (draft) =>
+        draft.kind === "loop" && agreementBetween(draft.spine.places, loop.places).score >= axisBar,
     );
     if (existingLoop) mergeInto(existingLoop, loop);
     else newDraft("loop", loop);
@@ -750,7 +755,6 @@ export function jointLedger(
     if (existingNamed) mergeInto(existingNamed, fact);
     else newDraft("bound", fact);
   }
-
 
   /* Give every axis its name, its aliases and its realisations --------------------------------- */
 
@@ -850,7 +854,9 @@ export function jointLedger(
     const y = Math.sin((last.lng - first.lng) * radians) * Math.cos(last.lat * radians);
     const x =
       Math.cos(first.lat * radians) * Math.sin(last.lat * radians) -
-      Math.sin(first.lat * radians) * Math.cos(last.lat * radians) * Math.cos((last.lng - first.lng) * radians);
+      Math.sin(first.lat * radians) *
+        Math.cos(last.lat * radians) *
+        Math.cos((last.lng - first.lng) * radians);
     return (Math.atan2(y, x) * (180 / Math.PI) + 360) % 360;
   };
 
@@ -942,9 +948,7 @@ export function jointLedger(
     for (const pair of pairs) {
       const both = [pair.a, pair.b];
       const same = pair.agreement.score >= sameBar;
-      entries.push(
-        entryFor(axis, both, same ? "same" : "differs", pair.agreement, placeById),
-      );
+      entries.push(entryFor(axis, both, same ? "same" : "differs", pair.agreement, placeById));
     }
 
     /**
@@ -1066,7 +1070,9 @@ export function entryOf(
   row: { operator: Operator; direction: "O" | "I"; serviceType?: number; variant?: number },
 ): JointEntry | null {
   const key = realisationKey(row);
-  return ledger.entries.find((entry) => entry.realisations.some((real) => real.key === key)) ?? null;
+  return (
+    ledger.entries.find((entry) => entry.realisations.some((real) => real.key === key)) ?? null
+  );
 }
 
 /** The axis a published row runs on, or null when the row is not in this ledger. */

@@ -179,7 +179,10 @@ async function fetchJson<T>(
   const shared = coalesced(target, async () => {
     const timer = deadline(FEED_TIMEOUT_MS);
     try {
-      const res = await fetch(target, { signal: timer.signal, headers: { accept: "application/json" } });
+      const res = await fetch(target, {
+        signal: timer.signal,
+        headers: { accept: "application/json" },
+      });
       if (!res.ok) throw new UpstreamError(res.status, url);
       return (await res.json()) as T;
     } catch (err) {
@@ -284,14 +287,20 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
   const timer = deadline(STATIC_TIMEOUT_MS, signal);
   let stage: "connect" | "body" = "connect";
   try {
-    const res = await fetch(path, { signal: timer.signal, headers: { accept: "application/json" } });
+    const res = await fetch(path, {
+      signal: timer.signal,
+      headers: { accept: "application/json" },
+    });
 
     if (!res.ok) {
       throw new DataLoadError(
         "Stop information is temporarily unavailable.",
         "Please try again in a moment. If the problem continues, check back later.",
         path,
-        "error.http", {}, "error.httpDetail", {},
+        "error.http",
+        {},
+        "error.httpDetail",
+        {},
       );
     }
 
@@ -301,7 +310,10 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
         "Stop information could not be loaded.",
         "Please try again in a moment. If the problem continues, check back later.",
         path,
-        "error.html", {}, "error.htmlDetail", {},
+        "error.html",
+        {},
+        "error.htmlDetail",
+        {},
       );
     }
 
@@ -317,7 +329,10 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
         "Stop information is temporarily unavailable.",
         "Please try again in a moment. If the problem continues, check back later.",
         path,
-        "error.http", {}, "error.httpDetail", {},
+        "error.http",
+        {},
+        "error.httpDetail",
+        {},
       );
     }
     if (stage === "body") {
@@ -325,14 +340,20 @@ export async function getStaticJson<T>(path: string, signal?: AbortSignal): Prom
         "Stop information could not be read.",
         "Please try again in a moment. If the problem continues, check back later.",
         path,
-        "error.json", {}, "error.jsonDetail", {},
+        "error.json",
+        {},
+        "error.jsonDetail",
+        {},
       );
     }
     throw new DataLoadError(
       "Stop information could not be loaded.",
       "Check your internet connection and try again.",
       path,
-      "error.offline", {}, "error.offlineDetail", {},
+      "error.offline",
+      {},
+      "error.offlineDetail",
+      {},
     );
   } finally {
     timer.dispose();

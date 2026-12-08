@@ -1,4 +1,4 @@
-import type {DepartureResolution} from './departureResolution.js';
+import type { DepartureResolution } from "./departureResolution.js";
 /**
  * The normalized model. Every operator feed is squashed into these types so the
  * UI never branches on "which API did this come from".
@@ -42,13 +42,16 @@ export interface StopInfo extends StopRef {
     /** Verified reciprocal native call partners, by canonical joint route/bound. Empty means unproven. */
     jointPartners?: Record<string, string[]>;
     /** Operator-qualified routes (joint routes use a canonical joint:number key). */
-    routes?: Record<string, {
-      bounds: ('O' | 'I')[];
-      /** Normalized published destination names, not guessed compass directions. */
-      destinations: string[];
-      /** A circular/repeated-stop pattern cannot establish a unique roadside direction. */
-      ambiguous?: boolean;
-    }>;
+    routes?: Record<
+      string,
+      {
+        bounds: ("O" | "I")[];
+        /** Normalized published destination names, not guessed compass directions. */
+        destinations: string[];
+        /** A circular/repeated-stop pattern cannot establish a unique roadside direction. */
+        ambiguous?: boolean;
+      }
+    >;
   };
 }
 

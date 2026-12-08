@@ -1,4 +1,4 @@
-import {test} from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
@@ -38,7 +38,10 @@ function findableMalformedBody() {
 }
 
 test("the revision URL stays under the feed base and does not double slashes", () => {
-  assert.equal(feedRevisionUrl(), "https://static.data.gov.hk/td/pt-headway-en/DATA_LAST_UPDATED_DATE.csv");
+  assert.equal(
+    feedRevisionUrl(),
+    "https://static.data.gov.hk/td/pt-headway-en/DATA_LAST_UPDATED_DATE.csv",
+  );
   assert.equal(
     feedRevisionUrl("https://mirror.example/gtfs-en/"),
     "https://mirror.example/gtfs-en/DATA_LAST_UPDATED_DATE.csv",
@@ -102,7 +105,7 @@ test("stored state degrades to no-baseline rather than throwing", () => {
   assert.deepEqual(parseFeedWatchState("{not json"), emptyFeedWatchState());
   assert.deepEqual(parseFeedWatchState("null"), emptyFeedWatchState());
   // Partially written state keeps whatever is well-formed.
-  const partial = parseFeedWatchState(JSON.stringify({lastEvaluatedRevision: "2026-11-18"}));
+  const partial = parseFeedWatchState(JSON.stringify({ lastEvaluatedRevision: "2026-11-18" }));
   assert.equal(partial.lastEvaluatedRevision, "2026-11-18");
   assert.equal(partial.lastDispatchedAt, null);
   assert.equal(partial.lastProbe, null);

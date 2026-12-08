@@ -37,7 +37,6 @@ import { fileURLToPath } from "node:url";
 import { readRunnings } from "./lib/ctb-census.mts";
 import { refineEnglishLabel, tidyChineseLabel, unrefined } from "./lib/journey-labels.mts";
 
-
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CATALOGUE = join(ROOT, "data", "routes.index.json");
 /** The operator's own journey list: what the catalogue's answer is checked against. */
@@ -124,7 +123,12 @@ if (process.argv.includes("--json")) {
   const line = (label, list, sample = 6, { informational = false } = {}) => {
     console.log(
       `${list.length === 0 ? "✔" : informational ? "·" : "✖"} ${label}: ${list.length}` +
-        (list.length > 0 ? ` — e.g. ${list.slice(0, sample).map((x) => JSON.stringify(x)).join(", ")}` : ""),
+        (list.length > 0
+          ? ` — e.g. ${list
+              .slice(0, sample)
+              .map((x) => JSON.stringify(x))
+              .join(", ")}`
+          : ""),
     );
   };
   line("repeated journey (same stops twice)", report.repeatedJourney);

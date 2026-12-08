@@ -16,10 +16,7 @@ import type { RouteEntry } from "./types.js";
  * the tables against each other rather than against the ordinary service alone. Where two patterns both call at the
  * stop, nothing is claimed — `null` — because the truth is that the data cannot say.
  */
-export function patternAtStop(
-  entries: readonly RouteEntry[],
-  stopId: string,
-): RouteEntry | null {
+export function patternAtStop(entries: readonly RouteEntry[], stopId: string): RouteEntry | null {
   // Only the kerbs that *distinguish* a pattern count. A stop the ordinary service also calls
   // at says nothing about which journey a bus is on, and answering with the variant anyway
   // would put every bus on the alternate.

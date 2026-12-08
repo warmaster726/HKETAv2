@@ -3,7 +3,7 @@ export interface JointGtfsMapping {
   gtfsRouteId: string;
   directionId: string;
   agencyId: string;
-  crosswalkEvidence?: {resolutionBasis?: string};
+  crosswalkEvidence?: { resolutionBasis?: string };
 }
 
 export interface JointScheduleArtifact {
@@ -22,11 +22,14 @@ export interface OfficialJointJourneyEvidence {
   rejectedNonUniquePatterns: number;
 }
 
-function nativeParts(key: string, expectedOperator: "KMB" | "CTB"):
-  {code: string; bound: "O" | "I"} | null {
+function nativeParts(
+  key: string,
+  expectedOperator: "KMB" | "CTB",
+): { code: string; bound: "O" | "I" } | null {
   const parts = key.split(":");
-  if (parts[0] !== expectedOperator || !parts[1] || (parts[2] !== "O" && parts[2] !== "I")) return null;
-  return {code: parts[1], bound: parts[2]};
+  if (parts[0] !== expectedOperator || !parts[1] || (parts[2] !== "O" && parts[2] !== "I"))
+    return null;
+  return { code: parts[1], bound: parts[2] };
 }
 
 function eligibleRows(artifact: JointScheduleArtifact, operator: "KMB" | "CTB") {
@@ -35,7 +38,14 @@ function eligibleRows(artifact: JointScheduleArtifact, operator: "KMB" | "CTB") 
     if (mapping.agencyId !== "KMB+CTB" && mapping.agencyId !== "LWB+CTB") return [];
     const native = nativeParts(mapping.key, operator);
     if (!native || !mapping.gtfsRouteId || !mapping.directionId) return [];
-    return [{...native, routeId: String(mapping.gtfsRouteId), directionId: String(mapping.directionId), agencyId: mapping.agencyId}];
+    return [
+      {
+        ...native,
+        routeId: String(mapping.gtfsRouteId),
+        directionId: String(mapping.directionId),
+        agencyId: mapping.agencyId,
+      },
+    ];
   });
 }
 
@@ -57,30 +67,41 @@ export function deriveOfficialJointJourneyPairs(
       if (parts[0] !== operator || !parts[1] || (parts[2] !== "O" && parts[2] !== "I")) return [];
       const nativeId = parts[3];
       if (!nativeId) return [];
-      const key = operator === "CTB"
-        ? (nativeId === "0" ? `CTB:${parts[2]}:1` : `CTB:${parts[2]}:v${nativeId}`)
-        : `KMB:${parts[2]}:${nativeId}`;
+      const key =
+        operator === "CTB"
+          ? nativeId === "0"
+            ? `CTB:${parts[2]}:1`
+            : `CTB:${parts[2]}:v${nativeId}`
+          : `KMB:${parts[2]}:${nativeId}`;
       if (!mapping.gtfsRouteId || !mapping.directionId) return [];
-      return [{
-        code: parts[1],
-        routeId: String(mapping.gtfsRouteId),
-        directionId: String(mapping.directionId),
-        agencyId: mapping.agencyId,
-        nativeKey: key,
-      }];
+      return [
+        {
+          code: parts[1],
+          routeId: String(mapping.gtfsRouteId),
+          directionId: String(mapping.directionId),
+          agencyId: mapping.agencyId,
+          nativeKey: key,
+        },
+      ];
     });
   const left = eligible(kmbArtifact, "KMB");
   const right = eligible(ctbArtifact, "CTB");
-  const groups = new Map<string, {left: Set<string>; right: Set<string>}>();
-  for (const a of left) for (const b of right) {
-    if (a.code !== b.code || a.routeId !== b.routeId || a.directionId !== b.directionId ||
-        a.agencyId !== b.agencyId) continue;
-    const groupKey = [a.code, a.routeId, a.directionId, a.agencyId].join("|");
-    const group = groups.get(groupKey) ?? {left: new Set<string>(), right: new Set<string>()};
-    group.left.add(a.nativeKey);
-    group.right.add(b.nativeKey);
-    groups.set(groupKey, group);
-  }
+  const groups = new Map<string, { left: Set<string>; right: Set<string> }>();
+  for (const a of left)
+    for (const b of right) {
+      if (
+        a.code !== b.code ||
+        a.routeId !== b.routeId ||
+        a.directionId !== b.directionId ||
+        a.agencyId !== b.agencyId
+      )
+        continue;
+      const groupKey = [a.code, a.routeId, a.directionId, a.agencyId].join("|");
+      const group = groups.get(groupKey) ?? { left: new Set<string>(), right: new Set<string>() };
+      group.left.add(a.nativeKey);
+      group.right.add(b.nativeKey);
+      groups.set(groupKey, group);
+    }
 
   const leftGroups = new Map<string, Set<string>>();
   const rightGroups = new Map<string, Set<string>>();
@@ -88,11 +109,15 @@ export function deriveOfficialJointJourneyPairs(
     const code = groupKey.split("|")[0]!;
     for (const key of group.left) {
       const patternKey = `${code}|${key}`;
-      (leftGroups.get(patternKey) ?? leftGroups.set(patternKey, new Set()).get(patternKey)!).add(groupKey);
+      (leftGroups.get(patternKey) ?? leftGroups.set(patternKey, new Set()).get(patternKey)!).add(
+        groupKey,
+      );
     }
     for (const key of group.right) {
       const patternKey = `${code}|${key}`;
-      (rightGroups.get(patternKey) ?? rightGroups.set(patternKey, new Set()).get(patternKey)!).add(groupKey);
+      (rightGroups.get(patternKey) ?? rightGroups.set(patternKey, new Set()).get(patternKey)!).add(
+        groupKey,
+      );
     }
   }
   const pairs: Array<[string, [string, string]]> = [];
@@ -106,15 +131,22 @@ export function deriveOfficialJointJourneyPairs(
     const [a] = group.left;
     const [b] = group.right;
     const code = groupKey.split("|")[0]!;
-    if (leftGroups.get(`${code}|${a!}`)?.size !== 1 || rightGroups.get(`${code}|${b!}`)?.size !== 1) {
+    if (
+      leftGroups.get(`${code}|${a!}`)?.size !== 1 ||
+      rightGroups.get(`${code}|${b!}`)?.size !== 1
+    ) {
       rejectedNonUniquePatterns += 1;
       continue;
     }
     pairs.push([code, [a!, b!].sort() as [string, string]]);
   }
-  pairs.sort(([codeA, pairA], [codeB, pairB]) =>
-    codeA.localeCompare(codeB, "en", {numeric: true}) || pairA[0].localeCompare(pairB[0]) || pairA[1].localeCompare(pairB[1]));
-  return {pairs, rejectedAmbiguousGroups, rejectedNonUniquePatterns};
+  pairs.sort(
+    ([codeA, pairA], [codeB, pairB]) =>
+      codeA.localeCompare(codeB, "en", { numeric: true }) ||
+      pairA[0].localeCompare(pairB[0]) ||
+      pairA[1].localeCompare(pairB[1]),
+  );
+  return { pairs, rejectedAmbiguousGroups, rejectedNonUniquePatterns };
 }
 
 export function deriveOfficialJointEvidence(
@@ -123,16 +155,22 @@ export function deriveOfficialJointEvidence(
 ): OfficialJointEvidence {
   const kmbRows = eligibleRows(kmbArtifact, "KMB");
   const ctbRows = eligibleRows(ctbArtifact, "CTB");
-  const groups = new Map<string, {kmb: Set<string>; ctb: Set<string>}>();
-  for (const kmb of kmbRows) for (const ctb of ctbRows) {
-    if (kmb.code !== ctb.code || kmb.routeId !== ctb.routeId ||
-        kmb.directionId !== ctb.directionId || kmb.agencyId !== ctb.agencyId) continue;
-    const key = [kmb.code, kmb.routeId, kmb.directionId, kmb.agencyId].join("|");
-    const group = groups.get(key) ?? {kmb: new Set<string>(), ctb: new Set<string>()};
-    group.kmb.add(kmb.bound);
-    group.ctb.add(ctb.bound);
-    groups.set(key, group);
-  }
+  const groups = new Map<string, { kmb: Set<string>; ctb: Set<string> }>();
+  for (const kmb of kmbRows)
+    for (const ctb of ctbRows) {
+      if (
+        kmb.code !== ctb.code ||
+        kmb.routeId !== ctb.routeId ||
+        kmb.directionId !== ctb.directionId ||
+        kmb.agencyId !== ctb.agencyId
+      )
+        continue;
+      const key = [kmb.code, kmb.routeId, kmb.directionId, kmb.agencyId].join("|");
+      const group = groups.get(key) ?? { kmb: new Set<string>(), ctb: new Set<string>() };
+      group.kmb.add(kmb.bound);
+      group.ctb.add(ctb.bound);
+      groups.set(key, group);
+    }
 
   const pairsByRoute = new Map<string, Set<string>>();
   let rejectedAmbiguousGroups = 0;
@@ -150,7 +188,13 @@ export function deriveOfficialJointEvidence(
   }
 
   const bounds = [...pairsByRoute.entries()]
-    .map(([code, pairs]) => [code, [...pairs].sort().map((pair) => pair.split(":"))] as [string, Array<["O" | "I", "O" | "I"]>])
-    .sort(([a], [b]) => a.localeCompare(b, "en", {numeric: true}));
-  return {routes: bounds.map(([code]) => code), bounds, rejectedAmbiguousGroups};
+    .map(
+      ([code, pairs]) =>
+        [code, [...pairs].sort().map((pair) => pair.split(":"))] as [
+          string,
+          Array<["O" | "I", "O" | "I"]>,
+        ],
+    )
+    .sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
+  return { routes: bounds.map(([code]) => code), bounds, rejectedAmbiguousGroups };
 }

@@ -58,7 +58,11 @@ test("one extra departure preserves the non-baseline native pattern and its viol
     arrival(2, "2026-11-02T21:30:00+08:00"),
   ]);
   assert.equal(kept.length, 3);
-  assert.equal(isSpecialDeparture(kept[2]!), true, "non-baseline patterns keep their violet distinction");
+  assert.equal(
+    isSpecialDeparture(kept[2]!),
+    true,
+    "non-baseline patterns keep their violet distinction",
+  );
 });
 
 test("a variant with no prediction is not evidence of duplication", () => {

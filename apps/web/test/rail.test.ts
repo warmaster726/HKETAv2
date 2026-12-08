@@ -23,16 +23,34 @@ function testIndex(): RailStationIndex {
     schemaVersion: 1,
     sources: {},
     mtrStations: [
-      { stationCode: "A", name: name("Nearest interchange"), lat: 22.3002, lng: 114.1, lines: ["TWL", "ISL"] },
+      {
+        stationCode: "A",
+        name: name("Nearest interchange"),
+        lat: 22.3002,
+        lng: 114.1,
+        lines: ["TWL", "ISL"],
+      },
       { stationCode: "B", name: name("Same lines"), lat: 22.3005, lng: 114.1, lines: ["TWL"] },
       { stationCode: "C", name: name("New line"), lat: 22.301, lng: 114.1, lines: ["TML"] },
       { stationCode: "D", name: name("Outside radius"), lat: 22.3, lng: 114.11, lines: ["TKL"] },
     ],
     lightRailStops: [
       { stationId: "1", name: name("Nearest"), lat: 22.3002, lng: 114.1, routes: ["505", "507"] },
-      { stationId: "2", name: name("Same routes"), lat: 22.3003, lng: 114.1, routes: ["505", "507"] },
+      {
+        stationId: "2",
+        name: name("Same routes"),
+        lat: 22.3003,
+        lng: 114.1,
+        routes: ["505", "507"],
+      },
       { stationId: "3", name: name("Adds 614"), lat: 22.3004, lng: 114.1, routes: ["614"] },
-      { stationId: "4", name: name("Adds 614P"), lat: 22.3005, lng: 114.1, routes: ["614", "614P"] },
+      {
+        stationId: "4",
+        name: name("Adds 614P"),
+        lat: 22.3005,
+        lng: 114.1,
+        routes: ["614", "614P"],
+      },
       { stationId: "5", name: name("Adds 615"), lat: 22.3006, lng: 114.1, routes: ["615"] },
       { stationId: "6", name: name("Outside radius"), lat: 22.3, lng: 114.11, routes: ["610"] },
     ],
@@ -102,11 +120,32 @@ describe("official rail ETA API adapters", () => {
         data: {
           "TWL-TSW": {
             UP: [
-              { seq: "1", dest: "CEN", plat: "2", ttnt: "0", time: "2026-01-01 10:00:00", valid: "Y" },
-              { seq: "2", dest: "CEN", plat: "2", ttnt: "6", time: "2026-01-01 10:06:00", valid: "N" },
+              {
+                seq: "1",
+                dest: "CEN",
+                plat: "2",
+                ttnt: "0",
+                time: "2026-01-01 10:00:00",
+                valid: "Y",
+              },
+              {
+                seq: "2",
+                dest: "CEN",
+                plat: "2",
+                ttnt: "6",
+                time: "2026-01-01 10:06:00",
+                valid: "N",
+              },
             ],
             DOWN: [
-              { seq: "1", dest: "TSW", plat: "1", ttnt: "4", time: "2026-01-01 10:04:00", valid: "Y" },
+              {
+                seq: "1",
+                dest: "TSW",
+                plat: "1",
+                ttnt: "4",
+                time: "2026-01-01 10:04:00",
+                valid: "Y",
+              },
             ],
           },
         },
@@ -126,7 +165,14 @@ describe("official rail ETA API adapters", () => {
       data: {
         "TWL-TSW": {
           UP: [
-            { seq: "1", dest: "CEN", plat: "2", ttnt: "0", time: "2026-01-01 10:06:00", valid: "N" },
+            {
+              seq: "1",
+              dest: "CEN",
+              plat: "2",
+              ttnt: "0",
+              time: "2026-01-01 10:06:00",
+              valid: "N",
+            },
           ],
           DOWN: [],
         },
@@ -150,10 +196,16 @@ describe("official rail ETA API adapters", () => {
       { direction: "DOWN", destinationCode: "", platform: "" },
     ];
     expect(mtrUnavailableBoundsFor(response, "TWL", "TSW")).toEqual(emptyBounds);
-    expect(mtrUnavailableBoundsFor({
-      status: 1,
-      data: { "TWL-TSW": { curr_time: "-", sys_time: "-" } },
-    }, "TWL", "TSW")).toEqual(emptyBounds);
+    expect(
+      mtrUnavailableBoundsFor(
+        {
+          status: 1,
+          data: { "TWL-TSW": { curr_time: "-", sys_time: "-" } },
+        },
+        "TWL",
+        "TSW",
+      ),
+    ).toEqual(emptyBounds);
     expect(mtrUnavailableBoundsFor({ status: 0, data: {} }, "TWL", "TSW")).toBeNull();
   });
 
@@ -162,7 +214,16 @@ describe("official rail ETA API adapters", () => {
       status: 1,
       data: {
         "TWL-TSW": {
-          UP: [{ seq: "1", dest: "CEN", plat: "2", ttnt: "3", time: "2026-01-01 10:03:00", valid: "Y" }],
+          UP: [
+            {
+              seq: "1",
+              dest: "CEN",
+              plat: "2",
+              ttnt: "3",
+              time: "2026-01-01 10:03:00",
+              valid: "Y",
+            },
+          ],
           DOWN: [],
         },
       },
@@ -190,14 +251,37 @@ describe("official rail ETA API adapters", () => {
 
   it("separates API directions without dropping mixed branch destinations", () => {
     const groups = groupMtrArrivalsByDirection([
-      { direction: "DOWN", sequence: 1, destinationCode: "CEN", platform: "1", etaMinutes: 3, time: "10:03" },
-      { direction: "UP", sequence: 1, destinationCode: "LOW", platform: "2", etaMinutes: 2, time: "10:02" },
-      { direction: "UP", sequence: 2, destinationCode: "LMC", platform: "2", etaMinutes: 4, time: "10:04" },
+      {
+        direction: "DOWN",
+        sequence: 1,
+        destinationCode: "CEN",
+        platform: "1",
+        etaMinutes: 3,
+        time: "10:03",
+      },
+      {
+        direction: "UP",
+        sequence: 1,
+        destinationCode: "LOW",
+        platform: "2",
+        etaMinutes: 2,
+        time: "10:02",
+      },
+      {
+        direction: "UP",
+        sequence: 2,
+        destinationCode: "LMC",
+        platform: "2",
+        etaMinutes: 4,
+        time: "10:04",
+      },
     ]);
-    expect(groups.map(({ direction, arrivals }) => ({
-      direction,
-      destinations: arrivals.map((arrival) => arrival.destinationCode),
-    }))).toEqual([
+    expect(
+      groups.map(({ direction, arrivals }) => ({
+        direction,
+        destinations: arrivals.map((arrival) => arrival.destinationCode),
+      })),
+    ).toEqual([
       { direction: "UP", destinations: ["LOW", "LMC"] },
       { direction: "DOWN", destinations: ["CEN"] },
     ]);
@@ -205,15 +289,45 @@ describe("official rail ETA API adapters", () => {
 
   it("groups same-destination trains for expansion without combining EAL branches", () => {
     const groups = groupMtrArrivalsByDestination([
-      { direction: "UP", sequence: 1, destinationCode: "LOW", platform: "2", etaMinutes: 2, time: "10:02" },
-      { direction: "UP", sequence: 2, destinationCode: "LMC", platform: "2", etaMinutes: 4, time: "10:04" },
-      { direction: "UP", sequence: 3, destinationCode: "LOW", platform: "2", etaMinutes: 7, time: "10:07" },
-      { direction: "UP", sequence: 4, destinationCode: "LMC", platform: "2", etaMinutes: 9, time: "10:09" },
+      {
+        direction: "UP",
+        sequence: 1,
+        destinationCode: "LOW",
+        platform: "2",
+        etaMinutes: 2,
+        time: "10:02",
+      },
+      {
+        direction: "UP",
+        sequence: 2,
+        destinationCode: "LMC",
+        platform: "2",
+        etaMinutes: 4,
+        time: "10:04",
+      },
+      {
+        direction: "UP",
+        sequence: 3,
+        destinationCode: "LOW",
+        platform: "2",
+        etaMinutes: 7,
+        time: "10:07",
+      },
+      {
+        direction: "UP",
+        sequence: 4,
+        destinationCode: "LMC",
+        platform: "2",
+        etaMinutes: 9,
+        time: "10:09",
+      },
     ]);
-    expect(groups.map(({ destinationCode, arrivals }) => ({
-      destinationCode,
-      sequences: arrivals.map((arrival) => arrival.sequence),
-    }))).toEqual([
+    expect(
+      groups.map(({ destinationCode, arrivals }) => ({
+        destinationCode,
+        sequences: arrivals.map((arrival) => arrival.sequence),
+      })),
+    ).toEqual([
       { destinationCode: "LOW", sequences: [1, 3] },
       { destinationCode: "LMC", sequences: [2, 4] },
     ]);

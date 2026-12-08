@@ -15,7 +15,10 @@ export const TD_GMB_XML = {
 
 // EPSG:2326 (HK1980 Grid) -> EPSG:4326. The seven-parameter datum shift is part of
 // the official CRS definition; raw X/Y values must never be emitted as lat/lng.
-proj4.defs("EPSG:2326", "+proj=tmerc +lat_0=22.31213333333334 +lon_0=114.1785555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.24365,-1.15883,-1.09425 +units=m +no_defs");
+proj4.defs(
+  "EPSG:2326",
+  "+proj=tmerc +lat_0=22.31213333333334 +lon_0=114.1785555555556 +k=1 +x_0=836694.05 +y_0=819069.8 +ellps=intl +towgs84=-162.619,-276.959,-161.764,0.067753,-2.24365,-1.15883,-1.09425 +units=m +no_defs",
+);
 
 export type XmlRow = Record<string, string>;
 
@@ -30,8 +33,12 @@ export function parseXmlRows(xml: string, recordTag: string): XmlRow[] {
     if (node.name === recordTag) current = {};
     value = "";
   });
-  parser.on("text", (text) => { value += text; });
-  parser.on("cdata", (text) => { value += text; });
+  parser.on("text", (text) => {
+    value += text;
+  });
+  parser.on("cdata", (text) => {
+    value += text;
+  });
   parser.on("closetag", (node) => {
     if (current && node.name === tag && node.name !== recordTag) current[node.name] = value.trim();
     if (node.name === recordTag && current) {
@@ -64,23 +71,45 @@ export interface TdGmbXml {
 }
 
 export async function loadTdGmbXml(refresh = false): Promise<TdGmbXml> {
-  const entries = await Promise.all(Object.entries(TD_GMB_XML).map(async ([key, url]) => {
-    const xml = await sourceText(url, refresh);
-    const generated = /<dataroot\b[^>]*\bgenerated="([^"]+)"/i.exec(xml)?.[1] ?? null;
-    const record = key === "routes" ? "ROUTE" : key === "routeStops" ? "RSTOP" : key === "stops" ? "STOP" : "FARE";
-    return [key, parseXmlRows(xml, record), generated] as const;
-  }));
+  const entries = await Promise.all(
+    Object.entries(TD_GMB_XML).map(async ([key, url]) => {
+      const xml = await sourceText(url, refresh);
+      const generated = /<dataroot\b[^>]*\bgenerated="([^"]+)"/i.exec(xml)?.[1] ?? null;
+      const record =
+        key === "routes"
+          ? "ROUTE"
+          : key === "routeStops"
+            ? "RSTOP"
+            : key === "stops"
+              ? "STOP"
+              : "FARE";
+      return [key, parseXmlRows(xml, record), generated] as const;
+    }),
+  );
   const data: Record<string, XmlRow[] | Record<string, string | null>> = {};
   const generated: Record<string, string | null> = {};
-  for (const [key, rows, timestamp] of entries) { data[key] = rows; generated[key] = timestamp; }
+  for (const [key, rows, timestamp] of entries) {
+    data[key] = rows;
+    generated[key] = timestamp;
+  }
   return { ...data, generated } as TdGmbXml;
 }
 
 export function hk1980ToWgs84(easting: number, northing: number): [lng: number, lat: number] {
-  if (!Number.isFinite(easting) || !Number.isFinite(northing)) throw new Error("Invalid HK1980 coordinate");
+  if (!Number.isFinite(easting) || !Number.isFinite(northing))
+    throw new Error("Invalid HK1980 coordinate");
   const [lng, lat] = proj4("EPSG:2326", "EPSG:4326", [easting, northing]);
-  if (!Number.isFinite(lng) || !Number.isFinite(lat) || lat < 21 || lat > 24 || lng < 112 || lng > 116) {
-    throw new Error(`HK1980 transform produced out-of-range WGS84 coordinate: ${easting},${northing} -> ${lng},${lat}`);
+  if (
+    !Number.isFinite(lng) ||
+    !Number.isFinite(lat) ||
+    lat < 21 ||
+    lat > 24 ||
+    lng < 112 ||
+    lng > 116
+  ) {
+    throw new Error(
+      `HK1980 transform produced out-of-range WGS84 coordinate: ${easting},${northing} -> ${lng},${lat}`,
+    );
   }
   return [lng, lat];
 }

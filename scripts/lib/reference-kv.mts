@@ -107,13 +107,21 @@ export async function readReferenceNamespaceId(configPath: string): Promise<stri
   }
   const namespaces = (parsed as JsonRecord).kv_namespaces;
   if (!Array.isArray(namespaces)) throw new Error("Wrangler config has no kv_namespaces binding");
-  const matches = namespaces.filter((entry): entry is JsonRecord =>
-    typeof entry === "object" && entry !== null && !Array.isArray(entry) &&
-    (entry as JsonRecord).binding === "REFERENCE_DATA",
+  const matches = namespaces.filter(
+    (entry): entry is JsonRecord =>
+      typeof entry === "object" &&
+      entry !== null &&
+      !Array.isArray(entry) &&
+      (entry as JsonRecord).binding === "REFERENCE_DATA",
   );
-  if (matches.length !== 1 || typeof matches[0]?.id !== "string" ||
-      !/^[a-f0-9]{32}$/i.test(matches[0].id)) {
-    throw new Error("Wrangler config must have exactly one REFERENCE_DATA KV binding with a 32-character namespace id");
+  if (
+    matches.length !== 1 ||
+    typeof matches[0]?.id !== "string" ||
+    !/^[a-f0-9]{32}$/i.test(matches[0].id)
+  ) {
+    throw new Error(
+      "Wrangler config must have exactly one REFERENCE_DATA KV binding with a 32-character namespace id",
+    );
   }
   return matches[0].id;
 }
@@ -131,9 +139,11 @@ export class CloudflareKvClient {
   private readonly fetcher: typeof fetch;
 
   constructor({ accountId, apiToken, namespaceId, fetcher = fetch }: CloudflareKvClientOptions) {
-    if (!/^[a-f0-9]{32}$/i.test(accountId)) throw new Error("CLOUDFLARE_ACCOUNT_ID must be a 32-character hex id");
+    if (!/^[a-f0-9]{32}$/i.test(accountId))
+      throw new Error("CLOUDFLARE_ACCOUNT_ID must be a 32-character hex id");
     if (!apiToken.trim()) throw new Error("CLOUDFLARE_API_TOKEN is required");
-    if (!/^[a-f0-9]{32}$/i.test(namespaceId)) throw new Error("REFERENCE_DATA namespace id must be a 32-character hex id");
+    if (!/^[a-f0-9]{32}$/i.test(namespaceId))
+      throw new Error("REFERENCE_DATA namespace id must be a 32-character hex id");
     this.baseUrl = `${API_ROOT}/accounts/${accountId}/storage/kv/namespaces/${namespaceId}`;
     this.authorization = `Bearer ${apiToken}`;
     this.fetcher = fetcher;
@@ -145,7 +155,9 @@ export class CloudflareKvClient {
 
   private async requestError(response: Response, action: string): Promise<Error> {
     const detail = (await response.text()).slice(0, 500);
-    return new Error(`Cloudflare KV ${action} failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+    return new Error(
+      `Cloudflare KV ${action} failed with HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
+    );
   }
 
   async get(key: string): Promise<Uint8Array | null> {
@@ -160,7 +172,9 @@ export class CloudflareKvClient {
 
   async put(key: string, value: Uint8Array, metadata?: JsonRecord): Promise<void> {
     if (value.byteLength > MAX_KV_VALUE_BYTES) {
-      throw new Error(`KV value ${key} is ${value.byteLength} bytes; the 25 MiB KV value limit is ${MAX_KV_VALUE_BYTES}`);
+      throw new Error(
+        `KV value ${key} is ${value.byteLength} bytes; the 25 MiB KV value limit is ${MAX_KV_VALUE_BYTES}`,
+      );
     }
     let body: Buffer | FormData;
     const headers: Record<string, string> = { authorization: this.authorization };
@@ -192,8 +206,12 @@ export class CloudflareKvClient {
         throw new Error(`Cloudflare KV write of ${key} returned an invalid API response`);
       }
       if (payload.success === false) {
-        const messages = payload.errors?.map((error) => error.message ?? String(error.code ?? "API error")).join("; ");
-        throw new Error(`Cloudflare KV write of ${key} was rejected${messages ? `: ${messages}` : ""}`);
+        const messages = payload.errors
+          ?.map((error) => error.message ?? String(error.code ?? "API error"))
+          .join("; ");
+        throw new Error(
+          `Cloudflare KV write of ${key} was rejected${messages ? `: ${messages}` : ""}`,
+        );
       }
     }
   }
@@ -212,18 +230,20 @@ export class CloudflareKvClient {
         headers: { authorization: this.authorization },
       });
       if (!response.ok) throw await this.requestError(response, `list of ${prefix}`);
-      const payload = await response.json() as CloudflareApiEnvelope<Array<{ name?: unknown }>>;
+      const payload = (await response.json()) as CloudflareApiEnvelope<Array<{ name?: unknown }>>;
       if (payload.success !== true || !Array.isArray(payload.result)) {
         throw new Error("Cloudflare KV key-list response had an unsupported shape");
       }
       for (const entry of payload.result) {
-        if (typeof entry.name !== "string") throw new Error("Cloudflare KV key-list response included a key without a name");
+        if (typeof entry.name !== "string")
+          throw new Error("Cloudflare KV key-list response included a key without a name");
         names.push(entry.name);
       }
       const nextCursor = payload.result_info?.cursor;
       if (typeof nextCursor !== "string" || nextCursor.length === 0) cursor = undefined;
       else {
-        if (seenCursors.has(nextCursor)) throw new Error("Cloudflare KV key listing repeated a pagination cursor");
+        if (seenCursors.has(nextCursor))
+          throw new Error("Cloudflare KV key listing repeated a pagination cursor");
         seenCursors.add(nextCursor);
         cursor = nextCursor;
       }
@@ -243,12 +263,15 @@ export class CloudflareKvClient {
         body: JSON.stringify(batch),
       });
       if (!response.ok) throw await this.requestError(response, "bulk delete");
-      const payload = await response.json() as CloudflareApiEnvelope<{
+      const payload = (await response.json()) as CloudflareApiEnvelope<{
         successful_key_count?: number;
         unsuccessful_keys?: string[];
       }>;
-      if (payload.success !== true || payload.result?.successful_key_count !== batch.length ||
-          (payload.result.unsuccessful_keys?.length ?? 0) > 0) {
+      if (
+        payload.success !== true ||
+        payload.result?.successful_key_count !== batch.length ||
+        (payload.result.unsuccessful_keys?.length ?? 0) > 0
+      ) {
         throw new Error("Cloudflare KV bulk delete did not remove every requested key");
       }
     }

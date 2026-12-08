@@ -79,14 +79,25 @@ test("a service reference resolves to the same answer, and minibuses opt out", (
     3.4,
   );
   assert.equal(
-    serviceBoardingFare(book, { kind: "kmb", operator: "KMB", route: "1A", direction: "O", serviceType: 1 }, "KWUN_TONG"),
+    serviceBoardingFare(
+      book,
+      { kind: "kmb", operator: "KMB", route: "1A", direction: "O", serviceType: 1 },
+      "KWUN_TONG",
+    ),
     7.9,
   );
   // TD prices a whole minibus route with one `fullFare`; there are no sections to look up.
   assert.equal(
     serviceBoardingFare(
       book,
-      { kind: "gmb", operator: "GMB", region: "HKI", routeId: 2000410, routeSeq: 1, routeCode: "54" },
+      {
+        kind: "gmb",
+        operator: "GMB",
+        region: "HKI",
+        routeId: 2000410,
+        routeSeq: 1,
+        routeCode: "54",
+      },
       "x",
     ),
     null,

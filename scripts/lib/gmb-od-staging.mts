@@ -49,20 +49,35 @@ export function createGmbOdStagingValue(source: unknown): GmbOdStagingResult {
   let fareRows = 0;
   const validatedOd: Record<string, GmbOdTable> = {};
   for (const [key, rawTable] of entries) {
-    if (!/^[1-9]\d*\|[1-9]\d*$/.test(key) || !isRecord(rawTable) ||
-        !Array.isArray(rawTable.ids) || rawTable.ids.length < 2 ||
-        !rawTable.ids.every((id): id is string => typeof id === "string" && id.length > 0) ||
-        !Array.isArray(rawTable.fares) || rawTable.fares.length === 0) {
+    if (
+      !/^[1-9]\d*\|[1-9]\d*$/.test(key) ||
+      !isRecord(rawTable) ||
+      !Array.isArray(rawTable.ids) ||
+      rawTable.ids.length < 2 ||
+      !rawTable.ids.every((id): id is string => typeof id === "string" && id.length > 0) ||
+      !Array.isArray(rawTable.fares) ||
+      rawTable.fares.length === 0
+    ) {
       throw new Error(`Malformed GMB OD table ${key}`);
     }
     const seen = new Set<string>();
     const validatedFares: GmbOdCell[] = [];
     for (const cell of rawTable.fares) {
-      if (!Array.isArray(cell) || cell.length !== 3) throw new Error(`Malformed GMB OD cell in ${key}`);
+      if (!Array.isArray(cell) || cell.length !== 3)
+        throw new Error(`Malformed GMB OD cell in ${key}`);
       const [on, off, price] = cell as [unknown, unknown, unknown];
-      if (typeof on !== "number" || typeof off !== "number" ||
-          !Number.isSafeInteger(on) || !Number.isSafeInteger(off) || on < 1 || off <= on ||
-          off > rawTable.ids.length || typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+      if (
+        typeof on !== "number" ||
+        typeof off !== "number" ||
+        !Number.isSafeInteger(on) ||
+        !Number.isSafeInteger(off) ||
+        on < 1 ||
+        off <= on ||
+        off > rawTable.ids.length ||
+        typeof price !== "number" ||
+        !Number.isFinite(price) ||
+        price < 0
+      ) {
         throw new Error(`Out-of-range GMB OD cell in ${key}`);
       }
       const pair = `${on}|${off}`;
@@ -74,9 +89,14 @@ export function createGmbOdStagingValue(source: unknown): GmbOdStagingResult {
     validatedOd[key] = { ids: rawTable.ids, fares: validatedFares };
   }
 
-  if (entries.length === 0 || rawSource.counts?.variants !== entries.length ||
-      rawSource.counts?.fareRows !== fareRows) {
-    throw new Error(`GMB OD counts do not match the matrix (${entries.length} variants, ${fareRows} cells)`);
+  if (
+    entries.length === 0 ||
+    rawSource.counts?.variants !== entries.length ||
+    rawSource.counts?.fareRows !== fareRows
+  ) {
+    throw new Error(
+      `GMB OD counts do not match the matrix (${entries.length} variants, ${fareRows} cells)`,
+    );
   }
 
   const odSha256 = sha256(JSON.stringify(source.od));

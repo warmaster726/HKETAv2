@@ -1,6 +1,12 @@
 import { defineConfig } from "vitest/config";
 
-import { INDEX_TAG, ROUTES_TAG, RAIL_TAG, REFERENCE_TAG, REFERENCE_DATASET_HASHES } from "./tags.js";
+import {
+  INDEX_TAG,
+  ROUTES_TAG,
+  RAIL_TAG,
+  REFERENCE_TAG,
+  REFERENCE_DATASET_HASHES,
+} from "./tags.js";
 
 /**
  * The app's own tests.

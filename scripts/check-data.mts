@@ -40,7 +40,13 @@ function existsSyncSafe(path) {
 function artifactDate(path) {
   try {
     const raw = JSON.parse(readFileSync(path, "utf8"));
-    const stamp = raw.generatedAt ?? raw.tdBuiltAt ?? raw.capturedAt ?? raw.source?.fetchedAt ?? raw.source?.capturedAt ?? null;
+    const stamp =
+      raw.generatedAt ??
+      raw.tdBuiltAt ??
+      raw.capturedAt ??
+      raw.source?.fetchedAt ??
+      raw.source?.capturedAt ??
+      null;
     if (!stamp) return null;
     const at = new Date(stamp);
     return Number.isNaN(at.getTime()) ? null : at;
@@ -67,7 +73,9 @@ for (const name of readdirSync(DATA).sort()) {
   if (!at) {
     rows.push(`· data/${name} — ${(size / 1024).toFixed(0)} kB, no build date recorded`);
   } else {
-    rows.push(`· data/${name} — ${(size / 1024).toFixed(0)} kB, dated ${at.toISOString().slice(0, 10)} (${days} days ago)`);
+    rows.push(
+      `· data/${name} — ${(size / 1024).toFixed(0)} kB, dated ${at.toISOString().slice(0, 10)} (${days} days ago)`,
+    );
     if (strict && days > 365) {
       failures += 1;
       rows.push(`  ✗ older than a year`);
@@ -82,7 +90,9 @@ const known = new Set(Object.keys(pkg.scripts ?? {}));
 for (const command of [...new Set(commands)].sort()) {
   if (!known.has(command)) {
     failures += 1;
-    rows.push(`✗ npm run ${command} — documented in docs/data-sources.md, missing from package.json`);
+    rows.push(
+      `✗ npm run ${command} — documented in docs/data-sources.md, missing from package.json`,
+    );
   }
 }
 
@@ -116,7 +126,8 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
   const named = new Set();
   for (const journeys of Object.values(census.numbers ?? {})) {
     for (const journey of Array.isArray(journeys) ? journeys : []) {
-      if (typeof journey.nameEn === "string" && journey.nameEn.trim()) named.add(journey.nameEn.trim());
+      if (typeof journey.nameEn === "string" && journey.nameEn.trim())
+        named.add(journey.nameEn.trim());
     }
   }
   const patterns = (JSON.parse(readFileSync(CATALOGUE, "utf8")).routes ?? []).filter(
@@ -132,11 +143,15 @@ if (existsSyncSafe(CATALOGUE) && existsSyncSafe(CENSUS)) {
   );
   if (shorthand.length > 0) {
     failures += 1;
-    rows.push(`  ✗ ${shorthand.length} still read like a timetable column, e.g. "${shorthand[0].desc[0]}"`);
+    rows.push(
+      `  ✗ ${shorthand.length} still read like a timetable column, e.g. "${shorthand[0].desc[0]}"`,
+    );
   }
   if (untranslated.length > 0) {
     failures += 1;
-    rows.push(`  ✗ ${untranslated.length} carry a label with no Chinese, e.g. "${untranslated[0].desc[0]}"`);
+    rows.push(
+      `  ✗ ${untranslated.length} carry a label with no Chinese, e.g. "${untranslated[0].desc[0]}"`,
+    );
   }
 }
 
@@ -156,11 +171,15 @@ const hasGmbFares = existsSyncSafe(GMB_FARES);
 const hasStopsIndex = existsSyncSafe(STOPS_INDEX);
 if (!hasGmbFares) {
   failures += 1;
-  rows.push("  ✗ Required GMB fare source is missing: data/gmb-fares.json (run `npm run fares:gmb`)");
+  rows.push(
+    "  ✗ Required GMB fare source is missing: data/gmb-fares.json (run `npm run fares:gmb`)",
+  );
 }
 if (!hasStopsIndex) {
   failures += 1;
-  rows.push("  ✗ Required stop index is missing: data/stops.index.json (run `npm run index:stops`)");
+  rows.push(
+    "  ✗ Required stop index is missing: data/stops.index.json (run `npm run index:stops`)",
+  );
 }
 if (hasGmbFares && hasStopsIndex) {
   const fares = JSON.parse(readFileSync(GMB_FARES, "utf8")) as {
@@ -172,92 +191,170 @@ if (hasGmbFares && hasStopsIndex) {
     counts?: { variants?: number; fareRows?: number; pickupStops?: number };
   };
   const odPayload = existsSyncSafe(GMB_FARES_OD)
-    ? JSON.parse(readFileSync(GMB_FARES_OD, "utf8")) as {
-      schemaVersion?: number;
-      generatedAt?: string;
-      od?: Record<string, { ids?: string[]; fares?: Array<[number, number, number]> }>;
-      counts?: { variants?: number; fareRows?: number; pickupStops?: number };
-    }
+    ? (JSON.parse(readFileSync(GMB_FARES_OD, "utf8")) as {
+        schemaVersion?: number;
+        generatedAt?: string;
+        od?: Record<string, { ids?: string[]; fares?: Array<[number, number, number]> }>;
+        counts?: { variants?: number; fareRows?: number; pickupStops?: number };
+      })
     : null;
   const hasOdMatrix = odPayload !== null;
-  const gmbRoutes = (JSON.parse(readFileSync(STOPS_INDEX, "utf8")) as StopIndexFile).gmbRoutes ?? [];
+  const gmbRoutes =
+    (JSON.parse(readFileSync(STOPS_INDEX, "utf8")) as StopIndexFile).gmbRoutes ?? [];
   try {
     validatedGmbRoutes(gmbRoutes);
-    const catalogue = (JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile)
-      .routes.filter((row: RouteRow) => row.o === "GMB");
-    const byKey = new Map(gmbRoutes.map(row => [`${row.routeId}:${row.routeSeq}`,row]));
+    const catalogue = (
+      JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile
+    ).routes.filter((row: RouteRow) => row.o === "GMB");
+    const byKey = new Map(gmbRoutes.map((row) => [`${row.routeId}:${row.routeSeq}`, row]));
     const keys = new Set(byKey.keys());
-    if (catalogue.some(row => !Number.isSafeInteger(row.rid) || row.rid <= 0 ||
-      !Number.isSafeInteger(row.rseq) || row.rseq <= 0 ||
-      byKey.get(`${row.rid}:${row.rseq}`)?.code !== row.code)) {
+    if (
+      catalogue.some(
+        (row) =>
+          !Number.isSafeInteger(row.rid) ||
+          row.rid <= 0 ||
+          !Number.isSafeInteger(row.rseq) ||
+          row.rseq <= 0 ||
+          byKey.get(`${row.rid}:${row.rseq}`)?.code !== row.code,
+      )
+    ) {
       throw new Error("GMB catalogue contains an invalid native identity or mismatched route code");
     }
-    const catalogueKeys = catalogue.map(row => `${row.rid}:${row.rseq}`);
-    if (catalogueKeys.length !== keys.size || new Set(catalogueKeys).size !== keys.size ||
-      catalogueKeys.some(key => !keys.has(key))) {
+    const catalogueKeys = catalogue.map((row) => `${row.rid}:${row.rseq}`);
+    if (
+      catalogueKeys.length !== keys.size ||
+      new Set(catalogueKeys).size !== keys.size ||
+      catalogueKeys.some((key) => !keys.has(key))
+    ) {
       throw new Error("GMB catalogue does not exactly match native stop-index journeys");
     }
-    rows.push(`· Minibus identities: ${keys.size} valid native journeys, catalogue matches exactly`);
+    rows.push(
+      `· Minibus identities: ${keys.size} valid native journeys, catalogue matches exactly`,
+    );
   } catch (error) {
     failures += 1;
     rows.push(`  ✗ Minibus identity check: ${error.message}`);
   }
-  const variants = gmbRoutes.map(row => `${row.routeId}|${row.routeSeq}`);
+  const variants = gmbRoutes.map((row) => `${row.routeId}|${row.routeSeq}`);
   const shipped = new Set(variants);
   const flat = fares.flat ?? {};
   const lowest = fares.lowest ?? {};
   const full = fares.full ?? {};
   const od = odPayload?.od ?? {};
   const byStop = fares.byStop ?? {};
-  const routeIndex = JSON.parse(readFileSync(join(DATA, "routes.index.json"), "utf8")) as RouteIndexFile & {
+  const routeIndex = JSON.parse(
+    readFileSync(join(DATA, "routes.index.json"), "utf8"),
+  ) as RouteIndexFile & {
     gmbFares?: { byStop?: typeof byStop };
   };
   const odKeys = Object.keys(od);
-  const unknown = [...new Set([...Object.keys(flat), ...Object.keys(lowest), ...Object.keys(full), ...Object.keys(byStop), ...odKeys])]
-    .filter((key) => !shipped.has(key));
+  const unknown = [
+    ...new Set([
+      ...Object.keys(flat),
+      ...Object.keys(lowest),
+      ...Object.keys(full),
+      ...Object.keys(byStop),
+      ...odKeys,
+    ]),
+  ].filter((key) => !shipped.has(key));
   const malformed: string[] = [];
   let rowCount = 0;
   let pickupCount = 0;
-  for (const [key, matrix] of Object.entries(od) as Array<[string, { ids?: string[]; fares?: Array<[number, number, number]> }]>) {
+  for (const [key, matrix] of Object.entries(od) as Array<
+    [string, { ids?: string[]; fares?: Array<[number, number, number]> }]
+  >) {
     const ids = matrix.ids ?? [];
     const cells = matrix.fares ?? [];
-    if (!shipped.has(key) || ids.length < 2 || cells.length === 0 || new Set(cells.map(([on, off]) => `${on}:${off}`)).size !== cells.length ||
-        cells.some(([on, off, price]) => !Number.isSafeInteger(on) || !Number.isSafeInteger(off) || on < 1 || off <= on || off > ids.length ||
-          typeof price !== "number" || !Number.isFinite(price) || price < 0)) malformed.push(key);
+    if (
+      !shipped.has(key) ||
+      ids.length < 2 ||
+      cells.length === 0 ||
+      new Set(cells.map(([on, off]) => `${on}:${off}`)).size !== cells.length ||
+      cells.some(
+        ([on, off, price]) =>
+          !Number.isSafeInteger(on) ||
+          !Number.isSafeInteger(off) ||
+          on < 1 ||
+          off <= on ||
+          off > ids.length ||
+          typeof price !== "number" ||
+          !Number.isFinite(price) ||
+          price < 0,
+      )
+    )
+      malformed.push(key);
     const projection = byStop[key];
-    const finalPrices = new Map(cells.filter(([, off]) => off === ids.length).map(([on, , price]) => [on, price]));
+    const finalPrices = new Map(
+      cells.filter(([, off]) => off === ids.length).map(([on, , price]) => [on, price]),
+    );
     pickupCount += finalPrices.size;
-    if (!projection || JSON.stringify(projection.ids) !== JSON.stringify(ids) || !projection.f || projection.f.length !== ids.length ||
-        projection.f.some((fare, index) => fare !== ((finalPrices.get(index + 1) ?? 0) > 0 ? finalPrices.get(index + 1) : null))) malformed.push(key);
+    if (
+      !projection ||
+      JSON.stringify(projection.ids) !== JSON.stringify(ids) ||
+      !projection.f ||
+      projection.f.length !== ids.length ||
+      projection.f.some(
+        (fare, index) =>
+          fare !== ((finalPrices.get(index + 1) ?? 0) > 0 ? finalPrices.get(index + 1) : null),
+      )
+    )
+      malformed.push(key);
     rowCount += cells.length;
   }
-  for (const [key, row] of Object.entries(byStop) as Array<[string, { ids?: string[]; f?: Array<number | null> }]>) {
-    if (!shipped.has(key) || !row.ids || !row.f || row.ids.length < 2 || row.ids.length !== row.f.length ||
-        row.f.some((fare) => fare !== null && (typeof fare !== "number" || !Number.isFinite(fare) || fare < 0))) malformed.push(key);
+  for (const [key, row] of Object.entries(byStop) as Array<
+    [string, { ids?: string[]; f?: Array<number | null> }]
+  >) {
+    if (
+      !shipped.has(key) ||
+      !row.ids ||
+      !row.f ||
+      row.ids.length < 2 ||
+      row.ids.length !== row.f.length ||
+      row.f.some(
+        (fare) => fare !== null && (typeof fare !== "number" || !Number.isFinite(fare) || fare < 0),
+      )
+    )
+      malformed.push(key);
   }
   const fareKeySetsMatch = hasOdMatrix
     ? odKeys.length === shipped.size && odKeys.every((key) => shipped.has(key))
-    : Object.keys(byStop).length === shipped.size && Object.keys(byStop).every((key) => shipped.has(key));
-  const projectedMatches = JSON.stringify(routeIndex.gmbFares?.byStop ?? {}) === JSON.stringify(byStop);
-  const matrixCountsMatch = !hasOdMatrix || (
-    odPayload?.schemaVersion === 1 &&
-    odPayload.generatedAt === fares.generatedAt &&
-    odPayload.counts?.variants === fares.counts?.variants &&
-    odPayload.counts?.fareRows === fares.counts?.fareRows &&
-    odPayload.counts?.pickupStops === fares.counts?.pickupStops &&
-    odPayload.counts?.variants === odKeys.length &&
-    rowCount === odPayload.counts?.fareRows &&
-    pickupCount === odPayload.counts?.pickupStops
-  );
-  if (unknown.length || malformed.length || !fareKeySetsMatch || !projectedMatches || !matrixCountsMatch) {
+    : Object.keys(byStop).length === shipped.size &&
+      Object.keys(byStop).every((key) => shipped.has(key));
+  const projectedMatches =
+    JSON.stringify(routeIndex.gmbFares?.byStop ?? {}) === JSON.stringify(byStop);
+  const matrixCountsMatch =
+    !hasOdMatrix ||
+    (odPayload?.schemaVersion === 1 &&
+      odPayload.generatedAt === fares.generatedAt &&
+      odPayload.counts?.variants === fares.counts?.variants &&
+      odPayload.counts?.fareRows === fares.counts?.fareRows &&
+      odPayload.counts?.pickupStops === fares.counts?.pickupStops &&
+      odPayload.counts?.variants === odKeys.length &&
+      rowCount === odPayload.counts?.fareRows &&
+      pickupCount === odPayload.counts?.pickupStops);
+  if (
+    unknown.length ||
+    malformed.length ||
+    !fareKeySetsMatch ||
+    !projectedMatches ||
+    !matrixCountsMatch
+  ) {
     failures += 1;
-    rows.push(`  ✗ GMB fare data: ${unknown.length} unknown keys, ${malformed.length} malformed tables, or coverage/projection mismatch`);
+    rows.push(
+      `  ✗ GMB fare data: ${unknown.length} unknown keys, ${malformed.length} malformed tables, or coverage/projection mismatch`,
+    );
   } else if (hasOdMatrix) {
-    rows.push(`· GMB XML fare matrix: ${rowCount.toLocaleString()} exact OD cells across ${odKeys.length} native journeys`);
+    rows.push(
+      `· GMB XML fare matrix: ${rowCount.toLocaleString()} exact OD cells across ${odKeys.length} native journeys`,
+    );
   } else {
-    rows.push(`· GMB compatibility fares: ${Object.keys(byStop).length} native journeys; full OD matrix is not in this checkout`);
+    rows.push(
+      `· GMB compatibility fares: ${Object.keys(byStop).length} native journeys; full OD matrix is not in this checkout`,
+    );
   }
-  rows.push(`· Minibus fares: ${Object.keys(flat).length} flat, ${Object.keys(lowest).length} sectioned/from fares, ${Object.keys(full).length} positive route fares, ${variants.length} variants`);
+  rows.push(
+    `· Minibus fares: ${Object.keys(flat).length} flat, ${Object.keys(lowest).length} sectioned/from fares, ${Object.keys(full).length} positive route fares, ${variants.length} variants`,
+  );
   if (Object.keys(flat).some((key) => key in lowest)) {
     failures += 1;
     rows.push("  ✗ A GMB variant is classified as both flat and sectioned");
@@ -268,7 +365,9 @@ if (hasGmbFares && hasStopsIndex) {
   }
   if (fares.counts?.variants !== variants.length) {
     failures += 1;
-    rows.push(`  ✗ the fare file counts ${fares.counts?.variants} variants, the catalogue ships ${variants.length}`);
+    rows.push(
+      `  ✗ the fare file counts ${fares.counts?.variants} variants, the catalogue ships ${variants.length}`,
+    );
   }
 }
 

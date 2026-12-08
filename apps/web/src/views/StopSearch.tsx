@@ -115,14 +115,14 @@ export function SearchBox({
     () => codeMatchList(routeHits, query, { max: 12, neighbours: 3 }),
     [routeHits, query],
   );
-  const nameMatches = useMemo(() => routeHits.filter((h) => h.match === "name").slice(0, 4), [routeHits]);
+  const nameMatches = useMemo(
+    () => routeHits.filter((h) => h.match === "name").slice(0, 4),
+    [routeHits],
+  );
 
   // Buses and minibuses are never the same stop here either: two groups, each keeping its
   // own relevance order, so a minibus stop is never hidden behind a bus stop's name.
-  const busHits = useMemo(
-    () => stopHits.filter((h) => stopKind(h.cluster) === "bus"),
-    [stopHits],
-  );
+  const busHits = useMemo(() => stopHits.filter((h) => stopKind(h.cluster) === "bus"), [stopHits]);
   const minibusHits = useMemo(
     () => stopHits.filter((h) => stopKind(h.cluster) === "minibus"),
     [stopHits],
@@ -197,10 +197,7 @@ export function SearchBox({
 
   // Two rows may legitimately carry the same name (poles either side of a terminus); the
   // pole code is then the only way to tell them apart, so it is kept.
-  const ambiguous = useMemo(
-    () => duplicatedNames(stopHits.map((hit) => hit.cluster)),
-    [stopHits],
-  );
+  const ambiguous = useMemo(() => duplicatedNames(stopHits.map((hit) => hit.cluster)), [stopHits]);
 
   const busOffset = codeMatches.length;
   const minibusOffset = busOffset + busHits.length;
@@ -219,7 +216,14 @@ export function SearchBox({
         aria-hidden="true"
         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint"
       >
-        <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <svg
+          viewBox="0 0 20 20"
+          className="h-4 w-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        >
           <circle cx="9" cy="9" r="5.25" />
           <path d="m13 13 3.5 3.5" />
         </svg>
@@ -268,7 +272,14 @@ export function SearchBox({
           aria-label={t("search.clear")}
           className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-faint hover:bg-sunken hover:text-text"
         >
-          <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <svg
+            viewBox="0 0 20 20"
+            className="h-4 w-4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          >
             <path d="M6 6l8 8M14 6l-8 8" />
           </svg>
         </button>
@@ -442,11 +453,7 @@ function RouteRow({
           t("search.from", { origin: displayName(pickName(entry.origin, lang)) }),
           note,
         ]
-      : [
-          operatorNames(operators, false, lang, entry.code),
-          directionLabel(entry, lang),
-          note,
-        ]
+      : [operatorNames(operators, false, lang, entry.code), directionLabel(entry, lang), note]
   )
     .filter(Boolean)
     .join(" · ");

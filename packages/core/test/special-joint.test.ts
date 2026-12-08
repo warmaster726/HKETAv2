@@ -77,15 +77,24 @@ describe("isSpecialDeparture", () => {
   it("flags the operator's own special remarks, including the final bus", () => {
     assert.equal(isSpecialDeparture({ service: kmb("N21"), remark: names("Final Bus") }), true);
     assert.equal(isSpecialDeparture({ service: kmb("N21"), remark: names("Last Bus") }), true);
-    assert.equal(isSpecialDeparture({ service: kmb("70"), remark: names("Special Departure") }), true);
+    assert.equal(
+      isSpecialDeparture({ service: kmb("70"), remark: names("Special Departure") }),
+      true,
+    );
     // The route's own days are not a special departure; see `specialWords` for the case where
     // the same sentence belongs to a journey that is special in its own right.
     assert.equal(
-      isSpecialDeparture({ service: ctb("25A"), remark: names("Only operates on Mondays to Fridays") }),
+      isSpecialDeparture({
+        service: ctb("25A"),
+        remark: names("Only operates on Mondays to Fridays"),
+      }),
       false,
     );
     assert.equal(
-      isSpecialDeparture({ service: ctb("25A"), remark: names("Departs from Central (Exchange Square)") }),
+      isSpecialDeparture({
+        service: ctb("25A"),
+        remark: names("Departs from Central (Exchange Square)"),
+      }),
       true,
     );
   });
@@ -156,14 +165,32 @@ describe("terminusCompatible", () => {
 
   it("matches across the operators' abbreviations", () => {
     // Real pairs from the two catalogues.
-    assert.equal(terminusCompatible(names("Sham Shui Po (Yen Chow St)"), names("Sham Shui Po (Yen Chow Street)")), true);
-    assert.equal(terminusCompatible(names("Kennedy Town (Belcher Bay)"), names("KENNEDY TOWN (BELCHER BAY)")), true);
+    assert.equal(
+      terminusCompatible(
+        names("Sham Shui Po (Yen Chow St)"),
+        names("Sham Shui Po (Yen Chow Street)"),
+      ),
+      true,
+    );
+    assert.equal(
+      terminusCompatible(names("Kennedy Town (Belcher Bay)"), names("KENNEDY TOWN (BELCHER BAY)")),
+      true,
+    );
   });
 
   it("matches when one name nests the other inside a district", () => {
-    assert.equal(terminusCompatible(names("Sham Shui Po (Pak Tin Estate)"), names("Pak Tin Estate")), true);
-    assert.equal(terminusCompatible(names("Cheung Sha Wan (So Uk Estate)"), names("So Uk Estate")), true);
-    assert.equal(terminusCompatible(names("Kowloon City Ferry"), names("Kowloon City Ferry Pier")), true);
+    assert.equal(
+      terminusCompatible(names("Sham Shui Po (Pak Tin Estate)"), names("Pak Tin Estate")),
+      true,
+    );
+    assert.equal(
+      terminusCompatible(names("Cheung Sha Wan (So Uk Estate)"), names("So Uk Estate")),
+      true,
+    );
+    assert.equal(
+      terminusCompatible(names("Kowloon City Ferry"), names("Kowloon City Ferry Pier")),
+      true,
+    );
   });
 
   it("matches a bare district against a named point in it, as containment", () => {
@@ -184,7 +211,10 @@ describe("terminusCompatible", () => {
 describe("sameJointLine", () => {
   it("joins the same number and terminus across companies", () => {
     assert.equal(
-      sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("102"), destination: names("Mei Foo") }),
+      sameJointLine(
+        { service: kmb("102"), destination: names("Mei Foo") },
+        { service: ctb("102"), destination: names("Mei Foo") },
+      ),
       true,
     );
   });
@@ -203,7 +233,10 @@ describe("sameJointLine", () => {
 
   it("keeps different numbers apart", () => {
     assert.equal(
-      sameJointLine({ service: kmb("102"), destination: names("Mei Foo") }, { service: ctb("112"), destination: names("Mei Foo") }),
+      sameJointLine(
+        { service: kmb("102"), destination: names("Mei Foo") },
+        { service: ctb("112"), destination: names("Mei Foo") },
+      ),
       false,
     );
   });
@@ -256,11 +289,17 @@ describe("sameJointLine", () => {
 
   it("never joins two rows from the same company, or anything with a minibus", () => {
     assert.equal(
-      sameJointLine({ service: kmb("5C"), destination: names("Star Ferry") }, { service: kmb("5C"), destination: names("Star Ferry") }),
+      sameJointLine(
+        { service: kmb("5C"), destination: names("Star Ferry") },
+        { service: kmb("5C"), destination: names("Star Ferry") },
+      ),
       false,
     );
     assert.equal(
-      sameJointLine({ service: gmb("54", 2001234, 1), destination: names("Kwun Tong") }, { service: kmb("54"), destination: names("Kwun Tong") }),
+      sameJointLine(
+        { service: gmb("54", 2001234, 1), destination: names("Kwun Tong") },
+        { service: kmb("54"), destination: names("Kwun Tong") },
+      ),
       false,
     );
   });
@@ -311,15 +350,27 @@ describe("operatedByRemark", () => {
 describe("terminusCompatible and the word circular", () => {
   it("reads a circular's end as the place it turns round at", () => {
     assert.equal(
-      terminusCompatible(names("Airport (Circular)"), names("Airport (Passenger Terminal 1 / AsiaWorld-Expo)")),
+      terminusCompatible(
+        names("Airport (Circular)"),
+        names("Airport (Passenger Terminal 1 / AsiaWorld-Expo)"),
+      ),
       true,
     );
-    assert.equal(terminusCompatible(names("Queen Mary Hospital (Circular)"), names("Queen Mary Hospital")), true);
+    assert.equal(
+      terminusCompatible(names("Queen Mary Hospital (Circular)"), names("Queen Mary Hospital")),
+      true,
+    );
   });
 
   it("still refuses two different places that both happen to be circular", () => {
-    assert.equal(terminusCompatible(names("Airport (Circular)"), names("Central (Macao Ferry)")), false);
-    assert.equal(terminusCompatible(names("Tsim Sha Tsui (Circular)"), names("Shau Kei Wan")), false);
+    assert.equal(
+      terminusCompatible(names("Airport (Circular)"), names("Central (Macao Ferry)")),
+      false,
+    );
+    assert.equal(
+      terminusCompatible(names("Tsim Sha Tsui (Circular)"), names("Shau Kei Wan")),
+      false,
+    );
   });
 
   it("leaves no stray space where the word was", () => {
@@ -418,11 +469,19 @@ describe("route variants", () => {
     assert.equal(variantLabel(second, siblings), "Special trip 2");
     assert.equal(variantLabel(third, siblings), "Special trip 3");
     // Nothing to count when the number runs one special journey.
-    assert.equal(variantLabel(entry("5C", "O", 2), [entry("5C", "O", 1), entry("5C", "O", 2)]), "Special trip");
+    assert.equal(
+      variantLabel(entry("5C", "O", 2), [entry("5C", "O", 1), entry("5C", "O", 2)]),
+      "Special trip",
+    );
   });
 
   it("lists every variant of the same line, ordinary service first", () => {
-    const routes = [entry("5C", "O", 2), entry("5C", "O", 1), entry("5C", "I", 1), entry("5X", "O", 1)];
+    const routes = [
+      entry("5C", "O", 2),
+      entry("5C", "O", 1),
+      entry("5C", "I", 1),
+      entry("5X", "O", 1),
+    ];
     assert.deepEqual(
       routeVariants(routes, entry("5C", "O", 1)).map((r) => r.serviceType),
       [1, 2],
@@ -435,7 +494,12 @@ describe("route variants", () => {
   });
 
   it("carries the variant across a direction change when it exists", () => {
-    const routes = [entry("5C", "O", 1), entry("5C", "O", 2), entry("5C", "I", 1), entry("5C", "I", 2)];
+    const routes = [
+      entry("5C", "O", 1),
+      entry("5C", "O", 2),
+      entry("5C", "I", 1),
+      entry("5C", "I", 2),
+    ];
     assert.equal(oppositeDirection(routes, entry("5C", "O", 2))?.serviceType, 2);
     assert.equal(oppositeDirection(routes, entry("5C", "O", 1))?.direction, "I");
   });
@@ -499,7 +563,10 @@ describe("route screen switches", () => {
   it("lists one switch per variant of the line, current direction first", () => {
     const routes = [row("3D", "I", 1), row("3D", "I", 2), row("3D", "O", 1)];
     const choices = variantChoices(routes, row("3D", "I", 1));
-    assert.deepEqual(choices.map((c) => c.serviceType), [1, 2]);
+    assert.deepEqual(
+      choices.map((c) => c.serviceType),
+      [1, 2],
+    );
     // 3D outbound has no special, so the special switch points at the inbound row.
     assert.equal(variantChoices(routes, row("3D", "O", 1))[1]?.direction, "I");
   });
@@ -543,7 +610,11 @@ describe("jointOperatorsOf", () => {
   it("names both companies for a joint number, whatever row asks", () => {
     assert.deepEqual(jointOperatorsOf("KMB", "104"), ["KMB", "CTB"]);
     assert.deepEqual(jointOperatorsOf("CTB", "104"), ["CTB", "KMB"]);
-    assert.deepEqual(jointOperatorsOf("KMB", "n171"), ["KMB", "CTB"], "the number is not case sensitive");
+    assert.deepEqual(
+      jointOperatorsOf("KMB", "n171"),
+      ["KMB", "CTB"],
+      "the number is not case sensitive",
+    );
   });
 
   it("keeps LWB as the company it is, rather than relabelling its airport routes KMB", () => {
@@ -580,7 +651,10 @@ describe("cycleOperator", () => {
 
   it("takes the company of the next bus", () => {
     assert.equal(
-      cycleOperator([bus("CTB", "2026-11-06T20:10:00+08:00"), bus("KMB", "2026-11-06T20:40:00+08:00")], "KMB"),
+      cycleOperator(
+        [bus("CTB", "2026-11-06T20:10:00+08:00"), bus("KMB", "2026-11-06T20:40:00+08:00")],
+        "KMB",
+      ),
       "CTB",
     );
   });

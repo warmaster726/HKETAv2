@@ -45,8 +45,17 @@ export { isStale, shortVersion } from "./version.js";
 export { hongKongDay, isHolidayFareDay, isPublicHoliday } from "@hkbus/domain";
 
 export { diffPatternStops, patternAtStop } from "./patterns.js";
-export { evaluateKmbScheduleEvidence, type KmbScheduleEvidenceEvaluation, type KmbScheduleEvidenceFit } from "./kmbScheduleEvidence.js";
-export { findKmbRuntimeUnresolvedDuplicates, kmbGtfsOverlapTargets, type KmbGtfsOverlapTargets, type KmbRuntimeUnresolvedDuplicate } from "./kmbRuntimeDuplicates.js";
+export {
+  evaluateKmbScheduleEvidence,
+  type KmbScheduleEvidenceEvaluation,
+  type KmbScheduleEvidenceFit,
+} from "./kmbScheduleEvidence.js";
+export {
+  findKmbRuntimeUnresolvedDuplicates,
+  kmbGtfsOverlapTargets,
+  type KmbGtfsOverlapTargets,
+  type KmbRuntimeUnresolvedDuplicate,
+} from "./kmbRuntimeDuplicates.js";
 
 export {
   expandRouteRow,
@@ -218,15 +227,23 @@ export {
   type PublishedRouteStop,
 } from "./routeStops.js";
 
-export { TRACE_HORIZON_MS, traceDeparture, type StopPredictions, type TracedStop, type TraceState } from "./timeline.js";
-export {followDepartureBestEffort, refreshDepartureTime, type BestEffortOptions, type FollowMemory, type FollowSession, type FollowedStop} from './bestEffortTimeline.js';
-
 export {
-  ctbUrls,
-  parseCtbRouteStop,
-  parseCtbStop,
-  parseCtbStopEta,
-} from "./adapters/ctb.js";
+  TRACE_HORIZON_MS,
+  traceDeparture,
+  type StopPredictions,
+  type TracedStop,
+  type TraceState,
+} from "./timeline.js";
+export {
+  followDepartureBestEffort,
+  refreshDepartureTime,
+  type BestEffortOptions,
+  type FollowMemory,
+  type FollowSession,
+  type FollowedStop,
+} from "./bestEffortTimeline.js";
+
+export { ctbUrls, parseCtbRouteStop, parseCtbStop, parseCtbStopEta } from "./adapters/ctb.js";
 export {
   NLB_BASE,
   nlbUrls,
@@ -311,13 +328,28 @@ export { fareTableForDate } from "./fares.js";
 
 export { nextOperatorDepartures } from "./joint.js";
 
-export {compatiblePoleEvidence, canMergePoles, compatibleGroupingNames, compatibleStopNames, sameBoardingDirection, headingDifference, clusterForStop} from './geo.js';
-export {buildPoleEvidence,jointBoardingKey,type PoleJourney} from './poleEvidence.js';
-export {stopPoleQueries,type StopPoleQuery} from './stopScope.js';
+export {
+  compatiblePoleEvidence,
+  canMergePoles,
+  compatibleGroupingNames,
+  compatibleStopNames,
+  sameBoardingDirection,
+  headingDifference,
+  clusterForStop,
+} from "./geo.js";
+export { buildPoleEvidence, jointBoardingKey, type PoleJourney } from "./poleEvidence.js";
+export { stopPoleQueries, type StopPoleQuery } from "./stopScope.js";
 
-export { routeDirectionEvidence, type RouteDirectionEvidence } from './poleDirection.js';
+export { routeDirectionEvidence, type RouteDirectionEvidence } from "./poleDirection.js";
 
-export {entriesAtCall, resolveDeparture, type DepartureResolution, type FollowedDepartureContext, type GtfsDepartureEvidence, type KmbDepartureEvidence} from './departureResolution.js';
+export {
+  entriesAtCall,
+  resolveDeparture,
+  type DepartureResolution,
+  type FollowedDepartureContext,
+  type GtfsDepartureEvidence,
+  type KmbDepartureEvidence,
+} from "./departureResolution.js";
 export {
   evaluateGtfsSchedule,
   evaluateGtfsScheduleEvidence,
@@ -325,9 +357,9 @@ export {
   type GtfsScheduleEvaluation,
   type GtfsScheduleFit,
   type GtfsScheduleObservation,
-} from './gtfsSchedule.js';
+} from "./gtfsSchedule.js";
 
-export {nativeJourneyEntries} from "./departureResolution.js";
+export { nativeJourneyEntries } from "./departureResolution.js";
 
 export {
   TD_FEED_REVISION_FILE,

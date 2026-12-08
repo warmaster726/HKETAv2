@@ -17,7 +17,13 @@ import {
   relayTarget,
 } from "../../packages/core/src/relay.js";
 // The data tags are shared with the test config, which needs the same globals defined.
-import { INDEX_TAG, ROUTES_TAG, RAIL_TAG, REFERENCE_TAG, REFERENCE_DATASET_HASHES } from "./tags.js";
+import {
+  INDEX_TAG,
+  ROUTES_TAG,
+  RAIL_TAG,
+  REFERENCE_TAG,
+  REFERENCE_DATASET_HASHES,
+} from "./tags.js";
 import {
   REFERENCE_DATASET_NAMES,
   type ReferenceDatasetName,
@@ -52,8 +58,12 @@ const REFERENCE_FILES: Record<ReferenceDatasetName, string> = {
   stops: DATA_FILE,
   routes: ROUTES_FILE,
   rail: RAIL_FILE,
-  relationships: fileURLToPath(new URL("../../packages/core/src/data/reference-relationships.json", import.meta.url)),
-  holidays: fileURLToPath(new URL("../../packages/domain/src/data/public-holidays.json", import.meta.url)),
+  relationships: fileURLToPath(
+    new URL("../../packages/core/src/data/reference-relationships.json", import.meta.url),
+  ),
+  holidays: fileURLToPath(
+    new URL("../../packages/domain/src/data/public-holidays.json", import.meta.url),
+  ),
 };
 const RELATIONSHIPS_URL = "/data/reference-relationships.json";
 const HOLIDAYS_URL = "/data/public-holidays.json";
@@ -76,23 +86,27 @@ function referenceSnapshotDevPlugin(): Plugin {
     }).join("|");
     if (cached?.signature === signature) return cached;
 
-    const datasetEntries = REFERENCE_DATASET_NAMES.map((name) => [
-      name,
-      new Uint8Array(readFileSync(REFERENCE_FILES[name])),
-    ] as const);
+    const datasetEntries = REFERENCE_DATASET_NAMES.map(
+      (name) => [name, new Uint8Array(readFileSync(REFERENCE_FILES[name]))] as const,
+    );
     const datasets = Object.fromEntries(datasetEntries) as Record<ReferenceDatasetName, Uint8Array>;
-    const parsed = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => {
-      let value: unknown;
-      try {
-        value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(datasets[name]));
-      } catch {
-        throw new Error(`${REFERENCE_FILES[name]} is not valid UTF-8 JSON`);
-      }
-      if (!validReferenceDataset(name, value)) throw new Error(`${name} dataset failed application schema validation`);
-      return [name, value];
-    })) as RawReferenceSnapshot["datasets"];
+    const parsed = Object.fromEntries(
+      REFERENCE_DATASET_NAMES.map((name) => {
+        let value: unknown;
+        try {
+          value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(datasets[name]));
+        } catch {
+          throw new Error(`${REFERENCE_FILES[name]} is not valid UTF-8 JSON`);
+        }
+        if (!validReferenceDataset(name, value))
+          throw new Error(`${name} dataset failed application schema validation`);
+        return [name, value];
+      }),
+    ) as RawReferenceSnapshot["datasets"];
     if (!validReferenceSnapshotDatasets(parsed)) {
-      throw new Error("Stop, route and relationship datasets are not a compatible catalogue release");
+      throw new Error(
+        "Stop, route and relationship datasets are not a compatible catalogue release",
+      );
     }
 
     const hashes = {} as Record<ReferenceDatasetName, string>;
@@ -145,8 +159,11 @@ function referenceSnapshotDevPlugin(): Plugin {
           } else {
             const match = /^\/api\/reference\/([a-f0-9]{64})\/([a-z]+)$/.exec(pathname);
             const name = match?.[2] as ReferenceDatasetName | undefined;
-            if (!match || !REFERENCE_DATASET_NAMES.includes(name as ReferenceDatasetName) ||
-                match[1] !== snapshot.manifest.revision) {
+            if (
+              !match ||
+              !REFERENCE_DATASET_NAMES.includes(name as ReferenceDatasetName) ||
+              match[1] !== snapshot.manifest.revision
+            ) {
               res.statusCode = 404;
               res.setHeader("content-type", "application/json; charset=utf-8");
               res.setHeader("cache-control", "no-store");
@@ -195,19 +212,44 @@ function stopIndexPlugin(): Plugin {
     name: "hkbus-stop-index",
     buildStart() {
       if (!existsSync(ROUTES_FILE)) {
-        throw new Error("data/routes.index.json missing — run `npm run index:stops` before building.");
+        throw new Error(
+          "data/routes.index.json missing — run `npm run index:stops` before building.",
+        );
       }
       const routes = JSON.parse(readFileSync(ROUTES_FILE, "utf8"));
       if (!validReferenceDataset("routes", routes)) {
-        throw new Error("data/routes.index.json failed application schema validation; refusing to bundle it.");
+        throw new Error(
+          "data/routes.index.json failed application schema validation; refusing to bundle it.",
+        );
       }
     },
     configureServer(server) {
-      server.middlewares.use(DATA_URL, serve(DATA_FILE, "stops.index.json missing — run `npm run index:stops`"));
-      server.middlewares.use(ROUTES_URL, serve(ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"));
-      server.middlewares.use(RAIL_URL, serve(RAIL_FILE, "rail-stations.index.json missing — run `npm run index:rail`"));
-      server.middlewares.use(RELATIONSHIPS_URL, serve(REFERENCE_FILES.relationships, "reference-relationships.json missing — run `npm run data:relationships`"));
-      server.middlewares.use(HOLIDAYS_URL, serve(REFERENCE_FILES.holidays, "public-holidays.json missing — run `npm run data:holidays`"));
+      server.middlewares.use(
+        DATA_URL,
+        serve(DATA_FILE, "stops.index.json missing — run `npm run index:stops`"),
+      );
+      server.middlewares.use(
+        ROUTES_URL,
+        serve(ROUTES_FILE, "routes.index.json missing — run `npm run index:stops`"),
+      );
+      server.middlewares.use(
+        RAIL_URL,
+        serve(RAIL_FILE, "rail-stations.index.json missing — run `npm run index:rail`"),
+      );
+      server.middlewares.use(
+        RELATIONSHIPS_URL,
+        serve(
+          REFERENCE_FILES.relationships,
+          "reference-relationships.json missing — run `npm run data:relationships`",
+        ),
+      );
+      server.middlewares.use(
+        HOLIDAYS_URL,
+        serve(
+          REFERENCE_FILES.holidays,
+          "public-holidays.json missing — run `npm run data:holidays`",
+        ),
+      );
     },
     generateBundle() {
       if (!existsSync(DATA_FILE)) {
@@ -233,14 +275,18 @@ function stopIndexPlugin(): Plugin {
           source: readFileSync(RAIL_FILE),
         });
       } else {
-        this.warn("data/rail-stations.index.json missing — run `npm run index:rail` before building.");
+        this.warn(
+          "data/rail-stations.index.json missing — run `npm run index:rail` before building.",
+        );
       }
       for (const [name, file] of [
         ["data/reference-relationships.json", REFERENCE_FILES.relationships],
         ["data/public-holidays.json", REFERENCE_FILES.holidays],
       ] as const) {
         if (!existsSync(file)) {
-          this.warn(`${file} missing; run the corresponding reference-data builder before building.`);
+          this.warn(
+            `${file} missing; run the corresponding reference-data builder before building.`,
+          );
           continue;
         }
         this.emitFile({ type: "asset", fileName: name, source: readFileSync(file) });
@@ -292,7 +338,10 @@ function devRelayPlugin(): Plugin {
               return;
             }
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), Math.min(UPSTREAM_TIMEOUT_MS, remaining));
+            const timer = setTimeout(
+              () => controller.abort(),
+              Math.min(UPSTREAM_TIMEOUT_MS, remaining),
+            );
             try {
               const r = await fetch(ctbEtaUrl(stop, route), {
                 signal: controller.signal,
@@ -312,7 +361,12 @@ function devRelayPlugin(): Plugin {
           });
 
           if (failures.length === routes.length) {
-            return send(res, 502, { error: "upstream_error", stop, requested: routes.length, failures });
+            return send(res, 502, {
+              error: "upstream_error",
+              stop,
+              requested: routes.length,
+              failures,
+            });
           }
           send(res, 200, { stop, requested: routes.length, failures, data: rows });
         })();
@@ -331,14 +385,20 @@ function devRelayPlugin(): Plugin {
           }
           const parsed = new URL(req.url ?? "", "http://localhost");
           const target = relayTarget(parsed.searchParams.get("url"));
-          if ("error" in target) return send(res, target.error === "host_not_allowed" ? 403 : 400, { error: target.error });
+          if ("error" in target)
+            return send(res, target.error === "host_not_allowed" ? 403 : 400, {
+              error: target.error,
+            });
 
           const controller = new AbortController();
           const timer = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
           try {
             const r = await fetch(target.upstream, {
               signal: controller.signal,
-              headers: { accept: "application/json", "user-agent": "hkbus-eta-widget/0.1 (dev relay)" },
+              headers: {
+                accept: "application/json",
+                "user-agent": "hkbus-eta-widget/0.1 (dev relay)",
+              },
             });
             if (r.ok && !isRelayableContentType(r.headers.get("content-type"))) {
               return send(res, 502, { error: "upstream_not_json" });
@@ -408,7 +468,14 @@ function buildVersionPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), referenceSnapshotDevPlugin(), stopIndexPlugin(), buildVersionPlugin(), devRelayPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    referenceSnapshotDevPlugin(),
+    stopIndexPlugin(),
+    buildVersionPlugin(),
+    devRelayPlugin(),
+  ],
   define: {
     __INDEX_TAG__: JSON.stringify(INDEX_TAG),
     __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),

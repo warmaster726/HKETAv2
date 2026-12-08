@@ -36,7 +36,10 @@
 
 import { execFileSync } from "node:child_process";
 import { fetchRawSourceJson, fetchRawSourceText } from "./lib/raw-source.mts";
-import { runtimeCtbGtfsSchedulePatterns, uniqueGtfsSchedulePatterns } from "./lib/kmb-gtfs-schedules.mts";
+import {
+  runtimeCtbGtfsSchedulePatterns,
+  uniqueGtfsSchedulePatterns,
+} from "./lib/kmb-gtfs-schedules.mts";
 import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mts";
 import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
 import { hk1980ToWgs84, loadTdGmbXml } from "./lib/td-gmb-xml.mts";
@@ -45,7 +48,15 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CtbCensusFile, CtbJourneyRecord, FareStopsFile, FareTable, LocalizedNames, RouteRow, StopIndexFile } from "./lib/data-types.mts";
+import type {
+  CtbCensusFile,
+  CtbJourneyRecord,
+  FareStopsFile,
+  FareTable,
+  LocalizedNames,
+  RouteRow,
+  StopIndexFile,
+} from "./lib/data-types.mts";
 import { readJourneyLabels, readRunnings } from "./lib/ctb-census.mts";
 import {
   citybusRemark,
@@ -92,13 +103,14 @@ function argValue(flag) {
 
 /* ------------------------------------------------------------------ helpers -- */
 
-const fetchJson = (url, options = {}) => fetchRawSourceJson<any>(url, {
-  ...options,
-  forbiddenMessage:
-    "HTTP 403 from upstream — you have been rate limited / blocked. " +
-    "Stop, wait (hours), and re-run with lower --concurrency. " +
-    "Cached responses under .cache/ctb-http are reused, so progress is kept.",
-});
+const fetchJson = (url, options = {}) =>
+  fetchRawSourceJson<any>(url, {
+    ...options,
+    forbiddenMessage:
+      "HTTP 403 from upstream — you have been rate limited / blocked. " +
+      "Stop, wait (hours), and re-run with lower --concurrency. " +
+      "Cached responses under .cache/ctb-http are reused, so progress is kept.",
+  });
 
 /** Download once, reuse forever. TD's 20 MB file should not be refetched often. */
 async function cachedDownload(url) {
@@ -212,7 +224,11 @@ function stripTerminusRemark(value) {
 
 const terminusNames = (en, tc, sc) => {
   const tuple = compactNames(en, tc, sc);
-  return [stripTerminusRemark(tuple[0]), stripTerminusRemark(tuple[1]), stripTerminusRemark(tuple[2])];
+  return [
+    stripTerminusRemark(tuple[0]),
+    stripTerminusRemark(tuple[1]),
+    stripTerminusRemark(tuple[2]),
+  ];
 };
 
 /** Metres between two {lat,lng} points — only used to recognise a return journey. */
@@ -260,8 +276,11 @@ function isReturnJourney(outbound, inbound) {
  * `buildNlbFares`. They are recorded here and priced in the routes catalogue.
  */
 async function buildNlb() {
-  return buildNlbIndex((url) => fetchCached(url, (body) =>
-    url.includes("stop.php") ? Boolean(body?.stops?.length) : Boolean(body?.routes?.length)));
+  return buildNlbIndex((url) =>
+    fetchCached(url, (body) =>
+      url.includes("stop.php") ? Boolean(body?.stops?.length) : Boolean(body?.routes?.length),
+    ),
+  );
 }
 
 async function buildGmb() {
@@ -273,7 +292,8 @@ async function buildGmb() {
   for (const row of xml.stops) {
     const id = row.STOP_ID;
     const [lng, lat] = hk1980ToWgs84(Number(row.X), Number(row.Y));
-    if (!id || stopCoordinates.has(id)) throw new Error(`Missing/duplicate TD GMB stop coordinate: ${id}`);
+    if (!id || stopCoordinates.has(id))
+      throw new Error(`Missing/duplicate TD GMB stop coordinate: ${id}`);
     stopCoordinates.set(id, { lat, lng });
   }
 
@@ -286,7 +306,13 @@ async function buildGmb() {
     const stopId = String(row.STOP_ID ?? "");
     const key = `${routeId}:${routeSeq}`;
     const point = stopCoordinates.get(stopId);
-    if (!point || !Number.isSafeInteger(routeId) || !Number.isSafeInteger(routeSeq) || !Number.isSafeInteger(stopSeq) || !stopId) {
+    if (
+      !point ||
+      !Number.isSafeInteger(routeId) ||
+      !Number.isSafeInteger(routeSeq) ||
+      !Number.isSafeInteger(stopSeq) ||
+      !stopId
+    ) {
       throw new Error(`Invalid TD GMB route-stop row: ${JSON.stringify(row)}`);
     }
     const sequence = sequences.get(key) ?? [];
@@ -294,7 +320,8 @@ async function buildGmb() {
     sequences.set(key, sequence);
     if (!stopsById.has(stopId)) {
       stopsById.set(stopId, {
-        o: "GMB", id: stopId,
+        o: "GMB",
+        id: stopId,
         n: compactNames(row.STOP_NAMEE, row.STOP_NAMEC, row.STOP_NAMES),
         ...point,
       });
@@ -311,10 +338,14 @@ async function buildGmb() {
     const base = routeBase.get(String(routeId));
     if (!base) throw new Error(`TD GMB route-stop sequence has no route metadata: ${key}`);
     calls.sort((a, b) => a.seq - b.seq);
-    if (calls.some((call, index) => call.seq !== index + 1)) throw new Error(`Non-contiguous TD GMB stop sequence: ${key}`);
+    if (calls.some((call, index) => call.seq !== index + 1))
+      throw new Error(`Non-contiguous TD GMB stop sequence: ${key}`);
     const fare = Number(base.FULL_FARE);
     routes.push({
-      routeId, routeSeq, region: base.DISTRICT, code: base.ROUTE_NAMEE,
+      routeId,
+      routeSeq,
+      region: base.DISTRICT,
+      code: base.ROUTE_NAMEE,
       orig: terminusNames(base.LOC_START_NAMEE, base.LOC_START_NAMEC, base.LOC_START_NAMES),
       dest: terminusNames(base.LOC_END_NAMEE, base.LOC_END_NAMEC, base.LOC_END_NAMES),
       ...(Number.isFinite(fare) && fare > 0 ? { fare } : {}),
@@ -344,33 +375,62 @@ async function buildGmb() {
       if (end) route.end = end;
     }
   }
-  await applyGmbOperatorNames(new Map(routes.map((route) => [`${route.routeId}:${route.routeSeq}`, route])));
+  await applyGmbOperatorNames(
+    new Map(routes.map((route) => [`${route.routeId}:${route.routeSeq}`, route])),
+  );
 
   // Compare against the last committed catalogue, not a possibly already-refreshed working file.
   // This makes additions/removals auditable and prevents a second run from hiding the delta.
   let baseline;
   try {
-    baseline = JSON.parse(execFileSync("git", ["show", "HEAD:data/stops.index.json"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+    baseline = JSON.parse(
+      execFileSync("git", ["show", "HEAD:data/stops.index.json"], {
+        encoding: "utf8",
+        maxBuffer: 16 * 1024 * 1024,
+      }),
+    );
   } catch {
     baseline = JSON.parse(await readFile(OUT_FILE, "utf8"));
   }
   const previous = baseline.gmbRoutes ?? [];
   const currentKeys = new Set(routes.map((route) => `${route.routeId}:${route.routeSeq}`));
   const previousKeys = new Set(previous.map((route) => `${route.routeId}:${route.routeSeq}`));
-  const removed = previous.filter((route) => !currentKeys.has(`${route.routeId}:${route.routeSeq}`));
+  const removed = previous.filter(
+    (route) => !currentKeys.has(`${route.routeId}:${route.routeSeq}`),
+  );
   const added = routes.filter((route) => !previousKeys.has(`${route.routeId}:${route.routeSeq}`));
   const reconciliation = {
     generatedAt: new Date().toISOString(),
     baseline: "last committed data/stops.index.json",
     source: "TD structured GMB XML",
     xmlGenerated: xml.generated,
-    counts: { baselineVariants: previous.length, currentVariants: routes.length, added: added.length, absentFromXml: removed.length },
-    added: added.map(({ routeId, routeSeq, code, region }) => ({ routeId, routeSeq, code, region })),
-    absentFromXml: removed.map(({ routeId, routeSeq, code, region }) => ({ routeId, routeSeq, code, region })),
+    counts: {
+      baselineVariants: previous.length,
+      currentVariants: routes.length,
+      added: added.length,
+      absentFromXml: removed.length,
+    },
+    added: added.map(({ routeId, routeSeq, code, region }) => ({
+      routeId,
+      routeSeq,
+      code,
+      region,
+    })),
+    absentFromXml: removed.map(({ routeId, routeSeq, code, region }) => ({
+      routeId,
+      routeSeq,
+      code,
+      region,
+    })),
   };
   await writeFile(GMB_RECONCILIATION_FILE, `${JSON.stringify(reconciliation, null, 2)}\n`);
-  console.log(`  ${stopsById.size} unique stops, ${routes.length} variants (${returnDirections} return directions)`);
-  if (removed.length || added.length) console.log(`  catalogue reconciliation: ${added.length} added from TD XML; ${removed.length} former variants absent from TD XML`);
+  console.log(
+    `  ${stopsById.size} unique stops, ${routes.length} variants (${returnDirections} return directions)`,
+  );
+  if (removed.length || added.length)
+    console.log(
+      `  catalogue reconciliation: ${added.length} added from TD XML; ${removed.length} former variants absent from TD XML`,
+    );
   return { stops: [...stopsById.values()], gmbRoutes: validatedGmbRoutes(routes) };
 }
 
@@ -554,7 +614,9 @@ async function buildCtb() {
  * route-stop rows carry the bound they belong to (`dir`), so the reverse index built from
  * them is the evidence: a bound with no stop row is a bound that does not exist.
  */
-function publishedCtbDirs(stopRoutes: Record<string, { route: string; dir: string }[]>): Map<string, Set<string>> {
+function publishedCtbDirs(
+  stopRoutes: Record<string, { route: string; dir: string }[]>,
+): Map<string, Set<string>> {
   const out = new Map();
   for (const pairs of Object.values(stopRoutes ?? {})) {
     for (const pair of pairs) {
@@ -569,10 +631,7 @@ function publishedCtbDirs(stopRoutes: Record<string, { route: string; dir: strin
 
 async function buildRouteCatalogue(stopRoutes) {
   console.log("Routes: KMB + Citybus route lists");
-  const [kmb, ctb] = await Promise.all([
-    fetchJson(KMB_ROUTES),
-    fetchJson(`${CTB_BASE}/route/CTB`),
-  ]);
+  const [kmb, ctb] = await Promise.all([fetchJson(KMB_ROUTES), fetchJson(`${CTB_BASE}/route/CTB`)]);
 
   const kmbRoutes = kmb.data.map((r) => ({
     o: "KMB",
@@ -714,7 +773,10 @@ const CTB_VARIANTS_FILE = join(ROOT, "data", "ctb-variants.json");
  *                               one kerb in twelve is a journey a rider needs told about, and
  *                               measuring how much road two journeys share would delete it.
  */
-function operatorVariantSections(sections: Record<string, FareTable[]>, feed: Record<string, FareTable> = {}): Record<string, FareTable[]> {
+function operatorVariantSections(
+  sections: Record<string, FareTable[]>,
+  feed: Record<string, FareTable> = {},
+): Record<string, FareTable[]> {
   if (!existsSync(CTB_VARIANTS_FILE)) return sections;
 
   const census = JSON.parse(readFileSync(CTB_VARIANTS_FILE, "utf8")) as CtbCensusFile;
@@ -999,8 +1061,9 @@ function citybusVariantRows(rows: RouteRow[]): RouteRow[] {
      * does not. Reading the feed's list here instead is what put 9's first running back into the
      * list as an "alternate" beside the very row that already was it — two rows, one journey.
      */
-    const primaryIds =
-      primary.stops?.length ? primary.stops : (standard?.ids ?? feedTables[key]?.ids ?? list[0].ids);
+    const primaryIds = primary.stops?.length
+      ? primary.stops
+      : (standard?.ids ?? feedTables[key]?.ids ?? list[0].ids);
 
     /*
      * The kerbs that belong to exactly one of this number's patterns.
@@ -1026,7 +1089,8 @@ function citybusVariantRows(rows: RouteRow[]): RouteRow[] {
     }
 
     const primarySet = new Set(primaryIds);
-    const sameSet = (ids) => ids.length === primarySet.size && ids.every((id) => primarySet.has(id));
+    const sameSet = (ids) =>
+      ids.length === primarySet.size && ids.every((id) => primarySet.has(id));
     const seenLists = [primaryIds.join()];
     let number = 0;
     for (const section of list) {
@@ -1083,14 +1147,14 @@ function citybusVariantRows(rows: RouteRow[]): RouteRow[] {
       // Nothing is printed for a journey the operator calls "Normal Routeing": the row is
       // marked "Alternate" because its stops differ, and the operator's word for the run
       // argues with the marker rather than explaining it.
-      const ordinary = section.ordinary === true || /^normal/i.test(official) || /^正常/.test(officialZh);
+      const ordinary =
+        section.ordinary === true || /^normal/i.test(official) || /^正常/.test(officialZh);
       // Both languages or nothing: the note is the operator's own name for the journey, and a
       // Chinese-mode row that printed the English one would be the untranslated row this
       // round is fixing. Where the operator published only one of the two — it does, on the
       // desktop page's tables — the one it published is used and the other slot stays empty
       // rather than being filled with a translation this build invented.
-      const note =
-        ordinary || (!official && !officialZh) ? null : [official, officialZh, ""];
+      const note = ordinary || (!official && !officialZh) ? null : [official, officialZh, ""];
       const onlyStops = section.ids.filter((id) => callers.get(id) === 1);
       extra.push({
         o: "CTB",
@@ -1186,9 +1250,7 @@ function applyFares(routes) {
     const mine =
       strict.length > 0 || published.length !== 1
         ? strict
-        : published.filter(
-            (p) => placeKey(p.from) === destination && placeKey(p.to) === origin,
-          );
+        : published.filter((p) => placeKey(p.from) === destination && placeKey(p.to) === origin);
 
     // A note that only names the brand ("Cityflyer") says nothing about when the bus runs.
     //
@@ -1250,7 +1312,9 @@ const GMB_FARES_FILE = join(ROOT, "data", "gmb-fares.json");
  */
 function buildGmbFares() {
   if (!existsSync(GMB_FARES_FILE)) {
-    throw new Error("Minibus fares: data/gmb-fares.json missing — run `npm run fares:gmb` before rebuilding routes.");
+    throw new Error(
+      "Minibus fares: data/gmb-fares.json missing — run `npm run fares:gmb` before rebuilding routes.",
+    );
   }
   const raw = JSON.parse(readFileSync(GMB_FARES_FILE, "utf8"));
   return {
@@ -1423,14 +1487,19 @@ function buildStopFares(routes) {
 
 /** Final-call evidence is separate from pricing and is refreshed on every catalogue path. */
 async function boardingEndpoints(routes) {
-  const tables = existsSync(FARE_STOPS_FILE) ? JSON.parse(await readFile(FARE_STOPS_FILE, "utf8")) : {};
-  const withEndpoints = await withBoardingEndpoints(routes, tables, async row => {
+  const tables = existsSync(FARE_STOPS_FILE)
+    ? JSON.parse(await readFile(FARE_STOPS_FILE, "utf8"))
+    : {};
+  const withEndpoints = await withBoardingEndpoints(routes, tables, async (row) => {
     const bound = row.dir === "I" ? "inbound" : "outbound";
-    const url = row.o === "KMB"
-      ? `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${row.code}/${bound}/${row.st ?? 1}`
-      : `${CTB_BASE}/route-stop/CTB/${row.code}/${bound}`;
+    const url =
+      row.o === "KMB"
+        ? `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${row.code}/${bound}/${row.st ?? 1}`
+        : `${CTB_BASE}/route-stop/CTB/${row.code}/${bound}`;
     const payload = await fetchCached(url);
-    return [...(payload.data ?? [])].sort((a, b) => Number(a.seq) - Number(b.seq)).map(call => String(call.stop));
+    return [...(payload.data ?? [])]
+      .sort((a, b) => Number(a.seq) - Number(b.seq))
+      .map((call) => String(call.stop));
   });
 
   // A short-name match only selects candidates. Both operators' profiles have already passed
@@ -1440,7 +1509,7 @@ async function boardingEndpoints(routes) {
     const schedules = JSON.parse(readFileSync(KMB_GTFS_SCHEDULES_FILE, "utf8"));
     const uniquePatterns = uniqueGtfsSchedulePatterns(schedules);
     const matched = new Set();
-    enriched = enriched.map(row => {
+    enriched = enriched.map((row) => {
       if (row.o !== "KMB") return row;
       const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
       const gtfs = uniquePatterns[key];
@@ -1448,63 +1517,97 @@ async function boardingEndpoints(routes) {
       matched.add(key);
       return { ...row, gtfs };
     });
-    const missing = Object.keys(uniquePatterns).filter(key => !matched.has(key));
-    if (missing.length) console.warn(`KMB GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+    const missing = Object.keys(uniquePatterns).filter((key) => !matched.has(key));
+    if (missing.length)
+      console.warn(
+        `KMB GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`,
+      );
   }
   if (existsSync(KMB_GETSCHEDULE_GAP_FILLS_FILE)) {
     const evidence = JSON.parse(readFileSync(KMB_GETSCHEDULE_GAP_FILLS_FILE, "utf8"));
-    if (evidence.version !== 1 || evidence.source !== "kmb-getschedule" || !evidence.patterns || !evidence.assessments ||
-        typeof evidence.capturedAt !== "string" || typeof evidence.gtfsRevision !== "string") {
-      throw new Error("KMB getschedule gap-fill data has an unsupported shape or missing provenance");
+    if (
+      evidence.version !== 1 ||
+      evidence.source !== "kmb-getschedule" ||
+      !evidence.patterns ||
+      !evidence.assessments ||
+      typeof evidence.capturedAt !== "string" ||
+      typeof evidence.gtfsRevision !== "string"
+    ) {
+      throw new Error(
+        "KMB getschedule gap-fill data has an unsupported shape or missing provenance",
+      );
     }
     const matched = new Set();
     const matchedAssessments = new Set();
     const signatures = new Set();
-    enriched = enriched.map(row => {
+    enriched = enriched.map((row) => {
       if (row.o !== "KMB") return row;
       const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
       const assessment = evidence.assessments[key];
-      if (!assessment || !["empty", "timed-data-present"].includes(assessment.scheduleStatus) ||
-          !/^[A-F0-9]{16}$/i.test(assessment.originStopId ?? "") ||
-          assessment.identityBasis !== "KMB-announced-ETA route/direction/serviceType") {
+      if (
+        !assessment ||
+        !["empty", "timed-data-present"].includes(assessment.scheduleStatus) ||
+        !/^[A-F0-9]{16}$/i.test(assessment.originStopId ?? "") ||
+        assessment.identityBasis !== "KMB-announced-ETA route/direction/serviceType"
+      ) {
         throw new Error(`Invalid or missing KMB schedule assessment for ${key}`);
       }
       matchedAssessments.add(key);
       const assessedRow = { ...row, kmbStatus: assessment.scheduleStatus };
       const profile = evidence.patterns[key];
       if (!profile) return assessedRow;
-      if (!Array.isArray(profile.entries) || !profile.entries.length ||
-          typeof profile.coverageComplete !== "boolean" ||
-          !/^[A-F0-9]{16}$/i.test(profile.originStopId ?? "") ||
-          !profile.entries.every(entry => ["MF", "MS", "S", "D", "H"].includes(entry.dayType) &&
-            ["window", "fixed"].includes(entry.kind) && Number.isInteger(entry.startSeconds) &&
-            Number.isInteger(entry.endSeconds) && typeof entry.signature === "string")) {
+      if (
+        !Array.isArray(profile.entries) ||
+        !profile.entries.length ||
+        typeof profile.coverageComplete !== "boolean" ||
+        !/^[A-F0-9]{16}$/i.test(profile.originStopId ?? "") ||
+        !profile.entries.every(
+          (entry) =>
+            ["MF", "MS", "S", "D", "H"].includes(entry.dayType) &&
+            ["window", "fixed"].includes(entry.kind) &&
+            Number.isInteger(entry.startSeconds) &&
+            Number.isInteger(entry.endSeconds) &&
+            typeof entry.signature === "string",
+        )
+      ) {
         throw new Error(`Invalid KMB getschedule entries for ${key}`);
       }
       for (const entry of profile.entries) {
-        if (signatures.has(entry.signature)) throw new Error(`Duplicate KMB getschedule signature assigned twice: ${entry.signature}`);
+        if (signatures.has(entry.signature))
+          throw new Error(`Duplicate KMB getschedule signature assigned twice: ${entry.signature}`);
         signatures.add(entry.signature);
       }
       matched.add(key);
-      return { ...assessedRow, kmbSchedule: {
-        source: "kmb-getschedule",
-        capturedAt: evidence.capturedAt,
-        gtfsRevision: evidence.gtfsRevision,
-        originStopId: profile.originStopId,
-        coverageComplete: profile.coverageComplete,
-        entries: profile.entries,
-      } };
+      return {
+        ...assessedRow,
+        kmbSchedule: {
+          source: "kmb-getschedule",
+          capturedAt: evidence.capturedAt,
+          gtfsRevision: evidence.gtfsRevision,
+          originStopId: profile.originStopId,
+          coverageComplete: profile.coverageComplete,
+          entries: profile.entries,
+        },
+      };
     });
-    const missing = Object.keys(evidence.patterns).filter(key => !matched.has(key));
-    if (missing.length) throw new Error(`KMB getschedule gap-fill mappings did not match a catalogue row: ${missing.join(", ")}`);
-    const missingAssessments = Object.keys(evidence.assessments).filter(key => !matchedAssessments.has(key));
-    if (missingAssessments.length) throw new Error(`KMB getschedule assessments did not match a catalogue row: ${missingAssessments.join(", ")}`);
+    const missing = Object.keys(evidence.patterns).filter((key) => !matched.has(key));
+    if (missing.length)
+      throw new Error(
+        `KMB getschedule gap-fill mappings did not match a catalogue row: ${missing.join(", ")}`,
+      );
+    const missingAssessments = Object.keys(evidence.assessments).filter(
+      (key) => !matchedAssessments.has(key),
+    );
+    if (missingAssessments.length)
+      throw new Error(
+        `KMB getschedule assessments did not match a catalogue row: ${missingAssessments.join(", ")}`,
+      );
   }
   if (existsSync(CTB_GTFS_SCHEDULES_FILE)) {
     const schedules = JSON.parse(readFileSync(CTB_GTFS_SCHEDULES_FILE, "utf8"));
     const uniquePatterns = runtimeCtbGtfsSchedulePatterns(schedules);
     const matched = new Set();
-    enriched = enriched.map(row => {
+    enriched = enriched.map((row) => {
       if (row.o !== "CTB") return row;
       const key = `CTB:${row.code}:${row.dir}:${row.v ?? 0}`;
       const gtfs = uniquePatterns[key];
@@ -1512,8 +1615,11 @@ async function boardingEndpoints(routes) {
       matched.add(key);
       return { ...row, gtfs };
     });
-    const missing = Object.keys(uniquePatterns).filter(key => !matched.has(key));
-    if (missing.length) console.warn(`Citybus GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`);
+    const missing = Object.keys(uniquePatterns).filter((key) => !matched.has(key));
+    if (missing.length)
+      console.warn(
+        `Citybus GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`,
+      );
   }
   return enriched;
 }
@@ -1529,9 +1635,13 @@ async function main() {
       ...gmbCatalogue(existing.gmbRoutes ?? []),
       ...nlbRouteRows(existing.nlbJourneys ?? []),
     ];
-    const routes = await boardingEndpoints(applyFares(dedupeRoutes([...all, ...citybusVariantRows(all)])));
+    const routes = await boardingEndpoints(
+      applyFares(dedupeRoutes([...all, ...citybusVariantRows(all)])),
+    );
     const previous = JSON.parse(await readFile(ROUTES_FILE, "utf8"));
-    const nlbFares = Object.fromEntries(Object.entries(previous.stopFares ?? {}).filter(([key]) => key.startsWith("NLB:")));
+    const nlbFares = Object.fromEntries(
+      Object.entries(previous.stopFares ?? {}).filter(([key]) => key.startsWith("NLB:")),
+    );
     const stopFares = { ...buildStopFares(routes), ...nlbFares };
     const body = JSON.stringify({
       version: 2,
@@ -1610,9 +1720,9 @@ async function main() {
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
   const base = [...(await buildRouteCatalogue(ctbStopRoutes)), ...gmbCatalogue(gmbRoutes)];
-  const routes = await boardingEndpoints(applyFares(
-    dedupeRoutes([...base, ...citybusVariantRows(base), ...nlbRouteRows(nlbJourneys)]),
-  ));
+  const routes = await boardingEndpoints(
+    applyFares(dedupeRoutes([...base, ...citybusVariantRows(base), ...nlbRouteRows(nlbJourneys)])),
+  );
   const routesBody = JSON.stringify({
     version: 2,
     generatedAt: new Date().toISOString(),
@@ -1644,15 +1754,27 @@ async function main() {
   await writeFile(OUT_FILE, body);
 
   console.log(`\n✔ ${stops.length} stops (${JSON.stringify(counts)})`);
-  console.log(`  ${gmbRoutes.length} GMB route variants, ${Object.keys(ctbStopRoutes).length} CTB stops with routes, ${ctbRoutes.length} CTB routes`);
-  console.log(`  ${nlbJourneys.length} NLB journeys over ${Object.keys(nlbStopRoutes).length} stops`);
+  console.log(
+    `  ${gmbRoutes.length} GMB route variants, ${Object.keys(ctbStopRoutes).length} CTB stops with routes, ${ctbRoutes.length} CTB routes`,
+  );
+  console.log(
+    `  ${nlbJourneys.length} NLB journeys over ${Object.keys(nlbStopRoutes).length} stops`,
+  );
   console.log(`  ${(body.length / 1024 / 1024).toFixed(2)} MB -> ${OUT_FILE}`);
-  console.log(`  ${routes.length} route entries (${(routesBody.length / 1024).toFixed(0)} kB) -> ${ROUTES_FILE}`);
+  console.log(
+    `  ${routes.length} route entries (${(routesBody.length / 1024).toFixed(0)} kB) -> ${ROUTES_FILE}`,
+  );
 }
 
-main().then(() => {
-  execFileSync(process.execPath, ["--import", "tsx", join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
-}).catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .then(() => {
+    execFileSync(
+      process.execPath,
+      ["--import", "tsx", join(ROOT, "scripts/build-pole-evidence.mts")],
+      { stdio: "inherit" },
+    );
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

@@ -11,7 +11,13 @@ import {
   specialDepartures,
   sameDepartures,
 } from "../src/specials.js";
-import { buildLines, dropCopies, onePerTime, sortLinesByNextArrival, type DepartureLike } from "../src/lines.js";
+import {
+  buildLines,
+  dropCopies,
+  onePerTime,
+  sortLinesByNextArrival,
+  type DepartureLike,
+} from "../src/lines.js";
 
 const kmb = (over: Partial<Record<string, unknown>> = {}) => ({
   kind: "kmb" as const,
@@ -38,7 +44,11 @@ const gmb = (over: Partial<Record<string, unknown>> = {}) => ({
 });
 const names = (en: string, tc = en) => ({ en, tc, sc: tc });
 
-const departure = (service: ReturnType<typeof kmb> | ReturnType<typeof ctb> | ReturnType<typeof gmb>, etaIso: string | null, over: Partial<DepartureLike> = {}): DepartureLike => ({
+const departure = (
+  service: ReturnType<typeof kmb> | ReturnType<typeof ctb> | ReturnType<typeof gmb>,
+  etaIso: string | null,
+  over: Partial<DepartureLike> = {},
+): DepartureLike => ({
   service,
   stop: { operator: service.operator, stopId: "S1" },
   etaIso,
@@ -99,7 +109,11 @@ test("a loop is one bound, and its two ends name the same place", () => {
     false,
     "two stops are never a loop",
   );
-  assert.deepEqual(boundsOf({ circular: true, bounds: ["O", "I"] }), ["O"], "a loop has no return bound");
+  assert.deepEqual(
+    boundsOf({ circular: true, bounds: ["O", "I"] }),
+    ["O"],
+    "a loop has no return bound",
+  );
   assert.equal(boundLabel(true, "O"), "circular");
   assert.equal(boundLabel(false, "I"), "inbound");
 });
@@ -178,7 +192,7 @@ test("an explicitly unknown measured bound never falls back to equal operator-lo
 
   const oneSided = {
     has: (code: string) => code === "101",
-    bound: (_code: string, operator: string) => operator === "KMB" ? "I" as const : null,
+    bound: (_code: string, operator: string) => (operator === "KMB" ? ("I" as const) : null),
   };
   assert.equal(pairsJointly(kmbOut, ctbOut, oneSided), false);
   assert.equal(
@@ -204,7 +218,10 @@ test("a number one company runs as a loop is not folded into both of the other's
     bound: (_code: string, _operator: string, _direction: "O" | "I"): "O" | "I" => "O",
   };
   const kmbOut = { service: kmb({ route: "110", direction: "O" }) };
-  assert.equal(pairsJointly(kmbOut, { service: ctb({ route: "110", direction: "O" }) }, measured), true);
+  assert.equal(
+    pairsJointly(kmbOut, { service: ctb({ route: "110", direction: "O" }) }, measured),
+    true,
+  );
   assert.equal(
     pairsJointly(kmbOut, { service: ctb({ route: "110", direction: "I" }) }, measured),
     false,
@@ -236,7 +253,11 @@ test("a joint line whose partner has no prediction is still one row", () => {
   });
   assert.equal(rows.length, 1, "one line, not one per company");
   assert.deepEqual(rows[0]?.operators, ["KMB", "CTB"]);
-  assert.equal(rows[0]?.arrivals.length, 1, "the partner's row carries no prediction, not a fake time");
+  assert.equal(
+    rows[0]?.arrivals.length,
+    1,
+    "the partner's row carries no prediction, not a fake time",
+  );
 });
 
 /* ---------------------------------------------------------------- specials */
@@ -248,10 +269,19 @@ test("status lines are not special departures; service and schedule notes are", 
   assert.equal(remarkKindOf("KMB Cycle"), "operator");
   assert.equal(remarkKindOf(""), null);
 
-  assert.equal(isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 2 } }), true);
-  assert.equal(isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 1 } }), false);
   assert.equal(
-    isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 1 }, remark: names("The final bus has departed") }),
+    isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 2 } }),
+    true,
+  );
+  assert.equal(
+    isSpecialDeparture({ service: { kind: "kmb", operator: "KMB", serviceType: 1 } }),
+    false,
+  );
+  assert.equal(
+    isSpecialDeparture({
+      service: { kind: "kmb", operator: "KMB", serviceType: 1 },
+      remark: names("The final bus has departed"),
+    }),
     false,
     "a status line never marks the ordinary bus violet",
   );
@@ -260,8 +290,16 @@ test("status lines are not special departures; service and schedule notes are", 
 test("a bus published under two service types is one bus", () => {
   // Milliseconds, as the app passes them: a copy is seconds out, a different bus is minutes.
   assert.equal(sameDepartures([1_000_000, 1_400_000], [1_007_000, 1_408_000]), true);
-  assert.equal(sameDepartures([1_000_000], [1_000_000]), true, "an exact singleton can be the same published bus");
-  assert.equal(sameDepartures([1_000_000], [1_030_000]), false, "one offset has no measurable drift pattern");
+  assert.equal(
+    sameDepartures([1_000_000], [1_000_000]),
+    true,
+    "an exact singleton can be the same published bus",
+  );
+  assert.equal(
+    sameDepartures([1_000_000], [1_030_000]),
+    false,
+    "one offset has no measurable drift pattern",
+  );
   assert.equal(
     sameDepartures([1_000_000, 1_400_000], [1_000_000, 1_640_000]),
     false,
@@ -269,9 +307,15 @@ test("a bus published under two service types is one bus", () => {
   );
   const ordinary = departure(kmb(), "2026-11-06T10:00:00+08:00");
   const copy = departure(kmb({ serviceType: 2 }), "2026-11-06T10:00:07+08:00");
-  assert.deepEqual(specialDepartures([ordinary, copy]), [copy], "only scoped reconciliation may fold native observations");
+  assert.deepEqual(
+    specialDepartures([ordinary, copy]),
+    [copy],
+    "only scoped reconciliation may fold native observations",
+  );
   const late = departure(kmb(), "2026-11-06T10:40:00+08:00");
-  const special = departure(kmb({ serviceType: 2 }), "2026-11-06T10:00:00+08:00", {remark:names("Special Departure")});
+  const special = departure(kmb({ serviceType: 2 }), "2026-11-06T10:00:00+08:00", {
+    remark: names("Special Departure"),
+  });
   assert.deepEqual(specialDepartures([late, special]), [special], "a real exception survives");
 });
 
@@ -297,7 +341,11 @@ test("rows: one per line, joint pairs merged, the next bus decides, unpredicted 
       departure(gmb(), "2026-11-06T10:30:00+08:00", { destination: names("Cyberport") }),
     ],
     listed: [
-      { service: kmb({ route: "968", direction: "I" }), stop: { operator: "KMB", stopId: "S1" }, destination: names("Yuen Long") },
+      {
+        service: kmb({ route: "968", direction: "I" }),
+        stop: { operator: "KMB", stopId: "S1" },
+        destination: names("Yuen Long"),
+      },
     ],
     jointTable: new Set(["104"]),
   });
@@ -337,7 +385,13 @@ test("a Citybus short-working to another terminus is its own row", () => {
  */
 
 test("numeric native identifiers do not classify a departure", () => {
-  const service = (serviceType: number) => ({ kind: "kmb" as const, operator: "KMB" as const, route: "104", direction: "O" as const, serviceType });
+  const service = (serviceType: number) => ({
+    kind: "kmb" as const,
+    operator: "KMB" as const,
+    route: "104",
+    direction: "O" as const,
+    serviceType,
+  });
   assert.equal(isSpecialDeparture({ service: service(2) }), true);
   assert.equal(isSpecialDeparture({ service: service(1) }), false);
   // The remark is the second way an operator can say it, for the company that has no service
@@ -359,7 +413,14 @@ test("a minibus run the operator named is special only when the name says so", (
    * what lets a minibus carry the same violet a KMB special does, without painting its every
    * named run.
    */
-  const gmb = { kind: "gmb" as const, operator: "GMB" as const, region: "NT" as const, routeId: 1, routeSeq: 1, routeCode: "54" };
+  const gmb = {
+    kind: "gmb" as const,
+    operator: "GMB" as const,
+    region: "NT" as const,
+    routeId: 1,
+    routeSeq: 1,
+    routeCode: "54",
+  };
   const named = (en: string) => ({ service: gmb, remark: { en } });
 
   assert.equal(isSpecialDeparture(named("Short working")), true);
@@ -392,8 +453,14 @@ test("the same bus published under two service types is one row", () => {
 });
 
 test("the ordinary bus keeps its place even when listed second", () => {
-  const rows = onePerTime([bus(2, "2026-11-06T21:40:00+08:00"), bus(1, "2026-11-06T21:40:00+08:00")]);
-  assert.deepEqual(rows.map((r) => r.service.serviceType), [1]);
+  const rows = onePerTime([
+    bus(2, "2026-11-06T21:40:00+08:00"),
+    bus(1, "2026-11-06T21:40:00+08:00"),
+  ]);
+  assert.deepEqual(
+    rows.map((r) => r.service.serviceType),
+    [1],
+  );
 });
 
 test("different times are different buses", () => {
@@ -422,99 +489,178 @@ test("a Citybus departure has only one service type to be", () => {
 });
 
 test("two joint operators predicting the same minute are two buses, not duplicates", () => {
-  const time='2026-11-08T13:00:00+08:00';
-  const buses=[{etaIso:time,service:{kind:'kmb',operator:'KMB',route:'104',serviceType:1} as const},
-    {etaIso:time,service:{kind:'ctb',operator:'CTB',route:'104'} as const}];
-  assert.equal(onePerTime(buses).length,2);
+  const time = "2026-11-08T13:00:00+08:00";
+  const buses = [
+    {
+      etaIso: time,
+      service: { kind: "kmb", operator: "KMB", route: "104", serviceType: 1 } as const,
+    },
+    { etaIso: time, service: { kind: "ctb", operator: "CTB", route: "104" } as const },
+  ];
+  assert.equal(onePerTime(buses).length, 2);
 });
 
-
 test("circular endpoint annotations are multilingual, not place-name substrings", () => {
-  for (const label of ["Airport (Circular)", "Airport (Circular Route)", "Airport（CIRCULAR ROUTE）", "Airport [Loop]", "機場 (循環線)", "机场（循环线）"]) {
+  for (const label of [
+    "Airport (Circular)",
+    "Airport (Circular Route)",
+    "Airport（CIRCULAR ROUTE）",
+    "Airport [Loop]",
+    "機場 (循環線)",
+    "机场（循环线）",
+  ]) {
     for (const side of ["origin", "destination"]) {
-      assert.equal(isCircularRoute({origin: {en: "First"}, destination: {en: "Last"},
-        [side]: {en: label}, stops: ["boarding", "middle", "dropoff"]}), true, label);
+      assert.equal(
+        isCircularRoute({
+          origin: { en: "First" },
+          destination: { en: "Last" },
+          [side]: { en: label },
+          stops: ["boarding", "middle", "dropoff"],
+        }),
+        true,
+        label,
+      );
     }
   }
-  assert.equal(isCircularRoute({origin: {en: "First"}, destination: {tc: "機場（循環線）"}}), true);
-  assert.equal(isCircularRoute({origin: {en: "First"}, destination: {sc: "机场（循环线）"}}), true);
+  assert.equal(
+    isCircularRoute({ origin: { en: "First" }, destination: { tc: "機場（循環線）" } }),
+    true,
+  );
+  assert.equal(
+    isCircularRoute({ origin: { en: "First" }, destination: { sc: "机场（循环线）" } }),
+    true,
+  );
   for (const place of ["Loop Road", "Circular Road", "Circular Quay", "Loophole Street"]) {
-    assert.equal(isCircularRoute({origin: {en: "First"}, destination: {en: place}}), false, place);
-    assert.equal(isCircularRoute({remark: `Via ${place}`}), false, place);
+    assert.equal(
+      isCircularRoute({ origin: { en: "First" }, destination: { en: place } }),
+      false,
+      place,
+    );
+    assert.equal(isCircularRoute({ remark: `Via ${place}` }), false, place);
   }
 });
 
 test("a loop can return to a separately numbered drop-off pole of the same full named terminus", () => {
-  assert.equal(isCircularRoute({
-    origin: {en: "Origin Terminus"}, destination: {en: "Far End"},
-    stops: ["307", "117", "313"],
-    stopNames: [{en: "HZMB Hong Kong Port"}, {en: "Airport"}, {en: "HZMB Hong Kong Port"}],
-  }), true);
-  assert.equal(isCircularRoute({stops: ["A", "B", "C"],
-    stopNames: [{en: "Central Pier 1"}, {en: "Airport"}, {en: "Central Pier 2"}]}), false);
-  assert.equal(isCircularRoute({stops: ["A", "A", "A"]}), false, "never left the first stop");
-  assert.equal(isCircularRoute({stops: ["", "B", ""]}), false, "empty IDs are not evidence");
-  assert.equal(isCircularRoute({stops: ["A", "B", "C"], stopNames: [{en: "Terminal"}, {en: "Terminal"}]}), false, "unaligned names");
-  assert.equal(samePlace({tc: "滿東邨（循環線）"}, {tc: "滿東邨"}), true);
+  assert.equal(
+    isCircularRoute({
+      origin: { en: "Origin Terminus" },
+      destination: { en: "Far End" },
+      stops: ["307", "117", "313"],
+      stopNames: [{ en: "HZMB Hong Kong Port" }, { en: "Airport" }, { en: "HZMB Hong Kong Port" }],
+    }),
+    true,
+  );
+  assert.equal(
+    isCircularRoute({
+      stops: ["A", "B", "C"],
+      stopNames: [{ en: "Central Pier 1" }, { en: "Airport" }, { en: "Central Pier 2" }],
+    }),
+    false,
+  );
+  assert.equal(isCircularRoute({ stops: ["A", "A", "A"] }), false, "never left the first stop");
+  assert.equal(isCircularRoute({ stops: ["", "B", ""] }), false, "empty IDs are not evidence");
+  assert.equal(
+    isCircularRoute({
+      stops: ["A", "B", "C"],
+      stopNames: [{ en: "Terminal" }, { en: "Terminal" }],
+    }),
+    false,
+    "unaligned names",
+  );
+  assert.equal(samePlace({ tc: "滿東邨（循環線）" }, { tc: "滿東邨" }), true);
 });
 
 test("published NLB loops are circular without requiring equal endpoint pole IDs", async () => {
-  const {readFileSync} = await import("node:fs");
-  const index = JSON.parse(readFileSync(new URL("../../../data/stops.index.json", import.meta.url), "utf8"));
-  const catalogue = JSON.parse(readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"));
-  const tuple = (value: string[]) => ({en: value[0], tc: value[1], sc: value[2]});
+  const { readFileSync } = await import("node:fs");
+  const index = JSON.parse(
+    readFileSync(new URL("../../../data/stops.index.json", import.meta.url), "utf8"),
+  );
+  const catalogue = JSON.parse(
+    readFileSync(new URL("../../../data/routes.index.json", import.meta.url), "utf8"),
+  );
+  const tuple = (value: string[]) => ({ en: value[0], tc: value[1], sc: value[2] });
   const detected: string[] = [];
-  for (const route of catalogue.routes.filter((r: {o: string}) => r.o === "NLB")) {
-    if (isCircularRoute({origin: tuple(route.orig), destination: tuple(route.dest), stops: route.stops})) detected.push(route.code);
+  for (const route of catalogue.routes.filter((r: { o: string }) => r.o === "NLB")) {
+    if (
+      isCircularRoute({
+        origin: tuple(route.orig),
+        destination: tuple(route.dest),
+        stops: route.stops,
+      })
+    )
+      detected.push(route.code);
   }
-  assert.deepEqual(detected.sort(), ["34S", "37A", "37H", "37M", "38", "38X", "39M", "B4", "N37", "NB2"].sort());
-  const loop = index.nlbJourneys.find((j: {code: string}) => j.code === "39M");
+  assert.deepEqual(
+    detected.sort(),
+    ["34S", "37A", "37H", "37M", "38", "38X", "39M", "B4", "N37", "NB2"].sort(),
+  );
+  const loop = index.nlbJourneys.find((j: { code: string }) => j.code === "39M");
   assert.notEqual(loop.first, loop.last, "native boarding/drop-off IDs must stay separate");
 });
 
-
 test("stop rows re-sort by the next unexpired timestamp as the clock advances", () => {
-  const rows = buildLines({departures: [
-    departure(kmb({route:"1"}), "2026-11-01T19:00:00+08:00"),
-    departure(kmb({route:"1"}), "2026-11-01T19:20:00+08:00"),
-    departure(ctb({route:"2"}), "2026-11-01T19:10:00+08:00"),
-    departure(kmb({route:"3"}), "2026-11-01T18:00:00+08:00"),
-    departure(kmb({route:"4"}), null),
-    departure(kmb({route:"5"}), "not-a-timestamp"),
-  ]});
-  const order = (now: string) => sortLinesByNextArrival(rows, Date.parse(now)).map(row => numberOf(row.service));
-  assert.deepEqual(order("2026-11-01T19:00:30+08:00"), ["1","2","3","4","5"]);
-  assert.deepEqual(order("2026-11-01T19:03:00+08:00"), ["1","2","3","4","5"]);
-  assert.deepEqual(order("2026-11-01T19:03:00.001+08:00"), ["2","1","3","4","5"]);
+  const rows = buildLines({
+    departures: [
+      departure(kmb({ route: "1" }), "2026-11-01T19:00:00+08:00"),
+      departure(kmb({ route: "1" }), "2026-11-01T19:20:00+08:00"),
+      departure(ctb({ route: "2" }), "2026-11-01T19:10:00+08:00"),
+      departure(kmb({ route: "3" }), "2026-11-01T18:00:00+08:00"),
+      departure(kmb({ route: "4" }), null),
+      departure(kmb({ route: "5" }), "not-a-timestamp"),
+    ],
+  });
+  const order = (now: string) =>
+    sortLinesByNextArrival(rows, Date.parse(now)).map((row) => numberOf(row.service));
+  assert.deepEqual(order("2026-11-01T19:00:30+08:00"), ["1", "2", "3", "4", "5"]);
+  assert.deepEqual(order("2026-11-01T19:03:00+08:00"), ["1", "2", "3", "4", "5"]);
+  assert.deepEqual(order("2026-11-01T19:03:00.001+08:00"), ["2", "1", "3", "4", "5"]);
   assert.equal(rows.length, 5, "expired-only and silent lines stay listed");
-  assert.equal(rows.find(row=>numberOf(row.service)==="1")?.arrivals.length, 2, "sort never mutates feeds");
+  assert.equal(
+    rows.find((row) => numberOf(row.service) === "1")?.arrivals.length,
+    2,
+    "sort never mutates feeds",
+  );
 });
 
 test("row ordering uses absolute arrival time, across operators, scheduled/live states and midnight", () => {
-  const rows = buildLines({departures: [
-    departure(kmb({route:"1"}), "2026-11-02T00:03:00+08:00"),
-    departure(ctb({route:"2"}), "2026-11-01T23:59:00+08:00", {state:"scheduled"}),
-    departure(gmb({routeCode:"3"}), "2026-11-01T16:01:00Z"),
-  ]});
-  assert.deepEqual(sortLinesByNextArrival(rows, Date.parse("2026-11-01T23:58:00+08:00")).map(row=>numberOf(row.service)),["2","3","1"]);
+  const rows = buildLines({
+    departures: [
+      departure(kmb({ route: "1" }), "2026-11-02T00:03:00+08:00"),
+      departure(ctb({ route: "2" }), "2026-11-01T23:59:00+08:00", { state: "scheduled" }),
+      departure(gmb({ routeCode: "3" }), "2026-11-01T16:01:00Z"),
+    ],
+  });
+  assert.deepEqual(
+    sortLinesByNextArrival(rows, Date.parse("2026-11-01T23:58:00+08:00")).map((row) =>
+      numberOf(row.service),
+    ),
+    ["2", "3", "1"],
+  );
 });
 
 test("arrival-only annotations retain the same rows and predictions and require consensus across native calls", () => {
-  const ending = departure(kmb(), "2026-11-01T19:05:00+08:00", {arrivalOnly: true});
-  const through = departure(kmb({serviceType: 2}), "2026-11-01T19:06:00+08:00", {arrivalOnly: false});
-  const [mixed] = buildLines({departures: [ending, through]});
+  const ending = departure(kmb(), "2026-11-01T19:05:00+08:00", { arrivalOnly: true });
+  const through = departure(kmb({ serviceType: 2 }), "2026-11-01T19:06:00+08:00", {
+    arrivalOnly: false,
+  });
+  const [mixed] = buildLines({ departures: [ending, through] });
   assert.equal(mixed?.arrivalOnly, false);
   assert.deepEqual(mixed?.arrivals, [ending, through]);
-  const [allEnding] = buildLines({departures: [ending, {...through, etaIso: "2026-11-01T19:15:00+08:00", arrivalOnly: true}]});
+  const [allEnding] = buildLines({
+    departures: [ending, { ...through, etaIso: "2026-11-01T19:15:00+08:00", arrivalOnly: true }],
+  });
   assert.equal(allEnding?.arrivalOnly, true);
   assert.equal(allEnding?.arrivals.length, 2);
 });
 
 test("listed joint calls participate in arrival-only consensus even without predictions", () => {
-  const ending = departure(kmb(), "2026-11-01T19:05:00+08:00", {arrivalOnly: true});
+  const ending = departure(kmb(), "2026-11-01T19:05:00+08:00", { arrivalOnly: true });
   for (const arrivalOnly of [true, false]) {
-    const rows = buildLines({departures: [ending], listed: [{ service: ctb(), stop: {}, destination: names("Central"), arrivalOnly }],
-      jointTable: {has: () => true}});
+    const rows = buildLines({
+      departures: [ending],
+      listed: [{ service: ctb(), stop: {}, destination: names("Central"), arrivalOnly }],
+      jointTable: { has: () => true },
+    });
     assert.equal(rows.length, 1);
     assert.equal(rows[0]?.arrivalOnly, arrivalOnly);
     assert.deepEqual(rows[0]?.arrivals, [ending]);

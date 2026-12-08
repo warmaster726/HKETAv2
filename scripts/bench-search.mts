@@ -39,7 +39,20 @@ const routes: RouteEntry[] = routesRaw.routes.map((r: any) => ({
 
 const ORIGIN = { lat: 22.2855, lng: 114.2111 }; // Sunway Gardens, King's Road
 // What a rider actually types, one keystroke at a time.
-const TYPED = ["t", "ts", "tsi", "tsim", "tsim ", "tsim s", "tsim sh", "tsim sha", "tsim shau", "central", "hkust", "mong kok"];
+const TYPED = [
+  "t",
+  "ts",
+  "tsi",
+  "tsim",
+  "tsim ",
+  "tsim s",
+  "tsim sh",
+  "tsim sha",
+  "tsim shau",
+  "central",
+  "hkust",
+  "mong kok",
+];
 
 function time(fn: () => void, runs = 5): number {
   let best = Number.POSITIVE_INFINITY;
@@ -76,4 +89,6 @@ for (const query of TYPED) {
     `${query.padEnd(16)} ${stopMs.toFixed(1).padStart(6)}ms ${routeMs.toFixed(1).padStart(6)}ms ${total.toFixed(1).padStart(6)}ms`,
   );
 }
-console.log(`\nworst case: ${worstStops.toFixed(1)}ms stops + ${worstRoutes.toFixed(1)}ms routes = ${worstTotal.toFixed(1)}ms per keystroke`);
+console.log(
+  `\nworst case: ${worstStops.toFixed(1)}ms stops + ${worstRoutes.toFixed(1)}ms routes = ${worstTotal.toFixed(1)}ms per keystroke`,
+);

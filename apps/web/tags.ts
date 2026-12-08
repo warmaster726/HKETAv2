@@ -49,10 +49,12 @@ const REFERENCE_FILES: Record<ReferenceDatasetName, string> = {
   relationships: RELATIONSHIPS_FILE,
   holidays: HOLIDAYS_FILE,
 };
-const hashes = Object.fromEntries(REFERENCE_DATASET_NAMES.map((name) => [name, fullHashOf(REFERENCE_FILES[name])])) as
-  Record<ReferenceDatasetName, string | null>;
+const hashes = Object.fromEntries(
+  REFERENCE_DATASET_NAMES.map((name) => [name, fullHashOf(REFERENCE_FILES[name])]),
+) as Record<ReferenceDatasetName, string | null>;
 for (const name of REFERENCE_DATASET_NAMES) {
-  if (!hashes[name]) throw new Error(`Cannot compute reference-data tag: ${REFERENCE_FILES[name]} is missing`);
+  if (!hashes[name])
+    throw new Error(`Cannot compute reference-data tag: ${REFERENCE_FILES[name]} is missing`);
 }
 export const REFERENCE_DATASET_HASHES = hashes as Record<ReferenceDatasetName, string>;
 export const REFERENCE_TAG = createHash("sha256")

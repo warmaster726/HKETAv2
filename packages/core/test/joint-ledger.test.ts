@@ -96,7 +96,10 @@ function shape(ledger: JointLedger): string[] {
       .map(
         (entry) =>
           `  ${entry.kind} ${entry.agreement} ${entry.realisations
-            .map((real) => `${real.operator}${real.direction}${real.variant !== undefined ? `v${real.variant}` : real.serviceType ?? 1}`)
+            .map(
+              (real) =>
+                `${real.operator}${real.direction}${real.variant !== undefined ? `v${real.variant}` : (real.serviceType ?? 1)}`,
+            )
             .join(" + ")}`,
       ),
   ]);
@@ -105,7 +108,7 @@ function shape(ledger: JointLedger): string[] {
 describe("official journey evidence can constrain cross-company pairing", () => {
   it("keeps similar stop sequences separate when no native crosswalk pair exists", () => {
     const journeys = [journey("KMB", "O", "ABCD"), journey("CTB", "O", "ABCD")];
-    const ledger = ledgerOf(journeys, {sameJourney: () => false});
+    const ledger = ledgerOf(journeys, { sameJourney: () => false });
     assert.equal(ledger.entries.filter((entry) => entry.realisations.length > 1).length, 0);
     assert.equal(ledger.entries.filter((entry) => entry.agreement === "sole").length, 2);
   });
@@ -114,7 +117,7 @@ describe("official journey evidence can constrain cross-company pairing", () => 
     const journeys = [journey("KMB", "O", "ABCD"), journey("CTB", "O", "ABCD")];
     const sameJourney = (_code: string, a: string, b: string): boolean =>
       new Set([a, b]).has("KMB:O:1") && new Set([a, b]).has("CTB:O:1");
-    const ledger = ledgerOf(journeys, {sameJourney});
+    const ledger = ledgerOf(journeys, { sameJourney });
     assert.equal(ledger.entries.filter((entry) => entry.realisations.length > 1).length, 1);
   });
 });
@@ -350,7 +353,14 @@ describe("the ledger holds together", () => {
   it("gives the same ledger whatever order the rows arrive in", () => {
     const forward = ledgerOf(journeys);
     const backward = ledgerOf([...journeys].reverse());
-    const shuffled = ledgerOf([journeys[3]!, journeys[0]!, journeys[5]!, journeys[2]!, journeys[1]!, journeys[4]!]);
+    const shuffled = ledgerOf([
+      journeys[3]!,
+      journeys[0]!,
+      journeys[5]!,
+      journeys[2]!,
+      journeys[1]!,
+      journeys[4]!,
+    ]);
     assert.deepEqual(backward, forward);
     assert.deepEqual(shuffled, forward);
   });
@@ -365,7 +375,10 @@ describe("the ledger holds together", () => {
     const ledger = ledgerOf(journeys);
     const placed = new Map<string, number>();
     for (const entry of ledger.entries) {
-      assert.ok(ledger.axes.some((axis) => axis.id === entry.axis), entry.id);
+      assert.ok(
+        ledger.axes.some((axis) => axis.id === entry.axis),
+        entry.id,
+      );
       for (const real of entry.realisations) {
         placed.set(real.key, (placed.get(real.key) ?? 0) + 1);
       }
@@ -456,8 +469,16 @@ describe("the numbers the app actually shows", () => {
     assert.deepEqual(
       ledger.axes.map((axis) => [axis.from.name.en, axis.to.name.en, axis.aliases]),
       [
-        ["Admiralty - Admiralty Centre, Harcourt Road", "Po Tat Estate - Bus Terminus", { KMB: ["I"], CTB: ["O"] }],
-        ["Po Tat Estate - Bus Terminus", "Admiralty - Admiralty Centre, Harcourt Road", { KMB: ["O"], CTB: ["I"] }],
+        [
+          "Admiralty - Admiralty Centre, Harcourt Road",
+          "Po Tat Estate - Bus Terminus",
+          { KMB: ["I"], CTB: ["O"] },
+        ],
+        [
+          "Po Tat Estate - Bus Terminus",
+          "Admiralty - Admiralty Centre, Harcourt Road",
+          { KMB: ["O"], CTB: ["I"] },
+        ],
       ],
     );
     assert.deepEqual(
@@ -473,7 +494,11 @@ describe("the numbers the app actually shows", () => {
     const ledger = realLedger("101");
     assert.equal(ledger.axes.length, 2);
     assert.deepEqual(
-      ledger.entries.map((entry) => [entry.axis.split(">")[0]!.split(":")[1], entry.kind, entry.agreement]),
+      ledger.entries.map((entry) => [
+        entry.axis.split(">")[0]!.split(":")[1],
+        entry.kind,
+        entry.agreement,
+      ]),
       [
         ["kennedy-town", "ordinary", "same"],
         ["kennedy-town", "special", "sole"],
@@ -485,7 +510,10 @@ describe("the numbers the app actually shows", () => {
     );
     // The melted one: Citybus has no equivalent of any KMB special, so nothing is fused.
     assert.deepEqual(
-      ledger.entries.filter((entry) => entry.agreement === "sole").map((entry) => entry.realisations[0]!.key).sort(),
+      ledger.entries
+        .filter((entry) => entry.agreement === "sole")
+        .map((entry) => entry.realisations[0]!.key)
+        .sort(),
       ["KMB:I:2", "KMB:O:2", "KMB:O:3", "KMB:O:9"],
     );
   });
@@ -493,7 +521,11 @@ describe("the numbers the app actually shows", () => {
   it("102: Citybus's two extra stop lists are two journeys, not one", () => {
     const ledger = realLedger("102");
     assert.deepEqual(
-      ledger.entries.map((entry) => [entry.kind, entry.agreement, entry.realisations.map((real) => real.key)]),
+      ledger.entries.map((entry) => [
+        entry.kind,
+        entry.agreement,
+        entry.realisations.map((real) => real.key),
+      ]),
       [
         ["ordinary", "same", ["KMB:I:1", "CTB:I:1"]],
         ["special", "sole", ["CTB:I:v1"]],
@@ -514,10 +546,10 @@ describe("the numbers the app actually shows", () => {
       assert.equal(ordinary.agreement, "same");
       // One KMB row and one Citybus row per axis; which Citybus direction that is depends on
       // the axis, and the letter is never what pairs them.
-      assert.deepEqual(
-        ordinary.realisations.map((real) => real.key).sort(),
-        [axis.to.name.en.includes("Mody") ? "CTB:O:1" : "CTB:I:1", "KMB:O:1"],
-      );
+      assert.deepEqual(ordinary.realisations.map((real) => real.key).sort(), [
+        axis.to.name.en.includes("Mody") ? "CTB:O:1" : "CTB:I:1",
+        "KMB:O:1",
+      ]);
       // The KMB row is the same circular on both axes: one journey, two directions.
       assert.ok(ordinary.realisations.some((real) => real.key === "KMB:O:1" && real.loop));
     }
@@ -549,7 +581,10 @@ describe("the numbers the app actually shows", () => {
   it("307: the Sheung Wan short-working is the same journey on both sides", () => {
     const ledger = realLedger("307");
     const entry = ledger.entries.find((candidate) => candidate.numbering.KMB === 3)!;
-    assert.deepEqual(entry.realisations.map((real) => real.key), ["KMB:O:3", "CTB:O:v1"]);
+    assert.deepEqual(
+      entry.realisations.map((real) => real.key),
+      ["KMB:O:3", "CTB:O:v1"],
+    );
     assert.equal(entry.agreement, "same");
     // KMB calls the end "SHEUNG WAN", Citybus calls it "Wing Kut Street, Des Voeux Road
     // Central", and the ledger keeps both names on the row while the axis is named after the
@@ -559,7 +594,10 @@ describe("the numbers the app actually shows", () => {
     // The axis stays named after the two places the ordinary service runs between; a special
     // that ends a street short of the terminus does not rename the direction.
     const axis = ledger.axes.find((candidate) => entriesOf(ledger, candidate.id).includes(entry))!;
-    assert.deepEqual([axis.from.name.en, axis.to.name.en], ["Tai Po Centre", "Central Ferry - Bus Terminus"]);
+    assert.deepEqual(
+      [axis.from.name.en, axis.to.name.en],
+      ["Tai Po Centre", "Central Ferry - Bus Terminus"],
+    );
   });
 
   it("S1: two companies' circulars are one axis and one entry", () => {
@@ -577,13 +615,17 @@ describe("the numbers the app actually shows", () => {
       const ledger = realLedger(code);
       const placed = new Map<string, number>();
       for (const entry of ledger.entries) {
-        assert.ok(ledger.axes.some((axis) => axis.id === entry.axis), `${code}: ${entry.id}`);
+        assert.ok(
+          ledger.axes.some((axis) => axis.id === entry.axis),
+          `${code}: ${entry.id}`,
+        );
         assert.equal(
           new Set(entry.realisations.map((real) => real.key)).size,
           entry.realisations.length,
           `${code}: ${entry.id} lists a row twice`,
         );
-        for (const real of entry.realisations) placed.set(real.key, (placed.get(real.key) ?? 0) + 1);
+        for (const real of entry.realisations)
+          placed.set(real.key, (placed.get(real.key) ?? 0) + 1);
       }
       // Every published row is placed, and only a circular journey may be placed twice.
       for (const row of FIXTURE.journeys.filter((candidate) => candidate.code === code)) {

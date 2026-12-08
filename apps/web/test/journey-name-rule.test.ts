@@ -25,12 +25,10 @@ import { SearchBox } from "../src/views/StopSearch.js";
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
 beforeEach(() => {
   vi.mocked(useQuery).mockReset();
-  vi.mocked(useQuery).mockImplementation(
-    ((options: { queryKey: unknown[] }) =>
-      options.queryKey[0] === "route-running"
-        ? { data: { standard: true, specials: [] }, isLoading: false, isError: false }
-        : { data: undefined, isLoading: false, isError: false }) as typeof useQuery,
-  );
+  vi.mocked(useQuery).mockImplementation(((options: { queryKey: unknown[] }) =>
+    options.queryKey[0] === "route-running"
+      ? { data: { standard: true, specials: [] }, isLoading: false, isError: false }
+      : { data: undefined, isLoading: false, isError: false }) as typeof useQuery);
 });
 
 const names = (en: string, tc = en) => ({ en, tc, sc: null });
@@ -65,9 +63,7 @@ const searchHtml = (
   catalogue: RouteEntry[] = [entry],
 ) => {
   vi.stubGlobal("localStorage", { getItem: () => lang });
-  const hits: RouteSearchHit[] = [
-    { entry, score: 1, match: "code", operators: [entry.operator] },
-  ];
+  const hits: RouteSearchHit[] = [{ entry, score: 1, match: "code", operators: [entry.operator] }];
   return renderToStaticMarkup(
     createElement(
       LanguageProvider,
@@ -128,9 +124,7 @@ const boxOf = (html: string): HTMLElement => {
   return box;
 };
 const textOf = (html: string, selector: string): string[] =>
-  [...boxOf(html).querySelectorAll(selector)].map(
-    (node) => node.textContent?.trim() ?? "",
-  );
+  [...boxOf(html).querySelectorAll(selector)].map((node) => node.textContent?.trim() ?? "");
 const captionOf = (html: string): string => {
   const caption = boxOf(html).querySelector('[role="option"] p:nth-of-type(2)');
   caption?.querySelector("span.bg-special-soft.text-special")?.remove();
@@ -149,8 +143,13 @@ describe("one name for one journey", () => {
       "星期日及公眾假期，不經雪廠街",
     );
     const special: RouteEntry = ordinary({ operator: "KMB", code: "5C", serviceType: 2 });
-    expect(journeyName(special, [ordinary({ operator: "KMB", code: "5C", serviceType: 1 }), special], "en"))
-      .toBe("Special trip");
+    expect(
+      journeyName(
+        special,
+        [ordinary({ operator: "KMB", code: "5C", serviceType: 1 }), special],
+        "en",
+      ),
+    ).toBe("Special trip");
   });
 
   it("marks a Citybus special departure that only a description distinguishes", () => {
@@ -179,10 +178,12 @@ describe("search results", () => {
   it("keeps long destinations and route notes visible in the open result list", () => {
     const destination = "Kai Tak Cruise Terminal (Public Transport Interchange East)";
     const note = "This service operates via Kowloon Bay and additional stops on selected days";
-    const html = searchHtml(ordinary({
-      destination: names(destination),
-      description: names(note),
-    }));
+    const html = searchHtml(
+      ordinary({
+        destination: names(destination),
+        description: names(note),
+      }),
+    );
     const option = boxOf(html).querySelector('[role="option"]');
     expect(option?.textContent).toContain(destination);
     expect(option?.textContent).toContain(note);
@@ -195,8 +196,9 @@ describe("search results", () => {
     const html = searchHtml(express);
     expect(html).toContain("Express");
     expect(html).not.toContain("text-special");
-    expect(searchHtml(ordinary({ patterns: [{ note: "Circular", noteTc: "循環" }] })))
-      .not.toContain("text-special");
+    expect(
+      searchHtml(ordinary({ patterns: [{ note: "Circular", noteTc: "循環" }] })),
+    ).not.toContain("text-special");
   });
 
   it("uses the minibus run's own name and the Chinese words on a Chinese screen", () => {
@@ -209,9 +211,9 @@ describe("search results", () => {
       description: names("Short working", "短程班次"),
     });
     expect(searchHtml(gmb, "en", [plain, gmb]).includes("Short working")).toBe(true);
-    expect(textOf(searchHtml(gmb, "tc", [plain, gmb]), "span.bg-special-soft.text-special")).toEqual([
-      "短程班次",
-    ]);
+    expect(
+      textOf(searchHtml(gmb, "tc", [plain, gmb]), "span.bg-special-soft.text-special"),
+    ).toEqual(["短程班次"]);
   });
 
   it("keeps a schedule description grey and does not call the ordinary journey special", () => {
@@ -253,7 +255,8 @@ describe("the line view", () => {
     const routeVariant = { ...described, variant: 1 };
     // Open the described row while keeping the published order standard-first.
     const html = routeHtml([base, routeVariant], "en", routeVariant);
-    const group = html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+    const group =
+      html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
     expect(textOf(html, '[role="group"][aria-label="Service option"] button')).toEqual([
       "Pattern 1",
       "Pattern 2",
@@ -263,7 +266,9 @@ describe("the line view", () => {
     // The compact header badge and pill retain the special-pattern styling without the long text.
     expect(textOf(html, "span.bg-special-soft.text-special")).toEqual(["Pattern 2"]);
     expect(textOf(html, "button.bg-special-soft.text-special").join(" ")).toContain("Pattern 2");
-    expect(group).toContain('aria-label="Pattern 2: Sundays &amp; public holidays, not via Ice House St"');
+    expect(group).toContain(
+      'aria-label="Pattern 2: Sundays &amp; public holidays, not via Ice House St"',
+    );
   });
 
   it("keeps a one-journey line simple and numbers KMB choices with the selected original label", () => {

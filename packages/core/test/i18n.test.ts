@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LANGUAGES, MESSAGES, PLANNED_MESSAGES, pickName, translate, type MessageKey } from "../src/i18n.js";
+import {
+  LANGUAGES,
+  MESSAGES,
+  PLANNED_MESSAGES,
+  pickName,
+  translate,
+  type MessageKey,
+} from "../src/i18n.js";
 import { variantKind, variantLabel } from "../src/variants.js";
 import type { RouteEntry } from "../src/types.js";
 
@@ -22,7 +29,10 @@ test("every message has both languages, and neither is empty", () => {
 
 test("a hole in one language is a hole in the other", () => {
   const holes = (text: string) =>
-    [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+    [...text.matchAll(/\{(\w+)\}/g)]
+      .map((m) => m[1])
+      .sort()
+      .join(",");
   for (const key of keys) {
     assert.equal(holes(MESSAGES[key].tc), holes(MESSAGES[key].en), `${key} names different holes`);
   }
@@ -63,10 +73,7 @@ test("translate fills holes and never leaves one unfilled", () => {
 });
 
 test("the language list offers exactly the languages the table has", () => {
-  assert.deepEqual(
-    LANGUAGES.map((l) => l.id).sort(),
-    ["en", "tc"],
-  );
+  assert.deepEqual(LANGUAGES.map((l) => l.id).sort(), ["en", "tc"]);
   for (const language of LANGUAGES) {
     assert.ok(language.label.trim().length > 0, `${language.id} has no switch label`);
     assert.ok(language.title.trim().length > 0, `${language.id} has no accessible name`);

@@ -29,7 +29,7 @@
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {fetchRawSourceTextWithMetadata} from "./lib/raw-source.mts";
+import { fetchRawSourceTextWithMetadata } from "./lib/raw-source.mts";
 
 interface RouteFareInput {
   co?: string | string[];
@@ -65,7 +65,9 @@ async function download(): Promise<{ body: string; readAt: string | null; bytes:
     return { body: readFileSync(CACHE_FILE, "utf8"), readAt: null, bytes: null };
   }
   console.log(`Downloading ${SOURCE} …`);
-  const result = await fetchRawSourceTextWithMetadata(SOURCE, {headers: {accept: "application/json"}});
+  const result = await fetchRawSourceTextWithMetadata(SOURCE, {
+    headers: { accept: "application/json" },
+  });
   if (result === null) throw new Error(`${SOURCE} was not found`);
   writeFileSync(CACHE_FILE, result.text);
   return {
@@ -102,12 +104,10 @@ for (const entry of Object.values(routeList)) {
     skipped += 1;
     continue;
   }
-  const prices = fares
-    .slice(0, ids.length)
-    .map((fare) => {
-      const value = Number(fare);
-      return Number.isFinite(value) && value > 0 ? value : 0;
-    });
+  const prices = fares.slice(0, ids.length).map((fare) => {
+    const value = Number(fare);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  });
   const table: CtbFareTable = {
     seq: String(entry.serviceType ?? "1"),
     dir,
@@ -117,7 +117,10 @@ for (const entry of Object.values(routeList)) {
     f: prices,
   };
   const route = String(entry.route ?? "");
-  if (!route) { skipped += 1; continue; }
+  if (!route) {
+    skipped += 1;
+    continue;
+  }
   const rows = tablesByNumber.get(route) ?? [];
   // The same stop list can be published twice under different sequence numbers.
   const signature = `${dir}:${table.ids.join(",")}`;
@@ -135,7 +138,13 @@ for (const [code, tables] of tablesByNumber) {
   if (prices.length > 0) numbers[code] = Math.max(...prices);
 }
 
-const out: { version: number; generatedAt: string; source: Record<string, unknown>; numbers: Record<string, number>; tables: Record<string, CtbFareTable[]> } = {
+const out: {
+  version: number;
+  generatedAt: string;
+  source: Record<string, unknown>;
+  numbers: Record<string, number>;
+  tables: Record<string, CtbFareTable[]>;
+} = {
   version: 1,
   generatedAt: new Date().toISOString(),
   source: {

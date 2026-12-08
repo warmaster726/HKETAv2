@@ -9,72 +9,72 @@ on:
   workflow_dispatch:
     inputs:
       simulate_failure:
-        description: 'Intentionally fail the gate to test issue creation and GitHub notifications'
+        description: "Intentionally fail the gate to test issue creation and GitHub notifications"
         required: false
         type: boolean
         default: false
       trigger:
-        description: 'Where the run came from: schedule (feed watch) or manual. Logged only.'
+        description: "Where the run came from: schedule (feed watch) or manual. Logged only."
         required: false
         type: string
         default: manual
       revision:
-        description: 'Feed revision the dispatcher observed. Informational: the run re-reads the feed.'
+        description: "Feed revision the dispatcher observed. Informational: the run re-reads the feed."
         required: false
         type: string
-        default: ''
+        default: ""
       requested_at:
-        description: 'When the dispatcher requested this run, ISO 8601. Informational.'
+        description: "When the dispatcher requested this run, ISO 8601. Informational."
         required: false
         type: string
-        default: ''
+        default: ""
       force_evaluate:
-        description: 'Evaluate even if the feed revision has not moved since the last evaluation'
+        description: "Evaluate even if the feed revision has not moved since the last evaluation"
         required: false
         type: boolean
         default: false
   pull_request:
     branches: [main]
     paths:
-      - '.github/workflows/ctb-pattern-monitor.yml'
-      - 'data/ctb-gtfs-schedules.json'
-      - 'data/routes.index.json'
-      - 'data/stops.index.json'
-      - 'packages/core/src/**'
-      - 'packages/core/test/gtfsSchedule.test.ts'
-      - 'scripts/audit-ctb-resolution.mts'
-      - 'scripts/build-ctb-gtfs-schedules.mts'
-      - 'scripts/lib/kmb-gtfs-schedules.mts'
-      - 'scripts/lib/feed-revision.mts'
-      - 'scripts/feed-revision-gate.mts'
-      - 'scripts/test/feed-revision.test.mts'
-      - 'scripts/test/ctb-gtfs-schedules.test.mts'
-      - 'apps/web/test/following-patterns.test.ts'
-      - 'apps/web/test/gtfs-pattern-evidence.test.ts'
-      - 'apps/web/test/journey-evidence.test.ts'
-      - 'package.json'
-      - 'package-lock.json'
+      - ".github/workflows/ctb-pattern-monitor.yml"
+      - "data/ctb-gtfs-schedules.json"
+      - "data/routes.index.json"
+      - "data/stops.index.json"
+      - "packages/core/src/**"
+      - "packages/core/test/gtfsSchedule.test.ts"
+      - "scripts/audit-ctb-resolution.mts"
+      - "scripts/build-ctb-gtfs-schedules.mts"
+      - "scripts/lib/kmb-gtfs-schedules.mts"
+      - "scripts/lib/feed-revision.mts"
+      - "scripts/feed-revision-gate.mts"
+      - "scripts/test/feed-revision.test.mts"
+      - "scripts/test/ctb-gtfs-schedules.test.mts"
+      - "apps/web/test/following-patterns.test.ts"
+      - "apps/web/test/gtfs-pattern-evidence.test.ts"
+      - "apps/web/test/journey-evidence.test.ts"
+      - "package.json"
+      - "package-lock.json"
   push:
     branches: [main]
     paths:
-      - '.github/workflows/ctb-pattern-monitor.yml'
-      - 'data/ctb-gtfs-schedules.json'
-      - 'data/routes.index.json'
-      - 'data/stops.index.json'
-      - 'packages/core/src/**'
-      - 'packages/core/test/gtfsSchedule.test.ts'
-      - 'scripts/audit-ctb-resolution.mts'
-      - 'scripts/build-ctb-gtfs-schedules.mts'
-      - 'scripts/lib/kmb-gtfs-schedules.mts'
-      - 'scripts/lib/feed-revision.mts'
-      - 'scripts/feed-revision-gate.mts'
-      - 'scripts/test/feed-revision.test.mts'
-      - 'scripts/test/ctb-gtfs-schedules.test.mts'
-      - 'apps/web/test/following-patterns.test.ts'
-      - 'apps/web/test/gtfs-pattern-evidence.test.ts'
-      - 'apps/web/test/journey-evidence.test.ts'
-      - 'package.json'
-      - 'package-lock.json'
+      - ".github/workflows/ctb-pattern-monitor.yml"
+      - "data/ctb-gtfs-schedules.json"
+      - "data/routes.index.json"
+      - "data/stops.index.json"
+      - "packages/core/src/**"
+      - "packages/core/test/gtfsSchedule.test.ts"
+      - "scripts/audit-ctb-resolution.mts"
+      - "scripts/build-ctb-gtfs-schedules.mts"
+      - "scripts/lib/kmb-gtfs-schedules.mts"
+      - "scripts/lib/feed-revision.mts"
+      - "scripts/feed-revision-gate.mts"
+      - "scripts/test/feed-revision.test.mts"
+      - "scripts/test/ctb-gtfs-schedules.test.mts"
+      - "apps/web/test/following-patterns.test.ts"
+      - "apps/web/test/gtfs-pattern-evidence.test.ts"
+      - "apps/web/test/journey-evidence.test.ts"
+      - "package.json"
+      - "package-lock.json"
 
 permissions:
   contents: read

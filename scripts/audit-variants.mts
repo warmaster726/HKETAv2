@@ -17,7 +17,12 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { variantChoices, isSpecialVariant, variantLabel, type RouteEntry } from "../packages/core/src/index.js";
+import {
+  variantChoices,
+  isSpecialVariant,
+  variantLabel,
+  type RouteEntry,
+} from "../packages/core/src/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CATALOGUE = join(ROOT, "data", "routes.index.json");
@@ -124,7 +129,8 @@ if (probeStops) {
       const url = `${KMB_ROUTE_STOP}/${code}/${entry.direction === "O" ? "outbound" : "inbound"}/${entry.serviceType}`;
       try {
         const body = await fetchJson<{ data: unknown[] }>(url);
-        if ((body.data ?? []).length === 0) noStopList.push(`${code} ${entry.direction} st${entry.serviceType}`);
+        if ((body.data ?? []).length === 0)
+          noStopList.push(`${code} ${entry.direction} st${entry.serviceType}`);
       } catch {
         noStopList.push(`${code} ${entry.direction} st${entry.serviceType} (error)`);
       }

@@ -19,23 +19,25 @@ const KEY = "staging/gmb-od/current.json";
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
 if (!apiToken || !accountId) {
-  throw new Error("Publishing requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the process environment");
+  throw new Error(
+    "Publishing requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the process environment",
+  );
 }
 
 const source = JSON.parse(await readFile(SOURCE, "utf8")) as Record<string, unknown>;
 const staged = createGmbOdStagingValue(source);
 const namespaceId = await readReferenceNamespaceId(join(ROOT, "wrangler.jsonc"));
-const kv = new CloudflareKvClient({accountId, apiToken, namespaceId});
+const kv = new CloudflareKvClient({ accountId, apiToken, namespaceId });
 await kv.put(KEY, new Uint8Array(staged.bytes), {
   schemaVersion: 1,
   sha256: staged.sha256,
   odSha256: staged.odSha256,
-  sourceGeneratedAt: (staged.value as {sourceGeneratedAt: string | null}).sourceGeneratedAt,
+  sourceGeneratedAt: (staged.value as { sourceGeneratedAt: string | null }).sourceGeneratedAt,
 });
 
 console.log(
   `Staged GMB OD matrix at ${KEY}: ${staged.bytes.byteLength} bytes, ` +
-    `${(staged.value as {counts: {variants: number; fareRows: number}}).counts.variants} variants, ` +
-    `${(staged.value as {counts: {variants: number; fareRows: number}}).counts.fareRows} cells, ` +
+    `${(staged.value as { counts: { variants: number; fareRows: number } }).counts.variants} variants, ` +
+    `${(staged.value as { counts: { variants: number; fareRows: number } }).counts.fareRows} cells, ` +
     `sha256 ${staged.sha256}. The active manifest and application readers were not changed.`,
 );

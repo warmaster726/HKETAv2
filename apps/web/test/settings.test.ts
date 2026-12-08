@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 import { LanguageProvider } from "../src/i18n.js";
 import { nextSegmentedIndex, SettingsBar } from "../src/components.js";
 
-const render = () => renderToStaticMarkup(
-  createElement(LanguageProvider, null,
-    createElement(SettingsBar, { theme: "system", onThemeChange: () => {} }),
-  ),
-);
+const render = () =>
+  renderToStaticMarkup(
+    createElement(
+      LanguageProvider,
+      null,
+      createElement(SettingsBar, { theme: "system", onThemeChange: () => {} }),
+    ),
+  );
 
 describe("keyboard-accessible preference controls", () => {
   it("keeps one tab stop in each radio group and labels both settings", () => {

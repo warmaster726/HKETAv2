@@ -35,6 +35,8 @@ jobs:
       - name: Reject bot author and committer identities
         run: npm run check:commit-identity
       - run: npm ci
+      - name: Check source formatting
+        run: npm run format:check
       - name: Run full repository review gate
         run: npm run review:app
       - name: Validate Cloudflare Worker deployment bundle

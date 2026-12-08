@@ -30,7 +30,12 @@ export type FareTable = FareEntry;
 /** Fare tables for the whole network, keyed by {@link fareTableKey}. */
 export type FareBook = Record<string, FareTable>;
 
-export function fareTableKey(operator: Operator, code: string, direction: "O" | "I", routeId?: number): string {
+export function fareTableKey(
+  operator: Operator,
+  code: string,
+  direction: "O" | "I",
+  routeId?: number,
+): string {
   const key = tableKey(operator, code, direction);
   return operator === "NLB" && routeId !== undefined ? `${key}:${routeId}` : key;
 }
@@ -56,7 +61,8 @@ export function boardingFare(
   now: Date = new Date(),
 ): number | null {
   const routeId = typeof dayOrRouteId === "number" ? dayOrRouteId : undefined;
-  const day = typeof dayOrRouteId === "object" ? dayOrRouteId : { holiday: isHolidayFareDay(now.getTime()) };
+  const day =
+    typeof dayOrRouteId === "object" ? dayOrRouteId : { holiday: isHolidayFareDay(now.getTime()) };
   return ruleBoardingFare(book, fareTableKey(operator, code, direction, routeId), stopId, day).fare;
 }
 
@@ -87,8 +93,14 @@ export function boardingFareStatus(
   now: Date = new Date(),
 ): BoardingFareStatus {
   const routeId = typeof dayOrRouteId === "number" ? dayOrRouteId : undefined;
-  const day = typeof dayOrRouteId === "object" ? dayOrRouteId : { holiday: isHolidayFareDay(now.getTime()) };
-  const { status } = ruleBoardingFare(book, fareTableKey(operator, code, direction, routeId), stopId, day);
+  const day =
+    typeof dayOrRouteId === "object" ? dayOrRouteId : { holiday: isHolidayFareDay(now.getTime()) };
+  const { status } = ruleBoardingFare(
+    book,
+    fareTableKey(operator, code, direction, routeId),
+    stopId,
+    day,
+  );
   if (status === "no-boarding") return "no-boarding";
   if (status === "unpriced") return "unpublished";
   return "priced";
@@ -130,8 +142,13 @@ export function serviceBoardingFare(
     const mapped = gmbStopFare(gmbStopFares, service.routeId, service.routeSeq, stopId);
     return mapped !== undefined ? mapped : gmbFlatFare(gmbFares, service.routeId, service.routeSeq);
   }
-  const key = fareTableKey(service.operator, service.route, service.direction, service.kind === "nlb" ? service.routeId : undefined);
-  return ruleBoardingFare(book, key, stopId, day ?? {holiday: isHolidayFareDay(Date.now())}).fare;
+  const key = fareTableKey(
+    service.operator,
+    service.route,
+    service.direction,
+    service.kind === "nlb" ? service.routeId : undefined,
+  );
+  return ruleBoardingFare(book, key, stopId, day ?? { holiday: isHolidayFareDay(Date.now()) }).fare;
 }
 
 /** What a saved line costs, and which question the number answers. */
@@ -217,11 +234,16 @@ export function lowestFare(table: FareTable | undefined, day?: FareDay): number 
 }
 
 /** The single fare table in force on the Hong Kong date, including route summaries. */
-export function fareTableForDate(table: FareTable | undefined, now: Date = new Date()): FareTable | undefined {
+export function fareTableForDate(
+  table: FareTable | undefined,
+  now: Date = new Date(),
+): FareTable | undefined {
   if (!table) return undefined;
   if (table.holiday && isHolidayFareDay(now.getTime())) {
-    const prices = Object.values(table.holiday).filter(fare => fare > 0);
-    return prices.length ? { ...table, full: Math.max(...prices), cheap: table.holiday } : undefined;
+    const prices = Object.values(table.holiday).filter((fare) => fare > 0);
+    return prices.length
+      ? { ...table, full: Math.max(...prices), cheap: table.holiday }
+      : undefined;
   }
   return table.priced?.length === 0 ? undefined : table;
 }

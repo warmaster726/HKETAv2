@@ -26,7 +26,7 @@ import {
   parseFeedWatchState,
   type FeedWatchState,
 } from "../../../packages/core/src/feedRevision.js";
-import {dispatchWorkflow as dispatchGithubWorkflow} from "./scheduledJobs.js";
+import { dispatchWorkflow as dispatchGithubWorkflow } from "./scheduledJobs.js";
 
 /** Everything the trigger reads from the environment. Each field is optional by design. */
 export interface FeedTriggerEnv {
@@ -61,19 +61,21 @@ export interface FeedTriggerResult {
   reason: string;
 }
 
-async function readRevision(env: FeedTriggerEnv): Promise<{text: string | null; error: string | null}> {
+async function readRevision(
+  env: FeedTriggerEnv,
+): Promise<{ text: string | null; error: string | null }> {
   const url = feedRevisionUrl(env.TD_GTFS_BASE);
   try {
     const response = await fetch(url, {
       signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-      headers: {accept: "text/plain", "user-agent": "hketa-feed-watch/0.1"},
+      headers: { accept: "text/plain", "user-agent": "hketa-feed-watch/0.1" },
       // The whole point is to notice a change; an edge cache would defeat it.
-      cf: {cacheTtl: 0, cacheEverything: false},
+      cf: { cacheTtl: 0, cacheEverything: false },
     } as RequestInit);
-    if (!response.ok) return {text: null, error: `HTTP ${response.status}`};
-    return {text: await response.text(), error: null};
+    if (!response.ok) return { text: null, error: `HTTP ${response.status}` };
+    return { text: await response.text(), error: null };
   } catch (error) {
-    return {text: null, error: error instanceof Error ? error.message : String(error)};
+    return { text: null, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -88,21 +90,24 @@ async function dispatchWorkflow(
   env: FeedTriggerEnv,
   revision: string,
   now: Date,
-): Promise<{ok: boolean; reason: string}> {
+): Promise<{ ok: boolean; reason: string }> {
   // `revision` is informational on the run; the gate re-reads the feed itself and must not
   // trust a value that arrived from outside its own checkout.
-  return dispatchGithubWorkflow(
-    env,
-    DEFAULT_WORKFLOW_FILE,
-    {trigger: "feed-revision", revision, requested_at: now.toISOString()},
-  );
+  return dispatchGithubWorkflow(env, DEFAULT_WORKFLOW_FILE, {
+    trigger: "feed-revision",
+    revision,
+    requested_at: now.toISOString(),
+  });
 }
 
 /**
  * One scheduled cycle. Never throws: a monitor that dies leaves a schedule running blind, so
  * every branch ends in a logged result.
  */
-export async function runFeedWatch(env: FeedTriggerEnv, now: Date = new Date()): Promise<FeedTriggerResult> {
+export async function runFeedWatch(
+  env: FeedTriggerEnv,
+  now: Date = new Date(),
+): Promise<FeedTriggerResult> {
   // KV is optional. The evaluation's durable baseline lives in a GitHub Actions cache entry, so
   // the Worker only needs somewhere to avoid dispatching twice for one revision. With no binding
   // it cannot remember anything, and dispatching blind would start a run every two hours — worse
@@ -120,7 +125,7 @@ export async function runFeedWatch(env: FeedTriggerEnv, now: Date = new Date()):
   }
   const state: FeedWatchState = parseFeedWatchState(stored);
 
-  const {text, error} = await readRevision(env);
+  const { text, error } = await readRevision(env);
   const revision = parseFeedRevisionDate(text);
 
   if (!store) {
@@ -159,7 +164,7 @@ export async function runFeedWatch(env: FeedTriggerEnv, now: Date = new Date()):
     // next cycle, otherwise one transient GitHub error would park the gate until the feed moves again.
     lastEvaluatedRevision: dispatch ? revision : state.lastEvaluatedRevision,
     lastDispatchedAt: dispatch ? now.toISOString() : state.lastDispatchedAt,
-    lastProbe: {at: now.toISOString(), outcome: decision.outcome, revision},
+    lastProbe: { at: now.toISOString(), outcome: decision.outcome, revision },
   };
   try {
     await store.put(STATE_KEY, JSON.stringify(next));
@@ -167,5 +172,11 @@ export async function runFeedWatch(env: FeedTriggerEnv, now: Date = new Date()):
     reason = `${reason} State write failed: ${error instanceof Error ? error.message : String(error)}`;
   }
 
-  return {outcome: decision.outcome, dispatch, revision, previous: state.lastEvaluatedRevision, reason};
+  return {
+    outcome: decision.outcome,
+    dispatch,
+    revision,
+    previous: state.lastEvaluatedRevision,
+    reason,
+  };
 }
