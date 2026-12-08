@@ -52,6 +52,9 @@ async function fetchText(url, { cacheKey = url, tries = 4 } = {}) {
   if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
   const body = await fetchRawSourceText(url, {
     retries: tries,
+    // Allow transient network outages time to clear without accepting partial data.
+    timeoutMs: 30_000,
+    baseDelayMs: 2_000,
     headers: {
       "user-agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",

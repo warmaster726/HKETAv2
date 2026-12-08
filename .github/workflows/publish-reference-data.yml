@@ -131,7 +131,27 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
+      # Reuse only this run's partial downloads on a re-run, never a prior release's
+      # cache. Entries older than one day are discarded before use.
+      - name: Restore fare pages from an earlier attempt
+        if: inputs.refresh_sources == true
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/fares
+          key: publish-fares-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            publish-fares-v1-${{ github.run_id }}-
+
+      - name: Expire old fare pages
+        if: inputs.refresh_sources == true
+        shell: bash
+        run: |
+          if [ -d .cache/fares ]; then
+            find .cache/fares -type f -mmin +1440 -delete
+          fi
+
       - name: Refresh upstream data and generated relationships
+        id: refresh
         if: inputs.refresh_sources == true
         env:
           # The fare builder uses false to retain the last validated file on ordinary weekly runs;
@@ -147,6 +167,15 @@ jobs:
           npm run index:rail
           # Rebuild the route catalogue after the GTFS crosswalks have been refreshed.
           npm run data:routes
+
+      # Explicit save runs even when refresh fails, so a re-run can resume successful
+      # downloads. It never changes the failed job's status or enables publishing.
+      - name: Save fare pages for a retry
+        if: ${{ !cancelled() && (steps.refresh.outcome == 'success' || steps.refresh.outcome == 'failure') }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/fares
+          key: publish-fares-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Refresh the complete stop directory
         if: inputs.refresh_stop_directory == true
