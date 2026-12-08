@@ -90,7 +90,7 @@ function atUtcSlot(at: Date, weekday: number, hour: number, minute: number): boo
 export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   {
     cron: HOURLY_MONITORS_CRON,
-    name: "kmb-gtfs-overlap-monitor",
+    name: "kmb-final-unresolved-pattern-monitor",
     kind: "workflow",
     workflow: "kmb-gtfs-overlap-monitor.yml",
     cadence: "every two hours at minute 0 on even UTC hours; report uploaded by GitHub Actions",

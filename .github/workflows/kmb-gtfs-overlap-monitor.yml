@@ -1,4 +1,4 @@
-name: KMB GTFS overlap monitor
+name: KMB final unresolved patterns
 
 on:
   # Cloudflare is the only standing scheduler. The Worker dispatches this on even UTC hours;
@@ -20,12 +20,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: kmb-gtfs-overlap-monitor-main
+  group: kmb-final-unresolved-patterns-main
   cancel-in-progress: false
 
 jobs:
   audit:
-    name: Scan complete KMB target set
+    name: Aggregate final unresolved KMB patterns
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,17 +55,14 @@ jobs:
           echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Scan all duplicate KMB ETA candidates against GTFS
-        run: >-
-          npm run audit:kmb-gtfs-overlap --
-          --all-targets
-          --output "$RUNNER_TEMP/kmb-gtfs-overlaps.json"
+      - name: Resolve all duplicate KMB ETA events through the production resolver
+        run: npm run monitor:kmb-runtime -- --output "$RUNNER_TEMP/kmb-final-unresolved-patterns.json"
 
-      - name: Upload complete overlap report
+      - name: Upload complete final-unresolved report
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: kmb-gtfs-overlaps-${{ github.run_id }}
-          path: ${{ runner.temp }}/kmb-gtfs-overlaps.json
+          name: kmb-final-unresolved-patterns-${{ github.run_id }}
+          path: ${{ runner.temp }}/kmb-final-unresolved-patterns.json
           if-no-files-found: warn
           retention-days: 14
