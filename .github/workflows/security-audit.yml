@@ -4,7 +4,7 @@ name: Security audit
 #
 # Dependabot/Renovate PRs are deliberately NOT used: their commits are authored by
 # identities containing the token "bot", which the mandatory identity gate
-# (scripts/check-commit-identity.mjs) rejects on every pull request. Instead this
+# (scripts/check-commit-identity.mts) rejects on every pull request. Instead this
 # workflow audits the lockfile whenever dependency files change, and weekly when the
 # Cloudflare Worker dispatches it, opening a tracking issue when something is found.
 # The fix then lands through the normal review path with a compliant author identity.

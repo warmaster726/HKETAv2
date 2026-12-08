@@ -1,4 +1,4 @@
 #!/bin/sh
 # Reject bot identities; human contributors and arena-agent are both permitted.
 set -eu
-exec node scripts/check-current-commit-identity.mjs
+exec node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-current-commit-identity.mts

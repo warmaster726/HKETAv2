@@ -16,5 +16,5 @@ while read -r local_ref local_sha remote_ref remote_sha; do
       ;;
   esac
 
-  node scripts/check-commit-identity.mjs "$base" "$local_sha"
+  node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-commit-identity.mts "$base" "$local_sha"
 done

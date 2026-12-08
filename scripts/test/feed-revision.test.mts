@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {
@@ -19,20 +19,20 @@ import {
  * backwards. Nothing here reaches the network.
  */
 
-const REVISION = (date) => `DATA_LAST_UPDATED_DATE\n${date}\n`;
+const REVISION = (date: string): string => `DATA_LAST_UPDATED_DATE\n${date}\n`;
 
-function workspace() {
+function workspace(): {path: string; cleanup: () => void} {
   const dir = mkdtempSync(join(tmpdir(), 'feed-watch-'));
   return {path: join(dir, 'state.json'), cleanup: () => rmSync(dir, {recursive: true, force: true})};
 }
 
-function stubFetch(body, status = 200) {
-  const calls = [];
-  globalThis.fetch = (async (url, init) => {
+function stubFetch(body: string | null, status = 200): Array<{url: string; init?: RequestInit}> {
+  const calls: Array<{url: string; init?: RequestInit}> = [];
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     calls.push({url: String(url), init});
     if (body === null) throw new Error('network down');
     return new Response(body, {status});
-  });
+  }) as typeof fetch;
   return calls;
 }
 
@@ -46,7 +46,7 @@ test('a cache miss evaluates once and records the baseline', async () => {
     assert.equal(first.revision, '2026-11-18');
     // Exactly one probe, and it is the small revision marker, not the feed.
     assert.equal(calls.length, 1);
-    assert.match(calls[0].url, /DATA_LAST_UPDATED_DATE\.csv$/);
+    assert.match(calls[0]!.url, /DATA_LAST_UPDATED_DATE\.csv$/);
 
     // Nothing is recorded by the gate itself: only a clean evaluation advances the baseline.
     recordEvaluatedRevision(w.path, first.revision, new Date('2026-12-01T08:05:00Z'));

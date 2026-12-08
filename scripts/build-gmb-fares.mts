@@ -4,7 +4,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadTdGmbXml, TD_GMB_XML } from "./lib/td-gmb-xml.mts";
-import { gmbFaresRefreshOptions } from "./lib/gmb-fares-refresh-policy.mjs";
+import { gmbFaresRefreshOptions } from "./lib/gmb-fares-refresh-policy.mts";
 import { gmbFareKey } from "../packages/core/src/gmbFares.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -95,7 +95,7 @@ for (const [key, stops] of sequenceByKey) {
   pricedVariants += 1;
 }
 
-const sorted = <T>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+const sorted = <T,>(record: Record<string, T>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
 const generatedAt = new Date().toISOString();
 const sources = { dataset: "TD Routes and fares of public transport (XML)", urls: TD_GMB_XML, generated: xml.generated };
 const counts = { variants: sequenceByKey.size, pricedVariants, fareRows: matrixRows, pickupStops };
