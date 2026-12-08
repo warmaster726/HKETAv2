@@ -233,7 +233,7 @@ There are two related but distinct steps:
    while retaining every observation. Two or more supported candidates are an overlap, not a
    resolution; all-outside results and mapped-but-not-applicable candidates remain unresolved.
    The exact KMB exception for profileless candidates is PR-14. The scheduled
-   [KMB GTFS overlap monitor](kmb-gtfs-overlap-monitor.md) reports the overlap cases for review; it
+   [KMB final unresolved-pattern monitor](kmb-gtfs-overlap-monitor.md) reports final unresolved duplicate events and includes GTFS overlap as one evidence category; it
    does not select a pattern itself or prove live-vehicle identity. Pattern selection and suppression
    of a copied display row remain separate decisions.
 

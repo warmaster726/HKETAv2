@@ -42,10 +42,10 @@ test("no workflow carries a schedule of its own", () => {
   }
 });
 
-test("the KMB scan is dispatched to a workflow with a visible JSON artifact", async () => {
+test("the KMB final-unresolved scan is dispatched to a workflow with a visible JSON artifact", async () => {
   const at = new Date("2026-12-07T04:00:00Z");
   const job = scheduledJobs("0 * * * *", at)[0];
-  assert.equal(job.name, "kmb-gtfs-overlap-monitor");
+  assert.equal(job.name, "kmb-final-unresolved-pattern-monitor");
   assert.equal(job.workflow, "kmb-gtfs-overlap-monitor.yml");
   assert.deepEqual(job.inputs(at), {
     trigger: "worker-schedule",
@@ -54,7 +54,8 @@ test("the KMB scan is dispatched to a workflow with a visible JSON artifact", as
   const workflow = read(".github/workflows/kmb-gtfs-overlap-monitor.yml");
   assert.match(workflow, /workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^\s{2}schedule:/m);
-  assert.match(workflow, /audit:kmb-gtfs-overlap/);
+  assert.match(workflow, /monitor:kmb-runtime/);
+  assert.match(workflow, /final unresolved/i);
   assert.match(workflow, /actions\/upload-artifact@v6/);
   assert.match(workflow, /retention-days: 14/);
 
@@ -131,11 +132,11 @@ test("the government holiday calendar refreshes quarterly, every 84 days from th
 test("the grouped hourly trigger alternates KMB and CTB at minute zero", () => {
   const hourly = "0 * * * *";
   assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T00:00:00Z")).map((job) => job.name),
-    ["kmb-gtfs-overlap-monitor"]);
+    ["kmb-final-unresolved-pattern-monitor"]);
   assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T01:00:00Z")).map((job) => job.name),
     ["ctb-feed-watch"]);
   assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T02:00:00Z")).map((job) => job.name),
-    ["kmb-gtfs-overlap-monitor"]);
+    ["kmb-final-unresolved-pattern-monitor"]);
   assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T01:17:00Z")), [],
     "the old CTB minute-17 slot must not run after consolidation");
   // An expression nobody declared starts nothing; the handler logs that rather than guessing.

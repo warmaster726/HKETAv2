@@ -38,6 +38,8 @@
     "./lib/gmb-catalogue.mts",
     "./lib/journey-labels.mts",
     "./lib/kmb-gtfs-schedules.mts",
+    "./lib/kmb-unresolved-summary.mts",
+    "./run-kmb-runtime-monitor.mts",
     "./lib/lwb-route-codes.mts",
     "./lib/nlb-index.mts",
     "./lib/nlb-patterns.mts"
