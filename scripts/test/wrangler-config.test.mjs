@@ -62,9 +62,9 @@ test('keep_vars is enabled so a deploy cannot delete dashboard variables', () =>
   assert.equal(config.keep_vars, true);
 });
 
-test('the feed-watch variables are present and contain no secret', () => {
+test('dispatch variables are pinned without a redundant Citybus workflow filename', () => {
   assert.equal(config.vars?.GITHUB_REPOSITORY, 'warmaster726/HKETAv2');
-  assert.equal(config.vars?.GITHUB_WORKFLOW_FILE, 'ctb-pattern-monitor.yml');
+  assert.equal(Object.hasOwn(config.vars ?? {}, 'GITHUB_WORKFLOW_FILE'), false);
   assert.equal(config.vars?.GITHUB_WORKFLOW_REF, 'main');
   // The token is a dashboard secret. A committed value would be published to every reader.
   assert.equal(Object.hasOwn(config.vars ?? {}, 'GITHUB_DISPATCH_TOKEN'), false);

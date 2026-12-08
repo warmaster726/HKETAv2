@@ -87,14 +87,14 @@ A classic token with `repo` and `workflow` scope also works but grants far more 
 
 Use *Secret* so the dashboard never displays it again. Then **Save and deploy**.
 
-**Nothing else is a dashboard variable.** The repository and workflow names are committed in
-[`wrangler.jsonc`](../wrangler.jsonc) under `vars`, so they are reviewed and versioned like the
-code:
+**Nothing else is a dashboard variable.** The repository and dispatch ref are committed in
+[`wrangler.jsonc`](../wrangler.jsonc) under `vars`, so they are reviewed and versioned like the code.
+The workflow filename is not configurable: `feedWatch.ts` dispatches the fixed
+`ctb-pattern-monitor.yml` workflow.
 
 | Variable | Source | Value |
 |---|---|---|
 | `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | `warmaster726/HKETAv2` |
-| `GITHUB_WORKFLOW_FILE` | `wrangler.jsonc` `vars` | `ctb-pattern-monitor.yml` |
 | `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | `main` |
 
 Do not set these in the dashboard as well. A committed value overrides the dashboard copy on the
@@ -112,8 +112,9 @@ additive — the committed `vars` are still applied, and anything set in the das
 alone. Secrets were never affected; a deploy does not delete them.
 
 The trade-off: a variable **removed** from `wrangler.jsonc` is no longer removed from the Worker, so
-delete it in the dashboard too. `scripts/test/wrangler-config.test.mjs` pins `keep_vars`, the
-committed vars, and the absence of any committed token.
+delete it in the dashboard too. If an older deployment has a dashboard `GITHUB_WORKFLOW_FILE` value,
+remove it there as cleanup; the Worker no longer reads that setting. `scripts/test/wrangler-config.test.mjs`
+pins `keep_vars`, the committed vars, and the absence of any committed token.
 
 #### Changing a value for a branch test
 

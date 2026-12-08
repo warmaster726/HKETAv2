@@ -67,9 +67,9 @@ Cloudflare Workers Builds owns deployment, so the split is:
 
 - **Committed in [`wrangler.jsonc`](../wrangler.jsonc):** the cron triggers, the optional KV binding,
   the `API_RATE_LIMITER` rate-limit binding (the relay abuse backstop — see
-  [hardening.md](hardening.md)), and the non-secret variables `GITHUB_REPOSITORY`,
-  `GITHUB_WORKFLOW_FILE` and `GITHUB_WORKFLOW_REF` under `vars`. Reviewed like code, and the same in
-  every deploy.
+  [hardening.md](hardening.md)), and the non-secret variables `GITHUB_REPOSITORY` and
+  `GITHUB_WORKFLOW_REF` under `vars`. Reviewed like code, and the same in every deploy. The Citybus
+  workflow filename is fixed in `feedWatch.ts`; there is no workflow-filename variable.
 - **Set in Workers & Pages → `hketa` → Settings → Variables and Secrets:** the
   `GITHUB_DISPATCH_TOKEN` secret, and nothing else by default.
 
@@ -92,7 +92,6 @@ time-slot gates, dispatch requests, and that workflows do not re-add a separate 
 |---|---|---|---|
 | `GITHUB_DISPATCH_TOKEN` | dashboard, secret | **yes**, for every schedule | scheduled handler logs the missing variable and dispatches nothing — which stops the KMB report, Citybus monitor dispatch, weekly publish and dependency audit |
 | `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | yes | same |
-| `GITHUB_WORKFLOW_FILE` | `wrangler.jsonc` `vars` | no | defaults to the monitor workflow in code |
 | `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | no | defaults to `main` in code |
 | `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no | the Worker cannot suppress duplicate dispatches, so it dispatches nothing; the workflow's revision gate still controls evaluation |
 
