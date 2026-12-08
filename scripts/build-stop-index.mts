@@ -1651,7 +1651,7 @@ async function main() {
 }
 
 main().then(() => {
-  execFileSync(process.execPath, [join(ROOT, "node_modules/tsx/dist/cli.mjs"), join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
+  execFileSync(process.execPath, ["--import", "tsx", join(ROOT, "scripts/build-pole-evidence.mts")], {stdio:"inherit"});
 }).catch((err) => {
   console.error(err);
   process.exit(1);

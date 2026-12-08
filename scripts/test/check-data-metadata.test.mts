@@ -14,7 +14,9 @@ test('data check recognizes capturedAt and clearly reports artifacts with no age
     encoding: 'utf8',
   });
 
-  const gapFill = JSON.parse(readFileSync(join(ROOT, 'data/kmb-getschedule-gap-fills.json'), 'utf8'));
+  const gapFill = JSON.parse(readFileSync(join(ROOT, 'data/kmb-getschedule-gap-fills.json'), 'utf8')) as {
+    capturedAt: string;
+  };
   const captureDay = new Date(gapFill.capturedAt).toISOString().slice(0, 10);
   assert.match(output, new RegExp(`data/kmb-getschedule-gap-fills[.]json .*dated ${captureDay}`));
   assert.match(output, /data\/rail-stations\.index\.json .*no build date recorded/);

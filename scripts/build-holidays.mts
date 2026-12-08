@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { fetchRawSourceText } from "./lib/raw-source.mts";
-import { coversNextQuarterWithMargin, holidayRefreshOptions } from "./lib/holiday-refresh-policy.mjs";
+import { coversNextQuarterWithMargin, holidayRefreshOptions } from "./lib/holiday-refresh-policy.mts";
 
 const FEED = "https://www.1823.gov.hk/common/ical/en.ics";
 const OUT = fileURLToPath(new URL("../packages/domain/src/data/public-holidays.json", import.meta.url));

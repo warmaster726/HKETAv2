@@ -14,9 +14,9 @@
   "scripts": {
     "dev": "npm run dev -w @hkbus/web",
     "build": "npm run build -w @hkbus/web",
-    "test": "node --import tsx --test scripts/test/*.test.mjs && npm test -w @hkbus/core && npm test -w @hkbus/domain && npm test -w @hkbus/web",
+    "test": "node --import tsx --test scripts/test/*.test.mts && npm test -w @hkbus/core && npm test -w @hkbus/domain && npm test -w @hkbus/web",
     "review:app": "npm test && npm run typecheck && npm run data:check && npm run audit:routes && npm run build",
-    "check:commit-identity": "node scripts/check-commit-identity.mjs",
+    "check:commit-identity": "node --disable-warning=ExperimentalWarning --experimental-strip-types scripts/check-commit-identity.mts",
     "review:smoke": "npm run typecheck && npm run build",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p scripts/tsconfig.json",
     "index:stops": "tsx scripts/build-stop-index.mts",

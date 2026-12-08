@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CloudflareKvClient, readReferenceNamespaceId } from "./lib/reference-kv.mts";
-import { createGmbOdStagingValue } from "./lib/gmb-od-staging.mjs";
+import { createGmbOdStagingValue } from "./lib/gmb-od-staging.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE = join(ROOT, "data", "gmb-fares-od.json");

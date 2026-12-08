@@ -3,23 +3,23 @@ import {mkdtemp, readFile, readdir, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {test} from 'node:test';
+import {test, type TestContext} from 'node:test';
 import {fetchRawSourceJson, fetchRawSourceText} from '../lib/raw-source.mts';
 
-async function tempSnapshotRoot(t) {
+async function tempSnapshotRoot(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'hkbus-raw-source-'));
-  t.after(() => rm(directory, {recursive:true, force:true}));
+  t.after(() => rm(directory, {recursive: true, force: true}));
   return directory;
 }
 
-async function snapshotFiles(root) {
-  const files = [];
-  async function visit(directory) {
+async function snapshotFiles(root: string): Promise<string[]> {
+  const files: string[] = [];
+  async function visit(directory: string): Promise<void> {
     let entries;
     try {
-      entries = await readdir(directory, {withFileTypes:true});
+      entries = await readdir(directory, {withFileTypes: true});
     } catch (error) {
-      if (error.code === 'ENOENT') return;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw error;
     }
     for (const entry of entries) {
@@ -32,26 +32,26 @@ async function snapshotFiles(root) {
   return files;
 }
 
-test('raw JSON capture preserves the exact body and records a content hash', async t => {
+test('raw JSON capture preserves the exact body and records a content hash', async (t) => {
   const snapshotRoot = await tempSnapshotRoot(t);
   const sourceUrl = 'https://raw.example.test/kmb/routes';
   const raw = '\uFEFF{"data":[{"route":"101"}]}';
   const payload = await fetchRawSourceJson(sourceUrl, {
     snapshotRoot,
     fetchImpl: async () => new Response(raw, {
-      status:200,
-      headers:{'content-type':'application/json; charset=utf-8', etag:'"rev-1"'},
+      status: 200,
+      headers: {'content-type': 'application/json; charset=utf-8', etag: '"rev-1"'},
     }),
   });
 
-  assert.deepEqual(payload, {data:[{route:'101'}]});
+  assert.deepEqual(payload, {data: [{route: '101'}]});
   const files = await snapshotFiles(snapshotRoot);
-  const bodyPath = files.find(file => file.endsWith('.body'));
-  const metadataPath = files.find(file => file.endsWith('.json'));
+  const bodyPath = files.find((file) => file.endsWith('.body'));
+  const metadataPath = files.find((file) => file.endsWith('.json'));
   assert.ok(bodyPath);
   assert.ok(metadataPath);
   assert.equal(await readFile(bodyPath, 'utf8'), raw);
-  const metadata = JSON.parse(await readFile(metadataPath, 'utf8'));
+  const metadata = JSON.parse(await readFile(metadataPath, 'utf8')) as Record<string, unknown>;
   assert.equal(metadata.sourceUrl, sourceUrl);
   assert.equal(metadata.contentType, 'application/json; charset=utf-8');
   assert.equal(metadata.etag, '"rev-1"');
@@ -59,66 +59,66 @@ test('raw JSON capture preserves the exact body and records a content hash', asy
   assert.equal(metadata.byteLength, Buffer.byteLength(raw));
 });
 
-test('missing endpoints return null without recording a successful source snapshot', async t => {
+test('missing endpoints return null without recording a successful source snapshot', async (t) => {
   const snapshotRoot = await tempSnapshotRoot(t);
   const payload = await fetchRawSourceJson('https://raw.example.test/missing', {
     snapshotRoot,
-    fetchImpl: async () => new Response('not found', {status:404}),
+    fetchImpl: async () => new Response('not found', {status: 404}),
   });
   assert.equal(payload, null);
   assert.deepEqual(await snapshotFiles(snapshotRoot), []);
 });
 
-test('transient upstream errors retry before the raw response is captured', async t => {
+test('transient upstream errors retry before the raw response is captured', async (t) => {
   const snapshotRoot = await tempSnapshotRoot(t);
   let calls = 0;
   const text = await fetchRawSourceText('https://raw.example.test/retry', {
-    retries:2,
+    retries: 2,
     snapshotRoot,
     fetchImpl: async () => {
       calls += 1;
       return calls === 1
-        ? new Response('temporary', {status:503})
-        : new Response('{"ok":true}', {status:200});
+        ? new Response('temporary', {status: 503})
+        : new Response('{"ok":true}', {status: 200});
     },
   });
   assert.equal(calls, 2);
   assert.equal(text, '{"ok":true}');
-  assert.equal((await snapshotFiles(snapshotRoot)).filter(file => file.endsWith('.body')).length, 1);
+  assert.equal((await snapshotFiles(snapshotRoot)).filter((file) => file.endsWith('.body')).length, 1);
 });
 
-test('forbidden responses fail loudly rather than being treated as absent data', async t => {
+test('forbidden responses fail loudly rather than being treated as absent data', async (t) => {
   const snapshotRoot = await tempSnapshotRoot(t);
   await assert.rejects(
     fetchRawSourceJson('https://raw.example.test/blocked', {
-      retries:1,
+      retries: 1,
       snapshotRoot,
-      forbiddenMessage:'upstream blocked',
-      fetchImpl: async () => new Response('blocked', {status:403}),
+      forbiddenMessage: 'upstream blocked',
+      fetchImpl: async () => new Response('blocked', {status: 403}),
     }),
     /upstream blocked/,
   );
   assert.deepEqual(await snapshotFiles(snapshotRoot), []);
 });
 
-test('network errors retain the underlying cause and exhaust attempts before failing', async t => {
+test('network errors retain the underlying cause and exhaust attempts before failing', async (t) => {
   const snapshotRoot = await tempSnapshotRoot(t);
   let calls = 0;
-  const cause = Object.assign(new Error('socket disconnected'), {code:'ECONNRESET'});
+  const cause = Object.assign(new Error('socket disconnected'), {code: 'ECONNRESET'});
   await assert.rejects(
     fetchRawSourceText('https://raw.example.test/unreachable', {
-      retries:4,
-      baseDelayMs:0,
+      retries: 4,
+      baseDelayMs: 0,
       snapshotRoot,
       fetchImpl: async () => {
         calls += 1;
         throw new TypeError('fetch failed', {cause});
       },
     }),
-    error => {
+    (error: Error & {cause?: {cause?: unknown}}) => {
       assert.match(error.message, /failed after 4 attempt\(s\): fetch failed/);
       assert.match(error.message, /socket disconnected \[ECONNRESET\]/);
-      assert.equal(error.cause.cause, cause);
+      assert.equal(error.cause?.cause, cause);
       return true;
     },
   );
@@ -126,17 +126,17 @@ test('network errors retain the underlying cause and exhaust attempts before fai
   assert.deepEqual(await snapshotFiles(snapshotRoot), []);
 });
 
-test('network failures can recover on a later attempt', async t => {
+test('network failures can recover on a later attempt', async (t) => {
   const snapshotRoot = await tempSnapshotRoot(t);
   let calls = 0;
   const result = await fetchRawSourceText('https://raw.example.test/recover', {
-    retries:4,
-    baseDelayMs:0,
-    timeoutMs:30_000,
+    retries: 4,
+    baseDelayMs: 0,
+    timeoutMs: 30_000,
     snapshotRoot,
     fetchImpl: async () => {
       if (++calls < 4) throw new TypeError('fetch failed');
-      return new Response('complete', {status:200});
+      return new Response('complete', {status: 200});
     },
   });
   assert.equal(calls, 4);

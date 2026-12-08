@@ -3,7 +3,7 @@ import {appendFileSync, readFileSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {expandRouteRow, names, type Arrival, type RawRouteRow, type RouteEntry} from '@hkbus/core';
-import {findKmbGtfsOverlaps, kmbGtfsOverlapTargets, shardKmbGtfsOverlapTargets} from './lib/kmb-gtfs-overlap.mjs';
+import {findKmbGtfsOverlaps, kmbGtfsOverlapTargets, shardKmbGtfsOverlapTargets} from './lib/kmb-gtfs-overlap.mts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const base = 'https://data.etabus.gov.hk/v1/transport/kmb';

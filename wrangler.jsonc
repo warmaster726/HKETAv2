@@ -106,7 +106,7 @@
   // KMB and CTB therefore both run at minute zero in alternate hours. The KMB scan is dispatched
   // to GitHub Actions to retain its JSON artifact; the Worker owns *when*, GitHub owns *where*.
   // The weekly publisher and audit share one expression and are routed by exact day/time gates.
-  // `scripts/test/wrangler-config.test.mjs` pins this list to the routing table.
+  // `scripts/test/wrangler-config.test.mts` pins this list to the routing table.
   "triggers": {
     "crons": ["0 * * * *", "5,45 1,2 * * SUN,MON"]
   },

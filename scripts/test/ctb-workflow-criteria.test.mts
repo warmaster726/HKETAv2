@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 
 const workflow = readFileSync(new URL('../../.github/workflows/ctb-pattern-monitor.yml', import.meta.url), 'utf8');
 
-function section(from, to) {
+function section(from: string, to: string): string {
   const start = workflow.indexOf(from);
   const end = workflow.indexOf(to, start + from.length);
   assert.notEqual(start, -1, `missing workflow section: ${from}`);
