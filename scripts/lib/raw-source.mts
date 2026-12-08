@@ -19,6 +19,8 @@ export interface RawSourceMetadata {
 export interface FetchRawSourceOptions {
   retries?: number;
   timeoutMs?: number;
+  baseDelayMs?: number;
+  maxDelayMs?: number;
   headers?: Record<string, string>;
   userAgent?: string;
   snapshotRoot?: string;
@@ -36,6 +38,33 @@ const DEFAULT_SNAPSHOT_ROOT = join(
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
+
+/**
+ * Describe a fetch failure including the underlying cause undici attaches.
+ *
+ * A bare `fetch failed` hides whether the upstream is down, the runner network
+ * dropped, or the connection was reset — the real reason lives in `error.cause`
+ * (message and code such as `ECONNRESET` or `UND_ERR_SOCKET`), so it is surfaced
+ * here rather than discarded.
+ */
+function describeFetchError(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const parts = [error.message];
+  const cause = (error as {cause?: unknown}).cause;
+  if (cause instanceof Error) {
+    const code = (cause as {code?: unknown}).code;
+    parts.push(`cause: ${cause.message}${typeof code === "string" ? ` [${code}]` : ""}`);
+  } else if (cause != null) {
+    parts.push(`cause: ${String(cause)}`);
+  }
+  return parts.join(" — ");
+}
+
+/** Exponential backoff with jitter between attempts. */
+function retryDelayMs(attempt: number, baseDelayMs: number, maxDelayMs: number): number {
+  const backoff = Math.min(maxDelayMs, baseDelayMs * 2 ** (attempt - 1));
+  return backoff === 0 ? 0 : backoff + Math.floor(Math.random() * 250);
+}
 
 /**
  * Save the exact fetched body and its provenance sidecar before any source-specific parsing.
@@ -111,10 +140,9 @@ export async function fetchRawSourceTextWithMetadata(
       return {text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(body), metadata};
     } catch (error) {
       if (attempt >= retries) {
-        const reason = error instanceof Error ? error.message : String(error);
-        throw new Error(`${sourceUrl} failed: ${reason}`);
+        throw new Error(`${sourceUrl} failed after ${attempt} attempt(s): ${describeFetchError(error)}`, {cause: error});
       }
-      await wait(400 * attempt);
+      await wait(retryDelayMs(attempt, options.baseDelayMs ?? 400, options.maxDelayMs ?? 8_000));
     }
   }
 }
