@@ -36,7 +36,6 @@ import {
   REFERENCE_SCHEMA_VERSIONS,
   type ReferenceDatasetName,
 } from "../../../packages/core/src/referenceSnapshot.js";
-import {runKmbRuntimeDuplicateMonitor,notifyKmbRuntimeMonitor} from "./kmbRuntimeMonitor.js";
 import {
   CTB_BATCH_CONCURRENCY,
   CTB_BATCH_DEADLINE_MS,
@@ -52,7 +51,7 @@ import {
   relayTarget,
 } from "../../../packages/core/src/relay.js";
 import {runFeedWatch, type FeedTriggerEnv} from "./feedWatch.js";
-import {SCHEDULED_JOBS, dispatchWorkflow, scheduledJobs} from "./scheduledJobs.js";
+import {SCHEDULED_CRONS, SCHEDULED_JOBS, dispatchWorkflow, scheduledJobs} from "./scheduledJobs.js";
 
 /** The generated stop directory. Its bytes change only when the index is rebuilt. */
 const STOP_INDEX_PATH = "/data/stops.index.json";
@@ -76,8 +75,6 @@ interface Env extends FeedTriggerEnv {
   ALLOWED_ORIGINS?: string;
   /** Optional per-IP abuse backstop for the relay and API paths (see wrangler.jsonc). */
   API_RATE_LIMITER?: RateLimiter;
-  /** Optional HTTPS endpoint for non-empty findings or incomplete scans. */
-  KMB_RUNTIME_MONITOR_WEBHOOK_URL?: string;
 }
 
 /* ------------------------------------------------------------- security headers ---- */
@@ -724,11 +721,8 @@ export default {
     return withSecurityHeaders(response);
   },
   /**
-   * Independent schedules share the Worker's Scheduled Event, and this handler is the only clock
-   * the repository has: no workflow carries a `schedule:` of its own. The routing table is
-   * `SCHEDULED_JOBS` in `scheduledJobs.ts`; a cron that is deployed but absent from that table
-   * logs `unknown-worker-schedule` and does nothing, and a job whose day gate says "not due"
-   * logs `scheduled-job-not-due` so a skipped week is visible rather than silent.
+   * The Worker is the repository's only clock. Grouped expressions are routed by exact UTC
+   * scheduled time in `SCHEDULED_JOBS`; unowned slots log `scheduled-job-not-due` and do no work.
    */
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const scheduledAt=new Date(controller.scheduledTime).toISOString();
@@ -740,27 +734,24 @@ export default {
         event:known?"scheduled-job-not-due":"unknown-worker-schedule",
         scheduledTime:scheduledAt,
         cron:controller.cron,
-        ...(known?{crons:SCHEDULED_JOBS.map(candidate=>candidate.cron)}:{}),
+        ...(known?{crons:SCHEDULED_CRONS}:{}),
       }));
       void ctx;
       return;
     }
-    switch(job.name){
-      case"reference-data-publish":
-      case"dependency-audit":{
-        const sent=await dispatchWorkflow(env,job.workflow!,job.inputs?.(at)??{});
-        console[sent.ok?"log":"error"](JSON.stringify({
-          event:"scheduled-workflow-dispatch",
-          job:job.name,
-          workflow:job.workflow,
-          cron:controller.cron,
-          scheduledTime:scheduledAt,
-          ok:sent.ok,
-          reason:sent.reason,
-        }));
-        void ctx;
-        return;
-      }
+    if(job.kind==="workflow"){
+      const sent=await dispatchWorkflow(env,job.workflow!,job.inputs?.(at)??{});
+      console[sent.ok?"log":"error"](JSON.stringify({
+        event:"scheduled-workflow-dispatch",
+        job:job.name,
+        workflow:job.workflow,
+        cron:controller.cron,
+        scheduledTime:scheduledAt,
+        ok:sent.ok,
+        reason:sent.reason,
+      }));
+      void ctx;
+      return;
     }
     if(job.name==="ctb-feed-watch"){
       try{
@@ -774,42 +765,8 @@ export default {
       }
       return;
     }
-    if(job.name!=="kmb-runtime-duplicate-monitor"){
-      // A table entry the handler does not know: say so rather than run the wrong job.
-      console.warn(JSON.stringify({event:"unrouted-scheduled-job",job:job.name,cron:controller.cron}));
-      void ctx;
-      return;
-    }
-    try {
-      const report = await runKmbRuntimeDuplicateMonitor(env);
-      console.log(JSON.stringify({
-        event:"kmb-runtime-duplicate-monitor",
-        scheduledTime:scheduledAt,
-        cron:controller.cron,
-        status:report.status,
-        targetRouteTypes:report.targetRouteTypes,
-        unresolvedDuplicateCount:report.unresolvedDuplicateCount,
-        gtfsOverlapCount:report.gtfsOverlapCount,
-        coverage:report.routeEtaQueries,
-        routeStopFallbackQueries:report.routeStopFallbackQueries,
-        unmappedEtaRows:report.unmappedEtaRows,
-        failures:report.failures.length,
-        truncatedEvents:report.truncatedEvents,
-      }));
-      for (const event of report.events) console.warn(JSON.stringify({event:"kmb-runtime-unresolved-duplicate",...event}));
-      try {
-        await notifyKmbRuntimeMonitor(report,env.KMB_RUNTIME_MONITOR_WEBHOOK_URL);
-      } catch (error) {
-        console.error(JSON.stringify({event:"kmb-runtime-monitor-notification-failed",error:String(error)}));
-      }
-    } catch (error) {
-      console.error(JSON.stringify({
-        event:"kmb-runtime-duplicate-monitor-failed",
-        scheduledTime:scheduledAt,
-        cron:controller.cron,
-        error:String(error),
-      }));
-    }
+    // A table entry the handler does not know: say so rather than run the wrong job.
+    console.warn(JSON.stringify({event:"unrouted-scheduled-job",job:job.name,cron:controller.cron}));
     void ctx;
   },
 };

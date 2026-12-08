@@ -101,21 +101,19 @@
     "run_worker_first": true
   },
 
-  // The repository's only clock. No workflow carries a `schedule:` of its own: every standing
-  // cadence is triggered here, and the handler in `workers/api/src/index.ts` routes by the exact
-  // string through the table in `workers/api/src/scheduledJobs.ts`. Adding a cron here without a
-  // matching table entry logs `unknown-worker-schedule` and does nothing.
+  // The repository's only clock. No workflow carries a `schedule:` of its own. The Worker routes
+  // these two grouped expressions by the exact scheduled UTC time through `scheduledJobs.ts`.
+  // A listed expression with no job due at that particular time is an intentional no-op.
   //
-  //   0 */2 * * *   scan duplicate KMB ETA patterns against the production resolver (in-Worker)
-  //   17 */2 * * *  probe the TD feed revision marker for the Citybus gate (dispatches it)
-  //   45 1 * * *    reference-data decision; dispatches the publisher on Sundays (in-Worker gate)
-  //   5 2 * * 1     dependency audit; dispatches `security-audit.yml` on Mondays
+  //   0 * * * *                         KMB workflow on even hours; CTB feed-watch on odd hours
+  //   5,45 1,2 * * SUN,MON              Sunday 01:45 publisher; Monday 02:05 dependency audit
   //
-  // The two jobs that need a runner (a 180-minute credentialed publish, and `npm audit` over a
-  // full checkout) are still dispatched, not reimplemented: the Worker owns *when*, GitHub only
-  // owns *where*. `scripts/test/wrangler-config.test.mjs` pins this list to the routing table.
+  // KMB and CTB therefore both run at minute zero in alternate hours. The KMB scan is dispatched
+  // to GitHub Actions to retain its JSON artifact; the Worker owns *when*, GitHub owns *where*.
+  // The weekly publisher and audit share one expression and are routed by exact day/time gates.
+  // `scripts/test/wrangler-config.test.mjs` pins this list to the routing table.
   "triggers": {
-    "crons": ["0 */2 * * *", "17 */2 * * *", "45 1 * * *", "5 2 * * 1"]
+    "crons": ["0 * * * *", "5,45 1,2 * * SUN,MON"]
   },
 
   // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by

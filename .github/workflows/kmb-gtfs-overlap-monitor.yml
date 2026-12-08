@@ -1,0 +1,71 @@
+name: KMB GTFS overlap monitor
+
+on:
+  # Cloudflare is the only standing scheduler. The Worker dispatches this on even UTC hours;
+  # operators can also run it manually from the Actions page.
+  workflow_dispatch:
+    inputs:
+      trigger:
+        description: 'Where the run came from: worker-schedule or manual.'
+        required: false
+        type: string
+        default: manual
+      requested_at:
+        description: 'When the Worker requested the run, ISO 8601. Informational.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kmb-gtfs-overlap-monitor-main
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Scan complete KMB target set
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Require the reviewed production branch
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "KMB monitoring can only run from main; received $GITHUB_REF." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Record how this run was requested
+        shell: bash
+        run: |
+          echo "| field | value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan all duplicate KMB ETA candidates against GTFS
+        run: >-
+          npm run audit:kmb-gtfs-overlap --
+          --all-targets
+          --output "$RUNNER_TEMP/kmb-gtfs-overlaps.json"
+
+      - name: Upload complete overlap report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kmb-gtfs-overlaps-${{ github.run_id }}
+          path: ${{ runner.temp }}/kmb-gtfs-overlaps.json
+          if-no-files-found: warn
+          retention-days: 14
