@@ -131,23 +131,26 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
-      # Reuse only this run's partial downloads on a re-run, never a prior release's
-      # cache. Entries older than one day are discarded before use.
-      - name: Restore fare pages from an earlier attempt
+      # Reuse this run's partial downloads and recent last-known-good HTML from prior refreshes.
+      # Fare builders still attempt a fresh fetch; recent Citybus pages are a fallback only for
+      # transient network/server failures, and each fallback is recorded in fare-stops.json.
+      - name: Restore recent fare pages and prior attempts
         if: inputs.refresh_sources == true
         uses: actions/cache/restore@v4
         with:
           path: .cache/fares
-          key: publish-fares-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: publish-fares-v2-main-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            publish-fares-v1-${{ github.run_id }}-
+            publish-fares-v2-main-${{ github.run_id }}-
+            publish-fares-v2-main-
+            publish-fares-v1-
 
-      - name: Expire old fare pages
+      - name: Expire fare pages older than 14 days
         if: inputs.refresh_sources == true
         shell: bash
         run: |
           if [ -d .cache/fares ]; then
-            find .cache/fares -type f -mmin +1440 -delete
+            find .cache/fares -type f -mmin +20160 -delete
           fi
 
       - name: Refresh upstream data and generated relationships
@@ -158,12 +161,27 @@ jobs:
           # true forces a fresh TD XML read on the less-frequent GMB cadence.
           GMB_FARES_REFRESH: ${{ inputs.refresh_gmb_fares }}
           PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.refresh_public_holidays }}
+          FARE_STOPS_REFRESH: "true"
         shell: bash
         run: |
           # The full data-refresh chain needs the Citybus mobile census cache in a fresh runner.
           npm run variants:ctb -- --all
           npm run variants:names -- --all
           npm run data:refresh
+          node --input-type=module <<'NODE'
+          import {appendFileSync, readFileSync} from 'node:fs';
+          const report = JSON.parse(readFileSync('data/fare-stops.json', 'utf8'));
+          const warnings = report.sourceWarnings ?? [];
+          if (warnings.length) {
+            const details = warnings.map(({sourceUrl, action, staleAgeHours, reason}) => {
+              const age = staleAgeHours === null ? '' : ` (${staleAgeHours}h old)`;
+              return `- ${sourceUrl}: ${action}${age}; ${reason}`;
+            });
+            const lines = ['### Citybus fare-page fallback', '',
+              `Used ${warnings.length} fallback(s) after transient source failures:`, ...details, ''];
+            appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+          }
+          NODE
           npm run index:rail
           # Rebuild the route catalogue after the GTFS crosswalks have been refreshed.
           npm run data:routes
@@ -175,7 +193,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/fares
-          key: publish-fares-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          key: publish-fares-v2-main-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Refresh the complete stop directory
         if: inputs.refresh_stop_directory == true

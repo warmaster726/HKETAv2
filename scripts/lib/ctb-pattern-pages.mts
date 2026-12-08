@@ -1,0 +1,74 @@
+import {describeSourceError, isTransientSourceError} from "./cached-source.mts";
+
+export interface CtbPatternHint {
+  routetype?: string;
+  company?: string;
+}
+
+export interface CtbPatternFallbackWarning {
+  sourceUrl: string;
+  action: "enumerated route-type combinations";
+  reason: string;
+}
+
+/**
+ * Return Citybus route-info page keys for a number. If its search endpoint has a transient
+ * network/server failure, use existing hints and the documented route-type enumeration instead
+ * of failing the entire fare refresh. Permanent refusals still fail closed.
+ */
+export async function ctbPatternPages(
+  code: string,
+  patterns: readonly CtbPatternHint[] | undefined,
+  fetchText: (url: string, key?: string, tries?: number, staleIfTransientError?: boolean) => Promise<string | null>,
+  onFallback: (warning: CtbPatternFallbackWarning) => void = () => {},
+): Promise<Array<{routetype: string; company: string}>> {
+  const seen = new Set<string>();
+  const candidates: Array<{routetype: string; company: string}> = [];
+  const add = (routetype: string | undefined, company: string | undefined) => {
+    if (!routetype) return;
+    const key = `${routetype}|${company}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    candidates.push({routetype, company: company || "5"});
+  };
+
+  for (const pattern of patterns ?? []) add(pattern.routetype, pattern.company);
+
+  const sourceUrl = `https://www.citybus.com.hk/routes/routesearch.aspx?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(code)}`;
+  let search: string | null;
+  try {
+    search = await fetchText(sourceUrl, `ctb-search-${code}`, 4, true);
+  } catch (error) {
+    if (!isTransientSourceError(error)) throw error;
+    onFallback({
+      sourceUrl,
+      action: "enumerated route-type combinations",
+      reason: describeSourceError(error),
+    });
+    search = null;
+  }
+
+  for (const match of (search ?? "").matchAll(/routenumber=([^&'"]+)[^'"]*?routetype=([A-Z])[^'"]*?company=(\d)/gi)) {
+    if (match[1]!.toUpperCase() !== code.toUpperCase()) continue;
+    add(match[2]!.toUpperCase(), match[3]!);
+  }
+
+  // Last resort, for a number whose search page renders nothing: the routetypes Citybus uses.
+  for (const fallback of [
+    "D|5",
+    "D|7",
+    "M|5",
+    "M|7",
+    "P|5",
+    "P|7",
+    "S|5",
+    "S|7",
+    "T|7",
+    "E|5",
+  ]) {
+    if (candidates.length >= 10) break;
+    const [routetype, company] = fallback.split("|");
+    add(routetype, company);
+  }
+  return candidates;
+}
