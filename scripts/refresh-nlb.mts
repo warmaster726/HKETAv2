@@ -21,4 +21,4 @@ routes.stopFares = {...Object.fromEntries(Object.entries(routes.stopFares).filte
 for(const [file,obj] of [['stops.index.json',stops],['routes.index.json',routes]]) await writeFile(new URL(file,path),JSON.stringify(obj));
 console.log(`NLB: ${nlb.journeys.length} journeys, ${nlb.stops.length} stops; other operators preserved`);
 
-execFileSync(process.execPath,[fileURLToPath(new URL("../node_modules/tsx/dist/cli.mts",import.meta.url)),fileURLToPath(new URL("./build-pole-evidence.mts",import.meta.url))],{stdio:"inherit"});
+execFileSync(process.execPath,["--import","tsx",fileURLToPath(new URL("./build-pole-evidence.mts",import.meta.url))],{stdio:"inherit"});

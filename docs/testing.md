@@ -21,7 +21,7 @@ git config --local core.hooksPath .githooks
 
 The `.githooks/commit-msg` hook rejects bot identities for the effective author or committer.
 The `.githooks/pre-push` hook checks outgoing post-policy commits, including commits made with
-hooks bypassed. CI runs `scripts/check-commit-identity.mjs` over the pull-request, merge-group, or
+hooks bypassed. CI runs `scripts/check-commit-identity.mts` over the pull-request, merge-group, or
 push range as a second gate. History before the identity-policy checkpoint is grandfathered; every
 commit after it must have non-bot author and committer identities. Do not use `--no-verify` or
 disable the hooks to bypass the policy. The short operating rule is also in the repo
@@ -38,7 +38,7 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 | Level | Where | Trigger | What it runs |
 |---|---|---|---|
 | Focused local check | this checkout | Only when it materially reduces risk or CI is unavailable/failing | Select the smallest check for the changed behavior; avoid rerunning the full CI suite during ordinary iterations |
-| Worker schedule tests | this checkout, `scripts/test/scheduled-jobs.test.mjs` | Included in `npm test` and run locally only when needed | Pins the `wrangler.jsonc` cron list to the routing table and checks time-slot gates and workflow dispatches |
+| Worker schedule tests | this checkout, `scripts/test/scheduled-jobs.test.mts` | Included in `npm test` and run locally only when needed | Pins the `wrangler.jsonc` cron list to the routing table and checks time-slot gates and workflow dispatches |
 | Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
 | Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Manual dispatch and PRs touching dependency files; the weekly run is dispatched Monday 02:05 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON` | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
 | Optional local full review | this checkout | Explicit user request, or CI unavailable/failing | `npm run review:app` — the same tests, typechecking, data checks, route audit and build that CI runs |
@@ -83,7 +83,7 @@ Four suites, run in this order:
 
 | Suite | Command | Covers |
 |---|---|---|
-| Build scripts | `node --import tsx --test scripts/test/*.test.mjs` | data builders, listing audits, boarding endpoints |
+| Build scripts | `node --import tsx --test scripts/test/*.test.mts` | data builders, listing audits, boarding endpoints |
 | `@hkbus/core` | `tsx --test test/*.test.ts` | adapters, matching, translations, and Hong Kong region decisions |
 | `@hkbus/domain` | `tsx --test test/*.test.ts` | identity, fares, rows, joint pairs, saved-board rules |
 | `@hkbus/web` | `vitest run` | React views, Worker access gate, edge hardening, network resilience, error boundary, i18n coverage |
@@ -95,10 +95,8 @@ recurring ambiguity shapes, not because those routes are special-cased at runtim
 ### 2. `npm run typecheck`
 
 Runs `tsc --noEmit` in every workspace that declares a typecheck script, then checks the production
-build, refresh, audit and library scripts with `tsc --noEmit -p scripts/tsconfig.json`. A type error
-fails the gate even when the runtime tests pass. The five Node test files stay `.mjs`; `tsx` is
-preloaded so they can continue importing the migrated TypeScript libraries through small `.mjs`
-compatibility entries.
+build, refresh, audit, library and script-test files with `tsc --noEmit -p scripts/tsconfig.json`.
+A type error fails the gate even when the runtime tests pass.
 
 ### 3. `npm run data:check`
 
@@ -129,11 +127,11 @@ in [the monitor guide](ctb-pattern-monitor.md).
 The decision rules live in `packages/core/src/feedRevision.ts` and are pinned by
 `packages/core/test/feedRevision.test.ts`. The durable side — reading the cached baseline,
 probing, and recording only after a clean evaluation — is `scripts/lib/feed-revision.mts`, pinned
-by `scripts/test/feed-revision.test.mjs`. The Worker handler is pinned by
+by `scripts/test/feed-revision.test.mts`. The Worker handler is pinned by
 `apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. No test reaches
 the network, and the revision state is a cache file rather than a Cloudflare binding.
 
-`scripts/test/wrangler-config.test.mjs` pins the deployment configuration itself: `keep_vars` (a
+`scripts/test/wrangler-config.test.mts` pins the deployment configuration itself: `keep_vars` (a
 deploy deletes dashboard vars without it), the committed `vars`, the cron string, and the absence
 of any committed token. A revert of those settings fails `npm test` rather than the schedule.
 

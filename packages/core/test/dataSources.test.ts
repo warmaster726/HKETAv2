@@ -47,9 +47,9 @@ test("every command the data page promises is a real script", () => {
 
 test("every script the commands point at is on disk", () => {
   for (const [name, command] of Object.entries(pkg.scripts)) {
-    const match = command.match(/node (scripts\/[\w.-]+\.mjs)/);
+    const match = command.match(/\b(scripts\/[\w./-]+\.m?[jt]s)\b/);
     const script = match?.[1];
-    if (!script) continue;
+    if (!script || script.includes("*")) continue;
     assert.ok(existsSync(join(ROOT, script)), `npm run ${name} runs ${script}, which is not there`);
   }
 });

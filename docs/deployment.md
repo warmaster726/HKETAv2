@@ -85,7 +85,7 @@ declares a `schedule:` of its own. The routing table is
 KMB and Citybus therefore both start at minute zero in alternate hours. The KMB workflow uploads a
 JSON report artifact for inspection. The Worker owns *when* and GitHub owns the runner. A cron slot
 without a matching job gate logs `scheduled-job-not-due`; an expression absent from the routing table
-logs `unknown-worker-schedule`. `scripts/test/scheduled-jobs.test.mjs` checks the grouped cron list,
+logs `unknown-worker-schedule`. `scripts/test/scheduled-jobs.test.mts` checks the grouped cron list,
 time-slot gates, dispatch requests, and that workflows do not re-add a separate `schedule:`.
 
 | Setting | Where | Required? | Effect if missing |
@@ -105,7 +105,7 @@ and then disappears.
 `"keep_vars": true` is set in [`wrangler.jsonc`](../wrangler.jsonc) so dashboard values are kept.
 The trade-off is that a var removed from the file is no longer removed from the Worker — delete it in
 the dashboard too. If the vars ever move wholly into the `vars` block, remove the flag first rather
-than leaving two sources of truth. `scripts/test/wrangler-config.test.mjs` pins the flag, the
+than leaving two sources of truth. `scripts/test/wrangler-config.test.mts` pins the flag, the
 committed vars, the cron string, and the absence of any committed token, so a revert fails `npm test`
 instead of the schedule.
 
@@ -120,7 +120,7 @@ serves the app normally — only the schedule is inert.
 The `API_RATE_LIMITER` binding (`ratelimits`) is committed and active. It is
 an abuse backstop for the relay and `/api` paths, deliberately generous for carrier NAT, and the
 Worker fails open if it is missing or errors — a deployment without it still serves the app. Its
-shape is pinned by `scripts/test/wrangler-config.test.mjs`; tuning guidance is in
+shape is pinned by `scripts/test/wrangler-config.test.mts`; tuning guidance is in
 [hardening.md](hardening.md).
 
 `wrangler deploy --dry-run` in CI proves the cron triggers, the committed vars and any enabled

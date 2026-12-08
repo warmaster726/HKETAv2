@@ -113,7 +113,7 @@ alone. Secrets were never affected; a deploy does not delete them.
 
 The trade-off: a variable **removed** from `wrangler.jsonc` is no longer removed from the Worker, so
 delete it in the dashboard too. If an older deployment has a dashboard `GITHUB_WORKFLOW_FILE` value,
-remove it there as cleanup; the Worker no longer reads that setting. `scripts/test/wrangler-config.test.mjs`
+remove it there as cleanup; the Worker no longer reads that setting. `scripts/test/wrangler-config.test.mts`
 pins `keep_vars`, the committed vars, and the absence of any committed token.
 
 #### Changing a value for a branch test

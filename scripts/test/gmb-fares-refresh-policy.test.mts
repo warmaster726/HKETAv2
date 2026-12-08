@@ -4,11 +4,11 @@ import {readFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {join} from "node:path";
 import test from "node:test";
-import {gmbFaresRefreshOptions} from "../lib/gmb-fares-refresh-policy.mjs";
+import {gmbFaresRefreshOptions} from "../lib/gmb-fares-refresh-policy.mts";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 const FARE_FILE = join(ROOT, "data/gmb-fares.json");
-const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+const sha256 = (file: string): string => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 test("scheduled non-due builds retain the last validated fare artefact", () => {
   assert.deepEqual(gmbFaresRefreshOptions("false"), {skip: true, refresh: false});
