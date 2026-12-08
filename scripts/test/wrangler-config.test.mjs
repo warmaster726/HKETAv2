@@ -85,11 +85,12 @@ test('reference snapshots use the configured private KV namespace and no R2 buck
 test('the relay abuse backstop is a rate-limit binding, generous enough for carrier NAT', () => {
   // The Worker reads env.API_RATE_LIMITER and fails open without it; this asserts the
   // deployed configuration actually provides it, with the reviewed shape.
-  const bindings = config.unsafe?.bindings ?? [];
+  assert.equal(config.unsafe, undefined, 'rate limiting must not require experimental unsafe bindings');
+  const bindings = config.ratelimits ?? [];
   const limiter = bindings.find((binding) => binding.name === 'API_RATE_LIMITER');
   assert.ok(limiter, 'API_RATE_LIMITER binding must exist');
-  assert.equal(limiter.type, 'ratelimit');
-  assert.equal(typeof limiter.namespace_id, 'string');
+  assert.equal(limiter.namespace_id, '1001');
+  assert.deepEqual(limiter.simple, {limit: 600, period: 60});
   // The Workers rate-limiting API only accepts these two periods.
   assert.ok([10, 60].includes(limiter.simple?.period));
   // A per-user quota would lock out riders behind carrier NAT; this is a scraper backstop.
