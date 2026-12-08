@@ -16,7 +16,12 @@ content hash, headers, and byte length in sidecars, before parsing or normalizat
 inputs are also captured before parsing and cached under `.cache/td/`. These local snapshots are
 not committed normalized data; the holiday calendar and LWB ownership refresh now use the same
 raw-response capture helper, while remaining fare builders still have source-specific caches during
-the ingestion refactor. GTFS runtime attachment now accepts only `unique-sequence`
+the ingestion refactor. The scheduled reference publisher forces a fresh per-stop fare crawl,
+restores fare-page cache entries from recent runs, and permits Citybus legacy route pages up to 14
+days old only as a fallback after transient network/server failures. If the legacy route-search page
+cannot be reached and no recent copy exists, the builder tries the known route-type combinations
+instead. Each fallback is recorded in `data/fare-stops.json` `sourceWarnings` and surfaced in the
+Actions summary; permanent refusals are not masked. GTFS runtime attachment now accepts only `unique-sequence`
 evidence; legacy `dominant-candidate` rows in the current schedule artifacts are ignored, and the
 route index has those 27 profiles removed. For how this page relates to other docs, see the
 [documentation index](README.md).

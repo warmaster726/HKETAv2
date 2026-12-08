@@ -63,6 +63,7 @@ export interface FareStopsFile {
   kmb?: Record<string, FareTable>;
   ctb?: Record<string, FareTable>;
   ctbSections?: Record<string, FareTable[]>;
+  sourceWarnings?: Array<{sourceUrl: string; action: string; staleAgeHours: number | null; reason: string}>;
   [field: string]: unknown;
 }
 

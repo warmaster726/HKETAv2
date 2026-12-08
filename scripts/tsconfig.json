@@ -33,6 +33,8 @@
     "./probe-ctb-mobile.mts",
     "./refresh-nlb.mts",
     "./lib/boarding-endpoints.mts",
+    "./lib/cached-source.mts",
+    "./lib/ctb-pattern-pages.mts",
     "./lib/ctb-census.mts",
     "./lib/feed-revision.mts",
     "./lib/gmb-catalogue.mts",
