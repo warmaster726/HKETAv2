@@ -1,35 +1,41 @@
-# KMB GTFS overlap monitor
+# KMB final unresolved-pattern monitor
 
-**Role:** scheduled, read-only diagnostics for duplicated KMB ETA events where the timetable supports at least two service-type candidates. An overlap is evidence of ambiguity, not proof that two ETA rows refer to one physical bus; the scan does not alter the production resolver or route catalogue.
+**Role:** report exact duplicate KMB ETA events that the production resolver still cannot resolve after applying its full ordered resolution logic. The scheduled Actions workflow aggregates the final `ambiguous` and `unknown` outcomes; it does **not** restrict the report to cases with multiple GTFS-supported patterns.
 
-## Where it runs
+## What is in scope
 
-The scheduled scan runs in GitHub Actions via [`kmb-gtfs-overlap-monitor.yml`](../.github/workflows/kmb-gtfs-overlap-monitor.yml). The Cloudflare Worker owns the clock and dispatches the workflow on **even UTC hours at minute zero**. The grouped `0 * * * *` cron also starts the Citybus feed-watch on odd hours; the Worker's routing table gates each job by hour parity. The workflow can also be started manually from the Actions page on `main`.
+The scan covers KMB route/direction bounds with multiple catalogue `service_type`s. It groups live ETA observations only when route, direction, stop, exact ETA timestamp and state match across at least two observed KMB service types. Each group is passed to the same `resolveDeparture` implementation used by the app.
 
-Each run uploads `kmb-gtfs-overlaps-<run-id>` as a JSON artifact retained for 14 days, and adds a readable summary to the Actions run. This replaces the former Worker-log-only scheduled scan so the report is directly inspectable in GitHub Actions. The local `audit:kmb-gtfs-overlap` CLI remains available for targeted diagnostics.
+Resolved events are excluded. The report includes only final `ambiguous` or `unknown` events, then aggregates their candidate route/direction/service-type patterns. GTFS and KMB schedule-gap evidence are included as explanatory columns; they do not decide whether a final unresolved event is included. Thus an unresolved event with **no GTFS overlap** still appears. A single-service-type ETA is outside this monitor's duplicate-event scope and remains native-first; the monitor does not reclassify it.
 
-## What it checks
+The report is diagnostic, not a claim that two ETA rows belong to one physical bus. It does not change the production resolver or route catalogue.
 
-The scan scopes to KMB route bounds with multiple catalogue `service_type`s. It fetches the KMB `route-eta/{route}/{service_type}` responses, maps each call through the reviewed GTFS call crosswalk (or a current `route-stop` response where the catalogue profile has no call map), then groups the same route, bound, stop, exact ETA, and arrival state across service types. Each group is passed to the core GTFS evaluator. A report event requires **at least two distinct catalogue patterns to be schedule-supported**. A single supported candidate is not reported by this monitor; incomplete or outside-window cases are likewise not this monitor's selected category.
+## Where it runs and how to see the result
 
-The monitor is diagnostic only. A KMB ETA advertised under one `service_type` remains native-first; this scan does not reassign it. The runtime resolver may use complete, unique GTFS evidence in its own resolution path, but this report does not change that decision. GTFS support is schedule evidence, not vehicle identity. In the current KMB profile snapshot, many intermediate calls rely on the lower-precision whole-route envelope; each event includes its evidence basis.
+The workflow file is [`kmb-gtfs-overlap-monitor.yml`](../.github/workflows/kmb-gtfs-overlap-monitor.yml), displayed in GitHub Actions as **KMB final unresolved patterns**. The Cloudflare Worker dispatches it on even UTC hours at minute zero (every two hours); it can also be run manually from the Actions page on `main`.
 
-## Schedule and output
+Each Actions run shows an aggregated summary: final unresolved event counts by outcome, candidate pattern counts, coverage, and evidence splits (including unresolved events without GTFS overlap). It also uploads a complete JSON artifact named `kmb-final-unresolved-patterns-<run-id>`, retained for 14 days. The artifact contains the scan coverage, upstream timestamps, failures, and event-level candidate/evidence details. The summary table is capped for readability; the JSON artifact is not capped.
 
-- Shared Cloudflare cron: `0 * * * *` (top of every UTC hour).
-- KMB job gate: even UTC hours, e.g. 00:00, 02:00, 04:00. Each KMB scan is dispatched to GitHub Actions and runs the complete target set.
-- Citybus feed-watch gate: odd UTC hours, e.g. 01:00, 03:00, 05:00; it remains a separate Worker job.
-- Workflow: `kmb-gtfs-overlap-monitor.yml`, `workflow_dispatch` only; it has no independent GitHub `schedule:`.
-- The workflow requires the `main` ref, runs `npm run audit:kmb-gtfs-overlap -- --all-targets`, and uploads the JSON report even if the scan fails.
+## Interpretation
 
-An exhausted upstream request marks the report as failed/partial rather than presenting it as a clean zero-overlap result. The action artifact includes the coverage counts and failure details. The scan is not an atomic snapshot: endpoint responses arrive over a short crawl and can reflect different upstream generation times.
+- **Final unresolved event:** the production resolver returned `ambiguous` or `unknown` for an exact duplicate ETA event.
+- **Candidate pattern:** a route/direction/service-type candidate that remains in that final unresolved result.
+- **GTFS overlap:** at least two candidates have supporting GTFS evidence. This is a useful evidence category, not the monitor's inclusion gate.
+- **No GTFS overlap:** the event is still included when final resolution remains ambiguous/unknown; the artifact also shows unmapped, outside-window and KMB gap evidence where present.
+- **Partial scan:** one or more upstream requests failed. Partial coverage must not be interpreted as a complete zero-finding result.
 
-## Manual local diagnostics
+The scan uses the committed route/schedule snapshot on `main`, not a just-refreshed catalogue. ETA endpoints are queried over a short crawl rather than atomically, so a report can span slightly different upstream generation times.
 
-For example, run one shard of the same scan locally:
+## Local diagnostics
+
+The scheduled workflow runs the same monitor implementation through:
 
 ```bash
-npm run audit:kmb-gtfs-overlap -- --shard 0 --shards 6 --output /tmp/kmb-overlaps.json
+npm run monitor:kmb-runtime -- --output /tmp/kmb-final-unresolved-patterns.json
 ```
 
-The full scheduled scan uses `--all-targets`; the shard mode is for focused investigation, not a replacement for complete scheduled coverage.
+The older GTFS-only audit CLI remains available for investigations focused specifically on overlap evidence:
+
+```bash
+npm run audit:kmb-gtfs-overlap -- --shard 0 --shards 6 --output /tmp/kmb-gtfs-overlaps.json
+```

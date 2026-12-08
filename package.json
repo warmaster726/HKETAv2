@@ -40,6 +40,7 @@
     "audit:routes": "tsx scripts/audit-routes-listing.mts",
     "audit:ctb-standard": "tsx scripts/audit-ctb-standard.mts",
     "audit:kmb-gtfs-overlap": "tsx scripts/audit-kmb-gtfs-overlap.mts",
+    "monitor:kmb-runtime": "tsx scripts/run-kmb-runtime-monitor.mts",
     "variants:ctb": "tsx scripts/fetch-ctb-mobile-variants.mts",
     "variants:names": "tsx scripts/fetch-ctb-mobile-variants.mts --all --names",
     "variants:build": "tsx scripts/build-ctb-variants.mts",

@@ -5,7 +5,6 @@ import type {Arrival,RawRouteRow,RouteEntry} from "../../../packages/core/src/in
 const REQUEST_INTERVAL_MS=220;
 const REQUEST_TIMEOUT_MS=20_000;
 const MAX_ATTEMPTS=4;
-const MAX_REPORTED_EVENTS=100;
 
 export interface KmbRuntimeMonitorEnv {
   ASSETS?:{fetch:(request:Request)=>Promise<Response>};
@@ -133,7 +132,7 @@ export async function runKmbRuntimeDuplicateMonitor(
   });
   for(let i=0;i<fallbackResults.length;i++){
     const result=fallbackResults[i]!;
-    if(!result.ok){const pattern=fallbackPatterns[i]!;failures.push(`route-stop ${pattern.route}/${pattern.direction}/${pattern.serviceType}: ${result.error}`);continue;}
+    if(result.ok===false){const pattern=fallbackPatterns[i]!;failures.push(`route-stop ${pattern.route}/${pattern.direction}/${pattern.serviceType}: ${result.error}`);continue;}
     const {pattern,calls}=result.value;
     callMaps.set(serviceTypeKey(pattern.route,pattern.direction,pattern.serviceType),calls);
   }
@@ -148,7 +147,7 @@ export async function runKmbRuntimeDuplicateMonitor(
   for(let i=0;i<etaResults.length;i++){
     const result=etaResults[i]!;
     const target=targets.routeTypes[i]!;
-    if(!result.ok){failures.push(`route-eta ${target.route}/${target.serviceType}: ${result.error}`);continue;}
+    if(result.ok===false){failures.push(`route-eta ${target.route}/${target.serviceType}: ${result.error}`);continue;}
     const {payload}=result.value;
     if(payload.generated_timestamp)generatedTimes.push(payload.generated_timestamp);
     const kmbOnly={...payload,data:(payload.data as Array<Record<string,unknown>>).filter(row=>
@@ -185,8 +184,8 @@ export async function runKmbRuntimeDuplicateMonitor(
     returnedEtaRows,unmappedEtaRows,groupedArrivals:arrivals.length,
     unresolvedDuplicateCount:events.length,
     gtfsOverlapCount:events.filter(event=>event.gtfsOverlap).length,
-    truncatedEvents:events.length>MAX_REPORTED_EVENTS,
-    events:events.slice(0,MAX_REPORTED_EVENTS),
+    truncatedEvents:false,
+    events,
     failures,
   };
 }
