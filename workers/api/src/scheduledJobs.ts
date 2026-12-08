@@ -1,22 +1,10 @@
 /**
  * Fixed-time work owned by the Worker, and the one place that decides what a cron means.
  *
- * Three ideas are kept apart on purpose:
- *
- *   - **Trigger.** Cloudflare's Cron Triggers in `wrangler.jsonc` are the only clock. A GitHub
- *     `schedule:` is not used for any standing cadence: a schedule that needs a repository
- *     checkout is still started here, by asking GitHub to run a workflow that has no schedule
- *     of its own.
- *   - **Gate.** Each trigger may describe a cheaper question — "is this job due today?" — that
- *     the Worker can answer without spending a runner. The daily trigger has to answer it,
- *     because one expression must cover a weekly publish, two 28-day jobs and a quarterly refresh.
- *   - **Job.** The work itself, either inside the Worker or as a dispatched workflow.
- *
- * Everything here is pure apart from the injected `fetch`, so the routing table, the cadence
- * maths and the request it sends are all testable without Cloudflare, GitHub or the clock.
- *
- * Cloudflare calls `scheduled()` once per matching expression; with overlapping expressions it
- * calls it once per expression, so `scheduledJobs` is a list and every entry runs.
+ * Cloudflare Cron Triggers are the only standing clock. Jobs that need a checkout or a long
+ * runner are dispatched to GitHub Actions; workflows themselves do not declare `schedule:`.
+ * The grouped cron expressions intentionally serve more than one job, and each job's due gate
+ * routes only the exact UTC slot intended for it.
  */
 
 /** Whether a job runs in this Worker or as a GitHub Actions workflow. */
@@ -30,10 +18,7 @@ export interface ScheduledJob {
   kind: ScheduledJobKind;
   /** Workflow file name for `kind: "workflow"`; ignored for a Worker job. */
   workflow?: string;
-  /**
-   * Required for the daily trigger: the job runs only on days this returns true, so one
-   * expression can carry a weekly job and an every-other-week job without firing both daily.
-   */
+  /** Runs only when this job owns the particular time slot represented by a grouped cron. */
   due?: (at: Date) => boolean;
   /** Workflow inputs, computed from the trigger time. Never contains a credential. */
   inputs?: (at: Date) => Record<string, string | boolean>;
@@ -42,6 +27,8 @@ export interface ScheduledJob {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
+const HOURLY_MONITORS_CRON = "0 * * * *";
+const SUNDAY_MONDAY_CRON = "5,45 1,2 * * SUN,MON";
 /** The approved UTC anchor for the four-weekly cycle: a Sunday, the day the weekly publish runs. */
 const REFERENCE_ANCHOR_UTC = Date.UTC(2026, 11, 6);
 
@@ -58,26 +45,14 @@ function assertValidCadenceDate(at: Date): void {
   }
 }
 
-/**
- * The full stop-directory census: every 28 days from the anchor.
- *
- * It used to be every 14 days. Four weeks keeps the thousand-plus rate-limited Citybus requests
- * on one Sunday a month. The cadence lives here, next to the trigger, so the workflow does not
- * need a second copy of the rule.
- */
+/** The full stop-directory census: every 28 days from the anchor. */
 export function isReferenceStopCensusDue(at: Date): boolean {
   assertValidCadenceDate(at);
   const days = daysSinceAnchor(at);
   return days >= 0 && days % 28 === 0;
 }
 
-/**
- * Refresh the TD GMB fare matrix every 28 days, offset by 14 days from the stop census.
- *
- * GMB fare refreshes therefore run on the alternate fortnightly Sunday: they remain less
- * frequent than the weekly catalogue refresh while not sharing the stop census's large CTB
- * request load. The normal weekly publisher can reuse the last validated GMB fare artefact.
- */
+/** Refresh the TD GMB fare matrix every 28 days, offset by 14 days from the stop census. */
 export function isGmbFaresRefreshDue(at: Date): boolean {
   assertValidCadenceDate(at);
   const days = daysSinceAnchor(at);
@@ -91,48 +66,51 @@ export function isPublicHolidaysRefreshDue(at: Date): boolean {
   return days >= 84 && days % 84 === 0;
 }
 
-/** The weekly source refresh: every Sunday, which the daily trigger covers by asking. */
+/** The weekly source refresh: every Sunday from the approved anchor onward. */
 export function isReferencePublishDue(at: Date): boolean {
-  if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
-    throw new TypeError("A valid Date is required to evaluate the publish cadence");
-  }
+  assertValidCadenceDate(at);
   return at.getUTCDay() === 0 && daysSinceAnchor(at) >= 0;
 }
 
+function atUtcSlot(at: Date, weekday: number, hour: number, minute: number): boolean {
+  return at.getUTCDay() === weekday && at.getUTCHours() === hour && at.getUTCMinutes() === minute;
+}
+
 /*
- * The schedule, in one table. (Written as a line comment: the expressions contain the block
- * comment terminator, which would end a doc comment early.)
+ * Two Cloudflare expressions cover every standing cadence:
  *
- *   "0 * / 2 * * *"  KMB duplicate scan, in the Worker.
- *   "17 * / 2 * * *" Citybus feed-revision probe; dispatches the evaluation when the feed moved.
- *   "45 1 * * *"     daily reference-data decision; dispatches the publisher on Sundays.
- *                     GMB OD is staged every 28 days; holidays refresh every 84 days.
- *   "5 2 * * 1"      weekly dependency audit; dispatches `security-audit.yml`.
+ *   "0 * * * *"                         top of every hour: KMB workflow on even hours,
+ *                                        CTB feed-watch on odd hours.
+ *   "5,45 1,2 * * SUN,MON"              Sunday 01:45 reference publish and Monday 02:05 audit;
+ *                                        the other listed combinations are deliberate no-ops.
  *
- * The daily and weekly expressions are deliberately separate: merging the audit into the daily
- * one would make three jobs share a day-dependent gate, and a missed daily run (Cloudflare can
- * skip an invocation around a deploy) would silently skip the week's audit.
+ * KMB and CTB therefore remain two-hourly and alternate at minute zero. The long-running KMB
+ * scan is a GitHub workflow so its JSON report is available as an Actions artifact.
  */
 export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   {
-    cron: "0 */2 * * *",
-    name: "kmb-runtime-duplicate-monitor",
-    kind: "worker",
-    cadence: "every two hours at minute 0 (UTC)",
+    cron: HOURLY_MONITORS_CRON,
+    name: "kmb-gtfs-overlap-monitor",
+    kind: "workflow",
+    workflow: "kmb-gtfs-overlap-monitor.yml",
+    cadence: "every two hours at minute 0 on even UTC hours; report uploaded by GitHub Actions",
+    due: (at) => at.getUTCMinutes() === 0 && at.getUTCHours() % 2 === 0,
+    inputs: (at) => ({trigger: "worker-schedule", requested_at: at.toISOString()}),
   },
   {
-    cron: "17 */2 * * *",
+    cron: HOURLY_MONITORS_CRON,
     name: "ctb-feed-watch",
     kind: "worker",
-    cadence: "every two hours at minute 17 (UTC)",
+    cadence: "every two hours at minute 0 on odd UTC hours",
+    due: (at) => at.getUTCMinutes() === 0 && at.getUTCHours() % 2 === 1,
   },
   {
-    cron: "45 1 * * *",
+    cron: SUNDAY_MONDAY_CRON,
     name: "reference-data-publish",
     kind: "workflow",
     workflow: "publish-reference-data.yml",
-    cadence: "daily decision at 01:45 UTC; publishes Sundays; stop census and GMB fares alternate every 28 days; holidays every 84 days",
-    due: isReferencePublishDue,
+    cadence: "Sundays at 01:45 UTC; stop census and GMB fares alternate every 28 days; holidays every 84 days",
+    due: (at) => atUtcSlot(at, 0, 1, 45) && isReferencePublishDue(at),
     inputs: (at) => ({
       trigger: "worker-schedule",
       requested_at: at.toISOString(),
@@ -145,19 +123,20 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     }),
   },
   {
-    cron: "5 2 * * 1",
+    cron: SUNDAY_MONDAY_CRON,
     name: "dependency-audit",
     kind: "workflow",
     workflow: "security-audit.yml",
     cadence: "Mondays at 02:05 UTC",
+    due: (at) => atUtcSlot(at, 1, 2, 5),
     inputs: (at) => ({trigger: "worker-schedule", requested_at: at.toISOString()}),
   },
 ] as const;
 
-/** Every expression the Worker answers to; the deployed config must declare exactly these. */
-export const SCHEDULED_CRONS: readonly string[] = SCHEDULED_JOBS.map((job) => job.cron);
+/** Unique cron expressions the Worker answers to; the deployed config must declare these exactly. */
+export const SCHEDULED_CRONS: readonly string[] = [...new Set(SCHEDULED_JOBS.map((job) => job.cron))];
 
-/** The jobs an expression starts, after its day gate. Unknown expressions start nothing. */
+/** The job an expression starts at this scheduled time. Unowned grouped slots start no work. */
 export function scheduledJobs(cron: string, at: Date): ScheduledJob[] {
   return SCHEDULED_JOBS.filter((job) => job.cron === cron && (job.due ? job.due(at) : true));
 }
@@ -176,13 +155,7 @@ export interface WorkflowDispatchResult {
   reason: string;
 }
 
-/**
- * Ask GitHub to run one workflow, on the configured branch, with JSON inputs.
- *
- * A 204 is the only success. The token travels in the request header and never in the URL, and
- * the caller gets a reason rather than a thrown error: a scheduled handler that dies leaves a
- * schedule running blind.
- */
+/** Ask GitHub to run one workflow, on the configured branch, with JSON inputs. */
 export async function dispatchWorkflow(
   env: WorkflowDispatchEnv,
   workflow: string,
@@ -205,7 +178,7 @@ export async function dispatchWorkflow(
         accept: "application/vnd.github+json",
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
-        "user-agent": "hketa-feed-watch/0.1",
+        "user-agent": "hketa-scheduled-workflow-dispatch/0.1",
         "x-github-api-version": "2022-11-28",
       },
       body: JSON.stringify({ref, inputs}),

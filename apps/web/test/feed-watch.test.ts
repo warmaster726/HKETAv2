@@ -167,7 +167,7 @@ it('a scheduled event never reaches the Hong Kong-only request gate', async () =
     // No `cf.country`: a scheduled event has no visitor. If the handler touched the request
     // gate it would have nothing to read a country from, so this also proves it does not.
     await worker.scheduled(
-      {cron: '17 */2 * * *', scheduledTime: Date.parse('2026-12-01T08:17:00Z'), noRetry: () => {}} as ScheduledController,
+      {cron: '0 * * * *', scheduledTime: Date.parse('2026-12-01T09:00:00Z'), noRetry: () => {}} as ScheduledController,
       {...BASE_ENV, FEED_WATCH: store, ASSETS: undefined} as never,
       {waitUntil: () => {}, passThroughOnException: () => {}} as unknown as ExecutionContext,
     );
@@ -176,7 +176,7 @@ it('a scheduled event never reaches the Hong Kong-only request gate', async () =
     warn.mockRestore();
   }
   expect(scheduled).toHaveLength(1);
-  expect(scheduled[0]).toContain('cron="17 */2 * * *"');
+  expect(scheduled[0]).toContain('cron="0 * * * *"');
   expect(scheduled[0]).toContain('outcome=first-observation');
   expect(scheduled[0]).toContain('dispatch=true');
 });

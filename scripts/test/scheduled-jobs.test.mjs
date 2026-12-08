@@ -26,22 +26,50 @@ const read = (path) => readFileSync(new URL(path, REPO), "utf8");
 
 test("every deployed cron is routed, and every route is deployed", () => {
   const config = read("wrangler.jsonc");
-  const crons = [...config.matchAll(/^\s*"crons":\s*\[(.+?)\]/gm)][0][1]
-    .split(",")
-    .map((value) => value.trim().replace(/^"|"$/g, ""));
+  const cronBody = [...config.matchAll(/"crons":\s*\[([\s\S]*?)\]/g)][0][1];
+  const crons = [...cronBody.matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   assert.deepEqual(crons, [...SCHEDULED_CRONS], "wrangler.jsonc and SCHEDULED_JOBS disagree");
   assert.equal(new Set(SCHEDULED_CRONS).size, SCHEDULED_CRONS.length, "a cron is declared twice");
 });
 
 test("no workflow carries a schedule of its own", () => {
-  // The whole point of moving the clock into the Worker: a GitHub `schedule:` would be a second
-  // owner, and the two would disagree about the day the moment one was edited.
-  for (const file of ["ci.yml", "ctb-pattern-monitor.yml", "publish-reference-data.yml",
-    "rollback-reference-data.yml", "security-audit.yml"]) {
+  // The Worker owns all standing time triggers; a GitHub `schedule:` would be a second owner.
+  for (const file of ["ci.yml", "ctb-pattern-monitor.yml", "kmb-gtfs-overlap-monitor.yml",
+    "publish-reference-data.yml", "rollback-reference-data.yml", "security-audit.yml"]) {
     const text = read(`.github/workflows/${file}`);
     assert.doesNotMatch(text, /^\s{2}schedule:/m, `${file} still has a schedule: trigger`);
     assert.doesNotMatch(text, /^\s*- cron:/m, `${file} still declares a cron entry`);
   }
+});
+
+test("the KMB scan is dispatched to a workflow with a visible JSON artifact", async () => {
+  const at = new Date("2026-12-07T04:00:00Z");
+  const job = scheduledJobs("0 * * * *", at)[0];
+  assert.equal(job.name, "kmb-gtfs-overlap-monitor");
+  assert.equal(job.workflow, "kmb-gtfs-overlap-monitor.yml");
+  assert.deepEqual(job.inputs(at), {
+    trigger: "worker-schedule",
+    requested_at: "2026-12-07T04:00:00.000Z",
+  });
+  const workflow = read(".github/workflows/kmb-gtfs-overlap-monitor.yml");
+  assert.match(workflow, /workflow_dispatch:/);
+  assert.doesNotMatch(workflow, /^\s{2}schedule:/m);
+  assert.match(workflow, /audit:kmb-gtfs-overlap/);
+  assert.match(workflow, /actions\/upload-artifact@v6/);
+  assert.match(workflow, /retention-days: 14/);
+
+  let request;
+  const result = await dispatchWorkflow({
+    GITHUB_REPOSITORY: "warmaster726/HKETAv2",
+    GITHUB_DISPATCH_TOKEN: "test-token",
+    GITHUB_WORKFLOW_REF: "main",
+  }, job.workflow, job.inputs(at), async (url, init) => {
+    request = {url: String(url), init};
+    return new Response(null, {status: 204});
+  });
+  assert.equal(result.ok, true);
+  assert.match(request.url, /actions\/workflows\/kmb-gtfs-overlap-monitor\.yml\/dispatches$/);
+  assert.deepEqual(JSON.parse(request.init.body), {ref: "main", inputs: job.inputs(at)});
 });
 
 test("the weekly publisher runs on Sundays, and only after the anchor", () => {
@@ -100,13 +128,31 @@ test("the government holiday calendar refreshes quarterly, every 84 days from th
   assert.throws(() => isPublicHolidaysRefreshDue(new Date("invalid")), /valid Date/);
 });
 
-test("the daily trigger carries the weekly job only on its day", () => {
-  const daily = "45 1 * * *";
-  assert.deepEqual(scheduledJobs(daily, new Date("2026-12-13T01:45:00Z")).map((job) => job.name),
-    ["reference-data-publish"]);
-  assert.deepEqual(scheduledJobs(daily, new Date("2026-12-14T01:45:00Z")), []);
+test("the grouped hourly trigger alternates KMB and CTB at minute zero", () => {
+  const hourly = "0 * * * *";
+  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T00:00:00Z")).map((job) => job.name),
+    ["kmb-gtfs-overlap-monitor"]);
+  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T01:00:00Z")).map((job) => job.name),
+    ["ctb-feed-watch"]);
+  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T02:00:00Z")).map((job) => job.name),
+    ["kmb-gtfs-overlap-monitor"]);
+  assert.deepEqual(scheduledJobs(hourly, new Date("2026-12-07T01:17:00Z")), [],
+    "the old CTB minute-17 slot must not run after consolidation");
   // An expression nobody declared starts nothing; the handler logs that rather than guessing.
   assert.deepEqual(scheduledJobs("0 0 * * *", new Date("2026-12-13T01:45:00Z")), []);
+});
+
+test("the grouped Sunday/Monday trigger routes only the publisher and audit slots", () => {
+  const grouped = "5,45 1,2 * * SUN,MON";
+  assert.deepEqual(scheduledJobs(grouped, new Date("2026-12-06T01:45:00Z")).map((job) => job.name),
+    ["reference-data-publish"]);
+  assert.deepEqual(scheduledJobs(grouped, new Date("2026-12-07T02:05:00Z")).map((job) => job.name),
+    ["dependency-audit"]);
+  for (const time of [
+    "2026-12-06T01:05:00Z", "2026-12-06T02:05:00Z", "2026-12-06T02:45:00Z",
+    "2026-12-07T01:05:00Z", "2026-12-07T01:45:00Z", "2026-12-07T02:45:00Z",
+    "2026-11-29T01:45:00Z",
+  ]) assert.deepEqual(scheduledJobs(grouped, new Date(time)), [], time);
 });
 
 test("the publisher workflow consumes GMB, holiday and detached OD staging decisions", () => {
@@ -129,7 +175,7 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
 });
 
 test("the dispatcher asks for the sources weekly and refreshes the census and GMB fares only when due", () => {
-  const cron = "45 1 * * *";
+  const cron = "5,45 1,2 * * SUN,MON";
   const sunday = scheduledJobs(cron, new Date("2026-12-06T01:45:00Z"))[0];
   assert.deepEqual(sunday.inputs(new Date("2026-12-06T01:45:00Z")), {
     trigger: "worker-schedule",
@@ -185,7 +231,7 @@ test("the scheduled publisher dispatch explicitly requests the active release an
     return new Response(null, {status: 204});
   };
   const at = new Date("2026-12-20T01:45:00Z");
-  const publisher = scheduledJobs("45 1 * * *", at)[0];
+  const publisher = scheduledJobs("5,45 1,2 * * SUN,MON", at)[0];
   const result = await dispatchWorkflow({
     GITHUB_REPOSITORY: "warmaster726/HKETAv2",
     GITHUB_DISPATCH_TOKEN: "test-token",

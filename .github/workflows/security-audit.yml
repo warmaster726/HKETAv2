@@ -10,8 +10,8 @@ name: Security audit
 # The fix then lands through the normal review path with a compliant author identity.
 # See docs/hardening.md.
 #
-# No `schedule:` trigger: the weekly cadence belongs to the Worker cron `5 2 * * 1` in
-# `wrangler.jsonc` (Mondays 02:05 UTC, 10:05 HKT). The Worker owns *when*; this job owns
+# No `schedule:` trigger: the weekly cadence belongs to the grouped Worker cron
+# `5,45 1,2 * * SUN,MON` in `wrangler.jsonc` (Mondays 02:05 UTC, 10:05 HKT). The Worker owns *when*; this job owns
 # the checkout and the `gh` issue calls, which need a runner.
 
 on:

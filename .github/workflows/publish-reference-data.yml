@@ -1,10 +1,10 @@
 name: Publish compatible reference-data snapshot
 
 on:
-  # No `schedule:` trigger, on purpose. The cadence is owned by the Cloudflare Worker cron
-  # `45 1 * * *` in `wrangler.jsonc`, which decides whether today is a publish Sunday (and
-  # whether the 28-day stop/GMB tasks or 84-day holiday refresh are due) and dispatches this workflow. GitHub only runs
-  # the job, because a 180-minute credentialed data refresh cannot run inside a Worker.
+  # No `schedule:` trigger, on purpose. The cadence is owned by the grouped Cloudflare Worker
+  # cron `5,45 1,2 * * SUN,MON` in `wrangler.jsonc`; Sunday 01:45 UTC dispatches this publisher
+  # when the Sunday and refresh-source gates are due. GitHub runs the job because a 180-minute
+  # credentialed data refresh cannot run inside a Worker.
   #
   # A manual dispatch stays available for an operator. Source refresh, stop census, detached OD
   # staging and holiday refresh are explicit choices; the Worker sends the scheduled choices.

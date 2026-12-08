@@ -41,13 +41,14 @@ be hot-swapped.
   release, or deployed the Worker/app changes. The first code deployment and first manifest
   publication are prerequisites. Do not claim that production updates work until an end-to-end
   release has been exercised.
-- **Source refreshes are scheduled in the Worker.** The Cloudflare cron `45 1 * * *` runs daily
-  and decides what is due: on Sundays it dispatches the publisher; a full stop-directory census
-  runs every 28 days from the approved anchor; GMB fares refresh and their OD matrix is staged to
-  a separate KV key every 28 days on alternating Sundays; and the government's holiday calendar
-  refreshes every 84 days (12 weeks). The GMB XML and holiday feed are not re-read on non-due
-  weekly publishes; the last validated artifacts are reused. A refreshed holiday calendar must
-  contain a listed holiday at least 120 days after capture (84-day interval plus safety margin),
+- **Source refreshes are scheduled in the Worker.** The grouped cron `5,45 1,2 * * SUN,MON`
+  routes Sunday 01:45 UTC to the publisher and Monday 02:05 UTC to the dependency audit; the
+  other day/time combinations are no-ops. On Sundays, the publisher runs weekly; a full
+  stop-directory census runs every 28 days from the approved anchor; GMB fares refresh and their
+  OD matrix is staged to a separate KV key every 28 days on alternating Sundays; and the
+  government's holiday calendar refreshes every 84 days (12 weeks). The GMB XML and holiday feed
+  are not re-read on non-due weekly publishes; the last validated artifacts are reused. A refreshed
+  holiday calendar must contain a listed holiday at least 120 days after capture (84-day interval plus safety margin),
   or the workflow fails before publishing. No workflow carries a `schedule:` of its own. The
   scheduled dispatch explicitly requests the active five-dataset release. Manual dispatches
   default both publish targets to off and must select the OD staging key, active snapshot, or both;
@@ -187,11 +188,11 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 | Automation | What it reads/writes | Does it update production app data? |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Tests the committed snapshot, typechecks, validates data/catalogue invariants, builds, and runs a Wrangler deployment dry run. It does not run `data:refresh`. | **No.** It does not deploy or refresh upstream data. |
-| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The Worker cron `45 1 * * *` decides the cadence: weekly Sunday snapshot/source refresh; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. Holidays and GMB XML are reused on non-due weeks; new holiday data must pass the 120-day forward-date check. The OD sidecar is written to `staging/gmb-od/current.json`, outside the five-dataset manifest, and has no reader. Scheduled runs request the active snapshot; manual runs default both targets off and must opt into OD staging and/or active snapshot publication. An OD-only run leaves `manifest.json` untouched. Snapshot publication writes immutable datasets, then replaces `manifest.json` last; it retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
+| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SUN,MON` routes Sunday 01:45 UTC to the publisher: weekly snapshot/source refresh; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. Holidays and GMB XML are reused on non-due weeks; new holiday data must pass the 120-day forward-date check. The OD sidecar is written to `staging/gmb-od/current.json`, outside the five-dataset manifest, and has no reader. Scheduled runs request the active snapshot; manual runs default both targets off and must opt into OD staging and/or active snapshot publication. An OD-only run leaves `manifest.json` untouched. Snapshot publication writes immutable datasets, then replaces `manifest.json` last; it retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
 | [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. | **Yes, after the same provisioning/deployment prerequisites.** It does not rebuild or deploy the app; only retained revisions are available for rollback. |
 | Citybus pattern monitor | A Worker cron checks the TD feed revision and dispatches a workflow. That workflow refreshes the Citybus GTFS crosswalk in its runner and runs focused audits/tests; it records a revision baseline and reports failures. | **No.** It remains diagnostic/validation-only; it does not invoke the reference-data publisher. |
-| KMB GTFS overlap monitor | The Worker's `0 */2 * * *` scan queries live KMB arrivals against the deployed route/schedule snapshot and writes structured logs. | **No.** It is a monitor, not a data publisher. |
-| KMB runtime duplicate monitor | The Worker reads the deployed route index via `ASSETS`, queries live KMB endpoints, and writes observations to Worker logs/optional webhook. | **No.** It deliberately does not rewrite the catalogue. |
+| KMB GTFS overlap monitor | Worker dispatches `kmb-gtfs-overlap-monitor.yml` on even UTC hours. GitHub Actions queries live KMB arrivals against the committed route/schedule snapshot and uploads a JSON artifact. | **No.** It is a monitor, not a data publisher. |
+| KMB runtime duplicate monitor | Legacy Worker implementation retained with regression tests; it is no longer invoked by the scheduled handler. | **No.** The active scheduled report is the GitHub Actions GTFS-overlap artifact. |
 | Security audit | Audits npm dependencies. | **No.** |
 | Cloudflare Workers Builds | Builds and deploys the app/Worker when the production branch is updated. | **Only for code changes.** A data-only manifest change does not invoke Workers Builds. |
 A scheduled refresh is not a guarantee of a cold, complete upstream census. Builders can reuse
@@ -287,7 +288,7 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
 - `npm run reference:snapshot` is a local **no-upload** validation/staging command. It prints the
   release revision and each dataset's size/hash.
 - The main-only GitHub workflow [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml)
-  is dispatched by the Cloudflare Worker cron `45 1 * * *`: weekly Sunday snapshot/source refreshes;
+  is dispatched Sunday at 01:45 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON`: weekly snapshot/source refreshes;
   a full stop-directory census every 28 days; GMB fare refresh plus detached OD staging every 28 days
   on alternating Sundays; and government holiday refresh every 84 days. Manual dispatch can publish
   the committed snapshot, refresh selected sources, and seed `staging/gmb-od/current.json` from the
