@@ -32,7 +32,8 @@ import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
-import {fetchRawSourceText} from "./lib/raw-source.mts";
+import {fetchCachedSourceText} from "./lib/cached-source.mts";
+import {ctbPatternPages} from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -42,7 +43,8 @@ const OUT_FILE = join(ROOT, "data", "fare-stops.json");
 const CACHE = join(ROOT, ".cache", "fares");
 mkdirSync(CACHE, { recursive: true });
 
-const refresh = process.argv.includes("--refresh");
+const refresh = process.argv.includes("--refresh") || process.env.FARE_STOPS_REFRESH === "true";
+const staleSourceWarnings = [];
 const onlyKmb = process.argv.includes("--kmb-only");
 const onlyCtb = process.argv.includes("--ctb-only");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -50,27 +52,39 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const KMB_EP = "https://search.kmb.hk/KMBWebSite/Function/FunctionRequest.ashx";
 const ETABUS = "https://data.etabus.gov.hk/v1/transport/kmb";
 const CTB_INFO = "https://www.citybus.com.hk/routes/routeinfo.aspx";
-const CTB_SEARCH = "https://www.citybus.com.hk/routes/routesearch.aspx";
 const CTB_FARES_FILE = join(ROOT, "data", "ctb-fares.json");
 
 const cacheFile = (key) => join(CACHE, `${key.replace(/[^a-z0-9]+/gi, "_").slice(0, 180)}.txt`);
 
-async function fetchText(url, key = url, tries = 4) {
-  const file = cacheFile(key);
-  if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
-  const body = await fetchRawSourceText(url, {
+async function fetchText(url, key = url, tries = 4, staleIfTransientError = false) {
+  const result = await fetchCachedSourceText(url, {
+    cachePath: cacheFile(key),
+    refresh,
     retries: tries,
     // Allow transient network outages time to clear without accepting partial data.
     timeoutMs: 30_000,
     baseDelayMs: 2_000,
+    staleIfTransientError,
+    maxStaleAgeMs: 14 * 24 * 60 * 60 * 1000,
     headers: {
       "user-agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
       accept: "text/html,application/json;q=0.9,*/*;q=0.8",
     },
   });
-  if (body !== null) writeFileSync(file, body);
-  return body;
+  if (result.source === "stale-fallback") {
+    const warning = {
+      sourceUrl: url,
+      action: "using cached page",
+      staleAgeHours: Math.round((result.staleAgeMs ?? 0) / 3_600_000),
+      reason: result.error ?? "transient source failure",
+    };
+    staleSourceWarnings.push(warning);
+    console.warn(
+      `Citybus source temporarily unavailable; using cached page (${warning.staleAgeHours}h old): ${url}`,
+    );
+  }
+  return result.text;
 }
 
 async function pool(items, limit, worker) {
@@ -328,50 +342,6 @@ function ctbSectionsFromPage(html) {
  * guess once you can look: the operator's own number search lists a row per page, so it is
  * asked, cached, and its (routetype, company) pairs are what get fetched.
  */
-async function ctbPatternPages(code, patterns) {
-  const seen = new Set();
-  const candidates = [];
-  const add = (routetype, company) => {
-    if (!routetype) return;
-    const key = `${routetype}|${company}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    candidates.push({ routetype, company });
-  };
-
-  for (const pattern of patterns ?? []) add(pattern.routetype, pattern.company || "5");
-
-  const search = await fetchText(
-    `${CTB_SEARCH}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(code)}`,
-    `ctb-search-${code}`,
-  );
-  for (const match of search.matchAll(
-    /routenumber=([^&'"]+)[^'"]*?routetype=([A-Z])[^'"]*?company=(\d)/gi,
-  )) {
-    if (match[1].toUpperCase() !== code.toUpperCase()) continue;
-    add(match[2].toUpperCase(), match[3]);
-  }
-
-  // Last resort, for a number whose search page renders nothing: the routetypes Citybus uses.
-  for (const fallback of [
-    "D|5",
-    "D|7",
-    "M|5",
-    "M|7",
-    "P|5",
-    "P|7",
-    "S|5",
-    "S|7",
-    "T|7",
-    "E|5",
-  ]) {
-    if (candidates.length >= 10) break;
-    const [routetype, company] = fallback.split("|");
-    add(routetype, company);
-  }
-  return candidates;
-}
-
 /** The stop ids Citybus lists for one direction of a number, in order. */
 async function ctbRouteStopIds(code, dir) {
   const body = await fetchText(
@@ -526,11 +496,17 @@ async function buildCtb(codes, rowsByCode) {
 
     /** dir -> [section], best score first, one entry per distinct stop list. */
     const found = new Map();
-    for (const { routetype, company } of await ctbPatternPages(code, patterns)) {
+    const pageCandidates = await ctbPatternPages(code, patterns, fetchText, (warning) => {
+      staleSourceWarnings.push({...warning, staleAgeHours: null});
+      console.warn(
+        `Citybus route search failed; using enumerated route types for ${code}: ${warning.reason}`,
+      );
+    });
+    for (const {routetype, company} of pageCandidates) {
       const url = `${CTB_INFO}?intLangID=1&searchtype=1&routenumber=${encodeURIComponent(
         code,
       )}&route=${encodeURIComponent(code)}&routetype=${routetype}&company=${company}`;
-      const body = await fetchText(url);
+      const body = await fetchText(url, url, 4, true);
       if (!body || body.length < 20000) continue;
       for (const section of ctbSectionsFromPage(body)) {
         // A section is one direction of the number; see `attributeDirection` for how it is
@@ -646,6 +622,7 @@ const out = {
     "Per-stop boarding fares, in stop order, aligned to operator stop ids. " +
     "KMB/LWB from search.kmb.hk's stop list joined by name+position to data.etabus.gov.hk's " +
     "route-stop; Citybus from citybus.com.hk's route page.",
+  sourceWarnings: staleSourceWarnings,
   kmb: onlyCtb ? (previous.kmb ?? {}) : kmb,
   ctb: onlyKmb ? (previous.ctb ?? {}) : ctb,
   /**
