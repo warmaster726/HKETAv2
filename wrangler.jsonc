@@ -20,9 +20,8 @@
   //
   // Wrangler treats this file as the source of truth for plain environment variables: on deploy
   // it deletes every var it does not find here, including ones set in Workers & Pages → Settings.
-  // `GITHUB_REPOSITORY` is configured there (see docs/ctb-pattern-monitor.md), so without this
-  // flag a deploy from `main` would remove it and silently stop the pattern schedule.
   // `keep_vars` makes the configuration additive for vars; secrets are never deleted by a deploy.
+  // This preserves any dashboard-only operational vars across deploys, so remove stale values there too.
   //
   // The trade-off is that a variable removed from this file is no longer removed from the Worker;
   // delete it in the dashboard as well. If these values ever move into the `vars` block below,
@@ -37,8 +36,7 @@
   "vars": {
     // Owner/repository whose workflow the feed-watch trigger dispatches.
     "GITHUB_REPOSITORY": "warmaster726/HKETAv2",
-    // Two defaults that are worth pinning in review rather than leaving implicit in the code.
-    "GITHUB_WORKFLOW_FILE": "ctb-pattern-monitor.yml",
+    // Pin the dispatch branch in review; the Citybus workflow filename defaults in feedWatch.ts.
     "GITHUB_WORKFLOW_REF": "main"
   },
 
