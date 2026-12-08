@@ -61,16 +61,13 @@
   // public arrival data must not go down because its backstop did. `period` must be 10 or 60
   // (Cloudflare Workers rate-limiting API); the limit is per colo and eventually consistent.
   // Tune `limit` here, not in the dashboard — this file is the reviewed source of truth.
-  "unsafe": {
-    "bindings": [
-      {
-        "name": "API_RATE_LIMITER",
-        "type": "ratelimit",
-        "namespace_id": "1001",
-        "simple": { "limit": 600, "period": 60 }
-      }
-    ]
-  },
+  "ratelimits": [
+    {
+      "name": "API_RATE_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 600, "period": 60 }
+    }
+  ],
 
   // Place Worker execution close to the HKUST backend.
   "placement": {

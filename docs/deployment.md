@@ -118,7 +118,7 @@ cache-backed revision gate makes KV unnecessary; rationale and the opt-in steps 
 [the monitor guide](ctb-pattern-monitor.md#do-you-need-kv). A Worker deployed without the token still
 serves the app normally — only the schedule is inert.
 
-The `API_RATE_LIMITER` binding (`unsafe.bindings`, type `ratelimit`) is committed and active. It is
+The `API_RATE_LIMITER` binding (`ratelimits`) is committed and active. It is
 an abuse backstop for the relay and `/api` paths, deliberately generous for carrier NAT, and the
 Worker fails open if it is missing or errors — a deployment without it still serves the app. Its
 shape is pinned by `scripts/test/wrangler-config.test.mjs`; tuning guidance is in
