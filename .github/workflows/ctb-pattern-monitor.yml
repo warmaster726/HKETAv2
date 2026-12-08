@@ -47,8 +47,8 @@ on:
       - 'scripts/lib/kmb-gtfs-schedules.mts'
       - 'scripts/lib/feed-revision.mts'
       - 'scripts/feed-revision-gate.mts'
-      - 'scripts/test/feed-revision.test.mjs'
-      - 'scripts/test/ctb-gtfs-schedules.test.mjs'
+      - 'scripts/test/feed-revision.test.mts'
+      - 'scripts/test/ctb-gtfs-schedules.test.mts'
       - 'apps/web/test/following-patterns.test.ts'
       - 'apps/web/test/gtfs-pattern-evidence.test.ts'
       - 'apps/web/test/journey-evidence.test.ts'
@@ -68,8 +68,8 @@ on:
       - 'scripts/lib/kmb-gtfs-schedules.mts'
       - 'scripts/lib/feed-revision.mts'
       - 'scripts/feed-revision-gate.mts'
-      - 'scripts/test/feed-revision.test.mjs'
-      - 'scripts/test/ctb-gtfs-schedules.test.mjs'
+      - 'scripts/test/feed-revision.test.mts'
+      - 'scripts/test/ctb-gtfs-schedules.test.mts'
       - 'apps/web/test/following-patterns.test.ts'
       - 'apps/web/test/gtfs-pattern-evidence.test.ts'
       - 'apps/web/test/journey-evidence.test.ts'
@@ -172,7 +172,7 @@ jobs:
           run_check 'Refresh official TD Citybus GTFS crosswalk' npm run gtfs:ctb-schedules
           if [ "$failed" -eq 0 ]; then
             run_check 'Validate catalogue/profile resolution invariants' npm run audit:ctb-resolution
-            run_check 'Citybus crosswalk unit tests' node --import tsx --test scripts/test/ctb-gtfs-schedules.test.mjs
+            run_check 'Citybus crosswalk unit tests' node --import tsx --test scripts/test/ctb-gtfs-schedules.test.mts
             run_check 'Core GTFS schedule and departure-resolution tests' npx tsx --test packages/core/test/gtfsSchedule.test.ts
             run_check 'Web Citybus resolution and following tests' bash -lc 'cd apps/web && npx vitest run test/following-patterns.test.ts test/gtfs-pattern-evidence.test.ts test/journey-evidence.test.ts'
           fi

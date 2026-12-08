@@ -175,7 +175,7 @@ The historical counts and examples from the original cleanup are in
 positive integer `routeId` and `routeSeq`, region `HKI`/`KLN`/`NT`, and a nonempty route code;
 duplicate keys fail validation. Catalogue-only builds apply the same checks. `data:check`
 requires the searchable minibus catalogue to match the directory's native keys and codes.
-`scripts/test/gmb-catalogue.test.mjs` runs as part of `npm test` and covers mixed-operator builds.
+`scripts/test/gmb-catalogue.test.mts` runs as part of `npm test` and covers mixed-operator builds.
 
 TD and the ETA publisher can disagree. Missing ETA coverage is not proof that TD withdrew a
 published route. The older full ETA-ID findings are clearly separated in

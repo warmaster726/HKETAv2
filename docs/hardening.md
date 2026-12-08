@@ -19,7 +19,7 @@ Every response leaves `workers/api/src/index.ts` through one wrapper, so a new r
 | Relay allowlist | https only, exact-host allowlist of the three feeds, URL length capped before parsing | `packages/core/src/relay.ts` | `packages/core/test/relay.test.ts` |
 | Upstream payload caps | Declared and actual body size bounded (`RELAY_MAX_BODY_BYTES`); non-JSON content types refused, never cached | Worker relay + shared `isRelayableContentType` | `edge-hardening.test.ts`, `relay.test.ts` |
 | Timeouts | Per-request upstream timeout plus one overall fan-out deadline (`CTB_BATCH_DEADLINE_MS`); routes left unstarted are reported as `skipped`, never dropped silently | Worker `/api/stop-eta`, dev middleware | `edge-hardening.test.ts` |
-| Abuse backstop | Optional per-IP rate-limit binding on the relay and `/api` paths only; 429 with `Retry-After`; **fails open** when missing or broken | `wrangler.jsonc` (`API_RATE_LIMITER`), Worker `rateLimited` | `edge-hardening.test.ts`, `scripts/test/wrangler-config.test.mjs` |
+| Abuse backstop | Optional per-IP rate-limit binding on the relay and `/api` paths only; 429 with `Retry-After`; **fails open** when missing or broken | `wrangler.jsonc` (`API_RATE_LIMITER`), Worker `rateLimited` | `edge-hardening.test.ts`, `scripts/test/wrangler-config.test.mts` |
 | Error hygiene | JSON errors are `no-store`; an unexpected fault is a clean 500 JSON plus a structured log line, never a stack trace | Worker entry point | `edge-hardening.test.ts` |
 
 ### Failure semantics are part of the contract
@@ -34,7 +34,7 @@ A partial or failed upstream answer must say what it covers (the repository-wide
 
 - `/api/stop-eta` cache keys are canonical (`ctbStopEtaCacheUrl`): sorted, deduplicated routes, no foreign parameters — permutations cannot mint unlimited entries for one answer.
 - The stop directory is served `immutable` under a content-hash URL (`?v=`), so a rebuild can never be shadowed by a stale copy; see the header notes in `apps/web/public/_headers`.
-- The pre-handler Workers Cache stays off so a cache hit cannot skip the region gate (`wrangler.jsonc`, pinned by `scripts/test/wrangler-config.test.mjs`).
+- The pre-handler Workers Cache stays off so a cache hit cannot skip the region gate (`wrangler.jsonc`, pinned by `scripts/test/wrangler-config.test.mts`).
 
 ## Browser resilience
 

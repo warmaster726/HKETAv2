@@ -18,10 +18,25 @@ import {readFileSync} from 'node:fs';
  * failure fails `npm test` instead of the deploy.
  */
 
+interface WranglerConfig {
+  name: string;
+  main: string;
+  assets: {binding: string; run_worker_first: boolean};
+  cache: {enabled: boolean};
+  keep_vars: boolean;
+  vars?: Record<string, string>;
+  kv_namespaces?: Array<{binding: string; id: string}>;
+  r2_buckets?: unknown;
+  r2_dev_domain?: unknown;
+  unsafe?: unknown;
+  ratelimits?: Array<{name: string; namespace_id: string; simple?: {limit: number; period: number}}>;
+  triggers?: {crons?: string[]};
+}
+
 const raw = readFileSync(new URL('../../wrangler.jsonc', import.meta.url), 'utf8');
 
 /** Strip `//` line comments, respecting string literals, so the file can be parsed as JSON. */
-function parseJsonc(text) {
+function parseJsonc(text: string): WranglerConfig {
   let out = '';
   let inString = false;
   let escaped = false;
@@ -42,7 +57,7 @@ function parseJsonc(text) {
     }
     out += char;
   }
-  return JSON.parse(out);
+  return JSON.parse(out) as WranglerConfig;
 }
 
 const config = parseJsonc(raw);
@@ -92,14 +107,14 @@ test('the relay abuse backstop is a rate-limit binding, generous enough for carr
   assert.equal(limiter.namespace_id, '1001');
   assert.deepEqual(limiter.simple, {limit: 600, period: 60});
   // The Workers rate-limiting API only accepts these two periods.
-  assert.ok([10, 60].includes(limiter.simple?.period));
+  assert.ok([10, 60].includes(limiter.simple?.period ?? 0));
   // A per-user quota would lock out riders behind carrier NAT; this is a scraper backstop.
-  assert.ok(limiter.simple?.limit >= 300, 'limit must stay generous for shared carrier addresses');
+  assert.ok((limiter.simple?.limit ?? 0) >= 300, 'limit must stay generous for shared carrier addresses');
 });
 
 test('the Worker is the only clock, and its cron list matches the routing table', () => {
   // Every standing cadence lives here. The tabular check — each expression is routed by name,
-  // the day gates, and the dispatch inputs — is `scripts/test/scheduled-jobs.test.mjs`; this
+  // the day gates, and the dispatch inputs — is `scripts/test/scheduled-jobs.test.mts`; this
   // assertion is the cheap guard that the deployed config was not edited on its own.
   assert.deepEqual(config.triggers?.crons, ['0 * * * *', '5,45 1,2 * * SUN,MON']);
   const worker = readFileSync(new URL('../../workers/api/src/index.ts', import.meta.url), 'utf8');
@@ -111,13 +126,13 @@ test('the Worker is the only clock, and its cron list matches the routing table'
 test('the reference-data KV id is concrete and the configuration has no unresolved namespace placeholders', () => {
   const namespaces = config.kv_namespaces ?? [];
   assert.equal(namespaces.length, 1);
-  assert.equal(namespaces[0].binding, 'REFERENCE_DATA');
-  assert.match(namespaces[0].id, /^[0-9a-f]{32}$/, 'KV namespace id must be a real 32-hex id');
+  assert.equal(namespaces[0]!.binding, 'REFERENCE_DATA');
+  assert.match(namespaces[0]!.id, /^[0-9a-f]{32}$/, 'KV namespace id must be a real 32-hex id');
   assert.doesNotMatch(raw, /REPLACE_WITH_/);
 });
 
 test('the file does not point the second source of truth at a branch', () => {
   // GITHUB_WORKFLOW_REF is pinned to main. A branch name here would ship a testing setting to
   // production; testing a branch is a dashboard-only override.
-  assert.equal(config.vars.GITHUB_WORKFLOW_REF, 'main');
+  assert.equal(config.vars?.GITHUB_WORKFLOW_REF, 'main');
 });
