@@ -512,6 +512,22 @@ function tidyBracketChinese(text) {
 }
 
 /**
+ * Remove the operator's English label when the mobile site appends it to its Chinese name.
+ *
+ * A few Citybus variants have appeared with `name` as
+ * `不停中電總部（…）Omit CLP Headquarters (During KTSP Major Events)` while `nameEn` carries
+ * the same English sentence. The Chinese slot must not repeat the English one. The exact
+ * `nameEn` suffix is the evidence that the two languages were concatenated; legitimate Latin
+ * text inside a Chinese place name is left alone.
+ */
+export function stripAppendedTranslation(chinese, english) {
+  const text = String(chinese ?? "").trim();
+  const translation = String(english ?? "").trim();
+  if (!text || !translation || !text.endsWith(translation)) return text;
+  return text.slice(0, -translation.length).trimEnd();
+}
+
+/**
  * Does this label still read like a timetable column?
  *
  * Used by the audit (`scripts/audit-routes-listing.mts`) and by the test that pins the shipped

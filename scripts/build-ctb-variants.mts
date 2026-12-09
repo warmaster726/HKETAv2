@@ -28,6 +28,7 @@ import type {
   CtbVariantsFile,
   FareStopTuple,
 } from "./lib/data-types.mts";
+import { stripAppendedTranslation } from "./lib/journey-labels.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
@@ -85,7 +86,7 @@ for (const code of Object.keys(cache.numbers ?? {}).sort(byBusNumber)) {
     if (stopsOf.length === 0) continue;
     list.push({
       key: String(journey.key ?? ""),
-      name: String(journey.name ?? ""),
+      name: stripAppendedTranslation(String(journey.name ?? ""), cleanName(journey.nameEn)),
       // The operator's name for this journey in English, which is the only description of a
       // pattern the operator writes. Null when the English list did not mention the journey —
       // the build then says nothing about it rather than translating the Chinese one itself.
