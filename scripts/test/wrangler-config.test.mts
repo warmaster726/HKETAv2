@@ -65,7 +65,32 @@ function parseJsonc(text: string): WranglerConfig {
     }
     out += char;
   }
-  return JSON.parse(out) as WranglerConfig;
+  // JSONC permits trailing commas; strip only commas outside strings that precede a closer.
+  let json = "";
+  inString = false;
+  escaped = false;
+  for (let i = 0; i < out.length; i += 1) {
+    const char = out[i];
+    if (inString) {
+      json += char;
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      json += char;
+      continue;
+    }
+    if (char === ",") {
+      let next = i + 1;
+      while (next < out.length && /\s/.test(out[next] ?? "")) next += 1;
+      if (out[next] === "}" || out[next] === "]") continue;
+    }
+    json += char;
+  }
+  return JSON.parse(json) as WranglerConfig;
 }
 
 const config = parseJsonc(raw);
