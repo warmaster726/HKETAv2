@@ -45,5 +45,5 @@ test("relevant PRs and main pushes always evaluate; unchanged dispatches may ski
 });
 
 test("direct changes to the Citybus schedule artifact trigger the monitor on PRs and main", () => {
-  assert.equal((workflow.match(/- 'data\/ctb-gtfs-schedules\.json'/g) ?? []).length, 2);
+  assert.equal((workflow.match(/- ["']data\/ctb-gtfs-schedules\.json["']/g) ?? []).length, 2);
 });
