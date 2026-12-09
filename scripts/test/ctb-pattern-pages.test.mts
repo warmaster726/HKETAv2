@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ctbPageFetchPolicy, ctbPatternPages } from "../lib/ctb-pattern-pages.mts";
+import {
+  ctbPageFetchPolicy,
+  ctbPageRequestHeaders,
+  ctbPatternPages,
+} from "../lib/ctb-pattern-pages.mts";
 
 const reset = () =>
   new TypeError("fetch failed", {
@@ -20,6 +24,13 @@ test("legacy Citybus pages receive longer retries without changing other sources
     baseDelayMs: 2_000,
     maxDelayMs: 8_000,
   });
+});
+
+test("legacy Citybus HTML requests avoid compressed response streams", () => {
+  assert.deepEqual(ctbPageRequestHeaders("https://www.citybus.com.hk/routes/routeinfo.aspx"), {
+    "accept-encoding": "identity",
+  });
+  assert.deepEqual(ctbPageRequestHeaders("https://rt.data.gov.hk/v2/transport/citybus"), {});
 });
 
 test("Citybus route search reset falls back to known route-type candidates", async () => {
