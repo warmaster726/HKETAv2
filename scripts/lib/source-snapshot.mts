@@ -7,6 +7,7 @@ import {
   type ReferenceDatasetName,
 } from "../../packages/core/src/referenceSnapshot.js";
 import {
+  REFERENCE_SCHEMA_VERSIONS,
   referenceRevision,
   validReferenceDataset,
   validReferenceSnapshotDatasets,
@@ -69,6 +70,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const isHex = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+/** UTF-16 code-unit ordering, matching the default `Array.prototype.sort()`. */
+const comparePaths = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 function safeSourcePath(path: string): boolean {
   if (!path || path.startsWith("/") || path.includes("\\") || path.includes("\0")) return false;
@@ -93,7 +96,7 @@ async function collectFiles(root: string): Promise<string[]> {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  return files.sort();
+  return files.sort(comparePaths);
 }
 
 function parseJson(bytes: Uint8Array, label: string): unknown {
@@ -121,13 +124,7 @@ async function validateRequiredDatasets(
     parsed[name] = value as never;
     hashes[name] = sha256(bytes);
     descriptors[name] = {
-      schemaVersion: {
-        stops: 6,
-        routes: 2,
-        rail: 1,
-        relationships: 1,
-        holidays: 1,
-      }[name],
+      schemaVersion: REFERENCE_SCHEMA_VERSIONS[name],
       sha256: hashes[name],
       byteLength: bytes.byteLength,
     };
@@ -142,12 +139,22 @@ function snapshotIdFor(
   files: ReadonlyArray<Pick<SourceSnapshotFile, "path" | "sha256" | "byteLength">>,
   referenceRevisionValue: string,
   createdAt: string,
+  referenceManifest: ReferenceManifest | null,
+  gmbOd: SourceSnapshotGmbOd | null,
 ): string {
   // The timestamp is inside the identity. Re-storing one id must never rewrite different bytes
   // under the same immutable key, so every preparation is either byte-identical or has a new id.
-  const material = `${files
+  // Sort here as well as at decode time: an archive's file order must never change its identity.
+  // The optional manifest/sidecar metadata is part of the identity too: changing provenance must
+  // never leave different archive bytes under the same immutable key.
+  const material = `${[...files]
+    .sort((a, b) => comparePaths(a.path, b.path))
     .map((file) => `${file.path}\n${file.sha256}\n${file.byteLength}\n`)
-    .join("")}referenceRevision:${referenceRevisionValue}\ncreatedAt:${createdAt}\n`;
+    .join(
+      "",
+    )}referenceRevision:${referenceRevisionValue}\ncreatedAt:${createdAt}\nreferenceManifest:${JSON.stringify(
+    referenceManifest,
+  )}\ngmbOd:${JSON.stringify(gmbOd)}\n`;
   return sha256(material);
 }
 
@@ -216,7 +223,13 @@ export async function createSourceSnapshot(
   }
 
   const createdAt = options.createdAt ?? new Date().toISOString();
-  const sourceSnapshotId = snapshotIdFor(files, required.revision, createdAt);
+  const sourceSnapshotId = snapshotIdFor(
+    files,
+    required.revision,
+    createdAt,
+    referenceManifest,
+    gmbOd,
+  );
   const snapshot: SourceSnapshot = {
     schemaVersion: SOURCE_SNAPSHOT_SCHEMA_VERSION,
     sourceSnapshotId,
@@ -298,15 +311,11 @@ export async function decodeSourceSnapshot(bytes: Uint8Array): Promise<SourceSna
   for (const [path, bytes] of bytesByPath) {
     if (path.endsWith(".json")) parseJson(bytes, path);
   }
-  files.sort((a, b) => a.path.localeCompare(b.path));
+  files.sort((a, b) => comparePaths(a.path, b.path));
   const required = await validateRequiredDatasets(bytesByPath);
   if (required.revision !== value.referenceRevision) {
     throw new Error("Source snapshot reference revision does not match its datasets");
   }
-  if (snapshotIdFor(files, required.revision, value.createdAt) !== value.sourceSnapshotId) {
-    throw new Error("Source snapshot id does not match its file inventory");
-  }
-
   let referenceManifest: ReferenceManifest | null = null;
   if (value.referenceManifest !== null) {
     referenceManifest = await validateReferenceManifest(value.referenceManifest);
@@ -350,6 +359,13 @@ export async function decodeSourceSnapshot(bytes: Uint8Array): Promise<SourceSna
     };
   } else if (gmbBytes) {
     throw new Error("Source snapshot contains an unvalidated GMB OD sidecar");
+  }
+
+  if (
+    snapshotIdFor(files, required.revision, value.createdAt, referenceManifest, gmbOd) !==
+    value.sourceSnapshotId
+  ) {
+    throw new Error("Source snapshot id does not match its file inventory and metadata");
   }
 
   return {

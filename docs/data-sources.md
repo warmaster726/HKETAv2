@@ -72,8 +72,17 @@ The supported snapshot contract and operational publishing/rollback steps are in
 [runtime data updateability audit](runtime-data-updateability.md). `npm run reference:snapshot`
 validates and stages the full snapshot locally under ignored `.cache/reference-snapshot/` without
 uploading. The main-only GitHub workflow publishes to Workers KV after the namespace binding,
-Worker deployment and `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` secrets are configured. The
-approved schedule runs regular source refreshes weekly, a full stop-directory census every 28
+Worker deployment and `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID` secrets are configured.
+
+The publisher is two-phase. `prepare-source` may contact upstream sources and writes only an
+immutable, fully validated source snapshot plus its own `control/source-*` pointers. The `publish`
+job restores that snapshot (or the last complete source snapshot if the current refresh failed),
+revalidates it without running source builders, and only then writes the active reference release.
+A partial cache/checkpoint is a resumability aid, never a publishable release. The shared raw HTTP
+cache and operator caches make a retry resume completed work instead of cold-crawling every
+source. Rollback reads only the retained KV release archives.
+
+The approved schedule runs regular source refreshes weekly, a full stop-directory census every 28
 days, and a GMB fare refresh every 28 days on the alternating Sundays, anchored to Sunday
 2026-12-06 UTC. See the audit for the schedule details and the distinction between this branch's
 setup and verified production behavior.

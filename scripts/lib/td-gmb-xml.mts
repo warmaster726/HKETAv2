@@ -59,6 +59,10 @@ async function sourceText(url: string, refresh: boolean): Promise<string> {
     retries: 4,
     timeoutMs: 90_000,
     refreshCache: refresh,
+    // A due GMB refresh must be fresh. A stale TD file may only serve non-due builds that
+    // explicitly reuse the last validated artefact; otherwise staging a "fresh" OD matrix would
+    // silently promote old data.
+    staleIfTransientError: !refresh,
   });
   if (text === null) throw new Error(`TD XML source unavailable: ${url}`);
   await mkdir(CACHE_DIR, { recursive: true });

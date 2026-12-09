@@ -27,6 +27,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { RouteIndexFile } from "./lib/data-types.mts";
+import { ctbMobileCensusTargets, ctbMobileNameTargets } from "./lib/ctb-mobile-cache-policy.mts";
 
 const ROOT = join(dirname(new URL(import.meta.url).pathname), "..");
 const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
@@ -66,6 +67,9 @@ type NumberCache = Record<string, CachedJourney[] | { error: string }>;
 interface CacheFile {
   fetchedAt?: string;
   namesAt?: string;
+  /** Bounds resumable retries; a persistent failure still triggers a full 14-day refresh. */
+  refreshProgressAt?: string;
+  namesProgressAt?: string;
   requests?: number;
   numbers: NumberCache;
   refreshErrors?: Record<string, string>;
@@ -326,6 +330,8 @@ for (const code of codes) {
   }
 }
 
+let refreshProgressAt = previous.refreshProgressAt;
+let namesProgressAt = previous.namesProgressAt;
 const writeCheckpoint = (
   fetchedAt: string | undefined,
   namesAt: string | undefined,
@@ -340,6 +346,8 @@ const writeCheckpoint = (
       {
         fetchedAt,
         namesAt,
+        refreshProgressAt,
+        namesProgressAt,
         requests,
         numbers,
         refreshErrors: errors,
@@ -355,32 +363,41 @@ const writeCheckpoint = (
 // A full refresh is only complete when every route has been re-read in this run. Mark the whole
 // census pending before the first request, so an interrupted runner cannot leave unprocessed
 // routes looking fresh and a later run cannot mistake them for a complete 14-day snapshot.
-if (values.refresh) {
+// `--refresh` means the same thing for a names-only pass, so it must not dirty the route census.
+if (values.refresh && !values.names) {
+  refreshProgressAt = new Date().toISOString();
   for (const code of codes) refreshErrors[code] = "pending full census refresh";
   writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
 }
 
 if (values.names) {
-  const known = codes.filter((code) => Array.isArray(numbers[code]));
-  console.error(`${known.length} number(s) in the cache to name`);
-  for (const code of known) nameErrors[code] = "pending English name refresh";
+  // Without errors this is a full pass. With errors it is a resume: only the failed/pending
+  // numbers are fetched, while completed names remain untouched in the checkpoint.
+  const forceNames = values.refresh || Object.keys(nameErrors).length === 0;
+  if (forceNames) namesProgressAt = new Date().toISOString();
+  const targets = ctbMobileNameTargets(numbers, nameErrors, codes, forceNames);
+  console.error(
+    `${targets.length} number(s) in the cache to name${forceNames ? "" : " (resuming failed names)"}`,
+  );
+  for (const code of targets) nameErrors[code] = "pending English name refresh";
   writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
   let namedProgress = 0;
-  const { named, unnamed, errors } = await attachEnglishNames(numbers, known, (code, error) => {
+  const { named, unnamed, errors } = await attachEnglishNames(numbers, targets, (code, error) => {
     if (error) nameErrors[code] = error;
     else delete nameErrors[code];
     namedProgress += 1;
-    if (namedProgress % 5 === 0 || namedProgress === known.length) {
+    if (namedProgress % 5 === 0 || namedProgress === targets.length) {
       // Keep completed English lookups; a rerun must not repeat every name after one bad page.
       writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
     }
   });
-  for (const code of known) {
+  for (const code of targets) {
     if (errors[code]) nameErrors[code] = errors[code];
     else delete nameErrors[code];
   }
-  const namesAt =
-    Object.keys(nameErrors).length === 0 ? new Date().toISOString() : previous.namesAt;
+  const namesComplete = Object.keys(nameErrors).length === 0;
+  const namesAt = namesComplete ? new Date().toISOString() : previous.namesAt;
+  if (namesComplete) namesProgressAt = namesAt;
   writeCheckpoint(previous.fetchedAt, namesAt, refreshErrors, nameErrors);
   console.error(
     `wrote ${CACHE}: ${named} journey(s) named in English, ${unnamed} without a name, ${requests} requests`,
@@ -394,9 +411,7 @@ if (values.names) {
   process.exit(0);
 }
 
-const todo = codes.filter(
-  (code) => values.refresh || !Array.isArray(numbers[code]) || refreshErrors[code],
-);
+const todo = ctbMobileCensusTargets(numbers, refreshErrors, codes, values.refresh);
 
 console.error(
   `${codes.length} number(s), ${todo.length} to fetch${values.refresh ? " (refresh)" : ""}`,
