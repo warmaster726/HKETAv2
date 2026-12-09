@@ -609,11 +609,30 @@ jobs:
         run: npm run publish:gmb-od-staging
 
       - name: Publish immutable datasets, then switch the manifest
+        id: publish
         if: inputs.validate_only != true && inputs.publish_reference_snapshot == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run publish:reference-snapshot
+
+      # One independent AIO guard pass protects against a publisher process/runner failure too. After a
+      # successful publish it requires the active release to verify; after any failure it restores
+      # the verified previous release when needed. The failed publish step still fails the job.
+      - name: Verify or restore the KV data snapshot
+        id: kv_guard
+        if: ${{ always() && !cancelled() && inputs.validate_only != true && inputs.publish_reference_snapshot == true }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PUBLISH_OUTCOME: ${{ steps.publish.outcome }}
+        shell: bash
+        run: |
+          if [ "$PUBLISH_OUTCOME" = "success" ]; then
+            npm run reference:ensure -- --github-output --require-active
+          else
+            npm run reference:ensure -- --github-output
+          fi
 
       - name: Record publication result
         if: always()
@@ -625,3 +644,5 @@ jobs:
           echo "- Restored source snapshot: \`${{ steps.restore.outputs.source_snapshot_id || 'unavailable' }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Reference revision: \`${{ steps.restore.outputs.reference_revision || 'unavailable' }}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Validation only: \`${{ inputs.validate_only }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Candidate publication: \`${{ steps.publish.outcome || 'skipped' }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- KV data-snapshot guard: \`${{ steps.kv_guard.outputs.reference_action || 'not run' }}\`" >> "$GITHUB_STEP_SUMMARY"

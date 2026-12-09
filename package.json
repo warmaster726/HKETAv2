@@ -57,6 +57,7 @@
     "data:lwb-ownership": "tsx scripts/build-lwb-ownership.mts",
     "data:relationships": "tsx scripts/build-reference-relationships.mts",
     "reference:snapshot": "tsx scripts/publish-reference-snapshot.mts",
+    "reference:ensure": "tsx scripts/ensure-reference-snapshot.mts",
     "publish:reference-snapshot": "tsx scripts/publish-reference-snapshot.mts --upload",
     "publish:gmb-od-staging": "tsx scripts/publish-gmb-od-staging.mts",
     "rollback:reference-snapshot": "tsx scripts/rollback-reference-snapshot.mts",
