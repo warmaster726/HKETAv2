@@ -133,3 +133,37 @@ test("KV listing follows cursors and pruning keeps only the active and rollback 
   assert.equal(requests.filter(({ url }) => url.pathname.endsWith("/keys")).length, 2);
   assert.ok(requests.some(({ url }) => url.pathname.endsWith("/bulk/delete")));
 });
+
+test("KV retries transient API failures but not permanent refusals", async () => {
+  let calls = 0;
+  const flaky = new CloudflareKvClient({
+    accountId,
+    apiToken: token,
+    namespaceId,
+    retries: 2,
+    retryBaseMs: 1,
+    retryMaxMs: 2,
+    fetcher: async () => {
+      calls += 1;
+      if (calls < 3) return new Response("unavailable", { status: 503 });
+      return new Response("payload", { status: 200 });
+    },
+  });
+  assert.equal(new TextDecoder().decode(await flaky.get("manifest.json")), "payload");
+  assert.equal(calls, 3);
+
+  let permanentCalls = 0;
+  const forbidden = new CloudflareKvClient({
+    accountId,
+    apiToken: token,
+    namespaceId,
+    retries: 2,
+    retryBaseMs: 1,
+    fetcher: async () => {
+      permanentCalls += 1;
+      return new Response("denied", { status: 403 });
+    },
+  });
+  await assert.rejects(forbidden.get("manifest.json"), /HTTP 403/);
+  assert.equal(permanentCalls, 1);
+});

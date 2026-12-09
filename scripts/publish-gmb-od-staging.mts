@@ -8,13 +8,15 @@
  *   npm run publish:gmb-od-staging
  */
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CloudflareKvClient, readReferenceNamespaceId } from "./lib/reference-kv.mts";
 import { createGmbOdStagingValue } from "./lib/gmb-od-staging.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SOURCE = join(ROOT, "data", "gmb-fares-od.json");
+const SOURCE = process.env.GMB_OD_SOURCE
+  ? resolve(process.env.GMB_OD_SOURCE)
+  : join(ROOT, "data", "gmb-fares-od.json");
 const KEY = "staging/gmb-od/current.json";
 const apiToken = process.env.CLOUDFLARE_API_TOKEN;
 const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;

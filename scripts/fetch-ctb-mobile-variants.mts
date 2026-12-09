@@ -23,7 +23,7 @@
  * plus one variant call per number — no stop lists — so it can be refreshed on its own, and the
  * journeys already in the cache keep everything else they hold.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { RouteIndexFile } from "./lib/data-types.mts";
@@ -41,6 +41,7 @@ const { values, positionals } = parseArgs({
     all: { type: "boolean", default: false },
     refresh: { type: "boolean", default: false },
     names: { type: "boolean", default: false },
+    "require-complete": { type: "boolean", default: false },
     delay: { type: "string", default: "300" },
   },
 });
@@ -67,6 +68,8 @@ interface CacheFile {
   namesAt?: string;
   requests?: number;
   numbers: NumberCache;
+  refreshErrors?: Record<string, string>;
+  nameErrors?: Record<string, string>;
 }
 
 let cookie = "";
@@ -74,28 +77,46 @@ let requests = 0;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function get(path) {
-  requests += 1;
-  const res = await fetch(BASE + path, {
-    headers: {
-      "user-agent": UA,
-      accept: "*/*",
-      "x-requested-with": "XMLHttpRequest",
-      referer: `${BASE}index.php?mp=i5`,
-      ...(cookie ? { cookie } : {}),
-    },
-  });
-  for (const raw of res.headers.getSetCookie?.() ?? []) {
-    const pair = raw.split(";")[0];
-    const name = pair.split("=")[0];
-    cookie = cookie
-      .split("; ")
-      .filter((p) => p && p.split("=")[0] !== name)
-      .concat(pair)
-      .join("; ");
+  let lastError;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    requests += 1;
+    try {
+      const res = await fetch(BASE + path, {
+        signal: AbortSignal.timeout(20_000),
+        headers: {
+          "user-agent": UA,
+          accept: "*/*",
+          "x-requested-with": "XMLHttpRequest",
+          referer: `${BASE}index.php?mp=i5`,
+          ...(cookie ? { cookie } : {}),
+        },
+      });
+      for (const raw of res.headers.getSetCookie?.() ?? []) {
+        const pair = raw.split(";")[0];
+        const name = pair.split("=")[0];
+        cookie = cookie
+          .split("; ")
+          .filter((p) => p && p.split("=")[0] !== name)
+          .concat(pair)
+          .join("; ");
+      }
+      if (!res.ok) {
+        const error = new Error(`HTTP ${res.status} for ${path}`);
+        if (res.status !== 429 && res.status < 500) throw error;
+        lastError = error;
+      } else {
+        const text = await res.text();
+        await sleep(DELAY_MS);
+        return text;
+      }
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      if (/^HTTP (?!429|5\d\d)/.test(message)) throw error;
+    }
+    if (attempt < 3) await sleep(500 * 2 ** (attempt - 1));
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status} for ${path}`);
-  await sleep(DELAY_MS);
-  return res.text();
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 /**
@@ -201,28 +222,37 @@ async function fetchNumber(code) {
 async function attachEnglishNames(
   numbers: NumberCache,
   codes: string[],
-): Promise<{ named: number; unnamed: number }> {
+  onProgress?: (code: string, error: string | undefined) => void,
+): Promise<{ named: number; unnamed: number; errors: Record<string, string> }> {
   let named = 0;
   let unnamed = 0;
+  const errors: Record<string, string> = {};
   for (const code of codes) {
     const rows = numbers[code];
     if (!Array.isArray(rows)) continue;
-    const english = new Map();
-    for (const lid of await directions(code, 1)) {
-      for (const [key, name] of await englishNames(lid, code)) english.set(key, name);
-    }
-    for (const row of rows) {
-      const name = english.get(row.key);
-      if (typeof name === "string" && name.trim()) {
-        row.nameEn = name.trim();
-        named += 1;
-      } else {
-        row.nameEn = null;
-        unnamed += 1;
+    try {
+      const english = new Map();
+      for (const lid of await directions(code, 1)) {
+        for (const [key, name] of await englishNames(lid, code)) english.set(key, name);
       }
+      for (const row of rows) {
+        const name = english.get(row.key);
+        if (typeof name === "string" && name.trim()) {
+          row.nameEn = name.trim();
+          named += 1;
+        } else {
+          row.nameEn = null;
+          unnamed += 1;
+        }
+      }
+    } catch (error) {
+      // Keep the previous names for this number; the checkpoint records that they are stale.
+      errors[code] = error instanceof Error ? error.message : String(error);
+      console.error(`\n  ${code} names: ${errors[code]}`);
     }
+    onProgress?.(code, errors[code]);
   }
-  return { named, unnamed };
+  return { named, unnamed, errors };
 }
 
 /**
@@ -277,33 +307,96 @@ if (codes.length === 0) {
 const previous: CacheFile = existsSync(CACHE)
   ? (JSON.parse(readFileSync(CACHE, "utf8")) as CacheFile)
   : { numbers: {} };
-const numbers: NumberCache = values.refresh ? {} : { ...previous.numbers };
+// A refresh updates entries in place. Unprocessed numbers therefore keep their last complete
+// response if the runner is interrupted, instead of turning the cache into a partial census.
+const numbers: NumberCache = { ...previous.numbers };
+const refreshErrors: Record<string, string> = { ...previous.refreshErrors };
+const nameErrors: Record<string, string> = { ...previous.nameErrors };
+if (values.all) {
+  // The cache describes the current catalogue universe. Routes retired from every source list
+  // must not survive forever as stale variants or permanent refresh errors.
+  const current = new Set(codes);
+  for (const code of Object.keys(numbers)) if (!current.has(code)) delete numbers[code];
+  for (const code of Object.keys(refreshErrors)) if (!current.has(code)) delete refreshErrors[code];
+  for (const code of Object.keys(nameErrors)) if (!current.has(code)) delete nameErrors[code];
+}
+for (const code of codes) {
+  if (!Array.isArray(numbers[code])) {
+    refreshErrors[code] ??= "missing from the previous mobile census";
+  }
+}
 
-if (values.names) {
-  const known = codes.filter((code) => Array.isArray(numbers[code]));
-  console.error(`${known.length} number(s) in the cache to name`);
-  const { named, unnamed } = await attachEnglishNames(numbers, known);
+const writeCheckpoint = (
+  fetchedAt: string | undefined,
+  namesAt: string | undefined,
+  errors: Record<string, string>,
+  englishErrors: Record<string, string>,
+) => {
   mkdirSync(dirname(CACHE), { recursive: true });
+  const temporary = `${CACHE}.tmp`;
   writeFileSync(
-    CACHE,
+    temporary,
     JSON.stringify(
       {
-        fetchedAt: previous.fetchedAt ?? new Date().toISOString(),
-        namesAt: new Date().toISOString(),
+        fetchedAt,
+        namesAt,
         requests,
         numbers,
+        refreshErrors: errors,
+        nameErrors: englishErrors,
       },
       null,
       1,
     ),
   );
+  renameSync(temporary, CACHE);
+};
+
+// A full refresh is only complete when every route has been re-read in this run. Mark the whole
+// census pending before the first request, so an interrupted runner cannot leave unprocessed
+// routes looking fresh and a later run cannot mistake them for a complete 14-day snapshot.
+if (values.refresh) {
+  for (const code of codes) refreshErrors[code] = "pending full census refresh";
+  writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
+}
+
+if (values.names) {
+  const known = codes.filter((code) => Array.isArray(numbers[code]));
+  console.error(`${known.length} number(s) in the cache to name`);
+  for (const code of known) nameErrors[code] = "pending English name refresh";
+  writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
+  let namedProgress = 0;
+  const { named, unnamed, errors } = await attachEnglishNames(numbers, known, (code, error) => {
+    if (error) nameErrors[code] = error;
+    else delete nameErrors[code];
+    namedProgress += 1;
+    if (namedProgress % 5 === 0 || namedProgress === known.length) {
+      // Keep completed English lookups; a rerun must not repeat every name after one bad page.
+      writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
+    }
+  });
+  for (const code of known) {
+    if (errors[code]) nameErrors[code] = errors[code];
+    else delete nameErrors[code];
+  }
+  const namesAt =
+    Object.keys(nameErrors).length === 0 ? new Date().toISOString() : previous.namesAt;
+  writeCheckpoint(previous.fetchedAt, namesAt, refreshErrors, nameErrors);
   console.error(
     `wrote ${CACHE}: ${named} journey(s) named in English, ${unnamed} without a name, ${requests} requests`,
   );
+  if (values["require-complete"] && Object.keys(nameErrors).length > 0) {
+    console.error(
+      `English journey-name refresh incomplete for: ${Object.keys(nameErrors).join(" ")}`,
+    );
+    process.exit(1);
+  }
   process.exit(0);
 }
 
-const todo = codes.filter((code) => !numbers[code]);
+const todo = codes.filter(
+  (code) => values.refresh || !Array.isArray(numbers[code]) || refreshErrors[code],
+);
 
 console.error(
   `${codes.length} number(s), ${todo.length} to fetch${values.refresh ? " (refresh)" : ""}`,
@@ -312,20 +405,37 @@ let done = 0;
 for (const code of todo) {
   try {
     numbers[code] = await fetchNumber(code);
+    delete refreshErrors[code];
+    delete nameErrors[code];
   } catch (err) {
-    console.error(`\n  ${code}: ${err instanceof Error ? err.message : String(err)}`);
-    numbers[code] = { error: String(err) };
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`\n  ${code}: ${message}`);
+    if (!Array.isArray(numbers[code])) numbers[code] = { error: message };
+    refreshErrors[code] = message;
   }
   done += 1;
-  if (done % 10 === 0) console.error(`  ${done}/${todo.length} (${requests} requests)`);
+  if (done % 5 === 0 || done === todo.length) {
+    // Persist small batches so an interrupted runner can resume without repeating completed routes.
+    writeCheckpoint(previous.fetchedAt, previous.namesAt, refreshErrors, nameErrors);
+    console.error(`  ${done}/${todo.length} (${requests} requests)`);
+  }
 }
-
-mkdirSync(dirname(CACHE), { recursive: true });
-writeFileSync(
-  CACHE,
-  JSON.stringify({ fetchedAt: new Date().toISOString(), requests, numbers }, null, 1),
-);
-const failed = Object.values(numbers).filter((row) => !Array.isArray(row)).length;
+const failed = codes.filter((code) => !Array.isArray(numbers[code]) || refreshErrors[code]).length;
+const completedAt =
+  failed === 0 && (todo.length > 0 || !previous.fetchedAt)
+    ? new Date().toISOString()
+    : previous.fetchedAt;
+const namesAt =
+  failed === 0 && (todo.length > 0 || !previous.namesAt) ? completedAt : previous.namesAt;
+writeCheckpoint(completedAt, namesAt, refreshErrors, nameErrors);
 console.error(
   `wrote ${CACHE}: ${Object.keys(numbers).length} numbers, ${requests} requests, ${failed} failed`,
 );
+if (values["require-complete"] && failed > 0) {
+  console.error(
+    `Citybus mobile census incomplete for: ${codes
+      .filter((code) => !Array.isArray(numbers[code]) || refreshErrors[code])
+      .join(" ")}`,
+  );
+  process.exit(1);
+}

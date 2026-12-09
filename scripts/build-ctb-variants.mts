@@ -42,7 +42,23 @@ if (!existsSync(CACHE)) {
   process.exit(3);
 }
 
-const cache = JSON.parse(readFileSync(CACHE, "utf8")) as { numbers?: Record<string, unknown> };
+const cache = JSON.parse(readFileSync(CACHE, "utf8")) as {
+  numbers?: Record<string, unknown>;
+  refreshErrors?: Record<string, string>;
+  nameErrors?: Record<string, string>;
+};
+const unresolved = [
+  ...Object.keys(cache.refreshErrors ?? {}),
+  ...Object.keys(cache.nameErrors ?? {}),
+];
+if (unresolved.length > 0) {
+  console.error(
+    `✖ refusing to build from an incomplete Citybus mobile census: ${[...new Set(unresolved)]
+      .slice(0, 20)
+      .join(" ")}. Resume \`npm run variants:ctb -- --all --require-complete\` first.`,
+  );
+  process.exit(1);
+}
 const numbers: Record<string, CtbVariantJourney[]> = {};
 let journeys = 0;
 let stops = 0;
@@ -154,15 +170,17 @@ if (check) {
   process.exit(0);
 }
 
+if (skipped.length > 0) {
+  console.error(
+    `✖ refusing to write an incomplete Citybus census: ${skipped.length} number(s) failed ` +
+      `(${skipped.slice(0, 20).join(" ")}${skipped.length > 20 ? " …" : ""}). ` +
+      "Resume `npm run variants:ctb -- --all --require-complete` first.",
+  );
+  process.exit(1);
+}
+
 writeFileSync(OUT, JSON.stringify(out));
 console.log(`✔ data/ctb-variants.json — ${summary}`);
-if (skipped.length > 0) {
-  console.log(
-    `  ${skipped.length} number(s) the census could not read were left out, not written as empty: ${skipped
-      .slice(0, 20)
-      .join(" ")}${skipped.length > 20 ? " …" : ""}`,
-  );
-}
 console.log(
   "  next: tsx scripts/build-stop-index.mts --routes-only, then npm run audit:ctb-standard",
 );

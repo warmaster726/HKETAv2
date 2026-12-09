@@ -67,6 +67,23 @@ test("stale fallback refuses old cache entries and permanent HTTP failures", asy
   );
 });
 
+test("refresh reuses a complete page inside the configured cache freshness window", async (t) => {
+  const { cachePath } = await fixture(t);
+  let requests = 0;
+  const result = await fetchCachedSourceText("https://citybus.example/recent", {
+    cachePath,
+    refresh: true,
+    maxCacheAgeMs: 14 * 24 * 60 * 60 * 1000,
+    fetchImpl: async () => {
+      requests += 1;
+      return new Response("unexpected request", { status: 200 });
+    },
+  });
+  assert.equal(result.text, "last known good page");
+  assert.equal(result.source, "cache");
+  assert.equal(requests, 0);
+});
+
 test("freshly fetched response replaces cached page during refresh", async (t) => {
   const { cachePath } = await fixture(t);
   const result = await fetchCachedSourceText("https://citybus.example/fresh", {
