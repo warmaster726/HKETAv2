@@ -36,8 +36,8 @@ import type {
   RouteIndexFile,
   RouteRow,
 } from "./lib/data-types.mts";
-import { fetchRawSourceText } from "./lib/raw-source.mts";
-import { ctbPageRequestHeaders } from "./lib/ctb-pattern-pages.mts";
+import { fetchCachedSourceText } from "./lib/cached-source.mts";
+import { ctbPageFetchPolicy, ctbPageRequestHeaders } from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -52,15 +52,20 @@ mkdirSync(CACHE, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Cached GET. The cache key is the URL, so a re-run only asks for what is missing. */
+/**
+ * Cached GET. Complete pages are reusable for 14 days; a transient failure may use a page up
+ * to 45 days old. Permanent refusals and a cold cache still fail closed.
+ */
 async function fetchText(url, { cacheKey = url, tries = 4 } = {}) {
   const file = join(CACHE, `${cacheKey.replace(/[^a-z0-9]+/gi, "_").slice(0, 180)}.txt`);
-  if (!refresh && existsSync(file)) return readFileSync(file, "utf8");
-  const body = await fetchRawSourceText(url, {
-    retries: tries,
-    // Allow transient network outages time to clear without accepting partial data.
-    timeoutMs: 30_000,
-    baseDelayMs: 2_000,
+  const result = await fetchCachedSourceText(url, {
+    cachePath: file,
+    refresh,
+    // The CLI's --refresh bypasses the freshness window; ordinary runs reuse 14-day pages.
+    maxCacheAgeMs: refresh ? 0 : 14 * 24 * 60 * 60 * 1000,
+    staleIfTransientError: true,
+    maxStaleAgeMs: 45 * 24 * 60 * 60 * 1000,
+    ...ctbPageFetchPolicy(url, tries),
     headers: {
       "user-agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
@@ -69,8 +74,7 @@ async function fetchText(url, { cacheKey = url, tries = 4 } = {}) {
       ...ctbPageRequestHeaders(url),
     },
   });
-  if (body !== null) writeFileSync(file, body);
-  return body;
+  return result.text;
 }
 
 async function pool(items, limit, worker) {

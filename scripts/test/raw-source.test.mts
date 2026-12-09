@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
-import { fetchRawSourceJson, fetchRawSourceText } from "../lib/raw-source.mts";
+import {
+  fetchRawSourceJson,
+  fetchRawSourceText,
+  fetchRawSourceTextWithMetadata,
+} from "../lib/raw-source.mts";
 
 async function tempSnapshotRoot(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "hkbus-raw-source-"));
@@ -145,4 +149,53 @@ test("network failures can recover on a later attempt", async (t) => {
   });
   assert.equal(calls, 4);
   assert.equal(result, "complete");
+});
+
+test("the shared raw HTTP cache is reusable across calls and only falls back on transient errors", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hkbus-raw-cache-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const snapshotRoot = join(directory, "snapshots");
+  const cacheDir = join(directory, "http");
+  let requests = 0;
+  const options = {
+    cacheDir,
+    snapshotRoot,
+    maxCacheAgeMs: 14 * 24 * 60 * 60 * 1000,
+    maxStaleAgeMs: 45 * 24 * 60 * 60 * 1000,
+    staleIfTransientError: true,
+    retries: 1,
+    fetchImpl: async () => {
+      requests += 1;
+      return new Response('{"ok":true}', {
+        status: 200,
+        headers: { "content-type": "application/json", etag: '"v1"' },
+      });
+    },
+  };
+  const first = await fetchRawSourceTextWithMetadata("https://example.test/data.json", options);
+  assert.equal(first?.text, '{"ok":true}');
+  const second = await fetchRawSourceTextWithMetadata("https://example.test/data.json", options);
+  assert.equal(second?.text, '{"ok":true}');
+  assert.equal(requests, 1, "a fresh shared-cache hit must not touch the upstream");
+
+  const reset = Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+  const stale = await fetchRawSourceTextWithMetadata("https://example.test/data.json", {
+    ...options,
+    refreshCache: true,
+    fetchImpl: async () => {
+      requests += 1;
+      throw new TypeError("fetch failed", { cause: reset });
+    },
+  });
+  assert.equal(stale?.text, '{"ok":true}');
+  assert.equal(stale?.metadata.etag, '"v1"');
+
+  await assert.rejects(
+    fetchRawSourceTextWithMetadata("https://example.test/data.json", {
+      ...options,
+      refreshCache: true,
+      fetchImpl: async () => new Response("forbidden", { status: 403 }),
+    }),
+    /HTTP 403/,
+  );
 });

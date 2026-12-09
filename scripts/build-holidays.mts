@@ -32,7 +32,11 @@ if (refreshOptions.skip) {
   process.exit(0);
 }
 
-const text = await fetchRawSourceText(FEED, { headers: { "user-agent": "hkbus-eta-widget/0.1" } });
+const text = await fetchRawSourceText(FEED, {
+  headers: { "user-agent": "hkbus-eta-widget/0.1" },
+  // This builder only runs when the quarterly refresh is due (or forced); bypass a fresh hit.
+  refreshCache: true,
+});
 if (text === null) throw new Error(`${FEED} was not found`);
 
 const holidays = [...text.matchAll(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g)]

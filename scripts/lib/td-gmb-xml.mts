@@ -55,7 +55,11 @@ export function parseXmlRows(xml: string, recordTag: string): XmlRow[] {
 async function sourceText(url: string, refresh: boolean): Promise<string> {
   const path = join(CACHE_DIR, url.split("/").at(-1)!);
   if (!refresh && existsSync(path)) return readFileSync(path, "utf8").replace(/^\uFEFF/, "");
-  const text = await fetchRawSourceText(url, { retries: 4, timeoutMs: 90_000 });
+  const text = await fetchRawSourceText(url, {
+    retries: 4,
+    timeoutMs: 90_000,
+    refreshCache: refresh,
+  });
   if (text === null) throw new Error(`TD XML source unavailable: ${url}`);
   await mkdir(CACHE_DIR, { recursive: true });
   await writeFile(path, text.replace(/^\uFEFF/, ""));

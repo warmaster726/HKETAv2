@@ -200,27 +200,21 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
   assert.match(workflow, /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.refresh_public_holidays \}\}/);
   assert.match(workflow, /publish_gmb_od:\n\s+description:.*staging key/);
   assert.match(workflow, /publish_reference_snapshot:\n\s+description:.*active five-dataset/);
-  assert.match(workflow, /publish_reference_snapshot != true/);
+  assert.match(workflow, /PUBLISH_REFERENCE" != "true"/);
+  assert.match(workflow, /Assemble active reference snapshot \(validation only; no upload\)/);
   assert.match(
     workflow,
-    /Assemble active reference snapshot\n\s+if: inputs\.publish_reference_snapshot == true/,
-  );
-  assert.match(
-    workflow,
-    /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.publish_reference_snapshot == true/,
+    /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.validate_only != true && inputs\.publish_reference_snapshot == true/,
   );
   assert.match(workflow, /publish:gmb-od-staging/);
-  assert.match(workflow, /inputs\.refresh_gmb_fares == true && inputs\.refresh_sources != true/);
   assert.match(
     workflow,
-    /inputs\.refresh_public_holidays == true && inputs\.refresh_sources != true/,
+    /refresh_gmb_fares, refresh_stop_directory and refresh_public_holidays require refresh_sources=true/,
   );
+  assert.match(workflow, /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.refresh_public_holidays \}\}/);
   assert.match(workflow, /inputs\.publish_gmb_od == true/);
-  assert.match(
-    workflow,
-    /publish_gmb_od == true && \(inputs\.refresh_sources != true \|\| inputs\.refresh_gmb_fares != true\)/,
-  );
-  assert.match(workflow, /workflow-local OD sidecar/);
+  assert.match(workflow, /publish_gmb_od requires refresh_sources=true and refresh_gmb_fares=true/);
+  assert.match(workflow, /validated OD sidecar/);
 });
 
 test("the dispatcher asks for the sources weekly and refreshes the census and GMB fares only when due", () => {

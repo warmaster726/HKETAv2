@@ -35,7 +35,11 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { fetchRawSourceJson, fetchRawSourceText } from "./lib/raw-source.mts";
+import {
+  fetchRawSourceJson,
+  fetchRawSourceText,
+  isTransientSourceError,
+} from "./lib/raw-source.mts";
 import {
   runtimeCtbGtfsSchedulePatterns,
   uniqueGtfsSchedulePatterns,
@@ -45,7 +49,7 @@ import { collectGmbRoutes, validatedGmbRoutes } from "./lib/gmb-catalogue.mts";
 import { hk1980ToWgs84, loadTdGmbXml } from "./lib/td-gmb-xml.mts";
 import { buildNlbIndex, nlbRouteRows } from "./lib/nlb-index.mts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -112,20 +116,27 @@ const fetchJson = (url, options = {}) =>
       "Cached responses under .cache/ctb-http are reused, so progress is kept.",
   });
 
-/** Download once, reuse forever. TD's 20 MB file should not be refetched often. */
+/** Download once, reuse for 30 days, and retain a 60-day transient-failure fallback. */
 async function cachedDownload(url) {
   await mkdir(CACHE_DIR, { recursive: true });
   const name = url.split("/").pop();
   const file = join(CACHE_DIR, name);
-  if (existsSync(file)) {
-    const ageDays = (Date.now() - (await import("node:fs")).statSync(file).mtimeMs) / 86_400_000;
-    if (ageDays < 30) return JSON.parse((await readFile(file, "utf8")).replace(/^\uFEFF/, ""));
-  }
+  const cached = existsSync(file) ? (await readFile(file, "utf8")).replace(/^\uFEFF/, "") : null;
+  const ageMs = cached === null ? Number.POSITIVE_INFINITY : Date.now() - statSync(file).mtimeMs;
+  if (cached !== null && ageMs < 30 * 86_400_000) return JSON.parse(cached);
   console.log(`  downloading ${url} …`);
-  const text = await fetchRawSourceText(url, { retries: 3, timeoutMs: 60_000 });
-  if (text === null) throw new Error(`${url} -> source not found`);
-  await writeFile(file, text.replace(/^\uFEFF/, ""));
-  return JSON.parse(text.replace(/^\uFEFF/, ""));
+  try {
+    const text = await fetchRawSourceText(url, { retries: 3, timeoutMs: 60_000 });
+    if (text === null) throw new Error(`${url} -> source not found`);
+    await writeFile(file, text.replace(/^\uFEFF/, ""));
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (error) {
+    if (cached !== null && ageMs <= 60 * 86_400_000 && isTransientSourceError(error)) {
+      console.warn(`  using cached ${name} after a transient source failure`);
+      return JSON.parse(cached);
+    }
+    throw error;
+  }
 }
 
 /**
@@ -154,18 +165,31 @@ async function fetchCached(url: string, usable: (body: any) => boolean = () => t
   if (ctbMemo.has(url)) return ctbMemo.get(url);
   await mkdir(CTB_HTTP_DIR, { recursive: true });
   const file = join(CTB_HTTP_DIR, url.replace(/[^a-zA-Z0-9._-]/g, "_") + ".json");
-  if (existsSync(file)) {
-    const cached = JSON.parse(await readFile(file, "utf8"));
-    if (usable(cached)) {
+  const cached = existsSync(file) ? JSON.parse(await readFile(file, "utf8")) : null;
+  const ageMs = cached === null ? Number.POSITIVE_INFINITY : Date.now() - statSync(file).mtimeMs;
+  if (cached !== null && ageMs <= 14 * 86_400_000 && usable(cached)) {
+    ctbMemo.set(url, cached);
+    return cached;
+  }
+  await sleep(PACING_MS + Math.random() * PACING_MS);
+  try {
+    const payload = await fetchJson(url, { retries: 4 });
+    if (payload !== null && usable(payload)) await writeFile(file, JSON.stringify(payload));
+    ctbMemo.set(url, payload);
+    return payload;
+  } catch (error) {
+    if (
+      cached !== null &&
+      ageMs <= 45 * 86_400_000 &&
+      usable(cached) &&
+      isTransientSourceError(error)
+    ) {
+      console.warn(`  using cached Citybus response after a transient failure: ${url}`);
       ctbMemo.set(url, cached);
       return cached;
     }
+    throw error;
   }
-  await sleep(PACING_MS + Math.random() * PACING_MS);
-  const payload = await fetchJson(url, { retries: 4 });
-  if (payload !== null && usable(payload)) await writeFile(file, JSON.stringify(payload));
-  ctbMemo.set(url, payload);
-  return payload;
 }
 
 async function pool(items, limit, worker) {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,6 +26,16 @@ export interface FetchRawSourceOptions {
   snapshotRoot?: string;
   fetchImpl?: typeof fetch;
   forbiddenMessage?: string;
+  /** Opt-in shared HTTP cache. The publisher enables it through RAW_SOURCE_CACHE_DIR. */
+  cacheDir?: string;
+  /** Reuse a cached response without touching the upstream for this long. */
+  maxCacheAgeMs?: number;
+  /** After a transient failure, a cached response remains usable for this long. */
+  maxStaleAgeMs?: number;
+  /** Permit stale fallback only for transient network/server errors, never permanent refusals. */
+  staleIfTransientError?: boolean;
+  /** Ignore a fresh hit and fetch, while still retaining the stale fallback. */
+  refreshCache?: boolean;
 }
 
 const DEFAULT_SNAPSHOT_ROOT = join(
@@ -35,6 +45,7 @@ const DEFAULT_SNAPSHOT_ROOT = join(
   ".cache",
   "operator-raw",
 );
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
@@ -58,6 +69,46 @@ function describeFetchError(error: unknown): string {
     parts.push(`cause: ${String(cause)}`);
   }
   return parts.join(" — ");
+}
+
+/** Whether retrying can reasonably succeed. Permanent HTTP refusals must stay failures. */
+export function isTransientSourceError(error: unknown): boolean {
+  const pending: unknown[] = [error];
+  const seen = new Set<unknown>();
+  while (pending.length) {
+    const current = pending.pop();
+    if (!(current instanceof Error) || seen.has(current)) continue;
+    seen.add(current);
+    const coded = current as Error & { code?: unknown; cause?: unknown };
+    if (
+      typeof coded.code === "string" &&
+      [
+        "ECONNRESET",
+        "ETIMEDOUT",
+        "EAI_AGAIN",
+        "ENETUNREACH",
+        "UND_ERR_SOCKET",
+        "UND_ERR_CONNECT_TIMEOUT",
+        "UND_ERR_HEADERS_TIMEOUT",
+        "UND_ERR_BODY_TIMEOUT",
+      ].includes(coded.code)
+    )
+      return true;
+    if (/\bHTTP (?:429|5\d\d)\b/.test(current.message)) return true;
+    if (coded.cause != null) pending.push(coded.cause);
+  }
+  return false;
+}
+
+export function describeSourceError(error: unknown, seen = new Set<unknown>()): string {
+  if (!(error instanceof Error)) return String(error);
+  if (seen.has(error)) return error.message;
+  seen.add(error);
+  const coded = error as Error & { code?: unknown; cause?: unknown };
+  const code = typeof coded.code === "string" ? ` [${coded.code}]` : "";
+  return coded.cause == null
+    ? `${error.message}${code}`
+    : `${error.message}${code} — cause: ${describeSourceError(coded.cause, seen)}`;
 }
 
 /** Exponential backoff with jitter between attempts. */
@@ -105,6 +156,113 @@ export async function captureRawSource(
   return metadata;
 }
 
+interface RawCacheSettings {
+  directory: string;
+  maxAgeMs: number;
+  maxStaleAgeMs: number;
+  staleIfTransientError: boolean;
+  refresh: boolean;
+}
+
+interface RawCacheEntry {
+  schemaVersion: 1;
+  sourceUrl: string;
+  fetchedAt: string;
+  sha256: string;
+  byteLength: number;
+  metadata: RawSourceMetadata;
+}
+
+interface CachedRawBody {
+  body: Uint8Array;
+  metadata: RawSourceMetadata;
+  fetchedAtMs: number;
+}
+
+function environmentNumber(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
+
+function rawCacheSettings(options: FetchRawSourceOptions): RawCacheSettings | null {
+  const directory = options.cacheDir ?? process.env.RAW_SOURCE_CACHE_DIR;
+  if (!directory) return null;
+  return {
+    directory,
+    maxAgeMs:
+      options.maxCacheAgeMs ?? environmentNumber("RAW_SOURCE_CACHE_MAX_AGE_MS", 14 * DAY_MS),
+    maxStaleAgeMs:
+      options.maxStaleAgeMs ?? environmentNumber("RAW_SOURCE_CACHE_MAX_STALE_MS", 45 * DAY_MS),
+    staleIfTransientError:
+      options.staleIfTransientError ?? process.env.RAW_SOURCE_CACHE_STALE !== "false",
+    refresh: options.refreshCache ?? process.env.RAW_SOURCE_CACHE_REFRESH === "true",
+  };
+}
+
+function rawCachePaths(directory: string, sourceUrl: string): { body: string; metadata: string } {
+  const key = sha256(sourceUrl);
+  return {
+    body: join(directory, `${key}.body`),
+    metadata: join(directory, `${key}.json`),
+  };
+}
+
+async function readRawCache(
+  settings: RawCacheSettings,
+  sourceUrl: string,
+): Promise<CachedRawBody | null> {
+  const paths = rawCachePaths(settings.directory, sourceUrl);
+  try {
+    const [body, metadataText] = await Promise.all([
+      readFile(paths.body),
+      readFile(paths.metadata, "utf8"),
+    ]);
+    const entry = JSON.parse(metadataText) as Partial<RawCacheEntry>;
+    if (
+      entry.schemaVersion !== 1 ||
+      entry.sourceUrl !== sourceUrl ||
+      typeof entry.fetchedAt !== "string" ||
+      typeof entry.sha256 !== "string" ||
+      !Number.isSafeInteger(entry.byteLength) ||
+      entry.sha256 !== sha256(body) ||
+      entry.byteLength !== body.byteLength ||
+      entry.metadata?.sourceUrl !== sourceUrl
+    ) {
+      return null;
+    }
+    const fetchedAtMs = Date.parse(entry.fetchedAt);
+    if (!Number.isFinite(fetchedAtMs)) return null;
+    return { body, metadata: entry.metadata, fetchedAtMs };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    // A truncated cache entry is a miss, not a reason to publish or fail with a parser error.
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+async function writeRawCache(
+  settings: RawCacheSettings,
+  sourceUrl: string,
+  body: Uint8Array,
+  metadata: RawSourceMetadata,
+): Promise<void> {
+  const paths = rawCachePaths(settings.directory, sourceUrl);
+  const entry: RawCacheEntry = {
+    schemaVersion: 1,
+    sourceUrl,
+    fetchedAt: metadata.fetchedAt,
+    sha256: sha256(body),
+    byteLength: body.byteLength,
+    metadata,
+  };
+  await mkdir(settings.directory, { recursive: true });
+  await Promise.all([
+    writeFile(paths.body, body),
+    writeFile(paths.metadata, `${JSON.stringify(entry)}\n`),
+  ]);
+}
+
 /** Fetch and snapshot the unmodified response body and its capture metadata. */
 export async function fetchRawSourceTextWithMetadata(
   sourceUrl: string,
@@ -118,6 +276,15 @@ export async function fetchRawSourceTextWithMetadata(
     "user-agent": options.userAgent ?? "hkbus-eta-widget/0.1",
     ...options.headers,
   };
+  const cache = rawCacheSettings(options);
+  const cached = cache ? await readRawCache(cache, sourceUrl) : null;
+  const cachedAgeMs = cached ? Math.max(0, Date.now() - cached.fetchedAtMs) : 0;
+  if (cached && !cache!.refresh && cachedAgeMs <= cache!.maxAgeMs) {
+    return {
+      text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(cached.body),
+      metadata: cached.metadata,
+    };
+  }
 
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -137,9 +304,21 @@ export async function fetchRawSourceTextWithMetadata(
       const metadata = await captureRawSource(sourceUrl, body, response, {
         snapshotRoot: options.snapshotRoot,
       });
+      if (cache) await writeRawCache(cache, sourceUrl, body, metadata);
       return { text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(body), metadata };
     } catch (error) {
       if (attempt >= retries) {
+        if (
+          cache?.staleIfTransientError &&
+          cached &&
+          cachedAgeMs <= cache.maxStaleAgeMs &&
+          isTransientSourceError(error)
+        ) {
+          return {
+            text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(cached.body),
+            metadata: cached.metadata,
+          };
+        }
         throw new Error(
           `${sourceUrl} failed after ${attempt} attempt(s): ${describeFetchError(error)}`,
           { cause: error },
