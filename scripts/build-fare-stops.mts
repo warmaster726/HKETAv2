@@ -33,7 +33,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
 import { fetchCachedSourceText } from "./lib/cached-source.mts";
-import { ctbPatternPages } from "./lib/ctb-pattern-pages.mts";
+import { ctbPageFetchPolicy, ctbPatternPages } from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -60,10 +60,8 @@ async function fetchText(url, key = url, tries = 4, staleIfTransientError = fals
   const result = await fetchCachedSourceText(url, {
     cachePath: cacheFile(key),
     refresh,
-    retries: tries,
-    // Allow transient network outages time to clear without accepting partial data.
-    timeoutMs: 30_000,
-    baseDelayMs: 2_000,
+    // If no complete fresh/cache response exists after the host-specific retry policy, fail closed.
+    ...ctbPageFetchPolicy(url, tries),
     staleIfTransientError,
     maxStaleAgeMs: 14 * 24 * 60 * 60 * 1000,
     headers: {
@@ -536,7 +534,9 @@ async function buildCtb(codes, rowsByCode) {
         }
         found.set(placed.dir, list);
       }
-      await sleep(120);
+      // Pace the legacy Citybus page requests; a too-fast burst can turn transient resets into
+      // a failed full-source refresh before KV publication.
+      await sleep(500);
     }
 
     for (const [dir, list] of found) {

@@ -75,7 +75,7 @@ jobs:
       # no binding, no namespace and no second account. `restore-keys` lets a cached entry be found
       # even though the key contains the run id; the newest match wins.
       - name: Restore the feed-revision baseline
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .cache/feed-watch
           key: feed-watch-${{ github.run_id }}-${{ github.run_attempt }}
@@ -151,7 +151,7 @@ jobs:
 
       - name: Save the feed-revision baseline
         if: steps.monitor.outputs.failed == 'false' && !cancelled()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .cache/feed-watch
           key: feed-watch-${{ github.run_id }}-${{ github.run_attempt }}

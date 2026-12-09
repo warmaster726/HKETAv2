@@ -1,11 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ctbPatternPages } from "../lib/ctb-pattern-pages.mts";
+import { ctbPageFetchPolicy, ctbPatternPages } from "../lib/ctb-pattern-pages.mts";
 
 const reset = () =>
   new TypeError("fetch failed", {
     cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }),
   });
+
+test("legacy Citybus pages receive longer retries without changing other sources", () => {
+  assert.deepEqual(ctbPageFetchPolicy("https://www.citybus.com.hk/routes/routeinfo.aspx", 4), {
+    retries: 6,
+    timeoutMs: 45_000,
+    baseDelayMs: 3_000,
+    maxDelayMs: 30_000,
+  });
+  assert.deepEqual(ctbPageFetchPolicy("https://rt.data.gov.hk/path", 4), {
+    retries: 4,
+    timeoutMs: 30_000,
+    baseDelayMs: 2_000,
+    maxDelayMs: 8_000,
+  });
+});
 
 test("Citybus route search reset falls back to known route-type candidates", async () => {
   const warnings = [];
