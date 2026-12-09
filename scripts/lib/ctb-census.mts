@@ -13,7 +13,11 @@
  * at the same file the build reads without either importing the other.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { refineEnglishLabel, tidyChineseLabel } from "./journey-labels.mts";
+import {
+  refineEnglishLabel,
+  stripAppendedTranslation,
+  tidyChineseLabel,
+} from "./journey-labels.mts";
 
 const DIRECTIONS = new Set(["O", "I"]);
 
@@ -58,7 +62,11 @@ export function readRunnings(file) {
     const info = out.get(key) ?? { count: 0, ordinary: false, first: null };
     info.count += 1;
     if (/^正常/.test(journey.name ?? "")) info.ordinary = true;
-    info.first ??= { ids, name: journey.name ?? "", nameEn: journey.nameEn ?? "" };
+    info.first ??= {
+      ids,
+      name: stripAppendedTranslation(journey.name ?? "", journey.nameEn),
+      nameEn: journey.nameEn ?? "",
+    };
     out.set(key, info);
   }
   return out;
@@ -88,7 +96,7 @@ export function readJourneyLabels(file) {
     const seen = out.get(key);
     if (seen && (seen.ordinary || !ordinary)) continue;
     out.set(key, {
-      name: tidyChineseLabel(journey.name),
+      name: tidyChineseLabel(stripAppendedTranslation(journey.name, journey.nameEn)),
       nameEn: refineEnglishLabel(journey.nameEn),
       ordinary,
     });

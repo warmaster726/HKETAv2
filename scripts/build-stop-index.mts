@@ -67,6 +67,7 @@ import {
   citybusRemark,
   refineEnglishLabel,
   refineMinibusDescription,
+  stripAppendedTranslation,
   tidyChineseLabel,
 } from "./lib/journey-labels.mts";
 
@@ -855,7 +856,7 @@ function operatorVariantSections(
         // Routeing (omit Chater Rd)") and the Chinese with a half-width bracket, so both are
         // put into the words a rider reads; see scripts/lib/journey-labels.mts. Nothing about
         // the journey changes — only how the operator's own sentence is punctuated.
-        name: tidyChineseLabel(journey.name),
+        name: tidyChineseLabel(stripAppendedTranslation(journey.name, journey.nameEn)),
         nameEn: refineEnglishLabel(journey.nameEn),
         key: journey.key,
       });
