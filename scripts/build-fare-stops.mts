@@ -33,7 +33,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
 import { fetchCachedSourceText } from "./lib/cached-source.mts";
-import { ctbPageFetchPolicy, ctbPatternPages } from "./lib/ctb-pattern-pages.mts";
+import {
+  ctbPageFetchPolicy,
+  ctbPageRequestHeaders,
+  ctbPatternPages,
+} from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -68,6 +72,7 @@ async function fetchText(url, key = url, tries = 4, staleIfTransientError = fals
       "user-agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
       accept: "text/html,application/json;q=0.9,*/*;q=0.8",
+      ...ctbPageRequestHeaders(url),
     },
   });
   if (result.source === "stale-fallback") {
