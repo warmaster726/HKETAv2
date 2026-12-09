@@ -82,6 +82,18 @@ A partial cache/checkpoint is a resumability aid, never a publishable release. T
 cache and operator caches make a retry resume completed work instead of cold-crawling every
 source. Rollback reads only the retained KV release archives.
 
+The KV data release has its own integrity gate and fallback, independent of the source snapshots.
+Publication, fallback verification/repair, and explicit rollback all call one AIO reference-release
+guard. Before any KV write, it validates the candidate manifest revision, every exact dataset
+length/hash and schema, and the cross-dataset route/relationship invariants. It independently
+verifies the active and previous KV control records against their immutable archives, uploads the
+candidate archive, reads it back, and moves `manifest.json` last. The
+`control/previous-manifest.json` pointer is updated only from a fully verified existing release;
+a malformed active manifest or corrupt active archive cannot overwrite a good previous release.
+After publication one workflow guard pass verifies active/previous again and, if needed, restores
+the verified previous KV data release. A failed candidate still fails the job so the fallback
+cannot hide a data-refresh problem.
+
 The approved schedule runs regular source refreshes weekly, a full stop-directory census every 28
 days, and a GMB fare refresh every 28 days on the alternating Sundays, anchored to Sunday
 2026-12-06 UTC. See the audit for the schedule details and the distinction between this branch's
