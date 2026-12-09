@@ -40,7 +40,9 @@ it("both installation manifests provide the matching localized description witho
   expect(tcManifest.description).toBe(MESSAGES["app.description"].tc);
   expect({ ...en, lang: tcManifest.lang, description: tcManifest.description }).toEqual(tcManifest);
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  expect(html).toContain(`name="description" content="${en.description}"`);
+  const descriptionTag = html.match(/<meta\b(?=[^>]*\bname=["']description["'])[^>]*>/is)?.[0];
+  expect(descriptionTag).toBeDefined();
+  expect(descriptionTag?.replace(/\s+/g, " ")).toContain(`content="${en.description}"`);
 });
 
 it.each([
