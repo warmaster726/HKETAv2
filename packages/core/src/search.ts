@@ -1,6 +1,6 @@
-import type { RouteEntry, StopInfo } from "../types.js";
-import { searchRoutes, codeMatchList, warmRouteSearchIndex } from "./search/routeSearch.js";
-import { scoreStopName, searchStops, warmStopSearchIndex } from "./search/stopSearch.js";
+import type { RouteEntry, StopInfo } from "./types.js";
+import { warmRouteSearchIndex } from "./search/routeSearch.js";
+import { warmStopSearchIndex } from "./search/stopSearch.js";
 
 export { parseRouteQuery } from "./search/routeQuery.js";
 export type { ParsedRouteQuery } from "./search/routeQuery.js";
