@@ -35,7 +35,9 @@ if (refreshOptions.skip) {
 const text = await fetchRawSourceText(FEED, {
   headers: { "user-agent": "hkbus-eta-widget/0.1" },
   // This builder only runs when the quarterly refresh is due (or forced); bypass a fresh hit.
+  // A due refresh must not silently publish the previous 45-day fallback as a new capture.
   refreshCache: true,
+  staleIfTransientError: false,
 });
 if (text === null) throw new Error(`${FEED} was not found`);
 

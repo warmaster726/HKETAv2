@@ -226,16 +226,12 @@ jobs:
           cache=.cache/ctb-mobile/variants.json
           mode=refresh
           if [ -s "$cache" ]; then
-            mode=$(node --input-type=module - "$cache" <<'NODE'
+            mode=$(node --import tsx --input-type=module - "$cache" <<'NODE'
           import {readFileSync} from 'node:fs';
+          import {ctbMobileCensusRefreshMode} from './scripts/lib/ctb-mobile-cache-policy.mts';
           try {
             const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-            const fetchedAt = Date.parse(cache.fetchedAt ?? '');
-            const complete = !cache.refreshErrors || Object.keys(cache.refreshErrors).length === 0;
-            const fresh = Number.isFinite(fetchedAt) && Date.now() - fetchedAt <= 14 * 86400000;
-            // A recent partial census only needs its failed routes retried. A full refresh is
-            // reserved for a missing or genuinely stale census, not for one bad route.
-            console.log(complete ? (fresh ? 'reuse' : 'refresh') : 'retry');
+            console.log(ctbMobileCensusRefreshMode(cache));
           } catch {
             console.log('refresh');
           }
@@ -263,7 +259,11 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
+            .cache/fares
             .cache/ctb-mobile
+            .cache/ctb-http
+            .cache/td
+            .cache/hkbus
             .cache/http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-mobile
 
@@ -274,19 +274,33 @@ jobs:
         shell: bash
         run: |
           cache=.cache/ctb-mobile/variants.json
-          if [ -s "$cache" ] && node --input-type=module - "$cache" <<'NODE'
+          mode=refresh
+          if [ -s "$cache" ]; then
+            mode=$(node --import tsx --input-type=module - "$cache" <<'NODE'
           import {readFileSync} from 'node:fs';
-          const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-          const namesAt = Date.parse(cache.namesAt ?? '');
-          const complete = !cache.nameErrors || Object.keys(cache.nameErrors).length === 0;
-          process.exit(complete && Number.isFinite(namesAt) && Date.now() - namesAt <= 14 * 86400000 ? 0 : 1);
+          import {ctbMobileNamesRefreshMode} from './scripts/lib/ctb-mobile-cache-policy.mts';
+          try {
+            const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+            console.log(ctbMobileNamesRefreshMode(cache));
+          } catch {
+            console.log('refresh');
+          }
           NODE
-          then
-            echo 'Reusing the complete English journey-name snapshot (under 14 days old).'
-          else
-            echo 'Refreshing English journey names; no recent complete name snapshot was found.'
-            npm run variants:names -- --all --require-complete
+          ) || mode=refresh
           fi
+          case "$mode" in
+            reuse)
+              echo 'Reusing the complete English journey-name snapshot (under 14 days old).'
+              ;;
+            retry)
+              echo 'Resuming English journey names for failed or interrupted numbers only.'
+              npm run variants:names -- --all --require-complete
+              ;;
+            *)
+              echo 'Refreshing all English journey names; no recent complete name snapshot was found.'
+              npm run variants:names -- --all --refresh --require-complete
+              ;;
+          esac
 
       - name: Save Citybus mobile names checkpoint
         if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.ctb_names.outcome == 'success' || steps.ctb_names.outcome == 'failure') }}
@@ -294,7 +308,11 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
+            .cache/fares
             .cache/ctb-mobile
+            .cache/ctb-http
+            .cache/td
+            .cache/hkbus
             .cache/http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-names
 
@@ -321,10 +339,11 @@ jobs:
         with:
           path: |
             .cache/fares
+            .cache/ctb-mobile
+            .cache/ctb-http
+            .cache/td
             .cache/hkbus
             .cache/http
-            .cache/td
-            .cache/ctb-http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-fares
 
       - name: Refresh GTFS and generated relationship sources
@@ -346,9 +365,12 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
-            .cache/http
-            .cache/td
             .cache/fares
+            .cache/ctb-mobile
+            .cache/ctb-http
+            .cache/td
+            .cache/hkbus
+            .cache/http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-gtfs
 
       - name: Refresh NLB, holidays, rail and relationships
@@ -372,9 +394,12 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
-            .cache/http
-            .cache/td
             .cache/fares
+            .cache/ctb-mobile
+            .cache/ctb-http
+            .cache/td
+            .cache/hkbus
+            .cache/http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-remaining
 
       - name: Refresh the complete stop directory
@@ -392,9 +417,12 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: |
+            .cache/fares
+            .cache/ctb-mobile
             .cache/ctb-http
-            .cache/http
             .cache/td
+            .cache/hkbus
+            .cache/http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-stops
 
       - name: Validate prepared sources and stage the release
@@ -544,7 +572,8 @@ jobs:
       - name: Revalidate the restored source set
         shell: bash
         run: |
-          npm run data:relationships
+          # Restoration already produced a complete, validated dataset. Re-run only checks;
+          # never a source builder, so publication cannot mutate what it is about to publish.
           npm run data:check -- --strict
           npm run audit:routes
           npm run typecheck

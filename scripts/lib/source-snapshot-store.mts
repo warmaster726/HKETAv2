@@ -90,15 +90,15 @@ export async function publishSourceSnapshot(
   }
   const pointer: SourceSnapshotPointer = {
     schemaVersion: 1,
-    sourceSnapshotId: snapshot.sourceSnapshotId,
-    referenceRevision: snapshot.referenceRevision,
-    createdAt: snapshot.createdAt,
+    sourceSnapshotId: verified.sourceSnapshotId,
+    referenceRevision: verified.referenceRevision,
+    createdAt: verified.createdAt,
     sha256: sha256(bytes),
     byteLength: bytes.byteLength,
   };
   const pointerBytes = new TextEncoder().encode(`${JSON.stringify(pointer, null, 2)}\n`);
 
-  const key = sourceSnapshotKey(snapshot.sourceSnapshotId);
+  const key = sourceSnapshotKey(verified.sourceSnapshotId);
   const existing = await kv.get(key);
   if (existing) {
     if (existing.byteLength !== bytes.byteLength || sha256(existing) !== pointer.sha256) {
@@ -109,8 +109,8 @@ export async function publishSourceSnapshot(
   } else {
     await kv.put(key, bytes, {
       schemaVersion: 1,
-      sourceSnapshotId: snapshot.sourceSnapshotId,
-      referenceRevision: snapshot.referenceRevision,
+      sourceSnapshotId: verified.sourceSnapshotId,
+      referenceRevision: verified.referenceRevision,
       sha256: pointer.sha256,
     });
   }

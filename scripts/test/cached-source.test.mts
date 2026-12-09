@@ -96,3 +96,58 @@ test("freshly fetched response replaces cached page during refresh", async (t) =
   assert.equal(result.text, "fresh page");
   assert.equal(await readFile(cachePath, "utf8"), "fresh page");
 });
+
+test("ordinary cache use refreshes entries older than the configured freshness window", async (t) => {
+  const { cachePath } = await fixture(t);
+  let requests = 0;
+  const options = {
+    cachePath,
+    refresh: false,
+    maxCacheAgeMs: 14 * 24 * 60 * 60 * 1000,
+    retries: 1,
+    fetchImpl: async () => {
+      requests += 1;
+      return new Response("fresh page", { status: 200 });
+    },
+  };
+  const recent = await fetchCachedSourceText("https://citybus.example/due", options);
+  assert.equal(recent.source, "cache");
+  assert.equal(requests, 0);
+
+  const old = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
+  await utimes(cachePath, old, old);
+  const due = await fetchCachedSourceText("https://citybus.example/due", options);
+  assert.equal(due.source, "fresh");
+  assert.equal(due.text, "fresh page");
+  assert.equal(requests, 1);
+  assert.equal(await readFile(cachePath, "utf8"), "fresh page");
+});
+
+test("an explicit zero-age refresh bypasses a fresh shared raw-cache entry", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hkbus-cached-source-raw-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const cachePath = join(directory, "page.html");
+  const cacheDir = join(directory, "http");
+  const sourceUrl = "https://citybus.example/shared";
+  await fetchCachedSourceText(sourceUrl, {
+    cachePath,
+    cacheDir,
+    refresh: true,
+    maxCacheAgeMs: 0,
+    retries: 1,
+    fetchImpl: async () => new Response("raw cache body", { status: 200 }),
+  });
+  await writeFile(cachePath, "older wrapper body");
+
+  const result = await fetchCachedSourceText(sourceUrl, {
+    cachePath,
+    cacheDir,
+    refresh: true,
+    maxCacheAgeMs: 0,
+    retries: 1,
+    fetchImpl: async () => new Response("network body", { status: 200 }),
+  });
+  assert.equal(result.source, "fresh");
+  assert.equal(result.text, "network body");
+  assert.equal(await readFile(cachePath, "utf8"), "network body");
+});
