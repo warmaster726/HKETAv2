@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createAdditionalCaFetch, type RawSourceFetch } from "./https-ca-fetch.mts";
 
 export interface RawSourceMetadata {
   schemaVersion: 1;
@@ -24,7 +25,12 @@ export interface FetchRawSourceOptions {
   headers?: Record<string, string>;
   userAgent?: string;
   snapshotRoot?: string;
-  fetchImpl?: typeof fetch;
+  fetchImpl?: RawSourceFetch;
+  /**
+   * Extra PEM CA certificates for a source with an incomplete TLS chain.
+   * Normal trust roots and full certificate/hostname validation remain active.
+   */
+  additionalCaCertificates?: readonly string[];
   forbiddenMessage?: string;
   /** Opt-in shared HTTP cache. The publisher enables it through RAW_SOURCE_CACHE_DIR. */
   cacheDir?: string;
@@ -270,7 +276,11 @@ export async function fetchRawSourceTextWithMetadata(
 ): Promise<{ text: string; metadata: RawSourceMetadata } | null> {
   const retries = options.retries ?? 3;
   const timeoutMs = options.timeoutMs ?? 20_000;
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl: RawSourceFetch =
+    options.fetchImpl ??
+    (options.additionalCaCertificates?.length
+      ? createAdditionalCaFetch(options.additionalCaCertificates)
+      : (fetch as RawSourceFetch));
   const headers = {
     accept: "application/json",
     "user-agent": options.userAgent ?? "hkbus-eta-widget/0.1",

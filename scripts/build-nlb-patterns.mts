@@ -1,10 +1,13 @@
 import { writeFile } from "node:fs/promises";
 import { nlbPageData, nlbPatternMetadata } from "./lib/nlb-patterns.mts";
+import { NLB_WEBSITE_CA_CERTIFICATES } from "./lib/nlb-source.mts";
 import { fetchRawSourceJson, fetchRawSourceText } from "./lib/raw-source.mts";
 const read = async (url) => {
   const text = await fetchRawSourceText(url, {
     timeoutMs: 45_000,
     headers: { accept: "text/html" },
+    // Only the NLB website has an incomplete chain; keep other hosts on normal roots.
+    additionalCaCertificates: NLB_WEBSITE_CA_CERTIFICATES,
   });
   if (text === null) throw new Error(`NLB source not found: ${url}`);
   return text;
