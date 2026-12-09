@@ -111,15 +111,12 @@
 
   // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by
   // the workflow, not here: the feed-revision decision runs in the workflow, so Cloudflare does
-  // not need to store it. KV only stops the Worker dispatching twice for one revision while runs
-  // overlap, i.e. it suppresses duplicate runs — not missed ones.
+  // not need to store it. Without this binding the Worker dispatches on every odd-hour cycle and
+  // the workflow cache skips expensive evaluation when the feed is unchanged. KV can suppress
+  // those short no-op workflow runs; it is an optimization, not a prerequisite for the schedule.
   //
-  // With this block absent the Worker still probes each cycle and logs the revision, but it
-  // dispatches nothing and says so: without a baseline it cannot tell "new revision" from
-  // "already running", and dispatching blind would run the gate every two hours.
-  //
-  // To enable run suppression, create the namespace in the dashboard and uncomment, replacing the
-  // id. `npx wrangler deploy` fails while the id below does not exist.
+  // To enable dispatch suppression, create the namespace in the dashboard and uncomment, replacing
+  // the id. `npx wrangler deploy` fails while the id below does not exist.
   // "kv_namespaces": [
   //   { "binding": "FEED_WATCH", "id": "<namespace id from the dashboard>" }
   // ],

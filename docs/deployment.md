@@ -93,7 +93,7 @@ time-slot gates, dispatch requests, and that workflows do not re-add a separate 
 | `GITHUB_DISPATCH_TOKEN` | dashboard, secret | **yes**, for every schedule | scheduled handler logs the missing variable and dispatches nothing — which stops the KMB report, Citybus monitor dispatch, weekly publish and dependency audit |
 | `GITHUB_REPOSITORY` | `wrangler.jsonc` `vars` | yes | same |
 | `GITHUB_WORKFLOW_REF` | `wrangler.jsonc` `vars` | no | defaults to `main` in code |
-| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no | the Worker cannot suppress duplicate dispatches, so it dispatches nothing; the workflow's revision gate still controls evaluation |
+| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no | Citybus still dispatches every odd UTC hour; the workflow cache skips unchanged evaluations, but a short no-op Actions run is created |
 
 ### `keep_vars` — the deployment-drift guard
 

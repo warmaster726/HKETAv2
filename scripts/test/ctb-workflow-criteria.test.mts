@@ -30,20 +30,21 @@ test("forced CTB evaluations still probe a revision that can be recorded after s
   assert.match(evaluationStep, /inputs\.force_evaluate/);
 });
 
-test("relevant PRs and main pushes always evaluate; unchanged dispatches may skip", () => {
-  const skipStep = section("- name: Evaluation not required", "- name: Refresh Citybus schedules");
+test("the monitor is manual/Worker-dispatch only, not automatic on PRs or pushes", () => {
+  const triggers = section("on:", "permissions:");
+  assert.match(triggers, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(triggers, /^  (?:pull_request|push):/m);
+
   const evaluationStep = section(
     "- name: Refresh Citybus schedules",
     "- name: Record the evaluated revision",
   );
-  assert.match(skipStep, /github\.event_name == 'workflow_dispatch'/);
-  assert.match(
-    evaluationStep,
-    /github\.event_name == 'pull_request' \|\| github\.event_name == 'push'/,
-  );
   assert.match(evaluationStep, /steps\.revision\.outputs\.should_evaluate == 'true'/);
+  assert.match(evaluationStep, /inputs\.force_evaluate/);
+  assert.doesNotMatch(evaluationStep, /github\.event_name == '(?:pull_request|push)'/);
 });
 
-test("direct changes to the Citybus schedule artifact trigger the monitor on PRs and main", () => {
-  assert.equal((workflow.match(/- ["']data\/ctb-gtfs-schedules\.json["']/g) ?? []).length, 2);
+test("direct Citybus artifact changes do not add automatic PR or push triggers", () => {
+  const triggers = section("on:", "permissions:");
+  assert.doesNotMatch(triggers, /data\/ctb-gtfs-schedules\.json/);
 });

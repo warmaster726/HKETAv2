@@ -6,7 +6,7 @@ The `Citybus pattern monitor` workflow (`.github/workflows/ctb-pattern-monitor.y
 
 | | Where it runs | What it decides | Configuration |
 |---|---|---|---|
-| **Scheduler** | Cloudflare Worker cron, `0 * * * *` on odd UTC hours | *Should we ask?* | optional — see [Do you need KV?](#do-you-need-kv) |
+| **Scheduler** | Cloudflare Worker cron, `0 * * * *` on odd UTC hours | *Start the workflow* | none; optional KV suppresses unchanged dispatches |
 | **Revision gate** | the workflow itself | *Did the feed move?* | none — a GitHub Actions cache |
 | **Evaluation** | the workflow itself | *Do the patterns still resolve?* | none |
 
@@ -16,12 +16,12 @@ The cheap question is "did the feed change?", and it only needs one request for 
 
 ## When it runs
 
-- **With `FEED_WATCH` KV bound**, the Worker handles odd UTC hours at minute zero (01:00, 03:00, …), probes the revision marker and dispatches only when the revision advances past the last dispatched one. **Without that binding** (the default), it probes and logs but dispatches nothing. Even UTC hours at minute zero are reserved for the KMB Actions workflow.
-- **Worker dispatches and ordinary manual runs** re-check the revision against the cached baseline. If it has not moved, the run stops before refresh: no GTFS download and no focused tests.
+- At odd UTC hours (01:00, 03:00, …), the Worker probes the revision marker and dispatches the Citybus workflow. Even UTC hours are reserved for the KMB workflow. This works without KV, which is the default; if `FEED_WATCH` is bound, the Worker can suppress dispatches for revisions it has already sent. A failed Worker-side probe does not block the dispatch; the workflow probes independently.
+- **Worker dispatches and ordinary manual runs** re-check the revision against the Actions-cache baseline. If it has not moved, the workflow stops before refresh: no GTFS download and no focused tests. Thus the default still creates an Actions run every two hours, but does not repeat the expensive evaluation for an unchanged feed.
 - **Forced manual runs** (`force_evaluate=true`) still read the revision marker, but bypass the unchanged-revision skip. That lets a successful forced evaluation record the revision it actually checked. `simulate_failure=true` deliberately fails the gate to test alerting.
-- **Relevant pull requests and pushes to `main`** always evaluate, because code or data changes are a reason to test even when the feed has not moved.
+- Code changes on pull requests and pushes do not start this monitor. The repository's ordinary CI still validates those changes; this separate monitor runs only when dispatched by the Worker or started manually.
 
-A pull request receives a failing check when the gate fails, but does not create a repository issue. Dispatched and manual runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**, assigned to the repository owner. The issue body is refreshed with the latest diagnostic output; a later clean run comments on and closes it.
+Dispatched and manual runs create or update one deduplicated issue titled **[Citybus pattern monitor] Resolution gate failed**, assigned to the repository owner. The issue body is refreshed with the latest diagnostic output; a later clean evaluation comments on and closes it.
 
 ## Why not a GitHub cron
 
@@ -47,9 +47,7 @@ The revision gate needs a durable store for one value: the last revision that wa
 | Prevents duplicate runs while one is in flight | no | **yes** |
 | Prevents *missed* evaluations | yes | yes |
 
-The one thing KV does that the cache cannot is stop the Worker dispatching a second run while the first is still going. That window is small: the workflow's `concurrency` group serialises runs (`cancel-in-progress: false`), and a second dispatch queues behind the first rather than running beside it. The cost of a delayed duplicate is a queue slot; the cost of KV is a deploy-blocking binding. So KV is off by default.
-
-**Without the KV binding the Worker dispatches nothing at all.** It still probes and logs the revision every cycle, but it has no baseline, so it cannot tell "the revision moved" from "a run for this revision is already queued". Dispatching blind would start an evaluation every two hours — exactly the behaviour this change removed. If you want the schedule without KV, say so explicitly and the Worker can be switched to dispatch-on-change-of-observed-date; it is a one-line policy change, not a missing feature.
+The one thing KV does that the Actions cache cannot is stop the Worker from starting a short workflow run for an unchanged revision. The workflow's `concurrency` group serialises runs (`cancel-in-progress: false`), and the Actions-cache gate skips the expensive refresh and tests. The trade-off without KV is a lightweight workflow run every two hours; the trade-off with KV is an extra Cloudflare binding that can block deployment if misconfigured. So KV remains an optional optimization and is off by default.
 
 ### Enabling KV (optional, for run suppression)
 
@@ -142,20 +140,21 @@ If it is missing, the deployed version predates this change; redeploy `main` (Wo
 **Read the Worker's log.** **Workers & Pages → `hketa` → Logs** (real-time) shows one line per cron cycle:
 
 ```text
-feed-watch cron="0 * * * *" at=2026-12-01T09:00:00.000Z outcome=first-observation revision=2026-11-18 previous=none dispatch=true :: No stored baseline; recording 2026-11-18 and evaluating once.
+feed-watch cron="0 * * * *" at=2026-12-01T09:00:00.000Z outcome=scheduled revision=2026-11-18 previous=none dispatch=true :: FEED_WATCH is not bound; dispatching this cycle and relying on the workflow's cached revision gate to skip unchanged feeds. Dispatched ctb-pattern-monitor.yml on main.
 ```
 
 | `outcome` | Meaning | dispatch |
 |---|---|---|
-| `first-observation` | no baseline in KV; evaluates once | `true` |
-| `changed` | revision moved forward | `true` |
-| `unchanged` | same revision as last dispatch | `false` |
-| `older-revision` | the mirror served an older date; baseline kept | `false` |
-| `unreadable` | the marker was not a valid ISO date | `false` |
-| `unreachable` | the probe request failed | `false` |
-| `store-missing` | KV is not bound — expected in the default setup | `false` |
+| `scheduled` | KV is absent; the Worker dispatched and the workflow cache decides whether to evaluate | `true` |
+| `first-observation` | KV is bound and has no baseline; dispatch once | `true` |
+| `changed` | KV is bound and the revision moved forward | `true` |
+| `unchanged` | KV is bound and the revision matches the last dispatch | `false` |
+| `older-revision` | the mirror served an older date; KV baseline kept | `false` |
+| `unreadable` | the marker was not a valid ISO date while KV is bound | `false` |
+| `unreachable` | the probe failed while KV is bound | `false` |
+| `dispatch-failed` | GitHub refused the scheduled dispatch | `false` |
 
-`outcome=store-missing` with `dispatch=false` is the **expected default** when you have not enabled KV. It means the Worker probed the feed successfully and deliberately sent nothing. It is not an error.
+`outcome=scheduled` with `dispatch=true` is the expected default without KV. A workflow run should appear every odd UTC hour; unchanged revisions are skipped inside that workflow before the GTFS refresh and focused tests.
 
 **Read the workflow run.** When a dispatch does happen, the run appears in **GitHub → Actions → Citybus pattern monitor**, triggered by the token owner. Open the run and read the summary table:
 
@@ -168,7 +167,7 @@ feed-watch cron="0 * * * *" at=2026-12-01T09:00:00.000Z outcome=first-observatio
 Then read the steps:
 
 - **Decide whether the feed revision moved** prints `outcome=… should_evaluate=…`. If it says `should_evaluate=false`, the next step prints *No evaluation: the feed revision has not moved* and the run ends green in about 30 seconds. That is a successful skip, not a failure.
-- **Refresh Citybus schedules and run focused resolution checks** only runs when evaluation was required (or on a pull request). It prints a `PASSED:`/`FAILED:` line per check.
+- **Refresh Citybus schedules and run focused resolution checks** only runs when the revision gate requests evaluation or `force_evaluate=true`. It prints a `PASSED:`/`FAILED:` line per check.
 - **Record the evaluated revision** and **Save the feed-revision baseline** run only after a clean evaluation. If they are skipped, the evaluation either failed or was not required — either way the revision is *not* marked done, and the next trigger retries it.
 
 **Prove the whole path without waiting.** **Actions → Citybus pattern monitor → Run workflow → `force_evaluate` ✔ → Run workflow.** This skips the revision check and runs the evaluation immediately.
