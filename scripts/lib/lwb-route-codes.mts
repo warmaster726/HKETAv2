@@ -1,4 +1,6 @@
 const ROUTE_FIELDS = [
+  // TD's published GeoJSON schema names the English route field routeNameE.
+  "routeNameE",
   "routeName",
   "routeNameEn",
   "routeNameEN",
