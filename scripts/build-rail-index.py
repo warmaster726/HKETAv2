@@ -17,6 +17,7 @@ import csv
 import io
 import json
 import re
+import ssl
 import sys
 import urllib.request
 import zipfile
@@ -41,15 +42,25 @@ _DATA_GOV_MTR_PAGE = (
     "mtr-data-routes-fares-barrier-free-facilities"
 )
 
+# open.hkmapservice.gov.hk omits the Hongkong Post SSL CA 3 - 17 intermediate
+# from its TLS handshake. Append that public intermediate only for iGeoCom; normal
+# system roots, hostname checks, and expiry validation remain in force.
+IGEO_COM_ADDITIONAL_CA = (
+    ROOT / "scripts" / "lib" / "certificates" / "hkpost-ecert-ssl-ca-3-17.pem"
+)
+
 USER_AGENT = "HKETA rail-coordinate-index builder/1.0"
 
 
-def download(url: str) -> bytes:
+def download(url: str, *, additional_ca: Path | None = None) -> bytes:
+    context = ssl.create_default_context()
+    if additional_ca is not None:
+        context.load_verify_locations(cafile=additional_ca)
     request = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "application/json,text/csv,*/*"},
     )
-    with urllib.request.urlopen(request, timeout=90) as response:
+    with urllib.request.urlopen(request, timeout=90, context=context) as response:
         if response.status != 200:
             raise RuntimeError(f"HTTP {response.status} downloading {url}")
         return response.read()
@@ -125,7 +136,7 @@ def main() -> None:
     mtr_rows = csv_rows(MTR_STATIONS_URL)
     lrt_rows = csv_rows(LIGHT_RAIL_STOPS_URL)
 
-    with zipfile.ZipFile(io.BytesIO(download(IGEO_COM_URL))) as archive:
+    with zipfile.ZipFile(io.BytesIO(download(IGEO_COM_URL, additional_ca=IGEO_COM_ADDITIONAL_CA))) as archive:
         candidates = [name for name in archive.namelist() if name.lower().endswith(".geojson")]
         if len(candidates) != 1:
             raise RuntimeError(f"Expected one GeoJSON in the iGeoCom ZIP, got {candidates}")
