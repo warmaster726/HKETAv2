@@ -11,11 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import {
-  CloudflareKvClient,
-  pruneReferenceSnapshots,
-  readReferenceNamespaceId,
-} from "./lib/reference-kv.mts";
+import { CloudflareKvClient, readReferenceNamespaceId } from "./lib/reference-kv.mts";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -25,7 +21,6 @@ import {
 import { LWB_ROUTE_CODES_CAPTURED_AT } from "../packages/core/src/data/lwbRoutes.js";
 import {
   REFERENCE_SCHEMA_VERSIONS,
-  parseAndVerifyReferenceDataset,
   referenceRevision,
   referenceSha256,
   validReferenceDataset,
@@ -34,6 +29,7 @@ import {
   type RawReferenceSnapshot,
   type ReferenceManifest,
 } from "../apps/web/src/data/referenceSnapshotSchema.js";
+import { handleReferenceRelease } from "./lib/reference-release-guard.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUTPUT_DIR = join(ROOT, ".cache", "reference-snapshot");
@@ -168,24 +164,10 @@ async function makeManifest(
   return manifest;
 }
 
-async function readStoredManifest(
-  kv: CloudflareKvClient,
-  key: string,
-): Promise<{ bytes: Uint8Array; manifest: ReferenceManifest } | null> {
-  const bytes = await kv.get(key);
-  if (!bytes) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-  } catch {
-    throw new Error(
-      `Stored ${key} is not valid UTF-8 JSON; refusing to replace the active release`,
-    );
-  }
-  return { bytes, manifest: await validateReferenceManifest(value) };
-}
-
-async function publish(revision: string): Promise<void> {
+async function publish(
+  revision: string,
+  bytes: Record<ReferenceDatasetName, Uint8Array>,
+): Promise<void> {
   const apiToken = process.env.CLOUDFLARE_API_TOKEN;
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   if (!apiToken || !accountId) {
@@ -195,61 +177,29 @@ async function publish(revision: string): Promise<void> {
   }
   const namespaceId = await readReferenceNamespaceId(join(ROOT, "wrangler.jsonc"));
   const kv = new CloudflareKvClient({ accountId, apiToken, namespaceId });
-  const active = await readStoredManifest(kv, "manifest.json");
-  const previous = await readStoredManifest(kv, "control/previous-manifest.json");
   const manifestBytes = new Uint8Array(await readFile(join(OUTPUT_DIR, revision, "manifest.json")));
 
-  // Reusing a complete source snapshot must not cause pointless KV writes. Verify the archived
-  // release first; a missing/corrupt archive is repaired by the normal upload path below.
-  if (active?.manifest.revision === revision) {
-    try {
-      const archived = await readStoredManifest(kv, `snapshots/${revision}/manifest.json`);
-      if (!archived || archived.manifest.revision !== revision) throw new Error("archive missing");
-      for (const name of REFERENCE_DATASET_NAMES) {
-        const archivedBytes = await kv.get(`snapshots/${revision}/${name}.json`);
-        if (!archivedBytes) throw new Error(`${name} archive missing`);
-        await parseAndVerifyReferenceDataset(name, archived.manifest.datasets[name], archivedBytes);
-      }
-      console.log(
-        `Reference release ${revision} is already active and complete; no KV writes needed.`,
-      );
-      return;
-    } catch (error) {
-      console.warn(
-        `Active release ${revision} has an incomplete/invalid archive; it will be repaired: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
+  // The AIO guard validates the exact candidate before any write, verifies both existing control
+  // records, publishes immutable bytes first, and performs recovery if the active switch fails.
+  const result = await handleReferenceRelease(kv, {
+    action: "publish",
+    candidate: { manifestBytes, datasets: bytes },
+    verificationAttempts: 5,
+    retryDelayMs: 1_000,
+  });
+  for (const attempt of result.attempts) {
+    console.warn(`Existing ${attempt.origin} release is unusable: ${attempt.error}`);
   }
-
-  // KV is eventually consistent, so keep each complete release under immutable revision keys.
-  // The active pointer is changed only after all five datasets and the archived manifest are stored.
-  await Promise.all(
-    REFERENCE_DATASET_NAMES.map((name) =>
-      kv.put(`snapshots/${revision}/${name}.json`, bytes[name], {
-        byteLength: bytes[name].byteLength,
-      }),
-    ),
-  );
-  await kv.put(`snapshots/${revision}/manifest.json`, manifestBytes);
-
-  // Preserve the previously active complete release for rollback. Re-publishing the same content
-  // updates metadata but does not overwrite the prior distinct rollback target.
-  if (active && active.manifest.revision !== revision) {
-    await kv.put("control/previous-manifest.json", active.bytes);
+  if (result.action === "active") {
+    console.log(
+      `Reference release ${revision} is already active and complete; no KV writes needed.`,
+    );
+    return;
   }
-
-  // This mutable pointer is written last. A failure before this point leaves the old release live.
-  await kv.put("manifest.json", manifestBytes);
-
-  const retained = new Set<string>([revision]);
-  if (active && active.manifest.revision !== revision) retained.add(active.manifest.revision);
-  else if (previous) retained.add(previous.manifest.revision);
-  const removed = await pruneReferenceSnapshots(kv, retained);
   console.log(
-    `Published ${revision} to Workers KV (${REFERENCE_DATASET_NAMES.length} datasets); ` +
-      `retained ${retained.size} release(s), pruned ${removed.length} archived key(s).`,
+    `Reference release ${result.action}: revision=${revision} ` +
+      `datasets=${REFERENCE_DATASET_NAMES.length} writes=${result.writes.length} ` +
+      `pruned=${result.prunedKeys.length}.`,
   );
 }
 
@@ -288,5 +238,5 @@ for (const name of REFERENCE_DATASET_NAMES) {
     `  ${name}: ${manifest.datasets[name].byteLength} bytes, sha256 ${manifest.datasets[name].sha256}`,
   );
 }
-if (UPLOAD) await publish(manifest.revision);
+if (UPLOAD) await publish(manifest.revision, bytes);
 else console.log(`Validated/staged under ${OUTPUT_DIR}; no KV upload requested.`);

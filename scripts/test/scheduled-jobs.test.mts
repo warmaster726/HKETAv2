@@ -204,7 +204,7 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
   assert.match(workflow, /Assemble active reference snapshot \(validation only; no upload\)/);
   assert.match(
     workflow,
-    /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.validate_only != true && inputs\.publish_reference_snapshot == true/,
+    /Publish immutable datasets, then switch the manifest\n\s+id: publish\n\s+if: inputs\.validate_only != true && inputs\.publish_reference_snapshot == true/,
   );
   assert.match(workflow, /publish:gmb-od-staging/);
   assert.match(

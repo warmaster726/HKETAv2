@@ -14,6 +14,14 @@ const rollbackScript = readFileSync(
   new URL("../rollback-reference-snapshot.mts", import.meta.url),
   "utf8",
 );
+const publisherScript = readFileSync(
+  new URL("../publish-reference-snapshot.mts", import.meta.url),
+  "utf8",
+);
+const guardScript = readFileSync(
+  new URL("../lib/reference-release-guard.mts", import.meta.url),
+  "utf8",
+);
 
 const prepareJob = workflow.split(/\n  publish:\n/)[0]!;
 const publishJob = workflow.split(/\n  publish:\n/)[1]!;
@@ -105,7 +113,7 @@ test("validation-only dispatch can complete without credentials or any KV write"
   );
   assert.match(
     publishJob,
-    /Publish immutable datasets, then switch the manifest\n\s+if: inputs\.validate_only != true && inputs\.publish_reference_snapshot == true/,
+    /Publish immutable datasets, then switch the manifest\n\s+id: publish\n\s+if: inputs\.validate_only != true && inputs\.publish_reference_snapshot == true/,
   );
 });
 
@@ -168,6 +176,11 @@ test("rollback is KV/archive based, has a validation-only mode, and never builds
     rollbackScript,
     /child_process|build-[a-z-]+\.mts|fetchRawSource|source:snapshot/,
   );
+  assert.match(rollbackScript, /handleReferenceRelease\(kv/);
+  assert.match(rollbackScript, /action: "rollback"/);
+  assert.match(rollbackScript, /validateOnly,/);
+  assert.match(guardScript, /async function verifyKnownReleases\(/);
+  assert.match(guardScript, /function selectRollbackRelease\(/);
   for (const builder of [
     "variants:ctb",
     "fares:ctb",
@@ -179,4 +192,58 @@ test("rollback is KV/archive based, has a validation-only mode, and never builds
   ]) {
     assert.doesNotMatch(rollback, new RegExp(`npm run ${builder.replace(":", "\\:")}(?:\\s|$)`));
   }
+});
+
+test("candidate data is fully validated and read back before the active KV pointer moves", () => {
+  assert.match(publisherScript, /handleReferenceRelease\(kv, \{/);
+  assert.match(publisherScript, /action: "publish"/);
+  assert.match(publisherScript, /candidate: \{ manifestBytes, datasets: bytes \}/);
+  const candidateGate = guardScript.indexOf("const candidateManifest = await parseManifestBytes(");
+  const candidateValidation = guardScript.indexOf("const candidate = await verifyReleaseBytes(");
+  const firstKvWrite = guardScript.indexOf("await Promise.all(", candidateValidation);
+  assert.ok(candidateGate >= 0 && candidateGate < candidateValidation);
+  assert.ok(firstKvWrite > candidateValidation);
+  const archiveReadback = guardScript.indexOf(
+    '() => verifyRelease(ctx.kv, candidateManifest, "candidate")',
+  );
+  const activeSwitch = guardScript.indexOf(
+    "await put(ctx, ACTIVE_REFERENCE_MANIFEST_KEY, candidateManifest.bytes)",
+  );
+  assert.ok(archiveReadback > firstKvWrite && activeSwitch > archiveReadback);
+  assert.match(guardScript, /await verifyActiveRevision\(ctx, revision\)/);
+});
+
+test("only the AIO guard supplies verified rollback targets and recovery", () => {
+  assert.match(guardScript, /async function verifyKnownReleases\(/);
+  assert.match(guardScript, /selectRollbackRelease\(known\.active, known\.previous, revision\)/);
+  assert.match(guardScript, /shouldUpdatePreviousPointer\(known\.previous, rollback\)/);
+  assert.match(guardScript, /recovery = await ensureRelease\(ctx, false\)/);
+  assert.match(guardScript, /throw new ReferenceReleaseGuardError\(/);
+  assert.doesNotMatch(publisherScript, /selectRollbackRelease|verifyKnownReferenceReleases/);
+});
+
+test("one AIO workflow gate verifies the active snapshot or restores a verified fallback", () => {
+  const guardSteps = publishJob.match(/name: Verify or restore the KV data snapshot/g) ?? [];
+  assert.equal(guardSteps.length, 1);
+  assert.match(
+    publishJob,
+    /name: Verify or restore the KV data snapshot[\s\S]*?PUBLISH_OUTCOME: \$\{\{ steps\.publish\.outcome \}\}[\s\S]*?npm run reference:ensure -- --github-output --require-active[\s\S]*?npm run reference:ensure -- --github-output/,
+  );
+  assert.doesNotMatch(publishJob, /id: kv_verify/);
+  assert.doesNotMatch(publishJob, /id: kv_fallback/);
+});
+
+test("a failed candidate leaves a verified active or previous KV data snapshot", () => {
+  // The guard recovers before rethrowing; the independent workflow gate also handles a runner
+  // failure. Neither turns the failed publication step into a successful one.
+  const publishStep = publishJob
+    .split("- name: Publish immutable datasets, then switch the manifest")[1]!
+    .split("- name:")[0]!;
+  assert.doesNotMatch(publishStep, /continue-on-error: true/);
+  assert.match(guardScript, /request\.action === "ensure" \|\| request\.validateOnly/);
+});
+
+test("KV data-snapshot fallback does not substitute a source snapshot", () => {
+  assert.doesNotMatch(workflow, /bootstrap_from_repository/);
+  assert.doesNotMatch(workflow, /Create repository-bootstrap source snapshot/);
 });

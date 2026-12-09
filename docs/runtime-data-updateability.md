@@ -188,7 +188,7 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 | Automation | What it reads/writes | Does it update production app data? |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Tests the committed snapshot, typechecks, validates data/catalogue invariants, builds, and runs a Wrangler deployment dry run. It does not run `data:refresh`. | **No.** It does not deploy or refresh upstream data. |
-| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SUN,MON` routes Sunday 01:45 UTC to the publisher: weekly source preparation; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. `prepare-source` is the only job that contacts upstream sources. It writes an immutable, fully validated source snapshot under `source-snapshots/` and moves only `control/source-*` pointers. `publish` restores a complete source snapshot, revalidates it without source builders, then writes immutable datasets and replaces the active `manifest.json` last. If current preparation fails, publication falls back to the last complete source snapshot; partial caches never publish. Scheduled runs request the active snapshot; manual runs can select an existing source snapshot with `source_snapshot_id` and can use `validate_only`. The OD sidecar is written separately to `staging/gmb-od/current.json` and has no reader. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
+| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SUN,MON` routes Sunday 01:45 UTC to the publisher: weekly source preparation; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. `prepare-source` is the only job that contacts upstream sources. It writes an immutable, fully validated source snapshot under `source-snapshots/` and moves only `control/source-*` pointers. `publish` restores a complete source snapshot, revalidates it without source builders, validates the candidate KV data release before any write, reads the uploaded archive back, and replaces the active `manifest.json` last. One AIO guard verifies active and previous KV data releases; a failed candidate leaves the old active release available and restores the verified previous release if the active one is unusable. If current preparation fails, publication falls back to the last complete source snapshot; partial caches never publish. Scheduled runs request the active snapshot; manual runs can select an existing source snapshot with `source_snapshot_id` and can use `validate_only`. The OD sidecar is written separately to `staging/gmb-od/current.json` and has no reader. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
 | [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. `validate_only` performs the same reads/checks without any KV write. | **Yes, after the same provisioning/deployment prerequisites.** It does not contact upstream sources, rebuild source data, or deploy the app; only retained revisions are available for rollback. |
 | Citybus pattern monitor | A Worker cron checks the TD feed revision and dispatches a workflow. That workflow refreshes the Citybus GTFS crosswalk in its runner and runs focused audits/tests; it records a revision baseline and reports failures. | **No.** It remains diagnostic/validation-only; it does not invoke the reference-data publisher. |
 | KMB final unresolved-pattern monitor | Worker dispatches `kmb-gtfs-overlap-monitor.yml` on even UTC hours. GitHub Actions runs the production resolver against exact duplicate KMB ETA observations, aggregates final `ambiguous`/`unknown` patterns, and uploads JSON including GTFS and KMB-gap evidence. GTFS overlap is not an inclusion filter. | **No.** It is a diagnostic, not a data publisher. |
@@ -212,7 +212,8 @@ without a Git push or a Vite/Worker rebuild.
 
 ### Manifest and key layout
 
-The one mutable KV manifest pointer is `manifest.json`. Its current contract is:
+The active mutable KV manifest pointer is `manifest.json`; `control/previous-manifest.json` is the
+separately verified rollback pointer. The active manifest's current contract is:
 
 ```json
 {
@@ -246,9 +247,26 @@ The supported per-dataset byte ceilings are 24 MiB for stops and routes, 2 MiB f
 relationships, and 256 KiB for holidays; the full release is capped at 64 MiB and the manifest at
 64 KiB. The client verifies the byte length, SHA-256, schema and cross-dataset identities before
 committing the release. Stops, routes, and relationships must agree; the publisher also verifies
-the route and operator evidence used by the current client. KV retains the active and previous
-complete releases only, keeping normal storage around 38 MiB; older revisions are pruned after a
-successful pointer switch. New schemas and behavior still need a code change and deployment.
+the route and operator evidence used by the current client.
+
+`control/previous-manifest.json` is the rollback pointer. Publication, fallback verification/repair,
+and explicit rollback all use the same AIO reference-release guard
+(`scripts/lib/reference-release-guard.mts`). Before any KV write, the guard validates the candidate
+manifest revision, every exact dataset length/hash and schema, and the cross-dataset
+route/relationship invariants. It independently verifies the active and previous control records
+against their immutable archives, uploads the candidate archive, reads it back, and moves
+`manifest.json` last. The previous pointer can only be replaced by a fully verified existing
+release, so a malformed active manifest or corrupt active archive cannot overwrite a good rollback
+target. A failed publish or rollback invokes the same ensure path before rethrowing the original
+error; the workflow also runs one independent guard pass so a crashed publisher cannot skip
+recovery. A healthy active release is always retained, and fallback cannot make a failed candidate
+pipeline succeed.
+
+KV retains the active and previous complete releases only, keeping normal storage around 38 MiB;
+older revisions are pruned after a successful pointer switch once the existing control records
+verify. Pruning is skipped when an existing release could not be checked, so a transient read
+failure cannot delete a potentially useful archive. New schemas and behavior still need a code
+change and deployment.
 
 ### KV limits and cost exposure
 
@@ -292,6 +310,11 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   datasets, builds the manifest and stages files under ignored `.cache/reference-snapshot/`.
 - `npm run reference:snapshot` is a local **no-upload** validation/staging command. It prints the
   release revision and each dataset's size/hash.
+- `npm run reference:ensure -- --validate-only` reads and fully verifies the active and previous
+  KV data releases without writing either pointer. Without `--validate-only`, it restores the
+  verified previous release if the active one is unusable; `--require-active` additionally fails
+  when such repair was needed. This is the same AIO guard used by publication and rollback, not a
+  separate fallback implementation. The command needs the same KV credentials as the publisher.
 - The main-only GitHub workflow [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml)
   is dispatched Sunday at 01:45 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON`: weekly source preparation;
   a full stop-directory census every 28 days; GMB fare refresh plus detached OD staging every 28 days
@@ -346,7 +369,8 @@ refresh prerequisites in [`data-sources.md`](data-sources.md).
    manifest route returns a valid revision, all five versioned endpoints return their declared
    bytes, and the app installs the release. Verify the staging key separately with an authorized
    read-only KV check. Publish a second compatible revision and verify open-tab sync and rollback
-   before treating data-only updates as operational.
+   before treating data-only updates as operational. Then run `npm run reference:ensure --
+   --validate-only` to confirm both retained KV data releases are complete and internally valid.
 
 Until these steps are completed and tested against the deployed Worker, this is implementation
 code and a configured schedule—not a verified production capability.
