@@ -37,6 +37,7 @@ import type {
   RouteRow,
 } from "./lib/data-types.mts";
 import { fetchRawSourceText } from "./lib/raw-source.mts";
+import { ctbPageRequestHeaders } from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES_FILE = join(ROOT, "data", "routes.index.json");
@@ -65,6 +66,7 @@ async function fetchText(url, { cacheKey = url, tries = 4 } = {}) {
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
       accept: "text/html,application/json;q=0.9,*/*;q=0.8",
       "accept-language": "en,zh-HK;q=0.8",
+      ...ctbPageRequestHeaders(url),
     },
   });
   if (body !== null) writeFileSync(file, body);
