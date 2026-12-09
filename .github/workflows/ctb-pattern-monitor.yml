@@ -33,48 +33,6 @@ on:
         required: false
         type: boolean
         default: false
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/ctb-pattern-monitor.yml"
-      - "data/ctb-gtfs-schedules.json"
-      - "data/routes.index.json"
-      - "data/stops.index.json"
-      - "packages/core/src/**"
-      - "packages/core/test/gtfsSchedule.test.ts"
-      - "scripts/audit-ctb-resolution.mts"
-      - "scripts/build-ctb-gtfs-schedules.mts"
-      - "scripts/lib/kmb-gtfs-schedules.mts"
-      - "scripts/lib/feed-revision.mts"
-      - "scripts/feed-revision-gate.mts"
-      - "scripts/test/feed-revision.test.mts"
-      - "scripts/test/ctb-gtfs-schedules.test.mts"
-      - "apps/web/test/following-patterns.test.ts"
-      - "apps/web/test/gtfs-pattern-evidence.test.ts"
-      - "apps/web/test/journey-evidence.test.ts"
-      - "package.json"
-      - "package-lock.json"
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/ctb-pattern-monitor.yml"
-      - "data/ctb-gtfs-schedules.json"
-      - "data/routes.index.json"
-      - "data/stops.index.json"
-      - "packages/core/src/**"
-      - "packages/core/test/gtfsSchedule.test.ts"
-      - "scripts/audit-ctb-resolution.mts"
-      - "scripts/build-ctb-gtfs-schedules.mts"
-      - "scripts/lib/kmb-gtfs-schedules.mts"
-      - "scripts/lib/feed-revision.mts"
-      - "scripts/feed-revision-gate.mts"
-      - "scripts/test/feed-revision.test.mts"
-      - "scripts/test/ctb-gtfs-schedules.test.mts"
-      - "apps/web/test/following-patterns.test.ts"
-      - "apps/web/test/gtfs-pattern-evidence.test.ts"
-      - "apps/web/test/journey-evidence.test.ts"
-      - "package.json"
-      - "package-lock.json"
 
 permissions:
   contents: read
@@ -95,7 +53,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -117,7 +75,6 @@ jobs:
       # no binding, no namespace and no second account. `restore-keys` lets a cached entry be found
       # even though the key contains the run id; the newest match wins.
       - name: Restore the feed-revision baseline
-        if: github.event_name != 'pull_request'
         uses: actions/cache/restore@v4
         with:
           path: .cache/feed-watch
@@ -127,7 +84,6 @@ jobs:
 
       - name: Decide whether the feed revision moved
         id: revision
-        if: github.event_name != 'pull_request'
         shell: bash
         run: |
           # Always read the marker, including on forced runs, so a successful evaluation can
@@ -136,7 +92,7 @@ jobs:
           npm run gtfs:ctb-revision-gate -- gate
 
       - name: Evaluation not required
-        if: github.event_name == 'workflow_dispatch' && steps.revision.outputs.should_evaluate == 'false' && !inputs.force_evaluate
+        if: steps.revision.outputs.should_evaluate == 'false' && !inputs.force_evaluate
         shell: bash
         run: |
           echo "### No evaluation: the feed revision has not moved" >> "$GITHUB_STEP_SUMMARY"
@@ -146,9 +102,8 @@ jobs:
 
       - name: Refresh Citybus schedules and run focused resolution checks
         id: monitor
-        # PRs always validate code changes; relevant main pushes do too, even when the feed
-        # revision is unchanged. Only dispatches use the feed revision as the skip criterion.
-        if: github.event_name == 'pull_request' || github.event_name == 'push' || steps.revision.outputs.should_evaluate == 'true' || inputs.force_evaluate
+        # This workflow is dispatch-only. Only a moved revision or an explicit force runs the gate.
+        if: steps.revision.outputs.should_evaluate == 'true' || inputs.force_evaluate
         shell: bash
         run: |
           report="$RUNNER_TEMP/ctb-pattern-monitor.txt"
@@ -190,19 +145,19 @@ jobs:
       # retried on the next trigger instead of being remembered as done. A cache entry saved by a
       # run is not visible to that same run, which is why restore and save are separate steps.
       - name: Record the evaluated revision
-        if: github.event_name != 'pull_request' && steps.monitor.outputs.failed == 'false' && !cancelled()
+        if: steps.monitor.outputs.failed == 'false' && !cancelled()
         shell: bash
         run: npm run gtfs:ctb-revision-gate -- record "${{ steps.revision.outputs.revision }}"
 
       - name: Save the feed-revision baseline
-        if: github.event_name != 'pull_request' && steps.monitor.outputs.failed == 'false' && !cancelled()
+        if: steps.monitor.outputs.failed == 'false' && !cancelled()
         uses: actions/cache/save@v4
         with:
           path: .cache/feed-watch
           key: feed-watch-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Create or update the open monitoring issue
-        if: steps.monitor.outputs.failed == 'true' && github.event_name != 'pull_request'
+        if: steps.monitor.outputs.failed == 'true'
         uses: actions/github-script@v8
         env:
           REPORT_PATH: ${{ steps.monitor.outputs.report_path }}
@@ -219,7 +174,7 @@ jobs:
               `- Commit: \`${context.sha}\``,
               `- Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               '',
-              'Scheduled evaluations are dispatched by the Cloudflare Worker feed watch when the TD `DATA_LAST_UPDATED_DATE.csv` revision advances, not by a GitHub cron. The worker-observed revision above is informational: the gate re-reads the feed itself.',
+              'Scheduled evaluations are dispatched by the Cloudflare Worker feed watch on odd UTC hours, not by a GitHub cron. The worker-observed revision above is informational: the gate re-reads the feed itself and skips unchanged revisions.',
               '',
               'The gate refreshes the TD Citybus GTFS crosswalk, checks unresolved native-pattern mapping/profile invariants, then runs focused core and web resolution tests. Expected no-route/no-sequence-match coverage gaps are reported but do not fail the gate.',
               '',
@@ -242,7 +197,7 @@ jobs:
             }
 
       - name: Close the monitoring issue after a clean run
-        if: steps.monitor.outputs.failed == 'false' && github.event_name != 'pull_request'
+        if: steps.monitor.outputs.failed == 'false'
         uses: actions/github-script@v8
         with:
           script: |

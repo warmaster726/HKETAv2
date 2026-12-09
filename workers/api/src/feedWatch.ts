@@ -8,9 +8,10 @@
  * are not in the deployed bundle. So the Worker does not evaluate anything here.
  *
  * What it does is ask the cheap question on a schedule: *has the feed's revision changed?*
- * That is one request for a one-row CSV. When the answer is yes, it asks GitHub to start the
- * `Citybus pattern monitor` workflow, which already knows how to refresh, evaluate and report.
- * Everything else in the cycle is a log line and one small KV write.
+ * That is one request for a one-row CSV. On the default deployment it dispatches the
+ * `Citybus pattern monitor` workflow each odd-hour cycle; the workflow's Actions-cache revision
+ * gate decides whether the expensive refresh and evaluation are needed. An optional KV binding
+ * lets the Worker suppress dispatches for unchanged revisions before starting a workflow run.
  *
  * This handler runs before the region gate by construction — a scheduled event has no request
  * and no visitor country — so it never inherits the Hong Kong-only rule that guards the app.
@@ -109,9 +110,8 @@ export async function runFeedWatch(
   now: Date = new Date(),
 ): Promise<FeedTriggerResult> {
   // KV is optional. The evaluation's durable baseline lives in a GitHub Actions cache entry, so
-  // the Worker only needs somewhere to avoid dispatching twice for one revision. With no binding
-  // it cannot remember anything, and dispatching blind would start a run every two hours — worse
-  // than the cron this replaced — so it probes, logs, and sends nothing.
+  // the workflow itself can skip unchanged revisions. A bound KV store lets the Worker avoid
+  // starting those short no-op workflow runs; without it, every scheduled odd-hour cycle dispatches.
   const store = env.FEED_WATCH;
 
   let stored: string | null = null;
@@ -129,16 +129,22 @@ export async function runFeedWatch(
   const revision = parseFeedRevisionDate(text);
 
   if (!store) {
+    // KV is an optional dispatch-deduplication optimization, not a prerequisite for the schedule.
+    // The workflow has its own durable revision gate in the Actions cache, so dispatch each odd-hour
+    // cycle and let that gate skip unchanged feeds. This keeps the monitor alive in the default
+    // configuration without making the expensive evaluation run every two hours.
+    const sent = await dispatchWorkflow(env, revision ?? "", now);
+    const observed = revision
+      ? `Observed feed revision ${revision}.`
+      : `The revision marker was unreadable (${error ?? "no date in response"}); the workflow will probe it independently.`;
     return {
-      outcome: revision ? "store-missing" : "unreachable",
-      dispatch: false,
+      outcome: sent.ok ? "scheduled" : "dispatch-failed",
+      dispatch: sent.ok,
       revision,
       previous: null,
-      reason: revision
-        ? `Feed revision ${revision} read. FEED_WATCH is not bound, so this cycle cannot tell whether ` +
-          "the revision is already being evaluated and deliberately dispatches nothing. " +
-          "Bind the namespace, or rely on the workflow's own revision gate."
-        : `Feed revision unreadable (${error ?? "no date in response"}); FEED_WATCH is not bound.`,
+      reason:
+        `${observed} FEED_WATCH is not bound; dispatching this cycle and relying on the workflow's ` +
+        `cached revision gate to skip unchanged feeds. ${sent.reason}`,
     };
   }
 
