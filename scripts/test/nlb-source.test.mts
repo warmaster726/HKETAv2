@@ -10,7 +10,7 @@ import { NLB_WEBSITE_CA_CERTIFICATES } from "../lib/nlb-source.mts";
 import { fetchRawSourceText } from "../lib/raw-source.mts";
 
 function fixture(name: string): string {
-  return readFileSync(new URL(`./fixtures/nlb-tls/${name}`, import.meta.url), "utf8");
+  return readFileSync(new URL(`./fixtures/tls-chain/${name}`, import.meta.url), "utf8");
 }
 
 async function tempSnapshotRoot(t: TestContext): Promise<string> {
