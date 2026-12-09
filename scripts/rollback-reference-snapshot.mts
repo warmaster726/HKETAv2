@@ -23,6 +23,9 @@ import {
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CACHE_ROOT = join(ROOT, ".cache", "reference-snapshot", "rollback");
 const revision = process.argv[2] ?? "";
+const validateOnly =
+  process.argv.includes("--validate-only") ||
+  process.env.REFERENCE_ROLLBACK_VALIDATE_ONLY === "true";
 if (!/^[a-f0-9]{64}$/.test(revision)) {
   throw new Error(
     "Usage: npm run rollback:reference-snapshot -- <64-character retained reference revision>",
@@ -85,6 +88,14 @@ if (!validReferenceSnapshotDatasets(parsed)) {
   throw new Error(
     "The archived release no longer satisfies this client's cross-dataset invariants",
   );
+}
+
+if (validateOnly) {
+  console.log(
+    `Validated archived reference release ${revision} and all ${REFERENCE_DATASET_NAMES.length} ` +
+      "datasets. Validation-only mode did not change the active manifest, rollback target, or archives.",
+  );
+  process.exit(0);
 }
 
 const active = await readStoredManifest("manifest.json");

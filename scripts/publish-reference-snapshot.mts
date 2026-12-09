@@ -16,7 +16,7 @@ import {
   pruneReferenceSnapshots,
   readReferenceNamespaceId,
 } from "./lib/reference-kv.mts";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   REFERENCE_DATASET_NAMES,
@@ -25,6 +25,7 @@ import {
 import { LWB_ROUTE_CODES_CAPTURED_AT } from "../packages/core/src/data/lwbRoutes.js";
 import {
   REFERENCE_SCHEMA_VERSIONS,
+  parseAndVerifyReferenceDataset,
   referenceRevision,
   referenceSha256,
   validReferenceDataset,
@@ -36,12 +37,23 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUTPUT_DIR = join(ROOT, ".cache", "reference-snapshot");
+const inputArg = process.argv.find((arg) => arg.startsWith("--input-dir="));
+const INPUT_ROOT = resolve(
+  inputArg?.slice("--input-dir=".length) || process.env.REFERENCE_SNAPSHOT_INPUT_DIR || ROOT,
+);
 const DATASET_FILES: Record<ReferenceDatasetName, string> = {
-  stops: join(ROOT, "data", "stops.index.json"),
-  routes: join(ROOT, "data", "routes.index.json"),
-  rail: join(ROOT, "data", "rail-stations.index.json"),
-  relationships: join(ROOT, "packages", "core", "src", "data", "reference-relationships.json"),
-  holidays: join(ROOT, "packages", "domain", "src", "data", "public-holidays.json"),
+  stops: join(INPUT_ROOT, "data", "stops.index.json"),
+  routes: join(INPUT_ROOT, "data", "routes.index.json"),
+  rail: join(INPUT_ROOT, "data", "rail-stations.index.json"),
+  relationships: join(
+    INPUT_ROOT,
+    "packages",
+    "core",
+    "src",
+    "data",
+    "reference-relationships.json",
+  ),
+  holidays: join(INPUT_ROOT, "packages", "domain", "src", "data", "public-holidays.json"),
 };
 const UPLOAD = process.argv.includes("--upload");
 
@@ -108,8 +120,8 @@ async function fullSourceMetadata(
 ): Promise<Record<string, unknown>> {
   const base = sourceMetadata(datasets);
   const [kmbGtfs, ctbGtfs] = await Promise.all([
-    readOptionalJson(join(ROOT, "data", "kmb-gtfs-schedules.json")),
-    readOptionalJson(join(ROOT, "data", "ctb-gtfs-schedules.json")),
+    readOptionalJson(join(INPUT_ROOT, "data", "kmb-gtfs-schedules.json")),
+    readOptionalJson(join(INPUT_ROOT, "data", "ctb-gtfs-schedules.json")),
   ]);
   const relationships = base.relationships as Record<string, unknown>;
   relationships.kmbGtfs = kmbGtfs
@@ -130,6 +142,7 @@ async function fullSourceMetadata(
 async function makeManifest(
   bytes: Record<ReferenceDatasetName, Uint8Array>,
   datasets: RawReferenceSnapshot["datasets"],
+  sourceMetadataOverride?: Record<string, unknown>,
 ): Promise<ReferenceManifest> {
   const descriptors = {} as ReferenceManifest["datasets"];
   const hashes = {} as Record<ReferenceDatasetName, string>;
@@ -148,7 +161,7 @@ async function makeManifest(
     revision: await referenceRevision(hashes),
     publishedAt: new Date().toISOString(),
     clientContract: 1,
-    sources: await fullSourceMetadata(datasets),
+    sources: sourceMetadataOverride ?? (await fullSourceMetadata(datasets)),
     datasets: descriptors,
   };
   await validateReferenceManifest(manifest);
@@ -186,6 +199,30 @@ async function publish(revision: string): Promise<void> {
   const previous = await readStoredManifest(kv, "control/previous-manifest.json");
   const manifestBytes = new Uint8Array(await readFile(join(OUTPUT_DIR, revision, "manifest.json")));
 
+  // Reusing a complete source snapshot must not cause pointless KV writes. Verify the archived
+  // release first; a missing/corrupt archive is repaired by the normal upload path below.
+  if (active?.manifest.revision === revision) {
+    try {
+      const archived = await readStoredManifest(kv, `snapshots/${revision}/manifest.json`);
+      if (!archived || archived.manifest.revision !== revision) throw new Error("archive missing");
+      for (const name of REFERENCE_DATASET_NAMES) {
+        const archivedBytes = await kv.get(`snapshots/${revision}/${name}.json`);
+        if (!archivedBytes) throw new Error(`${name} archive missing`);
+        await parseAndVerifyReferenceDataset(name, archived.manifest.datasets[name], archivedBytes);
+      }
+      console.log(
+        `Reference release ${revision} is already active and complete; no KV writes needed.`,
+      );
+      return;
+    } catch (error) {
+      console.warn(
+        `Active release ${revision} has an incomplete/invalid archive; it will be repaired: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
   // KV is eventually consistent, so keep each complete release under immutable revision keys.
   // The active pointer is changed only after all five datasets and the archived manifest are stored.
   await Promise.all(
@@ -217,7 +254,15 @@ async function publish(revision: string): Promise<void> {
 }
 
 const { bytes, datasets } = await readReleaseInputs();
-const manifest = await makeManifest(bytes, datasets);
+let sourceMetadataOverride: Record<string, unknown> | undefined;
+if (INPUT_ROOT !== ROOT) {
+  const storedManifest = await readOptionalJson(join(INPUT_ROOT, "manifest.json"));
+  if (storedManifest) {
+    const validated = await validateReferenceManifest(storedManifest);
+    sourceMetadataOverride = validated.sources;
+  }
+}
+const manifest = await makeManifest(bytes, datasets, sourceMetadataOverride);
 const directory = join(OUTPUT_DIR, manifest.revision);
 await mkdir(directory, { recursive: true });
 await Promise.all(

@@ -131,14 +131,29 @@ export interface CloudflareKvClientOptions {
   apiToken: string;
   namespaceId: string;
   fetcher?: typeof fetch;
+  /** Retries for transient KV API/network failures. Writes are idempotent by key. */
+  retries?: number;
+  retryBaseMs?: number;
+  retryMaxMs?: number;
 }
 
 export class CloudflareKvClient {
   private readonly baseUrl: string;
   private readonly authorization: string;
   private readonly fetcher: typeof fetch;
+  private readonly retries: number;
+  private readonly retryBaseMs: number;
+  private readonly retryMaxMs: number;
 
-  constructor({ accountId, apiToken, namespaceId, fetcher = fetch }: CloudflareKvClientOptions) {
+  constructor({
+    accountId,
+    apiToken,
+    namespaceId,
+    fetcher = fetch,
+    retries = 3,
+    retryBaseMs = 250,
+    retryMaxMs = 2_000,
+  }: CloudflareKvClientOptions) {
     if (!/^[a-f0-9]{32}$/i.test(accountId))
       throw new Error("CLOUDFLARE_ACCOUNT_ID must be a 32-character hex id");
     if (!apiToken.trim()) throw new Error("CLOUDFLARE_API_TOKEN is required");
@@ -147,6 +162,39 @@ export class CloudflareKvClient {
     this.baseUrl = `${API_ROOT}/accounts/${accountId}/storage/kv/namespaces/${namespaceId}`;
     this.authorization = `Bearer ${apiToken}`;
     this.fetcher = fetcher;
+    this.retries = Math.max(0, Math.min(10, retries));
+    this.retryBaseMs = Math.max(0, retryBaseMs);
+    this.retryMaxMs = Math.max(this.retryBaseMs, retryMaxMs);
+  }
+
+  private retryDelay(attempt: number, response?: Response): number {
+    const retryAfter = Number(response?.headers.get("retry-after"));
+    if (Number.isFinite(retryAfter) && retryAfter > 0) {
+      return Math.min(this.retryMaxMs, retryAfter * 1_000);
+    }
+    return Math.min(this.retryMaxMs, this.retryBaseMs * 2 ** (attempt - 1));
+  }
+
+  /** Retry transient Cloudflare API/network failures; never retry a permanent refusal. */
+  private async request(url: string | URL, init: RequestInit): Promise<Response> {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= this.retries + 1; attempt += 1) {
+      try {
+        const response = await this.fetcher(url, init);
+        if ((response.status === 429 || response.status >= 500) && attempt <= this.retries) {
+          const delay = this.retryDelay(attempt, response);
+          await response.body?.cancel();
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          continue;
+        }
+        return response;
+      } catch (error) {
+        lastError = error;
+        if (attempt > this.retries) break;
+        await new Promise((resolve) => setTimeout(resolve, this.retryDelay(attempt)));
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
   private valueUrl(key: string): string {
@@ -161,7 +209,7 @@ export class CloudflareKvClient {
   }
 
   async get(key: string): Promise<Uint8Array | null> {
-    const response = await this.fetcher(this.valueUrl(key), {
+    const response = await this.request(this.valueUrl(key), {
       method: "GET",
       headers: { authorization: this.authorization },
     });
@@ -191,7 +239,7 @@ export class CloudflareKvClient {
       headers["content-type"] = "application/octet-stream";
       body = Buffer.from(value);
     }
-    const response = await this.fetcher(this.valueUrl(key), {
+    const response = await this.request(this.valueUrl(key), {
       method: "PUT",
       headers,
       body,
@@ -225,7 +273,7 @@ export class CloudflareKvClient {
       url.searchParams.set("prefix", prefix);
       url.searchParams.set("limit", String(KEY_LIST_PAGE_SIZE));
       if (cursor) url.searchParams.set("cursor", cursor);
-      const response = await this.fetcher(url, {
+      const response = await this.request(url, {
         method: "GET",
         headers: { authorization: this.authorization },
       });
@@ -254,7 +302,7 @@ export class CloudflareKvClient {
   async delete(keys: string[]): Promise<void> {
     for (let offset = 0; offset < keys.length; offset += BULK_DELETE_LIMIT) {
       const batch = keys.slice(offset, offset + BULK_DELETE_LIMIT);
-      const response = await this.fetcher(`${this.baseUrl}/bulk/delete`, {
+      const response = await this.request(`${this.baseUrl}/bulk/delete`, {
         method: "POST",
         headers: {
           authorization: this.authorization,

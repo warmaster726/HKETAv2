@@ -26,10 +26,10 @@
  * Writes `data/ctb-fares.json`; `scripts/build-fare-stops.mts` lays these tables onto the
  * catalogue's own stop order and `scripts/build-fares.mts` takes the number-level fare.
  */
-import { mkdirSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchRawSourceTextWithMetadata } from "./lib/raw-source.mts";
+import { fetchCachedSourceText } from "./lib/cached-source.mts";
 
 interface RouteFareInput {
   co?: string | string[];
@@ -60,21 +60,27 @@ const refresh = process.argv.includes("--refresh");
 mkdirSync(CACHE_DIR, { recursive: true });
 
 async function download(): Promise<{ body: string; readAt: string | null; bytes: number | null }> {
-  if (!refresh && existsSync(CACHE_FILE)) {
-    console.log(`Reading the cached fare list (${CACHE_FILE}) — --refresh to download it again`);
-    return { body: readFileSync(CACHE_FILE, "utf8"), readAt: null, bytes: null };
-  }
-  console.log(`Downloading ${SOURCE} …`);
-  const result = await fetchRawSourceTextWithMetadata(SOURCE, {
+  const result = await fetchCachedSourceText(SOURCE, {
+    cachePath: CACHE_FILE,
+    refresh: true,
+    maxCacheAgeMs: refresh ? 0 : 14 * 24 * 60 * 60 * 1000,
+    staleIfTransientError: true,
+    maxStaleAgeMs: 45 * 24 * 60 * 60 * 1000,
     headers: { accept: "application/json" },
   });
-  if (result === null) throw new Error(`${SOURCE} was not found`);
-  writeFileSync(CACHE_FILE, result.text);
-  return {
-    body: result.text,
-    readAt: result.metadata.lastModified ?? result.metadata.fetchedAt,
-    bytes: result.metadata.byteLength,
-  };
+  if (result.text === null) throw new Error(`${SOURCE} was not found`);
+  if (result.source === "stale-fallback") {
+    console.warn(`Using the cached Citybus fare list after a transient source failure.`);
+  } else if (result.source === "cache") {
+    console.log(`Reading the cached fare list (${CACHE_FILE})`);
+  }
+  const readAt =
+    result.source === "fresh"
+      ? new Date().toISOString()
+      : existsSync(CACHE_FILE)
+        ? statSync(CACHE_FILE).mtime.toISOString()
+        : null;
+  return { body: result.text, readAt, bytes: Buffer.byteLength(result.text) };
 }
 
 const { body, readAt, bytes } = await download();

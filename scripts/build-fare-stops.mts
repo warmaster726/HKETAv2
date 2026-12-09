@@ -48,6 +48,9 @@ const CACHE = join(ROOT, ".cache", "fares");
 mkdirSync(CACHE, { recursive: true });
 
 const refresh = process.argv.includes("--refresh") || process.env.FARE_STOPS_REFRESH === "true";
+// The scheduled refresh runs daily/weekly but reuses complete pages for 14 days; the CLI's
+// --refresh remains an explicit bypass for an operator who needs fresh pages immediately.
+const forceRefresh = process.argv.includes("--refresh");
 const staleSourceWarnings = [];
 const onlyKmb = process.argv.includes("--kmb-only");
 const onlyCtb = process.argv.includes("--ctb-only");
@@ -64,10 +67,12 @@ async function fetchText(url, key = url, tries = 4, staleIfTransientError = fals
   const result = await fetchCachedSourceText(url, {
     cachePath: cacheFile(key),
     refresh,
+    // Reuse complete source pages within the allowed 14-day freshness window; refresh older/missing pages.
+    maxCacheAgeMs: forceRefresh ? 0 : 14 * 24 * 60 * 60 * 1000,
     // If no complete fresh/cache response exists after the host-specific retry policy, fail closed.
     ...ctbPageFetchPolicy(url, tries),
     staleIfTransientError,
-    maxStaleAgeMs: 14 * 24 * 60 * 60 * 1000,
+    maxStaleAgeMs: 45 * 24 * 60 * 60 * 1000,
     headers: {
       "user-agent":
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",

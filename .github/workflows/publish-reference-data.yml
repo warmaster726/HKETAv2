@@ -2,12 +2,13 @@ name: Publish compatible reference-data snapshot
 
 on:
   # No `schedule:` trigger, on purpose. The cadence is owned by the grouped Cloudflare Worker
-  # cron `5,45 1,2 * * SUN,MON` in `wrangler.jsonc`; Sunday 01:45 UTC dispatches this publisher
-  # when the Sunday and refresh-source gates are due. GitHub runs the job because a 180-minute
-  # credentialed data refresh cannot run inside a Worker.
+  # cron `5,45 1,2 * * SUN,MON` in `wrangler.jsonc`; Sunday 01:45 UTC dispatches this workflow.
   #
-  # A manual dispatch stays available for an operator. Source refresh, stop census, detached OD
-  # staging and holiday refresh are explicit choices; the Worker sends the scheduled choices.
+  # The job is deliberately two-phase. `prepare-source` is the only job that may contact an
+  # operator/government source. It writes a complete, validated source snapshot to KV (never the
+  # active app manifest). `publish` restores that immutable snapshot, revalidates it and switches
+  # the reference pointer without any upstream source request. If preparation fails, publication
+  # can still reuse the last complete source snapshot and is a no-op when it is already active.
   workflow_dispatch:
     inputs:
       trigger:
@@ -21,7 +22,7 @@ on:
         type: string
         default: ""
       refresh_sources:
-        description: "Refresh operator/government source data and regenerate the snapshot before publishing"
+        description: "Prepare a fresh source snapshot; complete cached responses are reused and only due/missing pages are fetched"
         required: true
         type: boolean
         default: false
@@ -31,25 +32,35 @@ on:
         type: boolean
         default: false
       refresh_gmb_fares:
-        description: "Refresh TD GMB fare XML and generate the workflow-local OD sidecar (scheduled every 28 days)"
+        description: "Refresh TD GMB fare XML and include the validated OD sidecar in the source snapshot"
         required: true
         type: boolean
         default: false
       publish_gmb_od:
-        description: "Write the validated GMB OD matrix to a separate, unreferenced KV staging key (not read by the app)"
+        description: "Write a freshly prepared GMB OD matrix to the isolated KV staging key (not app-visible)"
         required: true
         type: boolean
         default: false
       publish_reference_snapshot:
-        description: "Publish the active five-dataset reference snapshot; enable for the scheduled weekly release"
+        description: "Publish the active five-dataset reference snapshot from the prepared source snapshot"
+        required: true
+        type: boolean
+        default: false
+      validate_only:
+        description: "Prepare and validate source/release data without any KV write"
         required: true
         type: boolean
         default: false
       refresh_public_holidays:
-        description: "Refresh the government holiday calendar (scheduled every 84 days; validates 120-day forward coverage)"
+        description: "Refresh the government holiday calendar (scheduled every 84 days; validates 120-day coverage)"
         required: true
         type: boolean
         default: false
+      source_snapshot_id:
+        description: "Optional 64-character source snapshot to publish instead of the latest prepared snapshot"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -59,10 +70,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: Validate and publish KV release
+  prepare-source:
+    name: Prepare complete source snapshot
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    outputs:
+      source_snapshot_id: ${{ steps.source.outputs.source_snapshot_id }}
+      reference_revision: ${{ steps.source.outputs.reference_revision }}
+      gmb_od: ${{ steps.source.outputs.gmb_od }}
+      fresh_source: ${{ steps.source.outcome == 'success' }}
+      fresh_gmb_od: ${{ steps.source.outcome == 'success' && steps.source.outputs.gmb_od == 'true' }}
+    env:
+      # One shared raw HTTP cache for every builder that reads an upstream URL. A failure in one
+      # operator's parser does not invalidate unrelated cached responses on the next run.
+      RAW_SOURCE_CACHE_DIR: .cache/http
+      RAW_SOURCE_CACHE_MAX_AGE_MS: "1209600000" # 14 days
+      RAW_SOURCE_CACHE_MAX_STALE_MS: "3888000000" # 45 days
+      RAW_SOURCE_CACHE_STALE: "true"
     steps:
       - name: Require the reviewed production branch
         shell: bash
@@ -72,11 +96,38 @@ jobs:
             exit 1
           fi
 
-      - name: Require at least one publish target
-        if: inputs.publish_gmb_od != true && inputs.publish_reference_snapshot != true
+      - name: Validate source/publish input combinations
+        shell: bash
+        env:
+          VALIDATE_ONLY: ${{ inputs.validate_only }}
+          PUBLISH_GMB_OD: ${{ inputs.publish_gmb_od }}
+          PUBLISH_REFERENCE: ${{ inputs.publish_reference_snapshot }}
+          REFRESH_SOURCES: ${{ inputs.refresh_sources }}
+          REFRESH_GMB: ${{ inputs.refresh_gmb_fares }}
+          REFRESH_STOP: ${{ inputs.refresh_stop_directory }}
+          REFRESH_HOLIDAYS: ${{ inputs.refresh_public_holidays }}
+          SOURCE_SNAPSHOT_ID: ${{ inputs.source_snapshot_id }}
         run: |
-          echo 'Select publish_gmb_od and/or publish_reference_snapshot.' >&2
-          exit 1
+          if [ "$VALIDATE_ONLY" != "true" ] && [ "$PUBLISH_GMB_OD" != "true" ] && [ "$PUBLISH_REFERENCE" != "true" ]; then
+            echo 'Select publish_gmb_od and/or publish_reference_snapshot, or use validate_only.' >&2
+            exit 1
+          fi
+          if [ "$REFRESH_SOURCES" != "true" ] && { [ "$REFRESH_GMB" = "true" ] || [ "$REFRESH_STOP" = "true" ] || [ "$REFRESH_HOLIDAYS" = "true" ]; }; then
+            echo 'refresh_gmb_fares, refresh_stop_directory and refresh_public_holidays require refresh_sources=true.' >&2
+            exit 1
+          fi
+          if [ "$PUBLISH_GMB_OD" = "true" ] && { [ "$REFRESH_SOURCES" != "true" ] || [ "$REFRESH_GMB" != "true" ]; }; then
+            echo 'publish_gmb_od requires refresh_sources=true and refresh_gmb_fares=true; a stale sidecar is never staged.' >&2
+            exit 1
+          fi
+          if [ -n "$SOURCE_SNAPSHOT_ID" ] && ! printf '%s' "$SOURCE_SNAPSHOT_ID" | grep -Eq '^[a-f0-9]{64}$'; then
+            echo 'source_snapshot_id must be 64 lowercase hex characters.' >&2
+            exit 1
+          fi
+          if [ -n "$SOURCE_SNAPSHOT_ID" ] && { [ "$REFRESH_SOURCES" = "true" ] || [ "$PUBLISH_GMB_OD" = "true" ]; }; then
+            echo 'source_snapshot_id selects an existing source and cannot be combined with source preparation or publish_gmb_od.' >&2
+            exit 1
+          fi
 
       - uses: actions/checkout@v5
         with:
@@ -91,38 +142,21 @@ jobs:
       - name: Record how this run was requested
         shell: bash
         run: |
-          # Informational only. The Worker decided the cadence and said what to do; this job
-          # does not re-derive any refresh decision, so it cannot drift from the Worker.
           echo "| field | value |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
           echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| Refresh sources | \`${{ inputs.refresh_sources }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Prepare from upstream/caches | \`${{ inputs.refresh_sources }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Validation only (no KV writes) | \`${{ inputs.validate_only }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh GMB fares | \`${{ inputs.refresh_gmb_fares }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Stage GMB OD in separate KV key | \`${{ inputs.publish_gmb_od }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Publish active reference snapshot | \`${{ inputs.publish_reference_snapshot }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh government holidays | \`${{ inputs.refresh_public_holidays }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh stop directory | \`${{ inputs.refresh_stop_directory }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Explicit source snapshot | \`${{ inputs.source_snapshot_id || 'none' }}\` |" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Require source refresh when refreshing GMB fares
-        if: inputs.refresh_gmb_fares == true && inputs.refresh_sources != true
-        run: |
-          echo 'refresh_gmb_fares requires refresh_sources=true.' >&2
-          exit 1
-
-      - name: Require source refresh when refreshing public holidays
-        if: inputs.refresh_public_holidays == true && inputs.refresh_sources != true
-        run: |
-          echo 'refresh_public_holidays requires refresh_sources=true.' >&2
-          exit 1
-
-      - name: Require a fresh GMB matrix before OD staging
-        if: inputs.publish_gmb_od == true && (inputs.refresh_sources != true || inputs.refresh_gmb_fares != true)
-        run: |
-          echo 'publish_gmb_od requires refresh_sources=true and refresh_gmb_fares=true; the full matrix is generated into a workflow-local sidecar.' >&2
-          exit 1
-
-      - name: Check publishing credentials are configured
+      - name: Check source-snapshot storage credentials are configured
+        if: inputs.validate_only != true && inputs.refresh_sources == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -131,109 +165,434 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
-      # Reuse this run's partial downloads and recent last-known-good HTML from prior refreshes.
-      # Fare builders still attempt a fresh fetch; recent Citybus pages are a fallback only for
-      # transient network/server failures, and each fallback is recorded in fare-stops.json.
-      - name: Restore recent fare pages and prior attempts
+      # One combined restore covers every source builder's raw HTTP cache and the operator-specific
+      # resumable caches. The legacy keys are restored first so the first run after this redesign
+      # keeps progress made by the old single-purpose caches.
+      - name: Restore legacy fare pages
         if: inputs.refresh_sources == true
         uses: actions/cache/restore@v6
         with:
           path: .cache/fares
-          key: publish-fares-v2-main-${{ github.run_id }}-${{ github.run_attempt }}
+          key: publish-fares-v3-main-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            publish-fares-v2-main-${{ github.run_id }}-
+            publish-fares-v3-main-${{ github.run_id }}-
+            publish-fares-v3-main-
             publish-fares-v2-main-
             publish-fares-v1-
 
-      - name: Expire fare pages older than 14 days
+      - name: Restore legacy Citybus mobile census
         if: inputs.refresh_sources == true
-        shell: bash
-        run: |
-          if [ -d .cache/fares ]; then
-            find .cache/fares -type f -mmin +20160 -delete
-          fi
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/ctb-mobile
+          key: publish-ctb-mobile-v2-main-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            publish-ctb-mobile-v2-main-${{ github.run_id }}-
+            publish-ctb-mobile-v2-main-
 
-      - name: Refresh upstream data and generated relationships
-        id: refresh
+      - name: Restore combined source caches
         if: inputs.refresh_sources == true
-        env:
-          # The fare builder uses false to retain the last validated file on ordinary weekly runs;
-          # true forces a fresh TD XML read on the less-frequent GMB cadence.
-          GMB_FARES_REFRESH: ${{ inputs.refresh_gmb_fares }}
-          PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.refresh_public_holidays }}
-          FARE_STOPS_REFRESH: "true"
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .cache/fares
+            .cache/ctb-mobile
+            .cache/ctb-http
+            .cache/td
+            .cache/hkbus
+            .cache/http
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-combined
+          restore-keys: |
+            publish-source-v4-main-${{ github.run_id }}-
+            publish-source-v4-main-
+
+      - name: Retain only caches inside the 45-day stale-fallback window
+        if: inputs.refresh_sources == true
         shell: bash
         run: |
-          # The full data-refresh chain needs the Citybus mobile census cache in a fresh runner.
-          npm run variants:ctb -- --all
-          npm run variants:names -- --all
-          npm run data:refresh
-          node --input-type=module <<'NODE'
-          import {appendFileSync, readFileSync} from 'node:fs';
-          const report = JSON.parse(readFileSync('data/fare-stops.json', 'utf8'));
-          const warnings = report.sourceWarnings ?? [];
-          if (warnings.length) {
-            const details = warnings.map(({sourceUrl, action, staleAgeHours, reason}) => {
-              const age = staleAgeHours === null ? '' : ` (${staleAgeHours}h old)`;
-              return `- ${sourceUrl}: ${action}${age}; ${reason}`;
-            });
-            const lines = ['### Citybus fare-page fallback', '',
-              `Used ${warnings.length} fallback(s) after transient source failures:`, ...details, ''];
-            appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${lines.join('\n')}\n`);
+          for directory in .cache/fares .cache/ctb-mobile .cache/ctb-http .cache/td .cache/hkbus .cache/http; do
+            if [ -d "$directory" ]; then
+              find "$directory" -type f -mmin +64800 -delete
+            fi
+          done
+          mkdir -p .cache/fares .cache/ctb-mobile .cache/ctb-http .cache/td .cache/hkbus .cache/http
+
+      - name: Refresh Citybus mobile census when due
+        id: ctb_mobile
+        if: inputs.refresh_sources == true
+        timeout-minutes: 70
+        shell: bash
+        run: |
+          cache=.cache/ctb-mobile/variants.json
+          mode=refresh
+          if [ -s "$cache" ]; then
+            mode=$(node --input-type=module - "$cache" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          try {
+            const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+            const fetchedAt = Date.parse(cache.fetchedAt ?? '');
+            const complete = !cache.refreshErrors || Object.keys(cache.refreshErrors).length === 0;
+            const fresh = Number.isFinite(fetchedAt) && Date.now() - fetchedAt <= 14 * 86400000;
+            // A recent partial census only needs its failed routes retried. A full refresh is
+            // reserved for a missing or genuinely stale census, not for one bad route.
+            console.log(complete ? (fresh ? 'reuse' : 'refresh') : 'retry');
+          } catch {
+            console.log('refresh');
           }
           NODE
-          npm run index:rail
-          # Rebuild the route catalogue after the GTFS crosswalks have been refreshed.
-          npm run data:routes
+          ) || mode=refresh
+          fi
+          case "$mode" in
+            reuse)
+              echo 'Reusing the complete Citybus mobile census (under 14 days old).'
+              npm run variants:ctb -- --all --require-complete
+              ;;
+            retry)
+              echo 'Retrying only missing or failed Citybus route numbers from the resumable census.'
+              npm run variants:ctb -- --all --require-complete
+              ;;
+            *)
+              echo 'Citybus mobile census is missing or older than 14 days; refreshing all routes.'
+              npm run variants:ctb -- --all --refresh --require-complete
+              ;;
+          esac
 
-      # Explicit save runs even when refresh fails, so a re-run can resume successful
-      # downloads. It never changes the failed job's status or enables publishing.
-      - name: Save fare pages for a retry
-        if: ${{ !cancelled() && (steps.refresh.outcome == 'success' || steps.refresh.outcome == 'failure') }}
+      - name: Save Citybus mobile progress checkpoint
+        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.ctb_mobile.outcome == 'success' || steps.ctb_mobile.outcome == 'failure') }}
+        continue-on-error: true
         uses: actions/cache/save@v6
         with:
-          path: .cache/fares
-          key: publish-fares-v2-main-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .cache/ctb-mobile
+            .cache/http
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-mobile
 
-      - name: Refresh the complete stop directory
-        if: inputs.refresh_stop_directory == true
-        env:
-          REFRESH_SOURCES: ${{ inputs.refresh_sources == true }}
+      - name: Refresh Citybus mobile English names when due
+        id: ctb_names
+        if: inputs.refresh_sources == true
+        timeout-minutes: 35
         shell: bash
         run: |
-          if [ "$REFRESH_SOURCES" != "true" ]; then
-            echo 'refresh_stop_directory requires refresh_sources=true.' >&2
-            exit 1
+          cache=.cache/ctb-mobile/variants.json
+          if [ -s "$cache" ] && node --input-type=module - "$cache" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          const namesAt = Date.parse(cache.namesAt ?? '');
+          const complete = !cache.nameErrors || Object.keys(cache.nameErrors).length === 0;
+          process.exit(complete && Number.isFinite(namesAt) && Date.now() - namesAt <= 14 * 86400000 ? 0 : 1);
+          NODE
+          then
+            echo 'Reusing the complete English journey-name snapshot (under 14 days old).'
+          else
+            echo 'Refreshing English journey names; no recent complete name snapshot was found.'
+            npm run variants:names -- --all --require-complete
           fi
+
+      - name: Save Citybus mobile names checkpoint
+        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.ctb_names.outcome == 'success' || steps.ctb_names.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/ctb-mobile
+            .cache/http
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-names
+
+      - name: Refresh fare and route sources
+        id: refresh_fares
+        if: inputs.refresh_sources == true
+        timeout-minutes: 70
+        env:
+          FARE_STOPS_REFRESH: "true"
+          GMB_FARES_REFRESH: ${{ inputs.refresh_gmb_fares }}
+        shell: bash
+        run: |
+          npm run variants:build
+          npm run fares:ctb
+          npm run fares:index
+          npm run fares:stops
+          npm run fares:gmb
+          npm run data:routes
+
+      - name: Save fare/source checkpoint
+        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.refresh_fares.outcome == 'success' || steps.refresh_fares.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/fares
+            .cache/hkbus
+            .cache/http
+            .cache/td
+            .cache/ctb-http
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-fares
+
+      - name: Refresh GTFS and generated relationship sources
+        id: refresh_gtfs
+        if: inputs.refresh_sources == true
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          npm run gtfs:schedules
+          npm run gtfs:ctb-schedules
+          npm run joint:routes
+          npm run joint:journeys
+          npm run data:lwb-ownership
+          npm run data:routes
+
+      - name: Save GTFS/source checkpoint
+        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.refresh_gtfs.outcome == 'success' || steps.refresh_gtfs.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/http
+            .cache/td
+            .cache/fares
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-gtfs
+
+      - name: Refresh NLB, holidays, rail and relationships
+        id: refresh_remaining
+        if: inputs.refresh_sources == true
+        timeout-minutes: 35
+        env:
+          PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.refresh_public_holidays }}
+        shell: bash
+        run: |
+          npm run patterns:nlb
+          npm run data:nlb
+          npm run data:holidays
+          npm run data:relationships
+          npm run index:rail
+          npm run data:routes
+
+      - name: Save remaining-source checkpoint
+        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.refresh_remaining.outcome == 'success' || steps.refresh_remaining.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/http
+            .cache/td
+            .cache/fares
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-remaining
+
+      - name: Refresh the complete stop directory
+        id: stop_directory
+        if: inputs.refresh_sources == true && inputs.refresh_stop_directory == true
+        timeout-minutes: 90
+        shell: bash
+        run: |
           npm run refresh:data
           npm run data:routes
 
-      - name: Assemble generated runtime data
-        run: npm run data:relationships
+      - name: Save stop-directory checkpoint
+        if: ${{ !cancelled() && inputs.refresh_sources == true && inputs.refresh_stop_directory == true && (steps.stop_directory.outcome == 'success' || steps.stop_directory.outcome == 'failure') }}
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/ctb-http
+            .cache/http
+            .cache/td
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-stops
 
-      - name: Validate before upload
+      - name: Validate prepared sources and stage the release
         shell: bash
         run: |
+          npm run data:relationships
+          npm run data:check -- --strict
+          npm run audit:routes
+          npm run typecheck
+          npm test
+          npm run build
+          npm run reference:snapshot
+
+      - name: Create complete source snapshot
+        id: source
+        if: inputs.refresh_sources == true
+        shell: bash
+        run: |
+          npm run source:snapshot -- create \
+            --reference-manifest .cache/reference-snapshot/manifest.json \
+            --output .cache/source-snapshot/source-snapshot.json \
+            --github-output
+
+      - name: Store immutable source snapshot in KV
+        if: inputs.refresh_sources == true && inputs.validate_only != true && steps.source.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          npm run source:snapshot -- store \
+            --input .cache/source-snapshot/source-snapshot.json \
+            --github-output
+
+      - name: Upload source snapshot for this publish job
+        if: inputs.refresh_sources == true && steps.source.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: source-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cache/source-snapshot/source-snapshot.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Validate and publish KV release
+    needs: prepare-source
+    if: ${{ !cancelled() && (needs.prepare-source.result == 'success' || needs.prepare-source.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RAW_SOURCE_CACHE_DIR: .cache/http
+    steps:
+      - name: Require the reviewed production branch
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Reference data can only be published from main; received $GITHUB_REF." >&2
+            exit 1
+          fi
+
+      - name: Validate publish inputs
+        shell: bash
+        env:
+          VALIDATE_ONLY: ${{ inputs.validate_only }}
+          PUBLISH_GMB_OD: ${{ inputs.publish_gmb_od }}
+          PUBLISH_REFERENCE: ${{ inputs.publish_reference_snapshot }}
+          REFRESH_SOURCES: ${{ inputs.refresh_sources }}
+          REFRESH_GMB: ${{ inputs.refresh_gmb_fares }}
+          SOURCE_SNAPSHOT_ID: ${{ inputs.source_snapshot_id }}
+        run: |
+          if [ "$VALIDATE_ONLY" != "true" ] && [ "$PUBLISH_GMB_OD" != "true" ] && [ "$PUBLISH_REFERENCE" != "true" ]; then
+            echo 'Select publish_gmb_od and/or publish_reference_snapshot, or use validate_only.' >&2
+            exit 1
+          fi
+          if [ "$PUBLISH_GMB_OD" = "true" ] && { [ "$REFRESH_SOURCES" != "true" ] || [ "$REFRESH_GMB" != "true" ]; }; then
+            echo 'publish_gmb_od requires a freshly prepared GMB source snapshot.' >&2
+            exit 1
+          fi
+          if [ -n "$SOURCE_SNAPSHOT_ID" ] && ! printf '%s' "$SOURCE_SNAPSHOT_ID" | grep -Eq '^[a-f0-9]{64}$'; then
+            echo 'source_snapshot_id must be 64 lowercase hex characters.' >&2
+            exit 1
+          fi
+          if [ -n "$SOURCE_SNAPSHOT_ID" ] && { [ "$REFRESH_SOURCES" = "true" ] || [ "$PUBLISH_GMB_OD" = "true" ]; }; then
+            echo 'source_snapshot_id selects an existing source and cannot be combined with source preparation or publish_gmb_od.' >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+
+      - name: Check publishing credentials are configured
+        if: inputs.validate_only != true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
+
+      - name: Download the source snapshot prepared by this run
+        id: current_source
+        if: needs.prepare-source.result == 'success' && inputs.refresh_sources == true
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: source-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cache/current-source
+
+      - name: Restore a complete source snapshot (no upstream source requests)
+        id: restore
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VALIDATE_ONLY: ${{ inputs.validate_only }}
+          SOURCE_SNAPSHOT_ID: ${{ inputs.source_snapshot_id }}
+          PREPARE_RESULT: ${{ needs.prepare-source.result }}
+          REFRESH_SOURCES: ${{ inputs.refresh_sources }}
+        shell: bash
+        run: |
+          restore_file() {
+            npm run source:snapshot -- restore --input "$1" --target-root . --clean --github-output
+          }
+          if [ -n "$SOURCE_SNAPSHOT_ID" ]; then
+            echo "Restoring the explicitly selected source snapshot $SOURCE_SNAPSHOT_ID"
+            npm run source:snapshot -- restore --id "$SOURCE_SNAPSHOT_ID" --target-root . --clean --github-output
+            echo 'source_origin=explicit' >> "$GITHUB_OUTPUT"
+          elif [ "$PREPARE_RESULT" = "success" ] && [ "$REFRESH_SOURCES" = "true" ] && [ -s .cache/current-source/source-snapshot.json ] && restore_file .cache/current-source/source-snapshot.json; then
+            echo 'Restored the source snapshot prepared by this run.'
+            echo 'source_origin=current' >> "$GITHUB_OUTPUT"
+          elif [ "$VALIDATE_ONLY" = "true" ] && { [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; }; then
+            echo 'Validation-only mode has no prepared source snapshot and no KV read credentials.' >&2
+            exit 1
+          else
+            echo 'The current source snapshot is unavailable or invalid; restoring the last complete KV snapshot.'
+            npm run source:snapshot -- restore --target-root . --clean --github-output
+            echo 'source_origin=fallback' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Revalidate the restored source set
+        shell: bash
+        run: |
+          npm run data:relationships
           npm run data:check -- --strict
           npm run audit:routes
           npm run typecheck
           npm test
           npm run build
 
-      - name: Assemble active reference snapshot
-        if: inputs.publish_reference_snapshot == true
+      - name: Assemble active reference snapshot (validation only; no upload)
         run: npm run reference:snapshot
 
-      - name: Publish GMB OD matrix to isolated KV staging key
+      - name: Require a fresh GMB OD sidecar before any KV write
         if: inputs.publish_gmb_od == true
+        env:
+          VALIDATE_ONLY: ${{ inputs.validate_only }}
+          FRESH_GMB_OD: ${{ needs.prepare-source.outputs.fresh_gmb_od }}
+          RESTORED_GMB_OD: ${{ steps.restore.outputs.gmb_od }}
+          SOURCE_ORIGIN: ${{ steps.restore.outputs.source_origin }}
+        shell: bash
+        run: |
+          if [ "$RESTORED_GMB_OD" != "true" ]; then
+            echo 'The restored source snapshot has no validated GMB OD sidecar.' >&2
+            exit 1
+          fi
+          if [ "$VALIDATE_ONLY" != "true" ] && { [ "$FRESH_GMB_OD" != "true" ] || [ "$SOURCE_ORIGIN" != "current" ]; }; then
+            echo 'GMB OD staging requires the freshly prepared source snapshot; refusing to stage stale data.' >&2
+            exit 1
+          fi
+
+      - name: Publish freshly prepared GMB OD matrix to isolated KV staging key
+        if: inputs.validate_only != true && inputs.publish_gmb_od == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run publish:gmb-od-staging
 
       - name: Publish immutable datasets, then switch the manifest
-        if: inputs.publish_reference_snapshot == true
+        if: inputs.validate_only != true && inputs.publish_reference_snapshot == true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npm run publish:reference-snapshot
+
+      - name: Record publication result
+        if: always()
+        shell: bash
+        run: |
+          echo "### Reference-data publication" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Source origin: \`${{ steps.restore.outputs.source_origin || 'unavailable' }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Restored source snapshot: \`${{ steps.restore.outputs.source_snapshot_id || 'unavailable' }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Reference revision: \`${{ steps.restore.outputs.reference_revision || 'unavailable' }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Validation only: \`${{ inputs.validate_only }}\`" >> "$GITHUB_STEP_SUMMARY"
