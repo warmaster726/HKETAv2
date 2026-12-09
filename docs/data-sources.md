@@ -20,8 +20,9 @@ the ingestion refactor. The scheduled reference publisher forces a fresh per-sto
 restores fare-page cache entries from recent runs, and permits Citybus legacy route pages up to 14
 days old only as a fallback after transient network/server failures. Citybus operator-page requests
 use six attempts, a longer timeout/exponential backoff, and a 500 ms pause between detail pages to
-reduce reset bursts. If a transient error persists and there is no cached response, the refresh
-still fails closed rather than publishing an incomplete snapshot; the workflow saves successful
+reduce reset bursts. As a mitigation for CI's read-side ECONNRESETs, they request identity-encoded
+HTML rather than gzip-compressed bodies; page parsing is unchanged. If a transient error persists and there is no cached response,
+the refresh still fails closed rather than publishing an incomplete snapshot; the workflow saves successful
 fare-page downloads from that attempt so a rerun can reuse them. If the legacy route-search page cannot be reached or yields no matching rows, the builder tries
 the known route-type combinations; when it does return matching rows, the builder avoids probing
 extra guessed combinations. Each fallback is recorded in `data/fare-stops.json` `sourceWarnings` and surfaced in the

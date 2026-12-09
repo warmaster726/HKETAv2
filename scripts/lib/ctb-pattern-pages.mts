@@ -25,6 +25,11 @@ export function ctbPageFetchPolicy(url: string, requestedRetries: number): CtbPa
   };
 }
 
+/** Avoid compressed response bodies on the legacy Citybus host after CI read-side resets. */
+export function ctbPageRequestHeaders(url: string): Record<string, string> {
+  return new URL(url).hostname === "www.citybus.com.hk" ? { "accept-encoding": "identity" } : {};
+}
+
 export interface CtbPatternHint {
   routetype?: string;
   company?: string;
