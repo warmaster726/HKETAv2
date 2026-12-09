@@ -190,22 +190,39 @@ it("refuses to dispatch without configuration, and says which piece is missing",
   expect(noToken.reason).toContain("GITHUB_DISPATCH_TOKEN");
 });
 
-it("still probes without KV, but dispatches nothing rather than running every two hours", async () => {
-  // KV is optional: the durable baseline lives in the workflow's Actions cache. Without it the
-  // Worker cannot tell "new revision" from "already running", so dispatching blind would reintroduce
-  // the hourly-cron problem. It reports the revision and stays quiet.
+it("dispatches on every scheduled cycle without KV and leaves revision gating to Actions", async () => {
+  // KV is optional: the durable evaluation baseline lives in the workflow's Actions cache.
+  // Without KV the Worker dispatches each odd-hour cycle; the workflow skips the expensive
+  // refresh/tests when the cached revision is unchanged.
   const calls = stubFetch({});
-  const result = await runFeedWatch({ ...BASE_ENV, FEED_WATCH: undefined }, new Date());
-  expect(result.dispatch).toBe(false);
-  expect(result.outcome).toBe("store-missing");
+  const start = new Date("2026-12-01T09:00:00Z");
+  const result = await runFeedWatch({ ...BASE_ENV, FEED_WATCH: undefined }, start);
+  expect(result.dispatch).toBe(true);
+  expect(result.outcome).toBe("scheduled");
   expect(result.revision).toBe("2026-11-18");
   expect(result.reason).toContain("FEED_WATCH");
-  expect(result.reason).toContain("revision gate");
-  expect(calls.filter((call) => call.url.includes("/actions/workflows/"))).toHaveLength(0);
+  expect(result.reason).toContain("cached revision gate");
+
+  const next = await runFeedWatch(
+    { ...BASE_ENV, FEED_WATCH: undefined },
+    new Date(start.getTime() + 2 * 3600_000),
+  );
+  expect(next.dispatch).toBe(true);
+  expect(next.outcome).toBe("scheduled");
+  expect(calls.filter((call) => call.url.includes("/actions/workflows/"))).toHaveLength(2);
 });
 
-it("a scheduled event never reaches the Hong Kong-only request gate", async () => {
-  const store = memoryStore();
+it("still dispatches when the Worker probe is unreadable so the workflow can re-probe", async () => {
+  const calls = stubFetch({ revision: () => new Response("<html>503</html>", { status: 503 }) });
+  const result = await runFeedWatch({ ...BASE_ENV, FEED_WATCH: undefined }, new Date());
+  expect(result.dispatch).toBe(true);
+  expect(result.outcome).toBe("scheduled");
+  expect(result.revision).toBeNull();
+  expect(result.reason).toContain("HTTP 503");
+  expect(calls.filter((call) => call.url.includes("/actions/workflows/"))).toHaveLength(1);
+});
+
+it("a scheduled event dispatches without KV and never reaches the Hong Kong-only request gate", async () => {
   stubFetch({});
   const scheduled: string[] = [];
   const log = vi.spyOn(console, "log").mockImplementation((message) => {
@@ -223,7 +240,7 @@ it("a scheduled event never reaches the Hong Kong-only request gate", async () =
         scheduledTime: Date.parse("2026-12-01T09:00:00Z"),
         noRetry: () => {},
       } as ScheduledController,
-      { ...BASE_ENV, FEED_WATCH: store, ASSETS: undefined } as never,
+      { ...BASE_ENV, ASSETS: undefined } as never,
       { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext,
     );
   } finally {
@@ -232,6 +249,6 @@ it("a scheduled event never reaches the Hong Kong-only request gate", async () =
   }
   expect(scheduled).toHaveLength(1);
   expect(scheduled[0]).toContain('cron="0 * * * *"');
-  expect(scheduled[0]).toContain("outcome=first-observation");
+  expect(scheduled[0]).toContain("outcome=scheduled");
   expect(scheduled[0]).toContain("dispatch=true");
 });
