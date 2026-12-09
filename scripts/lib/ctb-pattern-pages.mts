@@ -1,5 +1,30 @@
 import { describeSourceError, isTransientSourceError } from "./cached-source.mts";
 
+export interface CtbPageFetchPolicy {
+  retries: number;
+  timeoutMs: number;
+  baseDelayMs: number;
+  maxDelayMs: number;
+}
+
+/** More patient, paced retry settings for the fragile legacy Citybus HTML host. */
+export function ctbPageFetchPolicy(url: string, requestedRetries: number): CtbPageFetchPolicy {
+  if (new URL(url).hostname !== "www.citybus.com.hk") {
+    return {
+      retries: requestedRetries,
+      timeoutMs: 30_000,
+      baseDelayMs: 2_000,
+      maxDelayMs: 8_000,
+    };
+  }
+  return {
+    retries: Math.max(requestedRetries, 6),
+    timeoutMs: 45_000,
+    baseDelayMs: 3_000,
+    maxDelayMs: 30_000,
+  };
+}
+
 export interface CtbPatternHint {
   routetype?: string;
   company?: string;

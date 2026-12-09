@@ -23,10 +23,10 @@ test("production deploy waits for successful full CI on a main push", () => {
 });
 
 test("the deploy consumes the exact web assets produced by successful main CI", () => {
-  assert.match(workflow, /uses: actions\/upload-artifact@v4/);
+  assert.match(workflow, /uses: actions\/upload-artifact@v7/);
   assert.match(workflow, /name: worker-web-assets-\$\{\{ github\.sha \}\}/);
   assert.match(workflow, /path: apps\/web\/dist\//);
-  assert.match(workflow, /uses: actions\/download-artifact@v4/);
+  assert.match(workflow, /uses: actions\/download-artifact@v8/);
   assert.match(workflow, /group: production-worker-deploy/);
   assert.match(workflow, /cancel-in-progress: false/);
 });
