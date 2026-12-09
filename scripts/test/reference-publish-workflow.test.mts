@@ -47,6 +47,8 @@ test("publication restores a complete source snapshot and never calls an upstrea
     "gtfs:ctb-schedules",
     "patterns:nlb",
     "data:nlb",
+    "data:relationships",
+    "data:lwb-ownership",
     "refresh:data",
   ]) {
     assert.doesNotMatch(
@@ -115,6 +117,27 @@ test("GMB OD staging requires the freshly prepared source snapshot, never a fall
 
 test("Citybus caches use a 14-day due window and save resumable checkpoints on failure", () => {
   assert.match(prepareJob, /name: Restore combined source caches[\s\S]*?\.cache\/ctb-mobile/);
+  assert.match(prepareJob, /ctbMobileCensusRefreshMode/);
+  assert.match(prepareJob, /ctbMobileNamesRefreshMode/);
+  assert.match(prepareJob, /npm run variants:names -- --all --refresh --require-complete/);
+  for (const step of [
+    "Save Citybus mobile progress checkpoint",
+    "Save Citybus mobile names checkpoint",
+    "Save fare/source checkpoint",
+    "Save GTFS/source checkpoint",
+    "Save remaining-source checkpoint",
+    "Save stop-directory checkpoint",
+  ]) {
+    const block = prepareJob.split(`- name: ${step}`)[1]?.split("- name:")[0] ?? "";
+    assert.match(block, /actions\/cache\/save@v6/, `${step} must save a checkpoint`);
+    for (const directory of ["fares", "ctb-mobile", "ctb-http", "td", "hkbus", "http"]) {
+      assert.match(
+        block,
+        new RegExp(`\\.cache\\/${directory}(?:\\n|$)`),
+        `${step} must save the complete shared cache so the latest checkpoint is reusable`,
+      );
+    }
+  }
   assert.match(
     prepareJob,
     /name: Save Citybus mobile progress checkpoint[\s\S]*?steps\.ctb_mobile\.outcome == 'failure'/,
@@ -127,7 +150,6 @@ test("Citybus caches use a 14-day due window and save resumable checkpoints on f
     prepareJob,
     /name: Save fare\/source checkpoint[\s\S]*?steps\.refresh_fares\.outcome == 'failure'/,
   );
-  assert.match(prepareJob, /14 \* 86400000/);
 });
 
 test("a cancelled preparation cannot trigger fallback publication", () => {

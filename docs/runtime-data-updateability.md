@@ -188,8 +188,8 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 | Automation | What it reads/writes | Does it update production app data? |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Tests the committed snapshot, typechecks, validates data/catalogue invariants, builds, and runs a Wrangler deployment dry run. It does not run `data:refresh`. | **No.** It does not deploy or refresh upstream data. |
-| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SUN,MON` routes Sunday 01:45 UTC to the publisher: weekly snapshot/source refresh; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. Holidays and GMB XML are reused on non-due weeks; new holiday data must pass the 120-day forward-date check. The OD sidecar is written to `staging/gmb-od/current.json`, outside the five-dataset manifest, and has no reader. Scheduled runs request the active snapshot; manual runs default both targets off and must opt into OD staging and/or active snapshot publication. An OD-only run leaves `manifest.json` untouched. Snapshot publication writes immutable datasets, then replaces `manifest.json` last; it retains the active and previous releases. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
-| [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. | **Yes, after the same provisioning/deployment prerequisites.** It does not rebuild or deploy the app; only retained revisions are available for rollback. |
+| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SUN,MON` routes Sunday 01:45 UTC to the publisher: weekly source preparation; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. `prepare-source` is the only job that contacts upstream sources. It writes an immutable, fully validated source snapshot under `source-snapshots/` and moves only `control/source-*` pointers. `publish` restores a complete source snapshot, revalidates it without source builders, then writes immutable datasets and replaces the active `manifest.json` last. If current preparation fails, publication falls back to the last complete source snapshot; partial caches never publish. Scheduled runs request the active snapshot; manual runs can select an existing source snapshot with `source_snapshot_id` and can use `validate_only`. The OD sidecar is written separately to `staging/gmb-od/current.json` and has no reader. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
+| [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. `validate_only` performs the same reads/checks without any KV write. | **Yes, after the same provisioning/deployment prerequisites.** It does not contact upstream sources, rebuild source data, or deploy the app; only retained revisions are available for rollback. |
 | Citybus pattern monitor | A Worker cron checks the TD feed revision and dispatches a workflow. That workflow refreshes the Citybus GTFS crosswalk in its runner and runs focused audits/tests; it records a revision baseline and reports failures. | **No.** It remains diagnostic/validation-only; it does not invoke the reference-data publisher. |
 | KMB final unresolved-pattern monitor | Worker dispatches `kmb-gtfs-overlap-monitor.yml` on even UTC hours. GitHub Actions runs the production resolver against exact duplicate KMB ETA observations, aggregates final `ambiguous`/`unknown` patterns, and uploads JSON including GTFS and KMB-gap evidence. GTFS overlap is not an inclusion filter. | **No.** It is a diagnostic, not a data publisher. |
 | KMB runtime duplicate monitor implementation | Shared resolver-backed scanner used by the Actions workflow; it reads the committed route index and queries live KMB endpoints. | **No.** It deliberately does not rewrite the catalogue. |
@@ -198,9 +198,11 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 A scheduled refresh is not a guarantee of a cold, complete upstream census. Builders can reuse
 source caches; some directory crawls are expensive/resumable; the Citybus mobile census cache is
 absent from a fresh checkout; and reviewed KMB gap-fill mappings need human adjudication. The
-four-weekly crawl can take substantial time and may be limited by upstream rate controls. See the
-prerequisites and safe command choices in [`data-sources.md`](data-sources.md). Do not interpret a
-passing `data:check` as proof that every upstream was fetched recently.
+four-weekly crawl can take substantial time and may be limited by upstream rate controls. A failed
+refresh leaves the previous complete source snapshot publishable but never promotes the failed
+run's partial files. See the prerequisites and safe command choices in
+[`data-sources.md`](data-sources.md). Do not interpret a passing `data:check` as proof that every
+upstream was fetched recently.
 
 ## Publisher and data-only release operation
 
@@ -259,12 +261,15 @@ publisher; plan terms and quotas can change. A value is limited to 25 MiB, metad
 writes to an individual key are limited to once per second. The publisher rejects values over
 25 MiB, while the app contract is stricter (24 MiB for stops/routes and 64 MiB for a whole release).
 
-Retention bounds storage to two full releases plus small manifests: about 38 MiB at the current
-snapshot size, with a contract maximum of roughly 128 MiB of dataset values across two 64 MiB
-releases. A normal publish makes seven base KV writes (five datasets, archived manifest, active
-manifest) and at most one additional previous-manifest write; cleanup lists and bulk-deletes old
-keys. The GitHub publish and rollback workflows share a concurrency group, but direct local
-publisher invocations are not serialized with them and should not be run concurrently.
+Retention bounds active-reference storage to two full releases plus small manifests: about
+38 MiB at the current snapshot size, with a contract maximum of roughly 128 MiB of dataset values
+across two 64 MiB releases. A normal publish makes seven base KV writes (five datasets, archived
+manifest, active manifest) and at most one additional previous-manifest write; cleanup lists and
+bulk-deletes old keys. Source preparation separately retains the latest and previous complete
+source snapshots under `source-snapshots/` (with `control/source-*` pointers), so those compressed
+archives add to the KV storage budget without touching the active release. The GitHub publish and
+rollback workflows share a concurrency group, but direct local publisher invocations are not
+serialized with them and should not be run concurrently.
 
 The reader's principal volume exposure is public application traffic in the allowed region. Active
 tabs check the manifest every 15 minutes; the Worker sets KV edge-cache TTLs of 60 seconds for the
@@ -288,14 +293,17 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
 - `npm run reference:snapshot` is a local **no-upload** validation/staging command. It prints the
   release revision and each dataset's size/hash.
 - The main-only GitHub workflow [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml)
-  is dispatched Sunday at 01:45 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON`: weekly snapshot/source refreshes;
+  is dispatched Sunday at 01:45 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON`: weekly source preparation;
   a full stop-directory census every 28 days; GMB fare refresh plus detached OD staging every 28 days
-  on alternating Sundays; and government holiday refresh every 84 days. Manual dispatch can publish
-  the committed snapshot, refresh selected sources, and seed `staging/gmb-od/current.json` from the
-  committed OD artifact without refreshing it. Every run validates inputs, runs route/data checks,
-  typechecks, tests, builds and validates the active snapshot before any upload. The OD sidecar is
-  uploaded separately and is not an active manifest dataset or an app migration. The workflow does
-  not commit or push generated files; `manifest.json` remains the only active snapshot pointer.
+  on alternating Sundays; and government holiday refresh every 84 days. The first job validates and
+  stores a complete source snapshot without changing the active release. The second restores that
+  snapshot, or the last complete source snapshot when current preparation fails, and revalidates
+  it without running source builders. Manual dispatch can select an existing source snapshot by
+  `source_snapshot_id`; `validate_only` runs the same preparation/validation path without KV writes.
+  Active publication runs route/data checks, typechecks, tests, builds and validates the complete
+  release before any active-dataset upload. The OD sidecar is uploaded separately and is not an
+  active manifest dataset or an app migration. The workflow does not commit or push generated
+  files; `manifest.json` remains the only active snapshot pointer.
 - The detached OD value can also be uploaded with `npm run publish:gmb-od-staging` when the
   Cloudflare credentials are configured securely. The scheduled/manual workflow is preferred so
   the strict data checks run first. This key is private in KV and is not exposed by a Worker route.
@@ -304,7 +312,9 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   Never put those credentials in the repository or chat.
 - To roll back, run the main-only [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml)
   workflow with a retained 64-character revision. It reads and validates the archived manifest and
-  all five values before switching the mutable pointer. It does not deploy app code or change Git.
+  all five values before switching the mutable pointer. Set `validate_only` to perform the same
+  validation without changing any KV key. It never contacts upstream sources, runs source
+  builders, deploys app code, or changes Git.
 
 The Worker cron runs daily at 01:45 UTC and is the only clock: it dispatches the regular
 operator/government source refresh weekly, the full stop-directory census every 28 days, GMB fare

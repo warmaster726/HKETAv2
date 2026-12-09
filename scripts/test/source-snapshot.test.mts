@@ -15,6 +15,8 @@ import {
   type SourceSnapshot,
 } from "../lib/source-snapshot.mts";
 import { publishSourceSnapshot, readStoredSourceSnapshot } from "../lib/source-snapshot-store.mts";
+import { REFERENCE_DATASET_NAMES } from "../../packages/core/src/referenceSnapshot.js";
+import { REFERENCE_SCHEMA_VERSIONS } from "../../apps/web/src/data/referenceSnapshotSchema.js";
 import type { CloudflareKvClient } from "../lib/reference-kv.mts";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
@@ -38,6 +40,10 @@ before(async () => {
     await copyFile(join(ROOT, path), destination);
   }
   await writeFile(join(fixture, "data", "extra.json"), '{"kept":true}\n');
+  // These names sort differently under localeCompare and code-unit ordering; snapshot identity
+  // must use one canonical order on both create and decode.
+  await writeFile(join(fixture, "data", "Z-last.json"), '{"order":"upper"}\n');
+  await writeFile(join(fixture, "data", "a-first.json"), '{"order":"lower"}\n');
   const created = await createSourceSnapshot(fixture, {
     createdAt: "2026-12-09T00:00:00.000Z",
   });
@@ -53,16 +59,22 @@ test("a source snapshot round-trips through validation and restores its exact fi
   const decoded = await decodeSourceSnapshot(bytes);
   assert.equal(decoded.sourceSnapshotId, snapshot.sourceSnapshotId);
   assert.equal(decoded.referenceRevision, snapshot.referenceRevision);
+
+  const reorderedBytes = new Uint8Array(
+    gzipSync(Buffer.from(JSON.stringify({ ...snapshot, files: [...snapshot.files].reverse() }))),
+  );
+  const reordered = await decodeSourceSnapshot(reorderedBytes);
+  assert.equal(reordered.sourceSnapshotId, snapshot.sourceSnapshotId);
   assert.deepEqual(
     decoded.files.map((file) => file.path).sort(),
-    [...REQUIRED, "data/extra.json"].sort(),
+    [...REQUIRED, "data/extra.json", "data/Z-last.json", "data/a-first.json"].sort(),
   );
 
   const target = join(fixture, "restored");
   await mkdir(join(target, "data"), { recursive: true });
   await writeFile(join(target, "data", "stale-from-checkout.json"), "stale");
   await restoreSourceSnapshot(decoded, target, { clean: true });
-  for (const path of [...REQUIRED, "data/extra.json"]) {
+  for (const path of [...REQUIRED, "data/extra.json", "data/Z-last.json", "data/a-first.json"]) {
     assert.deepEqual(await readFile(join(target, path)), await readFile(join(fixture, path)), path);
   }
   await assert.rejects(readFile(join(target, "data", "stale-from-checkout.json")), /ENOENT/);
@@ -187,5 +199,66 @@ test("source storage refuses to overwrite an immutable archive with different by
   await assert.rejects(
     publishSourceSnapshot(client, bytes, snapshot),
     /Refusing to overwrite immutable/,
+  );
+});
+
+test("source identity also binds the optional manifest and GMB sidecar metadata", async () => {
+  const datasetPaths = {
+    stops: "data/stops.index.json",
+    routes: "data/routes.index.json",
+    rail: "data/rail-stations.index.json",
+    relationships: "packages/core/src/data/reference-relationships.json",
+    holidays: "packages/domain/src/data/public-holidays.json",
+  } as const;
+  const descriptors = Object.fromEntries(
+    REFERENCE_DATASET_NAMES.map((name) => {
+      const file = snapshot.files.find((entry) => entry.path === datasetPaths[name])!;
+      return [
+        name,
+        {
+          schemaVersion: REFERENCE_SCHEMA_VERSIONS[name],
+          sha256: file.sha256,
+          byteLength: file.byteLength,
+        },
+      ];
+    }),
+  );
+  const manifestPath = join(fixture, "manifest.json");
+  const manifest = {
+    manifestSchema: 1,
+    revision: snapshot.referenceRevision,
+    publishedAt: "2026-12-09T00:00:00.000Z",
+    clientContract: 1,
+    sources: { test: "first" },
+    datasets: descriptors,
+  };
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  const first = await createSourceSnapshot(fixture, {
+    createdAt: "2026-12-09T00:00:00.000Z",
+    referenceManifestPath: manifestPath,
+  });
+  await writeFile(
+    manifestPath,
+    `${JSON.stringify({ ...manifest, publishedAt: "2026-12-09T00:00:01.000Z", sources: { test: "second" } }, null, 2)}\n`,
+  );
+  const second = await createSourceSnapshot(fixture, {
+    createdAt: "2026-12-09T00:00:00.000Z",
+    referenceManifestPath: manifestPath,
+  });
+  assert.notEqual(first.snapshot.sourceSnapshotId, second.snapshot.sourceSnapshotId);
+  await assert.rejects(
+    decodeSourceSnapshot(
+      new Uint8Array(
+        gzipSync(
+          Buffer.from(
+            JSON.stringify({
+              ...first.snapshot,
+              sourceSnapshotId: second.snapshot.sourceSnapshotId,
+            }),
+          ),
+        ),
+      ),
+    ),
+    /id does not match its file inventory and metadata/,
   );
 });
