@@ -6,10 +6,9 @@
   // is no cross-origin request at all, so VITE_RELAY_URL is not needed and the
   // browser's CORS rules never enter the picture.
   //
-  // `npx wrangler deploy` from the repo root is exactly what Cloudflare's Workers
-  // Builds runs, so the dashboard needs only:
-  //   Build command:  npm run build
-  //   Deploy command: npx wrangler deploy
+  // The CI-gated GitHub Actions deploy job runs `npx wrangler deploy` from the repo root
+  // after the full review passes. See docs/deployment.md for required credentials and the
+  // Cloudflare dashboard setting that prevents an independent production deploy on push.
 
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hketa",

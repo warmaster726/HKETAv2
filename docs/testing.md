@@ -52,9 +52,10 @@ the smallest relevant command; run the full gate only when the user asks or the 
 Data/catalogue changes may warrant focused data validation, but do not run a broad refresh just to
 obtain a test result.
 
-GitHub Actions does not deploy. The Cloudflare Worker bundle is validated with Wrangler's
-non-deploying dry run; Cloudflare Workers Builds remains the production deploy runner. The actual
-merge protection and Cloudflare connection steps are in the [deployment gate guide](deployment.md).
+GitHub Actions deploys production only in the main-only job that depends on the successful full
+review. The web assets come from that same review run; Wrangler's dry run validates the Worker
+bundle before deployment. The required Cloudflare credentials and dashboard switch-off steps are
+in the [deployment gate guide](deployment.md).
 
 ## Formatting convention
 

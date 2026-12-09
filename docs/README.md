@@ -13,7 +13,7 @@ Use this page to find the right reference and to judge how current its claims ar
 | Check which app data updates without a rebuild or push | [Runtime data updateability audit](runtime-data-updateability.md) | Browser loaders, Vite asset emission, Worker bindings/cache policy, and workflows define current behavior. |
 | Understand tests or CI | [Automatic testing](testing.md) | `package.json` and `.github/workflows/` |
 | Commit or push code | [Commit identity policy](testing.md#commit-identity-mandatory) | `.githooks/`, local Git config, and CI enforce `arena-agent` as author and committer. |
-| Configure the production release gate | [Production deployment gates](deployment.md) | `.github/workflows/ci.yml`, GitHub branch protection, Cloudflare Workers Builds, and `wrangler.jsonc` |
+| Configure the production release gate | [Production deployment gates](deployment.md) | `.github/workflows/ci.yml`, GitHub branch protection and Actions secrets, Cloudflare deployment settings, and `wrangler.jsonc` |
 | Change language or accessibility wording | [English and Traditional Chinese](i18n.md) | `packages/core/src/i18n.ts` and language tests |
 | Check the deployed-country restriction | [Hong Kong access policy](geo-restriction.md) | `workers/api/`, `wrangler.jsonc`, and access tests |
 | Review or change the security/reliability posture | [Production hardening](hardening.md) | `workers/api/src/index.ts`, `packages/core/src/relay.ts`, `apps/web/src/api.ts`, and the hardening tests |

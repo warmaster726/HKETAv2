@@ -133,7 +133,7 @@ schedules. The hourly monitor expression is:
 0 * * * *    Cron Trigger (odd UTC hours route to Citybus)
 ```
 
-If it is missing, the deployed version predates this change; redeploy `main` (Workers Builds does this when the merge lands).
+If it is missing, the deployed version predates this change; merge the fix to `main` and let the CI-gated deployment complete.
 
 ### Step 4 — check that it works
 

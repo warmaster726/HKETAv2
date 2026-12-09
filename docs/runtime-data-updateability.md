@@ -194,7 +194,7 @@ No deployment, KV upload, or upstream refresh has been performed from this workt
 | KMB final unresolved-pattern monitor | Worker dispatches `kmb-gtfs-overlap-monitor.yml` on even UTC hours. GitHub Actions runs the production resolver against exact duplicate KMB ETA observations, aggregates final `ambiguous`/`unknown` patterns, and uploads JSON including GTFS and KMB-gap evidence. GTFS overlap is not an inclusion filter. | **No.** It is a diagnostic, not a data publisher. |
 | KMB runtime duplicate monitor implementation | Shared resolver-backed scanner used by the Actions workflow; it reads the committed route index and queries live KMB endpoints. | **No.** It deliberately does not rewrite the catalogue. |
 | Security audit | Audits npm dependencies. | **No.** |
-| Cloudflare Workers Builds | Builds and deploys the app/Worker when the production branch is updated. | **Only for code changes.** A data-only manifest change does not invoke Workers Builds. |
+| CI-gated GitHub Actions deploy | Deploys the app/Worker after the full CI review succeeds on a push to `main`. | **Only for code changes.** A data-only manifest change does not invoke the deployment job. |
 A scheduled refresh is not a guarantee of a cold, complete upstream census. Builders can reuse
 source caches; some directory crawls are expensive/resumable; the Citybus mobile census cache is
 absent from a fresh checkout; and reviewed KMB gap-fill mappings need human adjudication. The
