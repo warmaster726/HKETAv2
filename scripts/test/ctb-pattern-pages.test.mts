@@ -53,16 +53,23 @@ test("Citybus route search reset falls back to known route-type candidates", asy
   assert.match(warnings[0].reason, /ECONNRESET/);
 });
 
-test("Citybus search still keeps discovered hints and search-result patterns", async () => {
+test("Citybus search keeps known and discovered pages without speculative extra probes", async () => {
   const candidates = await ctbPatternPages(
     "A1",
     [{ routetype: "D", company: "5" }],
     async () => `<a href="?routenumber=A1&routetype=M&company=7">A1</a>`,
   );
-  assert.deepEqual(candidates.slice(0, 2), [
+  assert.deepEqual(candidates, [
     { routetype: "D", company: "5" },
     { routetype: "M", company: "7" },
   ]);
+});
+
+test("Citybus search with no matching rows uses the documented candidate fallback", async () => {
+  const candidates = await ctbPatternPages("A1", [], async () => "<html>no matches</html>");
+  assert.equal(candidates.length, 10);
+  assert.deepEqual(candidates[0], { routetype: "D", company: "5" });
+  assert.deepEqual(candidates.at(-1), { routetype: "E", company: "5" });
 });
 
 test("permanent Citybus search refusals are not hidden by route enumeration", async () => {

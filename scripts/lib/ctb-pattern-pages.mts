@@ -37,9 +37,9 @@ export interface CtbPatternFallbackWarning {
 }
 
 /**
- * Return Citybus route-info page keys for a number. If its search endpoint has a transient
- * network/server failure, use existing hints and the documented route-type enumeration instead
- * of failing the entire fare refresh. Permanent refusals still fail closed.
+ * Return Citybus route-info page keys for a number. Use the operator's matching search results
+ * when available; only use the documented route-type enumeration when discovery is empty or the
+ * search endpoint has a transient network/server failure. Permanent refusals fail closed.
  */
 export async function ctbPatternPages(
   code: string,
@@ -78,18 +78,23 @@ export async function ctbPatternPages(
     search = null;
   }
 
+  let searchMatches = 0;
   for (const match of (search ?? "").matchAll(
     /routenumber=([^&'"]+)[^'"]*?routetype=([A-Z])[^'"]*?company=(\d)/gi,
   )) {
     if (match[1]!.toUpperCase() !== code.toUpperCase()) continue;
     add(match[2]!.toUpperCase(), match[3]!);
+    searchMatches += 1;
   }
 
-  // Last resort, for a number whose search page renders nothing: the routetypes Citybus uses.
-  for (const fallback of ["D|5", "D|7", "M|5", "M|7", "P|5", "P|7", "S|5", "S|7", "T|7", "E|5"]) {
-    if (candidates.length >= 10) break;
-    const [routetype, company] = fallback.split("|");
-    add(routetype, company);
+  // The search page lists a row per real route-info page. Do not guess more route/company
+  // combinations when it already found pages; use the table only when discovery came up empty.
+  if (searchMatches === 0) {
+    for (const fallback of ["D|5", "D|7", "M|5", "M|7", "P|5", "P|7", "S|5", "S|7", "T|7", "E|5"]) {
+      if (candidates.length >= 10) break;
+      const [routetype, company] = fallback.split("|");
+      add(routetype, company);
+    }
   }
   return candidates;
 }
