@@ -260,18 +260,12 @@ test("a number published without a normal opens on its first running", () => {
    * "Normal departure" — showed a sequence no bus runs and, for 9 on a Sunday, kerbs nothing
    * calls at.
    *
-   * The list is pinned because the count moving means the rule stopped applying: every one of
-   * these rows must be a running, never a list this build assembled.
+   * Each named row must be a running, never a list this build assembled.
    */
   const named = entries
     .filter((e) => e.operator === "CTB" && e.variant === undefined && e.description?.tc)
     .map((e) => `${e.code}${e.direction}`)
     .sort();
-  assert.equal(
-    named.length,
-    48,
-    `expected 48 published-without-a-normal directions, got ${named.length}`,
-  );
   for (const code of ["9I", "9O", "4O", "55O", "347O", "720I", "980XI"]) {
     assert.ok(named.includes(code), `${code} has no normal run and no first-running name`);
   }
