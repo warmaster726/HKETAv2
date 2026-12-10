@@ -14,7 +14,9 @@ The report is diagnostic, not a claim that two ETA rows belong to one physical b
 
 The workflow file is [`kmb-gtfs-overlap-monitor.yml`](../.github/workflows/kmb-gtfs-overlap-monitor.yml), displayed in GitHub Actions as **KMB final unresolved patterns**. The Cloudflare Worker dispatches it on even UTC hours at minute zero (every two hours); it can also be run manually from the Actions page on `main`.
 
-Each Actions run shows an aggregated summary: final unresolved event counts by outcome, candidate pattern counts, coverage, and evidence splits (including unresolved events without GTFS overlap). It also uploads a complete JSON artifact named `kmb-final-unresolved-patterns-<run-id>`, retained for 14 days. The artifact contains the scan coverage, upstream timestamps, failures, and event-level candidate/evidence details. The summary table is capped for readability; the JSON artifact is not capped.
+Each Actions run shows an aggregated summary: final unresolved event counts by outcome, candidate pattern counts, coverage, and evidence splits (including unresolved events without GTFS overlap). It also uploads a complete per-run JSON artifact named `kmb-final-unresolved-patterns-<run-id>`, retained for 7 days. The artifact contains the scan coverage, upstream timestamps, failures, and event-level candidate/evidence details. The summary table is capped for readability; the JSON artifact is not capped.
+
+Every run also restores the previous run's rolling `kmb-weekly-report` artifact, adds its own compact aggregate, removes entries older than seven days, and uploads a new weekly artifact with the same name. The run summary and weekly artifact therefore show collective results for the workflow over a one-week window. Totals are per-scan observations: the same unresolved ETA seen in several scans contributes once to each scan. The compact weekly state avoids copying every event into every later snapshot; complete event-level evidence remains in the per-run artifacts. Per-run and weekly artifacts are both retained for 7 days.
 
 ## Interpretation
 

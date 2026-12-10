@@ -164,11 +164,14 @@ feed-watch cron="0 * * * *" at=2026-12-01T09:00:00.000Z outcome=scheduled revisi
 | Dispatcher-observed revision | `2026-11-18` |
 | Dispatcher requested at | `…` |
 
-Then read the steps:
+Then read the steps and the **Citybus pattern monitor — rolling 7 days** section appended to the run summary:
 
 - **Decide whether the feed revision moved** prints `outcome=… should_evaluate=…`. If it says `should_evaluate=false`, the next step prints *No evaluation: the feed revision has not moved* and the run ends green in about 30 seconds. That is a successful skip, not a failure.
 - **Refresh Citybus schedules and run focused resolution checks** only runs when the revision gate requests evaluation or `force_evaluate=true`. It prints a `PASSED:`/`FAILED:` line per check.
+- **Build rolling seven-day Citybus report** restores the previous run's `ctb-weekly-report` artifact, merges this run's structured result, and removes runs outside a seven-day window. The summary and artifact therefore show collective evaluations, failures and unchanged skips for the whole workflow, not only the current run. Runs are deduplicated by Actions run id; the summary shows recent runs and the JSON artifact holds the complete window.
 - **Record the evaluated revision** and **Save the feed-revision baseline** run only after a clean evaluation. If they are skipped, the evaluation either failed or was not required — either way the revision is *not* marked done, and the next trigger retries it.
+
+Each run uploads `ctb-weekly-report` (JSON plus Markdown) and its own `ctb-pattern-monitor-<run-id>` diagnostic artifact, all with a seven-day retention period.
 
 **Prove the whole path without waiting.** **Actions → Citybus pattern monitor → Run workflow → `force_evaluate` ✔ → Run workflow.** This skips the revision check and runs the evaluation immediately.
 

@@ -37,6 +37,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read
   # The revision gate below reads the cached baseline and the feed; the cache itself is reached
   # with the GITHUB_TOKEN the actions/cache actions mint for themselves, not with these scopes.
 
@@ -107,21 +108,30 @@ jobs:
         shell: bash
         run: |
           report="$RUNNER_TEMP/ctb-pattern-monitor.txt"
+          checks="$RUNNER_TEMP/ctb-check-results.jsonl"
           : > "$report"
+          : > "$checks"
           failed=0
 
           run_check() {
             label="$1"
             shift
             echo "===== $label =====" | tee -a "$report"
-            "$@" >> "$report" 2>&1
-            code=$?
+            if "$@" >> "$report" 2>&1; then
+              code=0
+            else
+              code=$?
+            fi
             if [ "$code" -ne 0 ]; then
               failed=1
+              outcome=failure
               echo "FAILED (exit $code): $label" | tee -a "$report"
             else
+              outcome=success
               echo "PASSED: $label" | tee -a "$report"
             fi
+            jq -nc --arg label "$label" --arg outcome "$outcome" --argjson exitCode "$code" \
+              '{label: $label, outcome: $outcome, exitCode: $exitCode}' >> "$checks"
           }
 
           run_check 'Refresh official TD Citybus GTFS crosswalk' npm run gtfs:ctb-schedules
@@ -140,6 +150,77 @@ jobs:
           echo "failed=$([ "$failed" -eq 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "report_path=$report" >> "$GITHUB_OUTPUT"
           exit 0
+
+      # Produce a structured per-run result even for an unchanged-revision skip, then merge it into
+      # the rolling seven-day report shown on every workflow run.
+      - name: Write structured Citybus run result
+        if: always()
+        env:
+          RESULT_OUTPUT: ${{ runner.temp }}/ctb-pattern-monitor-result.json
+          CHECKS_FILE: ${{ runner.temp }}/ctb-check-results.jsonl
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REVISION: ${{ steps.revision.outputs.revision }}
+          MONITOR_OUTCOME: ${{ steps.monitor.outcome }}
+          FAILED: ${{ steps.monitor.outputs.failed }}
+          SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
+          JOB_STATUS: ${{ job.status }}
+        run: node --import tsx scripts/write-ctb-monitor-result.mts
+
+      - name: Restore previous weekly Citybus report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous-weekly"
+          # Ask the artifact index for this report name directly; do not make one API call per
+          # recent run merely to discover that older runs predate the weekly report.
+          ids="$(gh api --method GET "repos/${{ github.repository }}/actions/artifacts" -f name=ctb-weekly-report -f per_page=20 --jq '.artifacts[] | select(.workflow_run.head_branch == env.BRANCH) | .workflow_run.id' 2>/dev/null || true)"
+          for id in $ids; do
+            if gh run download "$id" --repo "${{ github.repository }}" --name ctb-weekly-report --dir "$RUNNER_TEMP/previous-weekly" 2>/dev/null; then
+              echo "Restored weekly Citybus report from run $id."
+              break
+            fi
+          done
+
+      - name: Build rolling seven-day Citybus report
+        if: always()
+        shell: bash
+        run: |
+          node --import tsx scripts/monitor-weekly-rollup.mts \
+            --kind citybus \
+            --current "$RUNNER_TEMP/ctb-pattern-monitor-result.json" \
+            --previous "$RUNNER_TEMP/previous-weekly/ctb-weekly-report.json" \
+            --output "$RUNNER_TEMP/ctb-weekly-report.json" \
+            --markdown "$RUNNER_TEMP/ctb-weekly-report.md" \
+            --run-id "${{ github.run_id }}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --outcome "${{ steps.monitor.outcome }}"
+
+      - name: Upload Citybus per-run and weekly results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ctb-pattern-monitor-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/ctb-pattern-monitor-result.json
+            ${{ runner.temp }}/ctb-pattern-monitor.txt
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload rolling seven-day Citybus report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ctb-weekly-report
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/ctb-weekly-report.json
+            ${{ runner.temp }}/ctb-weekly-report.md
+          if-no-files-found: warn
+          retention-days: 7
 
       # Only a clean evaluation advances the baseline, so a failed refresh or a broken test is
       # retried on the next trigger instead of being remembered as done. A cache entry saved by a

@@ -62,7 +62,9 @@ test("the KMB final-unresolved scan is dispatched to a workflow with a visible J
   assert.match(workflow, /monitor:kmb-runtime/);
   assert.match(workflow, /final unresolved/i);
   assert.match(workflow, /actions\/upload-artifact@v6/);
-  assert.match(workflow, /retention-days: 14/);
+  assert.match(workflow, /monitor-weekly-rollup\.mts/);
+  assert.match(workflow, /name: kmb-weekly-report/);
+  assert.match(workflow, /retention-days: 7/);
 
   let request: { url: string; init?: RequestInit } | undefined;
   const result = await dispatchWorkflow(

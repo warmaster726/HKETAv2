@@ -48,3 +48,11 @@ test("direct Citybus artifact changes do not add automatic PR or push triggers",
   const triggers = section("on:", "permissions:");
   assert.doesNotMatch(triggers, /data\/ctb-gtfs-schedules\.json/);
 });
+
+test("the workflow shows a rolling seven-day collective result", () => {
+  assert.match(workflow, /monitor-weekly-rollup\.mts/);
+  assert.match(workflow, /name: ctb-weekly-report/);
+  assert.match(workflow, /write-ctb-monitor-result\.mts/);
+  assert.match(workflow, /retention-days: 7/);
+  assert.doesNotMatch(workflow, /retention-days: 14/);
+});

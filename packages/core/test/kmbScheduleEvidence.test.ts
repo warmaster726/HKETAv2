@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { evaluateKmbScheduleEvidence } from "../src/kmbScheduleEvidence.js";
 import { resolveDeparture } from "../src/departureResolution.js";
+import { findKmbRuntimeUnresolvedDuplicates } from "../src/kmbRuntimeDuplicates.js";
 import type { Arrival, KmbScheduleEvidenceProfile, RouteEntry } from "../src/types.js";
 
 const names = (en: string) => ({ en, tc: en, sc: null });
@@ -238,4 +239,39 @@ test("the committed gap map preserves held overlaps, distinct service types, and
   assert.ok(evidence.patterns["KMB:98A:O:1"]);
   assert.ok(evidence.patterns["KMB:98A:O:3"]);
   assert.ok(evidence.heldSignatures.some((row: any) => row.signature.includes("272A")));
+});
+
+test("runtime unresolved monitoring excludes a duplicate resolved by elevated KMB gap evidence", () => {
+  const one = route(1, { kmbScheduleEvidence: profile() });
+  const three = route(3, {
+    stops: ["A", "C"],
+    gtfsSchedule: {
+      source: "td-pt-headway-gtfs",
+      revisionDate: "2026-11-18",
+      routeId: "gtfs-three",
+      directionId: "0",
+      origin: { operator: "KMB", stopId: "A", sequence: 1 },
+      calls: [
+        { sequence: 1, stopId: "A" },
+        { sequence: 2, stopId: "C" },
+      ],
+      terminalSequence: 2,
+      toleranceSeconds: 60,
+      services: [
+        {
+          serviceId: "weekdays",
+          days: [1, 2, 3, 4, 5],
+          startDate: "20260101",
+          endDate: "20271231",
+          windows: [{ startSeconds: 5 * 3600, endSeconds: 6 * 3600, headwaySeconds: 900 }],
+        },
+      ],
+    },
+  });
+  const first = bus(1, "2026-11-30T10:10:00+08:00");
+  const second = { ...bus(3, first.etaIso!), seq: 1 };
+  const resolved = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
+  assert.equal(resolved.status, "resolved");
+  assert.equal(resolved.resolutionSource, "kmb-getschedule");
+  assert.deepEqual(findKmbRuntimeUnresolvedDuplicates([first, second], [one, three]), []);
 });
