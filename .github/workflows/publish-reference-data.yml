@@ -78,7 +78,6 @@ jobs:
       source_snapshot_id: ${{ steps.source.outputs.source_snapshot_id }}
       reference_revision: ${{ steps.source.outputs.reference_revision }}
       gmb_od: ${{ steps.source.outputs.gmb_od }}
-      fresh_source: ${{ steps.source.outcome == 'success' }}
       fresh_gmb_od: ${{ steps.source.outcome == 'success' && steps.source.outputs.gmb_od == 'true' }}
     env:
       # One shared raw HTTP cache for every builder that reads an upstream URL. A failure in one
@@ -165,32 +164,10 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
-      # One combined restore covers every source builder's raw HTTP cache and the operator-specific
-      # resumable caches. The legacy keys are restored first so the first run after this redesign
-      # keeps progress made by the old single-purpose caches.
-      - name: Restore legacy fare pages
-        if: inputs.refresh_sources == true
-        uses: actions/cache/restore@v6
-        with:
-          path: .cache/fares
-          key: publish-fares-v3-main-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            publish-fares-v3-main-${{ github.run_id }}-
-            publish-fares-v3-main-
-            publish-fares-v2-main-
-            publish-fares-v1-
-
-      - name: Restore legacy Citybus mobile census
-        if: inputs.refresh_sources == true
-        uses: actions/cache/restore@v6
-        with:
-          path: .cache/ctb-mobile
-          key: publish-ctb-mobile-v2-main-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            publish-ctb-mobile-v2-main-${{ github.run_id }}-
-            publish-ctb-mobile-v2-main-
-
-      - name: Restore combined source caches
+      # One shared restore contains every builder's raw HTTP cache and the Citybus mobile cache.
+      # Builders own freshness/resume decisions. A restored cache is only an input; it is never a
+      # publishable release.
+      - name: Restore source caches
         if: inputs.refresh_sources == true
         uses: actions/cache/restore@v6
         with:
@@ -201,195 +178,29 @@ jobs:
             .cache/td
             .cache/hkbus
             .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-combined
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-source
           restore-keys: |
             publish-source-v4-main-${{ github.run_id }}-
             publish-source-v4-main-
 
-      - name: Retain only caches inside the 45-day stale-fallback window
+      - name: Refresh Citybus cache and build the complete source dataset
+        id: source_build
         if: inputs.refresh_sources == true
-        shell: bash
-        run: |
-          for directory in .cache/fares .cache/ctb-mobile .cache/ctb-http .cache/td .cache/hkbus .cache/http; do
-            if [ -d "$directory" ]; then
-              find "$directory" -type f -mmin +64800 -delete
-            fi
-          done
-          mkdir -p .cache/fares .cache/ctb-mobile .cache/ctb-http .cache/td .cache/hkbus .cache/http
-
-      - name: Refresh Citybus mobile census when due
-        id: ctb_mobile
-        if: inputs.refresh_sources == true
-        timeout-minutes: 70
-        shell: bash
-        run: |
-          cache=.cache/ctb-mobile/variants.json
-          mode=refresh
-          if [ -s "$cache" ]; then
-            mode=$(node --import tsx --input-type=module - "$cache" <<'NODE'
-          import {readFileSync} from 'node:fs';
-          import {ctbMobileCensusRefreshMode} from './scripts/lib/ctb-mobile-cache-policy.mts';
-          try {
-            const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-            console.log(ctbMobileCensusRefreshMode(cache));
-          } catch {
-            console.log('refresh');
-          }
-          NODE
-          ) || mode=refresh
-          fi
-          case "$mode" in
-            reuse)
-              echo 'Reusing the complete Citybus mobile census (under 14 days old).'
-              npm run variants:ctb -- --all --require-complete
-              ;;
-            retry)
-              echo 'Retrying only missing or failed Citybus route numbers from the resumable census.'
-              npm run variants:ctb -- --all --require-complete
-              ;;
-            *)
-              echo 'Citybus mobile census is missing or older than 14 days; refreshing all routes.'
-              npm run variants:ctb -- --all --refresh --require-complete
-              ;;
-          esac
-
-      - name: Save Citybus mobile progress checkpoint
-        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.ctb_mobile.outcome == 'success' || steps.ctb_mobile.outcome == 'failure') }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            .cache/fares
-            .cache/ctb-mobile
-            .cache/ctb-http
-            .cache/td
-            .cache/hkbus
-            .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-mobile
-
-      - name: Refresh Citybus mobile English names when due
-        id: ctb_names
-        if: inputs.refresh_sources == true
-        timeout-minutes: 35
-        shell: bash
-        run: |
-          cache=.cache/ctb-mobile/variants.json
-          mode=refresh
-          if [ -s "$cache" ]; then
-            mode=$(node --import tsx --input-type=module - "$cache" <<'NODE'
-          import {readFileSync} from 'node:fs';
-          import {ctbMobileNamesRefreshMode} from './scripts/lib/ctb-mobile-cache-policy.mts';
-          try {
-            const cache = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-            console.log(ctbMobileNamesRefreshMode(cache));
-          } catch {
-            console.log('refresh');
-          }
-          NODE
-          ) || mode=refresh
-          fi
-          case "$mode" in
-            reuse)
-              echo 'Reusing the complete English journey-name snapshot (under 14 days old).'
-              ;;
-            retry)
-              echo 'Resuming English journey names for failed or interrupted numbers only.'
-              npm run variants:names -- --all --require-complete
-              ;;
-            *)
-              echo 'Refreshing all English journey names; no recent complete name snapshot was found.'
-              npm run variants:names -- --all --refresh --require-complete
-              ;;
-          esac
-
-      - name: Save Citybus mobile names checkpoint
-        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.ctb_names.outcome == 'success' || steps.ctb_names.outcome == 'failure') }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            .cache/fares
-            .cache/ctb-mobile
-            .cache/ctb-http
-            .cache/td
-            .cache/hkbus
-            .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-names
-
-      - name: Refresh fare and route sources
-        id: refresh_fares
-        if: inputs.refresh_sources == true
-        timeout-minutes: 70
+        timeout-minutes: 150
         env:
           FARE_STOPS_REFRESH: "true"
           GMB_FARES_REFRESH: ${{ inputs.refresh_gmb_fares }}
-        shell: bash
-        run: |
-          npm run variants:build
-          npm run fares:ctb
-          npm run fares:index
-          npm run fares:stops
-          npm run fares:gmb
-          npm run data:routes
-
-      - name: Save fare/source checkpoint
-        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.refresh_fares.outcome == 'success' || steps.refresh_fares.outcome == 'failure') }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            .cache/fares
-            .cache/ctb-mobile
-            .cache/ctb-http
-            .cache/td
-            .cache/hkbus
-            .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-fares
-
-      - name: Refresh GTFS and generated relationship sources
-        id: refresh_gtfs
-        if: inputs.refresh_sources == true
-        timeout-minutes: 45
-        shell: bash
-        run: |
-          npm run gtfs:schedules
-          npm run gtfs:ctb-schedules
-          npm run joint:routes
-          npm run joint:journeys
-          npm run data:lwb-ownership
-          npm run data:routes
-
-      - name: Save GTFS/source checkpoint
-        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.refresh_gtfs.outcome == 'success' || steps.refresh_gtfs.outcome == 'failure') }}
-        continue-on-error: true
-        uses: actions/cache/save@v6
-        with:
-          path: |
-            .cache/fares
-            .cache/ctb-mobile
-            .cache/ctb-http
-            .cache/td
-            .cache/hkbus
-            .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-gtfs
-
-      - name: Refresh NLB, holidays, rail and relationships
-        id: refresh_remaining
-        if: inputs.refresh_sources == true
-        timeout-minutes: 35
-        env:
           PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.refresh_public_holidays }}
         shell: bash
         run: |
-          npm run patterns:nlb
-          npm run data:nlb
-          npm run data:holidays
-          npm run data:relationships
-          npm run index:rail
-          npm run data:routes
+          npm run variants:ctb -- --all --refresh-if-stale --require-complete
+          npm run variants:names -- --all --refresh-if-stale --require-complete
+          npm run source:build
 
-      - name: Save remaining-source checkpoint
-        if: ${{ !cancelled() && inputs.refresh_sources == true && (steps.refresh_remaining.outcome == 'success' || steps.refresh_remaining.outcome == 'failure') }}
+      # Save after success or failure so a later run can resume completed upstream work. Only a
+      # fully validated source snapshot may be restored for publication.
+      - name: Save source caches
+        if: ${{ always() && !cancelled() && inputs.refresh_sources == true }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
@@ -400,7 +211,7 @@ jobs:
             .cache/td
             .cache/hkbus
             .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-remaining
+          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-source
 
       - name: Refresh the complete stop directory
         id: stop_directory
@@ -411,8 +222,8 @@ jobs:
           npm run refresh:data
           npm run data:routes
 
-      - name: Save stop-directory checkpoint
-        if: ${{ !cancelled() && inputs.refresh_sources == true && inputs.refresh_stop_directory == true && (steps.stop_directory.outcome == 'success' || steps.stop_directory.outcome == 'failure') }}
+      - name: Save source caches after the stop census
+        if: ${{ always() && !cancelled() && inputs.refresh_sources == true && inputs.refresh_stop_directory == true && steps.source_build.outcome == 'success' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
@@ -425,16 +236,9 @@ jobs:
             .cache/http
           key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-stops
 
-      - name: Validate prepared sources and stage the release
-        shell: bash
-        run: |
-          npm run data:relationships
-          npm run data:check -- --strict
-          npm run audit:routes
-          npm run typecheck
-          npm test
-          npm run build
-          npm run reference:snapshot
+      - name: Assemble the validated release for the source snapshot
+        if: inputs.refresh_sources == true
+        run: npm run reference:snapshot
 
       - name: Create complete source snapshot
         id: source
@@ -531,7 +335,6 @@ jobs:
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
       - name: Download the source snapshot prepared by this run
-        id: current_source
         if: needs.prepare-source.result == 'success' && inputs.refresh_sources == true
         continue-on-error: true
         uses: actions/download-artifact@v8
@@ -568,20 +371,6 @@ jobs:
             npm run source:snapshot -- restore --target-root . --clean --github-output
             echo 'source_origin=fallback' >> "$GITHUB_OUTPUT"
           fi
-
-      - name: Revalidate the restored source set
-        shell: bash
-        run: |
-          # Restoration already produced a complete, validated dataset. Re-run only checks;
-          # never a source builder, so publication cannot mutate what it is about to publish.
-          npm run data:check -- --strict
-          npm run audit:routes
-          npm run typecheck
-          npm test
-          npm run build
-
-      - name: Assemble active reference snapshot (validation only; no upload)
-        run: npm run reference:snapshot
 
       - name: Require a fresh GMB OD sidecar before any KV write
         if: inputs.publish_gmb_od == true

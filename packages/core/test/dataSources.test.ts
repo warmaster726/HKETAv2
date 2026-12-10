@@ -58,9 +58,17 @@ test("every script the commands point at is on disk", () => {
 });
 
 test("the refresh chain runs in order", () => {
+  // Expand one npm-script indirection so the canonical build chain has a single definition.
+  const expand = (name: string, seen = new Set<string>()): string => {
+    if (seen.has(name)) return "";
+    const nextSeen = new Set(seen).add(name);
+    return (pkg.scripts[name] ?? "").replace(/npm run ([a-z:-]+)/g, (command, child: string) =>
+      pkg.scripts[child] ? `${command} ${expand(child, nextSeen)}` : command,
+    );
+  };
   // Each step reads the artefact written before it. The catalogue must be rebuilt from refreshed
   // operator stop/fare data before either GTFS crosswalk validates its native stop lists.
-  const chain = pkg.scripts["data:refresh"] ?? "";
+  const chain = expand("data:refresh");
   // The two GTFS builders refresh and attach profiles after the searchable catalogue rebuild.
   // The full Citybus stop crawl remains the deliberately separate `npm run refresh:data` slow path.
   const order = [

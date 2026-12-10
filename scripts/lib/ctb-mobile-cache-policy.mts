@@ -40,11 +40,15 @@ export function ctbMobileCensusRefreshMode(
   cache: unknown,
   now = Date.now(),
   maxAgeMs = CTB_MOBILE_REFRESH_WINDOW_MS,
+  expectedCodes?: readonly string[],
 ): CtbMobileRefreshMode {
   if (!isRecord(cache) || !isRecord(cache.numbers)) return "refresh";
   const value = cache as CtbMobileCachePolicyValue;
-  if (hasErrors(value.refreshErrors)) {
-    // Caches written before progress timestamps existed still get a bounded resume window.
+  const missing = expectedCodes?.some((code) => !Array.isArray(value.numbers?.[code])) ?? false;
+  if (hasErrors(value.refreshErrors) || missing) {
+    // Caches written before progress timestamps existed still get a bounded resume window. A
+    // fresh-looking cache that does not cover the current route universe is partial too, so it
+    // can never be reused as a complete census.
     return freshTimestamp(value.refreshProgressAt ?? value.fetchedAt, now, maxAgeMs)
       ? "retry"
       : "refresh";
@@ -57,10 +61,12 @@ export function ctbMobileNamesRefreshMode(
   cache: unknown,
   now = Date.now(),
   maxAgeMs = CTB_MOBILE_REFRESH_WINDOW_MS,
+  expectedCodes?: readonly string[],
 ): CtbMobileRefreshMode {
   if (!isRecord(cache) || !isRecord(cache.numbers)) return "refresh";
   const value = cache as CtbMobileCachePolicyValue;
-  if (hasErrors(value.nameErrors)) {
+  const missing = expectedCodes?.some((code) => !Array.isArray(value.numbers?.[code])) ?? false;
+  if (hasErrors(value.nameErrors) || missing) {
     return freshTimestamp(value.namesProgressAt ?? value.namesAt, now, maxAgeMs)
       ? "retry"
       : "refresh";

@@ -323,10 +323,12 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   snapshot, or the last complete source snapshot when current preparation fails, and revalidates
   it without running source builders. Manual dispatch can select an existing source snapshot by
   `source_snapshot_id`; `validate_only` runs the same preparation/validation path without KV writes.
-  Active publication runs route/data checks, typechecks, tests, builds and validates the complete
-  release before any active-dataset upload. The OD sidecar is uploaded separately and is not an
-  active manifest dataset or an app migration. The workflow does not commit or push generated
-  files; `manifest.json` remains the only active snapshot pointer.
+  The per-push CI review owns tests, typechecks, committed-data checks and the production build;
+  the publisher does not repeat them. Source-snapshot creation validates all five datasets and
+  their hashes, `reference:snapshot` stages the complete release, and the AIO guard validates the
+  exact candidate before any active-dataset upload. The OD sidecar is uploaded separately and is
+  not an active manifest dataset or an app migration. The workflow does not commit or push
+  generated files; `manifest.json` remains the only active snapshot pointer.
 - The detached OD value can also be uploaded with `npm run publish:gmb-od-staging` when the
   Cloudflare credentials are configured securely. The scheduled/manual workflow is preferred so
   the strict data checks run first. This key is private in KV and is not exposed by a Worker route.

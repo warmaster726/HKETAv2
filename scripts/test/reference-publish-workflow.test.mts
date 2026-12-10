@@ -18,6 +18,7 @@ const publisherScript = readFileSync(
   new URL("../publish-reference-snapshot.mts", import.meta.url),
   "utf8",
 );
+const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const guardScript = readFileSync(
   new URL("../lib/reference-release-guard.mts", import.meta.url),
   "utf8",
@@ -29,8 +30,9 @@ const publishJob = workflow.split(/\n  publish:\n/)[1]!;
 test("source preparation is the only phase that refreshes upstream sources", () => {
   assert.match(prepareJob, /prepare-source:/);
   assert.match(prepareJob, /RAW_SOURCE_CACHE_DIR: \.cache\/http/);
-  assert.match(prepareJob, /npm run variants:ctb -- --all --refresh --require-complete/);
-  assert.match(prepareJob, /npm run fares:stops/);
+  assert.match(prepareJob, /npm run variants:ctb -- --all --refresh-if-stale --require-complete/);
+  assert.match(prepareJob, /npm run variants:names -- --all --refresh-if-stale --require-complete/);
+  assert.match(prepareJob, /npm run source:build/);
   assert.match(prepareJob, /npm run source:snapshot -- create/);
   assert.match(prepareJob, /npm run source:snapshot -- store/);
   assert.doesNotMatch(prepareJob, /npm run publish:reference-snapshot/);
@@ -40,11 +42,22 @@ test("source preparation is the only phase that refreshes upstream sources", () 
 test("publication restores a complete source snapshot and never calls an upstream source builder", () => {
   assert.match(publishJob, /Restore a complete source snapshot \(no upstream source requests\)/);
   assert.match(publishJob, /npm run source:snapshot -- restore/);
-  assert.match(publishJob, /npm run data:check -- --strict/);
-  assert.match(publishJob, /npm run audit:routes/);
-  assert.match(publishJob, /npm run typecheck/);
-  assert.match(publishJob, /npm run build/);
   assert.match(publishJob, /npm run publish:reference-snapshot/);
+  for (const check of [
+    "data:check",
+    "audit:routes",
+    "typecheck",
+    "test",
+    "build",
+    "reference:snapshot",
+  ]) {
+    const command = check === "test" ? "npm test" : `npm run ${check}`;
+    assert.doesNotMatch(
+      publishJob,
+      new RegExp(`${command}(?:\\s|$)`),
+      `${check} must not be repeated against an unchanged restored snapshot`,
+    );
+  }
   for (const builder of [
     "variants:ctb",
     "variants:names",
@@ -57,6 +70,9 @@ test("publication restores a complete source snapshot and never calls an upstrea
     "data:nlb",
     "data:relationships",
     "data:lwb-ownership",
+    "source:build",
+    "data:build",
+    "index:rail",
     "refresh:data",
   ]) {
     assert.doesNotMatch(
@@ -123,41 +139,40 @@ test("GMB OD staging requires the freshly prepared source snapshot, never a fall
   assert.match(publishJob, /\[ "\$SOURCE_ORIGIN" != "current" \]/);
 });
 
-test("Citybus caches use a 14-day due window and save resumable checkpoints on failure", () => {
-  assert.match(prepareJob, /name: Restore combined source caches[\s\S]*?\.cache\/ctb-mobile/);
-  assert.match(prepareJob, /ctbMobileCensusRefreshMode/);
-  assert.match(prepareJob, /ctbMobileNamesRefreshMode/);
-  assert.match(prepareJob, /npm run variants:names -- --all --refresh --require-complete/);
-  for (const step of [
-    "Save Citybus mobile progress checkpoint",
-    "Save Citybus mobile names checkpoint",
-    "Save fare/source checkpoint",
-    "Save GTFS/source checkpoint",
-    "Save remaining-source checkpoint",
-    "Save stop-directory checkpoint",
-  ]) {
-    const block = prepareJob.split(`- name: ${step}`)[1]?.split("- name:")[0] ?? "";
-    assert.match(block, /actions\/cache\/save@v6/, `${step} must save a checkpoint`);
+test("source caches use one shared restore and builder-owned bounded resume policy", () => {
+  assert.match(prepareJob, /name: Restore source caches[\s\S]*?\.cache\/ctb-mobile/);
+  assert.match(prepareJob, /npm run variants:ctb -- --all --refresh-if-stale --require-complete/);
+  assert.match(prepareJob, /npm run variants:names -- --all --refresh-if-stale --require-complete/);
+  assert.doesNotMatch(prepareJob, /ctbMobileCensusRefreshMode/);
+  assert.doesNotMatch(prepareJob, /ctbMobileNamesRefreshMode/);
+  assert.doesNotMatch(prepareJob, /Restore legacy/);
+  assert.doesNotMatch(prepareJob, /checkpoint/);
+  const restores = prepareJob.match(/actions\/cache\/restore@v6/g) ?? [];
+  assert.equal(restores.length, 1);
+  const saves = prepareJob.match(/actions\/cache\/save@v6/g) ?? [];
+  assert.equal(saves.length, 2);
+  for (const name of ["Save source caches", "Save source caches after the stop census"]) {
+    const block = prepareJob.split(`- name: ${name}`)[1]?.split("- name:")[0] ?? "";
     for (const directory of ["fares", "ctb-mobile", "ctb-http", "td", "hkbus", "http"]) {
       assert.match(
         block,
         new RegExp(`\\.cache\\/${directory}(?:\\n|$)`),
-        `${step} must save the complete shared cache so the latest checkpoint is reusable`,
+        `${name} must save the complete shared cache`,
       );
     }
   }
-  assert.match(
-    prepareJob,
-    /name: Save Citybus mobile progress checkpoint[\s\S]*?steps\.ctb_mobile\.outcome == 'failure'/,
-  );
-  assert.match(
-    prepareJob,
-    /name: Save Citybus mobile names checkpoint[\s\S]*?steps\.ctb_names\.outcome == 'failure'/,
-  );
-  assert.match(
-    prepareJob,
-    /name: Save fare\/source checkpoint[\s\S]*?steps\.refresh_fares\.outcome == 'failure'/,
-  );
+});
+
+test("publishing leaves the normal per-push review checks to CI", () => {
+  assert.match(ci, /npm run review:app/);
+  for (const check of ["test", "typecheck", "data:check", "audit:routes", "build"]) {
+    const command = check === "test" ? "npm test" : `npm run ${check}`;
+    assert.doesNotMatch(
+      workflow,
+      new RegExp(`${command}(?:\\s|$)`),
+      `${check} is already part of the per-push review gate`,
+    );
+  }
 });
 
 test("a cancelled preparation cannot trigger fallback publication", () => {

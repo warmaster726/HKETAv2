@@ -125,6 +125,12 @@ signature. A run prints the counts it examined, so a silently empty audit is vis
 A production Vite build of the web app. It proves the bundle compiles; the Vite chunk-size warning
 is expected and is not a failure.
 
+The reference-data publisher deliberately does **not** repeat `review:app`. It runs from the same
+reviewed `main` commit, so repeating tests, typechecks, data checks, route audits or the web build
+would only duplicate this gate. Publication keeps its own non-overlapping safeguards: complete
+source-snapshot validation, staged release validation, exact candidate byte/hash/schema checks,
+KV read-back before the active pointer moves, and the independent release guard.
+
 ## The Citybus pattern monitor is separate from the review gate
 
 The `Citybus pattern monitor` workflow is not part of `npm run review:app` and is not triggered by

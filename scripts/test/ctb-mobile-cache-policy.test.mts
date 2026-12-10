@@ -24,6 +24,16 @@ test("Citybus census reuses only a complete fresh census", () => {
   );
   assert.equal(ctbMobileCensusRefreshMode(undefined, NOW), "refresh");
   assert.equal(ctbMobileCensusRefreshMode({ numbers: null }, NOW), "refresh");
+  assert.equal(
+    ctbMobileCensusRefreshMode(
+      { numbers: { "1": [{ key: "1-A-1" }] }, fetchedAt: recent, refreshErrors: {} },
+      NOW,
+      CTB_MOBILE_REFRESH_WINDOW_MS,
+      ["1", "2"],
+    ),
+    "retry",
+    "a fresh cache that does not cover the current route universe is not reusable",
+  );
 });
 
 test("Citybus census resumes failed routes inside the progress window, then refreshes fully", () => {
@@ -70,6 +80,16 @@ test("English names use the same bounded resume policy", () => {
       NOW,
     ),
     "refresh",
+  );
+  assert.equal(
+    ctbMobileNamesRefreshMode(
+      { numbers: { "1": [{ key: "1-A-1" }] }, namesAt: recent, nameErrors: {} },
+      NOW,
+      CTB_MOBILE_REFRESH_WINDOW_MS,
+      ["1", "2"],
+    ),
+    "retry",
+    "English names cannot be complete while a current route is absent from the census",
   );
 });
 

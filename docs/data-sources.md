@@ -78,9 +78,12 @@ The publisher is two-phase. `prepare-source` may contact upstream sources and wr
 immutable, fully validated source snapshot plus its own `control/source-*` pointers. The `publish`
 job restores that snapshot (or the last complete source snapshot if the current refresh failed),
 revalidates it without running source builders, and only then writes the active reference release.
-A partial cache/checkpoint is a resumability aid, never a publishable release. The shared raw HTTP
-cache and operator caches make a retry resume completed work instead of cold-crawling every
-source. Rollback reads only the retained KV release archives.
+The normal per-push CI review owns tests, typechecks, committed-data checks and the production
+build; the publisher does not repeat that suite. Its publication-only gates are the complete source
+snapshot, the staged release manifest and the exact candidate/read-back checks in the KV guard.
+A partial cache is a resumability aid, never a publishable release. The shared raw HTTP cache and
+operator caches make a retry resume completed work instead of cold-crawling every source. Rollback
+reads only the retained KV release archives.
 
 The KV data release has its own integrity gate and fallback, independent of the source snapshots.
 Publication, fallback verification/repair, and explicit rollback all call one AIO reference-release
@@ -111,7 +114,10 @@ not an automatically refreshed inventory.
 
 ## Routine refresh: the actual command chain
 
-`npm run data:refresh` executes these steps **in this order**, as defined in `package.json`:
+`npm run data:build` executes the source-building steps below **in this order**, as defined in
+`package.json`. `npm run data:refresh` runs that build, then `data:check`, `audit:routes` and
+`npm test`. The publisher uses `npm run source:build`, which is the same build followed by the rail
+index and a final route-catalogue rebuild:
 
 | Step | Command | Purpose |
 |---|---|---|
@@ -134,7 +140,6 @@ not an automatically refreshed inventory.
 | 17 | `npm run data:check` | Check generated data/provenance/identity integrity. |
 | 18 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
 | 19 | `npm test` | Run script, core, domain and web regression tests. |
-| 20 | `npm run publish:gmb-od-staging` | Upload the validated OD-only payload to `staging/gmb-od/current.json`. This is outside the active manifest and has no app reader; use the main-only workflow after validation, not a local command unless Cloudflare credentials are configured securely. |
 
 ### Before running it
 
