@@ -38,7 +38,7 @@ Use Node.js **24 or newer** (`package.json` is the version authority), then inst
 
 ## Commit identity — mandatory
 
-Commit authors and committers may be real-world contributors or `arena-agent`; the only disallowed identity is one containing the standalone token **`bot`** (case-insensitive) in its name or email. Configure Git with the identity you want attributed to your work; do not use a bot identity.
+Commit authors and committers may be real-world contributors or `arena-agent`; the only disallowed identity is one containing the standalone token **`bot`** (case-insensitive) in its name or email. Configure Git with the identity you want attributed to your work; do not use a bot identity. Arena Agent Mode uses the exact lowercase **`arena-agent <297053741+arena-agent@users.noreply.github.com>`** identity, not a capitalized display name or an unlinked Arena email address.
 
 For each fresh clone, enable the tracked guard hooks before committing:
 

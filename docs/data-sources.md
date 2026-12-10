@@ -26,9 +26,10 @@ the refresh still fails closed rather than publishing an incomplete snapshot; th
 fare-page downloads from that attempt so a rerun can reuse them. If the legacy route-search page cannot be reached or yields no matching rows, the builder tries
 the known route-type combinations; when it does return matching rows, the builder avoids probing
 extra guessed combinations. Each fallback is recorded in `data/fare-stops.json` `sourceWarnings` and surfaced in the
-Actions summary; permanent refusals are not masked. GTFS runtime attachment now accepts only `unique-sequence`
-evidence; legacy `dominant-candidate` rows in the current schedule artifacts are ignored, and the
-route index has those 27 profiles removed. For how this page relates to other docs, see the
+Actions summary; permanent refusals are not masked. GTFS runtime attachment accepts only
+`unique-sequence` evidence. Legacy `dominant-candidate` records can remain in the schedule
+artifact as evidence-only audit history for keys still present in the catalogue, but they are not
+attached to the runtime route index or treated as schedule proof. For how this page relates to other docs, see the
 [documentation index](README.md).
 
 ## Committed files
@@ -68,6 +69,15 @@ reference-data release. They are not additional `data/*.json` downloads.
 | `packages/core/src/data/reference-relationships.json` | Normalized runtime values for joint routes/bounds, paired journeys and LWB ownership. | `npm run data:relationships` assembles the generated source tables after `npm run joint:routes`, `npm run joint:journeys`, and `npm run data:lwb-ownership`. |
 | `packages/core/src/data/lwbRoutes.ts` | Generated default operator-ownership codes from TD's franchised-bus route JSON, including LWB+CTB features. | `npm run data:lwb-ownership` fetches/captures TD's source response; no data is guessed from route-number similarity. |
 
+### Source transport integrity
+
+NLB's website and the iGeoCom download omit an intermediate certificate from their TLS handshakes.
+The builders append the relevant public intermediate from `scripts/lib/certificates/` only for
+those sources. Node's normal trust roots, hostname checks, and certificate-expiry validation remain
+enabled; a refresh must never work around a chain failure with
+`NODE_TLS_REJECT_UNAUTHORIZED=0` or an equivalent global bypass. Regression tests use a synthetic
+chain so verification stays deterministic without contacting either upstream.
+
 The supported snapshot contract and operational publishing/rollback steps are in the
 [runtime data updateability audit](runtime-data-updateability.md). `npm run reference:snapshot`
 validates and stages the full snapshot locally under ignored `.cache/reference-snapshot/` without
@@ -78,9 +88,11 @@ The publisher is two-phase. `prepare-source` may contact upstream sources and wr
 immutable, fully validated source snapshot plus its own `control/source-*` pointers. The `publish`
 job restores that snapshot (or the last complete source snapshot if the current refresh failed),
 revalidates it without running source builders, and only then writes the active reference release.
-The normal per-push CI review owns tests, typechecks, committed-data checks and the production
-build; the publisher does not repeat that suite. Its publication-only gates are the complete source
-snapshot, the staged release manifest and the exact candidate/read-back checks in the KV guard.
+Source restore is keyed by the `source_snapshot_id` from `control/source-*`; a reference-release
+revision is not a source archive key and must not be substituted for one. The normal per-push CI
+review owns tests, typechecks, committed-data checks and the production build; the publisher does
+not repeat that suite. Its publication-only gates are the complete source snapshot, the staged
+release manifest and the exact candidate/read-back checks in the KV guard.
 A partial cache is a resumability aid, never a publishable release. The shared raw HTTP cache and
 operator caches make a retry resume completed work instead of cold-crawling every source. Rollback
 reads only the retained KV release archives.
@@ -96,6 +108,11 @@ a malformed active manifest or corrupt active archive cannot overwrite a good pr
 After publication one workflow guard pass verifies active/previous again and, if needed, restores
 the verified previous KV data release. A failed candidate still fails the job so the fallback
 cannot hide a data-refresh problem.
+
+Just-written archive and pointer values use a 25-attempt, five-second read-back budget. This is
+intentional: Cloudflare KV can cache negative lookups, and a new value can take 60 seconds or more
+to become visible. Ordinary checks of existing releases keep the shorter retry budget. The
+read-back requirement is part of the shared guard, not a workflow-specific retry patch.
 
 The approved schedule runs regular source refreshes weekly, a full stop-directory census every 28
 days, and a GMB fare refresh every 28 days on the alternating Sundays, anchored to Sunday
@@ -174,6 +191,27 @@ physical shared-pole IDs or alter native IDs, fares or published stop orders. Be
 available to scoped joint-partner matching, but do **not** gate canonical group membership.
 See [logic-spec.md](logic-spec.md) §5.7–5.8.
 
+## Refresh merge and retention rules
+
+Refreshes are conservative merges, not permission to let a partial upstream response erase
+previously published evidence:
+
+- Fresh operator rows, native sequences, and fare alignments always win.
+- If a route's boarding order or final call cannot be read in the current run, the same route
+  key's last published sequence can be retained. A genuinely new route with unknown order remains
+  unknown; a retained sequence is not presented as a fresh upstream read.
+- Reviewed KMB special/seasonal patterns may be retained only when they exist in both the
+  committed getschedule assessment map and the previous published catalogue. Their schedule
+  attachments are stripped and rebuilt from current artifacts, so stale GTFS/review evidence does
+  not ride along.
+- Per-route KMB fare-stop alignments fall back to the previous successful alignment only when the
+  current run cannot read that route. One route's failure must not remove another route's evidence.
+- Legacy `dominant-candidate` schedule mappings may be retained as audit evidence when their key
+  still exists, but runtime attachment remains `unique-sequence`-only.
+
+These rules preserve evidence across transient upstream gaps while keeping fresh data authoritative.
+They do not prove that an absent route is still operating.
+
 ## Other generated evidence
 
 These live in source rather than as separate `data/*.json` downloads:
@@ -229,6 +267,10 @@ making current inventory claims.
   alternative branch stop lists is not automatically an ordinary journey.
 - Pattern descriptions remain the operator's words, with bilingual formatting/shorthand
   normalization in `scripts/lib/journey-labels.mts`. No label is invented for an unnamed journey.
+  When Citybus appends an English timetable clause to its Chinese `name`, normalization can remove
+  that clause without requiring an exact `nameEn` match. Legitimate bilingual proper names and
+  embedded stop/route codes such as `香港 Disneyland`, `香港 The Peak`, `香港 MTR`, and
+  `往屯門站-C1` are preserved; the separate English field carries the translation.
 - Unknown fare coverage stays unknown. Do not copy retired prices or use distance to estimate one.
 
 ## Audits and validation

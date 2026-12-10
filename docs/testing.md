@@ -13,6 +13,18 @@ only rejected identity is one containing the standalone token **`bot`** (case-in
 name or email. Configure Git with the identity you want attributed to your work; bot identities
 are not permitted.
 
+Arena Agent Mode work uses the exact, lowercase GitHub-linked identity
+**`arena-agent <297053741+arena-agent@users.noreply.github.com>`**. Public Arena-generated commits
+from December 2026 use this name and noreply address, including
+[AgriRent `9707fa0`](https://github.com/aniketjumde/AgriRent/commit/9707fa0) and
+[Platforme_intelg_d-apprendre `57b103e`](https://github.com/SAMOU2/Platforme_intelg_d-apprendre/commit/57b103e).
+Configure this checkout for Agent Mode work with:
+
+```bash
+git config --local user.name "arena-agent"
+git config --local user.email "297053741+arena-agent@users.noreply.github.com"
+```
+
 After cloning, enable the tracked enforcement hooks once:
 
 ```bash

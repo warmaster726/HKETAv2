@@ -1,10 +1,11 @@
 # Runtime data updateability audit
 
 **Role and freshness:** maintained architecture audit for deciding which app data changes need a
-code release, a data refresh, or neither. Checked against this repository on **2026-12-04**. Recheck
-when the browser loaders, Worker asset bindings, cache policy, data builders, or workflows change.
-This is not a live-source health check: the upstream operator and government endpoints were not
-refetched as part of this review.
+code release, a data refresh, or neither. Implementation reviewed against this repository on
+**2026-12-04**; production KV verification notes updated **2026-12-10**. Recheck when the browser
+loaders, Worker asset bindings, cache policy, data builders, or workflows change. This is not a
+live-source health check: the upstream operator and government endpoints were not refetched as
+part of the original implementation review.
 
 ## In plain English
 
@@ -32,15 +33,22 @@ be hot-swapped.
 
 - **Live arrivals and rail schedules are runtime data.** The browser requests the operator feeds
   while the app is running; they update on the next poll/query, subject to feed and cache delays.
-- **A no-push reference-data path is implemented on this branch, but is not deployed.** It covers
-  `stops`, `routes`, `rail`, `relationships`, and `holidays`: a private Workers KV namespace, a
-  region-gated Worker reader, browser-side schema/hash checks, complete-release caching, and a
-  scheduled publisher. The app retains the static bundle as its startup/failure fallback.
-- **Production data-only updates are not yet proven or available.** The namespace ID is configured
-  in Wrangler, but this worktree has not verified the namespace through Cloudflare, uploaded a
-  release, or deployed the Worker/app changes. The first code deployment and first manifest
-  publication are prerequisites. Do not claim that production updates work until an end-to-end
-  release has been exercised.
+- **The no-push reference-data path is implemented and a production KV release has been
+  published.** It covers `stops`, `routes`, `rail`, `relationships`, and `holidays`: a private
+  Workers KV namespace, a region-gated Worker reader, browser-side schema/hash checks,
+  complete-release caching, and a scheduled publisher. The app retains the static bundle as its
+  startup/failure fallback.
+- **Production KV state is verified; browser rollout is a separate check.** A read-only inspection
+  on **2026-12-10** confirmed active manifest revision
+  `2e5d3d44d4c5dd5a4927cad3bf2e7976f2082777631d198dfe9fbb10415b1e06`
+  (published `2026-12-10T08:26:58.665Z`) and previous rollback revision
+  `46584460e1f9e74f8e356e8678d705453ef4fd67752ff533576e5fee6fdb10d5`.
+  `control/source-latest.json` points to source snapshot
+  `0acf30392b7d5d6d528a296d1500f6335b521d509a956ef27055faf911d6016e`,
+  whose archive exists. The temporary diagnostic workflow and script were removed after the
+  inspection. This proves namespace, pointer, archive, and source-restore state; it does **not**
+  prove that a browser installed the release, that the deployed Worker served every endpoint, or
+  that an open tab completed synchronization. Those remain separate production checks.
 - **Source refreshes are scheduled in the Worker.** The grouped cron `5,45 1,2 * * SUN,MON`
   routes Sunday 01:45 UTC to the publisher and Monday 02:05 UTC to the dependency audit; the
   other day/time combinations are no-ops. On Sundays, the publisher runs weekly; a full
@@ -175,13 +183,15 @@ inputs and ETA predictions are not separately copied to KV.
 reads the current generated repository files, validates the whole set, and serves only the active
 revision. The build-tagged `/data/*` endpoints remain the dev fallback.
 
-**Deployment status matters:** `wrangler.jsonc` now declares the `REFERENCE_DATA` binding with
-the namespace ID supplied for setup, but this branch's Worker has not been deployed and the
-namespace/data have not been verified through Cloudflare. Production therefore does not yet have a
-proven KV-backed update path. After this code is on the production branch, deploy the reviewed
-SPA/Worker and run the publisher once to seed the namespace. The GitHub Actions publisher expects
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; the token needs Workers KV Storage edit access.
-No deployment, KV upload, or upstream refresh has been performed from this worktree.
+**Deployment and verification status:** `wrangler.jsonc` declares the `REFERENCE_DATA` binding.
+The production namespace is no longer merely configured: read-only Cloudflare inspection on
+2026-12-10 confirmed the active/previous manifests, their immutable archives, and the source
+snapshot pointer. Publishing still requires `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`; the token needs Workers KV Storage edit access. The browser and Worker
+checks remain necessary before claiming an end-to-end data-only rollout: request
+`/api/reference/manifest` and all five revisioned dataset endpoints through the deployed Worker
+from an allowed network, verify the browser installs the complete release, and exercise an
+open-tab sync. Keep those checks distinct from the KV-level publication evidence above.
 
 ## What the existing automation does — and does not do
 
@@ -206,9 +216,11 @@ upstream was fetched recently.
 
 ## Publisher and data-only release operation
 
-This branch implements the data-only path; it is **not yet live in production**. After the first
-reviewed app/Worker deployment and namespace verification, compatible snapshots can update the app
-without a Git push or a Vite/Worker rebuild.
+The data-only path is implemented and the production KV release described above is published.
+Once a compatible reader is deployed, compatible snapshots can update the app without a Git push
+or a Vite/Worker rebuild. The static bundle remains the startup/failure fallback, and a KV publish
+does not deploy code. KV-level publication and browser-level installation are related but distinct
+verification steps.
 
 ### Manifest and key layout
 
@@ -353,7 +365,22 @@ quarterly interval plus margin; otherwise the old validated calendar remains and
 The holiday dataset is still included in each weekly complete manifest. See the source-cache and
 refresh prerequisites in [`data-sources.md`](data-sources.md).
 
-### First production enablement checklist
+### Current production status — 2026-12-10
+
+Read-only KV inspection confirmed the active and previous complete release records described in
+the verdict, including the active archive, previous rollback pointer, and the
+`control/source-latest.json` source archive. The 10 December catch-up was activated through the
+validated rollback path, exercising restoration from a retained release. The temporary
+read-only diagnostic workflow/script used for the inspection were then deleted.
+
+The remaining proof is at the application boundary: a Hong Kong-network request through the
+deployed Worker, browser installation of the complete release, and an open-tab sync. Do not treat
+the KV inspection alone as evidence for those checks.
+
+### First production enablement in a new environment
+
+For a new namespace, complete the following checklist. For the current production namespace, the
+KV publication/rollback portions have the evidence above; do not re-seed it merely to repeat them.
 
 1. The cadence is weekly snapshots/source refreshes, a full stop census every 28 days, GMB fares
    and detached OD staging every 28 days on alternating Sundays, and government holidays every
@@ -376,8 +403,10 @@ refresh prerequisites in [`data-sources.md`](data-sources.md).
    before treating data-only updates as operational. Then run `npm run reference:ensure --
    --validate-only` to confirm both retained KV data releases are complete and internally valid.
 
-Until these steps are completed and tested against the deployed Worker, this is implementation
-code and a configured schedule—not a verified production capability.
+Until those steps are completed against the deployed Worker, a new environment has configuration
+and a verified KV release process—not a verified browser rollout. For the current production
+environment, use the dated status above rather than the original 2026-12-04 statement that no KV
+data had been uploaded.
 
 ### Data families and publication policy
 
@@ -414,6 +443,7 @@ refresh rather than assigning a guessed date to this snapshot.
 `npm run data:check -- --strict`, unit tests, typecheck, and local snapshot validation establish
 internal consistency and packageability only. They do **not** prove fresh upstream availability,
 Cloudflare production state, the account's namespace/token configuration, data correctness today,
-or a successful live publish. The namespace ID is configured in this branch, but no KV data was
-uploaded, no deployment occurred, and no upstream-source refresh was performed in this work.
-resh was performed in this work.
+or a successful live publish. Those require the separate dated checks described above. The
+production KV verification is evidence about the recorded manifests/archives at that time, not a
+guarantee that the next upstream refresh will succeed or that the currently deployed browser
+client has installed the same revision.
