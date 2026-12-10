@@ -10,6 +10,7 @@ import {
   KMB_FAMILY_GTFS_AGENCIES,
   parseCsv,
   parseTripStopTimes,
+  preserveLegacyDominantKmbSchedules,
 } from "./lib/kmb-gtfs-schedules.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -82,10 +83,12 @@ async function mapBatches(items, size, fn) {
   return output;
 }
 
-const [routeIndexText, stopIndexText] = await Promise.all([
+const [routeIndexText, stopIndexText, previousSchedulesText] = await Promise.all([
   readFile(ROUTES_FILE, "utf8"),
   readFile(STOPS_FILE, "utf8"),
+  readFile(OUT, "utf8").catch(() => null),
 ]);
+const previousSchedules = previousSchedulesText ? JSON.parse(previousSchedulesText) : null;
 const routeIndex = JSON.parse(routeIndexText) as RouteIndexFile;
 const stopIndex = JSON.parse(stopIndexText) as StopIndexFile;
 if (!Array.isArray(routeIndex.routes) || !Array.isArray(stopIndex.stops)) {
@@ -189,26 +192,30 @@ const discovered = discoverKmbGtfsMappings({
   gtfsStops,
   kmbCallsByKey,
 });
-const built = {
-  ...buildKmbGtfsSchedules({
-    routes: gtfsRoutes,
-    trips: selectedTrips,
-    frequencies,
-    calendar,
-    calendarDates,
-    stopTimes: selectedStopTimes,
-    mappings: discovered.mappings,
-    coverage: {
-      ...discovered.coverage,
-      routeStopRequestErrors: routeStopErrors.length,
-      routeStopErrorExamples: routeStopErrors
-        .slice(0, 40)
-        .map(({ key, error }) => ({ key, error })),
-    },
-    revisionDate,
-  }),
-  generatedAt: new Date().toISOString(),
-};
+const built = preserveLegacyDominantKmbSchedules(
+  {
+    ...buildKmbGtfsSchedules({
+      routes: gtfsRoutes,
+      trips: selectedTrips,
+      frequencies,
+      calendar,
+      calendarDates,
+      stopTimes: selectedStopTimes,
+      mappings: discovered.mappings,
+      coverage: {
+        ...discovered.coverage,
+        routeStopRequestErrors: routeStopErrors.length,
+        routeStopErrorExamples: routeStopErrors
+          .slice(0, 40)
+          .map(({ key, error }) => ({ key, error })),
+      },
+      revisionDate,
+    }),
+    generatedAt: new Date().toISOString(),
+  },
+  previousSchedules,
+  new Set(catalogue.map(mappingKey)),
+);
 
 // Attach by the exact native KMB key, clearing profiles that no longer pass the current
 // stop-sequence validation. This keeps a standalone GTFS refresh from leaving stale evidence.

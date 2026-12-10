@@ -220,7 +220,22 @@ async function kmbVariant(row, stopNames) {
   for (let j = 0; j < apiStops.length; j += 1) {
     const apiStop = apiStops[j];
     const id = apiStop.stop;
-    const apiName = normName(stopNames.get(id));
+    let apiName = normName(stopNames.get(id));
+    if (!apiName) {
+      // A newly introduced terminal can be absent from the last stop-directory refresh while
+      // both route feeds already list it. Only the two published endpoint positions are safe
+      // to corroborate this way: the site uses Seq 0 for the origin and 999 for the alighting
+      // terminus, and equal list lengths leave no skipped row to make the positions ambiguous.
+      // The id still comes from the official route-stop feed; the site only supplies the name
+      // needed to read the fare that belongs to that same published position.
+      const siteRow = siteStops[cursor];
+      const siteSeq = Number(siteRow?.Seq);
+      const publishedEndpoint =
+        apiStops.length === siteStops.length &&
+        ((j === 0 && siteSeq === 0) || (j === apiStops.length - 1 && siteSeq === 999));
+      if (!publishedEndpoint) return { ok: false, reason: "unknown-stop", at: j, id };
+      apiName = normName(siteRow?.EName);
+    }
     if (!apiName) return { ok: false, reason: "unknown-stop", at: j, id };
 
     let match = -1;
@@ -637,11 +652,13 @@ const kmb = onlyCtb ? {} : await buildKmb(kmbRows, stopNames);
 const ctbBuild = onlyKmb ? { out: {}, sectionsOut: {} } : await buildCtb(ctbCodes, rowsByCode);
 const ctb = ctbBuild.out;
 
-// A one-sided run keeps the other half: the two sources fail for different reasons.
-const previous: FareStopsFile =
-  existsSync(OUT_FILE) && !refresh
-    ? (JSON.parse(readFileSync(OUT_FILE, "utf8")) as FareStopsFile)
-    : {};
+// Keep the last successful alignment for any route this run could not read. KMB's special and
+// seasonal routes can disappear from both the route list and route-stop feed together, and a
+// transient name mismatch must not erase a previously verified native stop/fare sequence. New
+// alignments always win; the stale copy is only the fallback for a missing one.
+const previous: FareStopsFile = existsSync(OUT_FILE)
+  ? (JSON.parse(readFileSync(OUT_FILE, "utf8")) as FareStopsFile)
+  : {};
 
 const out = {
   version: 1,
@@ -651,7 +668,7 @@ const out = {
     "KMB/LWB from search.kmb.hk's stop list joined by name+position to data.etabus.gov.hk's " +
     "route-stop; Citybus from citybus.com.hk's route page.",
   sourceWarnings: staleSourceWarnings,
-  kmb: onlyCtb ? (previous.kmb ?? {}) : kmb,
+  kmb: onlyCtb ? (previous.kmb ?? {}) : { ...(previous.kmb ?? {}), ...kmb },
   ctb: onlyKmb ? (previous.ctb ?? {}) : ctb,
   /**
    * Citybus only: every distinct stop list the operator publishes for a number and

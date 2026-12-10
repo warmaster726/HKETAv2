@@ -655,6 +655,58 @@ function publishedCtbDirs(
   return out;
 }
 
+function reviewedKmbPatternKey(row: RouteRow): string {
+  return `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
+}
+
+/**
+ * Keep reviewed special/seasonal KMB patterns that the operator has temporarily withdrawn
+ * from both its route list and route-stop feed.
+ *
+ * The reviewed schedule map is a committed artefact, so a route disappearing from today's
+ * route list must not silently detach its assessment (or erase the native final-call evidence
+ * that the fare table still carries). Only keys present in that reviewed map are eligible,
+ * and only when this catalogue already published them; an unknown new key is never invented.
+ * Fresh route rows always win. Schedule attachments are stripped from the retained row and
+ * rebuilt from the current artefacts, so stale GTFS/review data cannot ride along.
+ */
+function retainReviewedKmbRoutes(routes: RouteRow[], previousRoutes: RouteRow[]): RouteRow[] {
+  if (!existsSync(KMB_GETSCHEDULE_GAP_FILLS_FILE)) return routes;
+  const evidence = JSON.parse(readFileSync(KMB_GETSCHEDULE_GAP_FILLS_FILE, "utf8")) as {
+    assessments?: Record<string, unknown>;
+  };
+  if (!evidence.assessments) return routes;
+
+  const present = new Set(
+    routes.filter((row) => row.o === "KMB").map((row) => reviewedKmbPatternKey(row)),
+  );
+  const previous = new Map(
+    previousRoutes
+      .filter(
+        (row) =>
+          row.o === "KMB" &&
+          Array.isArray(row.end) &&
+          typeof row.end[0] === "string" &&
+          typeof row.end[1] === "boolean",
+      )
+      .map((row) => [reviewedKmbPatternKey(row), row]),
+  );
+  const retained: RouteRow[] = [];
+  for (const key of Object.keys(evidence.assessments)) {
+    if (present.has(key)) continue;
+    const prior = previous.get(key);
+    if (!prior) continue;
+    const { gtfs: _gtfs, kmbSchedule: _kmbSchedule, kmbStatus: _kmbStatus, ...base } = prior;
+    retained.push(base);
+  }
+  if (retained.length) {
+    console.log(
+      `  retained ${retained.length} reviewed KMB patterns absent from the current route list`,
+    );
+  }
+  return [...routes, ...retained];
+}
+
 async function buildRouteCatalogue(stopRoutes) {
   console.log("Routes: KMB + Citybus route lists");
   const [kmb, ctb] = await Promise.all([fetchJson(KMB_ROUTES), fetchJson(`${CTB_BASE}/route/CTB`)]);
@@ -1516,17 +1568,25 @@ async function boardingEndpoints(routes) {
   const tables = existsSync(FARE_STOPS_FILE)
     ? JSON.parse(await readFile(FARE_STOPS_FILE, "utf8"))
     : {};
-  const withEndpoints = await withBoardingEndpoints(routes, tables, async (row) => {
-    const bound = row.dir === "I" ? "inbound" : "outbound";
-    const url =
-      row.o === "KMB"
-        ? `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${row.code}/${bound}/${row.st ?? 1}`
-        : `${CTB_BASE}/route-stop/CTB/${row.code}/${bound}`;
-    const payload = await fetchCached(url);
-    return [...(payload.data ?? [])]
-      .sort((a, b) => Number(a.seq) - Number(b.seq))
-      .map((call) => String(call.stop));
-  });
+  const previousRoutes = existsSync(ROUTES_FILE)
+    ? (JSON.parse(await readFile(ROUTES_FILE, "utf8")).routes ?? [])
+    : [];
+  const withEndpoints = await withBoardingEndpoints(
+    routes,
+    tables,
+    async (row) => {
+      const bound = row.dir === "I" ? "inbound" : "outbound";
+      const url =
+        row.o === "KMB"
+          ? `https://data.etabus.gov.hk/v1/transport/kmb/route-stop/${row.code}/${bound}/${row.st ?? 1}`
+          : `${CTB_BASE}/route-stop/CTB/${row.code}/${bound}`;
+      const payload = await fetchCached(url);
+      return [...(payload.data ?? [])]
+        .sort((a, b) => Number(a.seq) - Number(b.seq))
+        .map((call) => String(call.stop));
+    },
+    previousRoutes,
+  );
 
   // A short-name match only selects candidates. Both operators' profiles have already passed
   // an ordered, coordinate-checked native-stop crosswalk in their respective GTFS builders.
@@ -1582,8 +1642,11 @@ async function main() {
   if (opts.routesOnly) {
     console.log("Refreshing the route catalogue only (stops untouched)");
     const existing = JSON.parse(await readFile(OUT_FILE, "utf8"));
+    const previousRoutes = existsSync(ROUTES_FILE)
+      ? ((JSON.parse(await readFile(ROUTES_FILE, "utf8")).routes ?? []) as RouteRow[])
+      : [];
     const all = [
-      ...(await buildRouteCatalogue(existing.ctbStopRoutes)),
+      ...retainReviewedKmbRoutes(await buildRouteCatalogue(existing.ctbStopRoutes), previousRoutes),
       ...gmbCatalogue(existing.gmbRoutes ?? []),
       ...nlbRouteRows(existing.nlbJourneys ?? []),
     ];
@@ -1671,7 +1734,13 @@ async function main() {
   const nlbStopFares = Object.assign({}, ...sources.map((s) => s.nlbStopFares ?? {}));
   const ctbStopRoutes = Object.assign({}, ...sources.map((s) => s.stopRoutes ?? {}));
   const counts = stops.reduce((acc, s) => ({ ...acc, [s.o]: (acc[s.o] ?? 0) + 1 }), {});
-  const base = [...(await buildRouteCatalogue(ctbStopRoutes)), ...gmbCatalogue(gmbRoutes)];
+  const previousRoutes = existsSync(ROUTES_FILE)
+    ? ((JSON.parse(await readFile(ROUTES_FILE, "utf8")).routes ?? []) as RouteRow[])
+    : [];
+  const base = [
+    ...retainReviewedKmbRoutes(await buildRouteCatalogue(ctbStopRoutes), previousRoutes),
+    ...gmbCatalogue(gmbRoutes),
+  ];
   const routes = await boardingEndpoints(
     applyFares(dedupeRoutes([...base, ...citybusVariantRows(base), ...nlbRouteRows(nlbJourneys)])),
   );

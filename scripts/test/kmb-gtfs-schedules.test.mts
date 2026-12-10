@@ -7,6 +7,7 @@ import {
   matchKmbGtfsCalls,
   parseCsv,
   parseTripStopTimes,
+  preserveLegacyDominantKmbSchedules,
   uniqueGtfsSchedulePatterns,
 } from "../lib/kmb-gtfs-schedules.mts";
 import type { RouteRow } from "../lib/data-types.mts";
@@ -267,6 +268,39 @@ test("published schedule profiles are attached only to verified KMB catalogue ke
   assert.equal(source.coverage.patternsWithTimedIntermediateCalls, profilesWithStopTimes.length);
   assert.equal(source.coverage.timedIntermediateServiceWindows, stopTimeWindows.length);
   assert.ok(stopTimeWindows.every((window: any) => window.complete === true));
+});
+
+test("a refresh retains legacy dominant-candidate evidence without making it runtime-eligible", () => {
+  const current = {
+    patterns: {} as Record<string, unknown>,
+    verifiedMappings: [] as Array<Record<string, unknown>>,
+    coverage: { mapped: 0, mappedSchedules: 0, dominantCandidate: 0 },
+  };
+  const previous = {
+    patterns: {
+      "KMB:old:O:1": { source: "reviewed-legacy" },
+      "KMB:gone:O:1": { source: "not-in-catalogue" },
+    },
+    verifiedMappings: [
+      {
+        key: "KMB:old:O:1",
+        crosswalkEvidence: { resolutionBasis: "dominant-candidate" },
+      },
+      {
+        key: "KMB:gone:O:1",
+        crosswalkEvidence: { resolutionBasis: "dominant-candidate" },
+      },
+    ],
+    coverage: { mapped: 2, mappedSchedules: 2, dominantCandidate: 2 },
+  };
+  preserveLegacyDominantKmbSchedules(current, previous, new Set(["KMB:old:O:1"]));
+  assert.deepEqual(current.patterns, { "KMB:old:O:1": { source: "reviewed-legacy" } });
+  assert.deepEqual(current.coverage, {
+    mapped: 1,
+    mappedSchedules: 1,
+    dominantCandidate: 1,
+  });
+  assert.deepEqual(uniqueGtfsSchedulePatterns(current), {});
 });
 
 test("legacy dominant-candidate schedule profiles are excluded from runtime attachment", () => {

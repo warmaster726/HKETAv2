@@ -26,6 +26,7 @@ interface CatalogueRow {
   o: string;
   code: string;
   dir: string;
+  st?: number;
   fare?: number;
   patterns?: Array<{ note: string; fare?: number }>;
 }
@@ -40,10 +41,12 @@ try {
 
 let routes: CatalogueRow[] | null = null;
 let stopFares: FareBook = {};
+let publishedKmb: Record<string, number> = {};
 try {
   const raw = JSON.parse(readFileSync(file, "utf8"));
   routes = raw.routes as CatalogueRow[];
   stopFares = raw.stopFares ?? {};
+  publishedKmb = JSON.parse(readFileSync(join(ROOT, "data", "fares.json"), "utf8")).kmb ?? {};
 } catch {
   routes = null;
 }
@@ -56,17 +59,34 @@ const rows = (operator: string, code: string) =>
 test("every KMB/LWB variant carries the operator's fare", { skip }, () => {
   const kmb = all.filter((r) => r.o === "KMB");
   assert.ok(kmb.length > 1500, `expected the full KMB catalogue, got ${kmb.length}`);
+  for (const row of kmb) {
+    const key = `${row.code}|${row.dir}|${row.st ?? 1}`;
+    if (typeof publishedKmb[key] === "number") {
+      assert.equal(row.fare, publishedKmb[key], `${key} did not keep the published fare`);
+    }
+  }
   const missing = kmb.filter((r) => typeof r.fare !== "number");
+  const unpublished = missing.filter(
+    (r) => publishedKmb[`${r.code}|${r.dir}|${r.st ?? 1}`] === undefined,
+  );
+  assert.equal(
+    unpublished.length,
+    missing.length,
+    `published fares were dropped for: ${missing
+      .filter((r) => publishedKmb[`${r.code}|${r.dir}|${r.st ?? 1}`] !== undefined)
+      .map((r) => r.code)
+      .join(",")}`,
+  );
   /*
    * A number the operator's own fare page will not answer cannot be priced, and the page is the
-   * only source there is: it takes the route number as an integer and refuses anything else
-   * ("Input string was not in a correct format"), which is how PBPN — a brand-new GO PARK
-   * shuttle — went unpriced. One unpublished code out of 1,606 is a gap in the operator's data,
-   * not a gap in the join, so the bar is "priced, give or take the odd code it has not listed
-   * yet" — and the message names them, so a growing list is visible rather than silent.
+   * only source there is: it takes the route number as an integer and refuses anything else.
+   * New event/free shuttles can legitimately arrive with no positive fare at all. Keep that
+   * allowance proportional so a broad parser or join outage still fails, and name the codes so
+   * a growing unpublished set is visible rather than silent.
    */
+  const allowed = Math.max(5, Math.ceil(kmb.length * 0.01));
   assert.ok(
-    missing.length <= 5,
+    missing.length <= allowed,
     `unpriced: ${missing.map((r) => r.code).join(",")} (${missing.length} of ${kmb.length})`,
   );
 });
@@ -316,12 +336,24 @@ test(
         .filter((key) => key.startsWith("KMB:"))
         .map((key) => key.slice(4)),
     );
-    // Same tolerance as the variant test above: a number the operator's fare page refuses has no
-    // table to build, and the message names it rather than letting the gap hide in a count.
+    const publishedPairs = new Set(
+      Object.keys(publishedKmb).map((key) => key.split("|").slice(0, 2).join(":")),
+    );
     const missing = [...pairs].filter((pair) => !priced.has(pair));
+    const unalignedPublished = missing.filter((pair) => publishedPairs.has(pair));
+    assert.deepEqual(
+      unalignedPublished,
+      [],
+      `published KMB fares could not be aligned to native stops: ${unalignedPublished.join(", ")}`,
+    );
+    // A route/direction with no positive operator fare has nothing to align. Keep the allowance
+    // proportional so a broad alignment regression still fails, while new free/event shuttles
+    // do not make the whole catalogue look broken.
+    const unpublished = missing.filter((pair) => !publishedPairs.has(pair));
+    const allowed = Math.max(2, Math.ceil(pairs.size * 0.01));
     assert.ok(
-      missing.length <= 2,
-      `no fare table for: ${missing.join(", ")} (${missing.length} of ${pairs.size})`,
+      unpublished.length <= allowed,
+      `no fare table for: ${unpublished.join(", ")} (${unpublished.length} of ${pairs.size})`,
     );
 
     for (const [key, table] of Object.entries(aligned)) {
