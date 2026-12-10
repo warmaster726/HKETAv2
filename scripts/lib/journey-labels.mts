@@ -511,20 +511,201 @@ function tidyBracketChinese(text) {
     .trim();
 }
 
+const CJK_IDEOGRAPH = "\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff";
+const TRAILING_LATIN = new RegExp(
+  `^(.*[${CJK_IDEOGRAPH}])([^${CJK_IDEOGRAPH}]*[A-Za-z][^${CJK_IDEOGRAPH}]*)$`,
+);
+
 /**
- * Remove the operator's English label when the mobile site appends it to its Chinese name.
+ * Content words that make a trailing Latin string a timetable/label clause rather than a
+ * place name. Ambiguous place/service words (The **Peak**, **Public** Square, **School**
+ * Road, **Express** Rail, a **terminal**) are deliberately absent: they are legitimate
+ * bilingual names. A Chinese label word (`特別班次`, `上課日`, `特快`) supplies the clause
+ * meaning in those cases, and the exact/proper-name checks below preserve place names.
+ */
+const CLAUSE_WORD =
+  /^(?:additional|alighting|am|applicable|arrivals?|boarding|calls?|days?|depart(?:s|ure|ures)?|detour|diversion|during|entrance|events?|evening|exit|fri|holidays|late|major|mins?|mon|morning|night|normal|not|observe[ds]?|omits?|operat(?:e|ed|es)|ph|platform|pm|returns?|routeing|routing|sat(?:urdays?)?|serv(?:e|es|ice|ices)|short|special|specified|sun(?:days?)?|temporary|terminat(?:e|ed|es)|thu(?:r|rs)?|tue(?:s)?|via|wed|working)$/i;
+
+/**
+ * Chinese text that is entirely a journey/label clause, with no place name in it. This is
+ * deliberately anchored: `特別班次` is a label, but `特別班次，往屯門站` also contains a place
+ * and must keep its Latin code/name. Place-prefix words such as 往, 經, 不停 and 不經 are not
+ * in the vocabulary, so `往 The Peak`, `經 MTR Station` and `往屯門站-C1` stay bilingual.
+ */
+const CHINESE_LABEL_ONLY =
+  /^(?:特別|特别|短程|短途|特快|通宵|正常|循環|循环|路線|路线|服務|服务|班次|班片|開出|开出|指定日子|上課日|上课日|上午|早上|中午|下午|晚上|夜間|夜间|日間|日间|繁忙|時間|时间|假日|公眾|公众|假期|星期[日一二三四五六]?|週[一二三四五六日]?|周[一二三四五六日]?|及|與|与|至|每|日|平日|週末|周末|[\s，,、；;：:（）()\-—–]+)+$/;
+
+/** Latin words, with full-width punctuation and the operator's HTML entities normalised. */
+function latinKey(value) {
+  return String(value ?? "")
+    .replace(/~AND~/gi, " and ")
+    .replace(/~SQ~/gi, "'")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** True when `phrase` is a whole-word suffix of `label`, but not the whole label. */
+function properSuffix(label, phrase) {
+  return Boolean(label && phrase && label !== phrase && label.endsWith(` ${phrase}`));
+}
+
+function hasClauseWord(value) {
+  return latinKey(value)
+    .split(" ")
+    .some((word) => CLAUSE_WORD.test(word));
+}
+
+/**
+ * True when the token at `index` starts a timetable clause. A few clause phrases begin with a
+ * word that is also a legitimate place word (Public Square, School Road, Express Rail, The
+ * Peak), so those words only start a clause when the next token makes the phrase a timetable
+ * one (Public Holidays, School Days, Express Service, Peak Hours).
+ */
+function clauseStartsAt(tokens, index) {
+  const word = tokens[index][0];
+  if (CLAUSE_WORD.test(word)) return true;
+  const next = tokens[index + 1]?.[0] ?? "";
+  if (/^public$/i.test(word)) return /^holidays?$/i.test(next);
+  if (/^school$/i.test(word)) return /^(?:days?|holidays?)$/i.test(next);
+  if (/^express$/i.test(word)) return /^(?:departures?|route|service)$/i.test(next);
+  if (/^circular$/i.test(word)) return /^(?:route|service)$/i.test(next);
+  if (/^peak$/i.test(word)) return /^(?:hours?|only|periods?)$/i.test(next);
+  return false;
+}
+
+/**
+ * A Latin token that belongs to a Chinese place/route name rather than an English clause:
+ * an alphanumeric stop/exit code (`C1`, `A12`), a number, or a short acronym (`MTR`, `HK`,
+ * `CLP`). Timetable abbreviations such as `PH`, `AM` and `PM` are clause words, not place tokens.
+ */
+function embeddedLatinToken(token) {
+  if (/^\d+$/.test(token)) return true;
+  if (!/[A-Za-z]/.test(token)) return false;
+  if (/\d/.test(token)) return true;
+  return /^[A-Z]{2,5}$/.test(token) && !CLAUSE_WORD.test(token);
+}
+
+/**
+ * The bilingual content before an appended clause that belongs to the Chinese label.
  *
- * A few Citybus variants have appeared with `name` as
- * `不停中電總部（…）Omit CLP Headquarters (During KTSP Major Events)` while `nameEn` carries
- * the same English sentence. The Chinese slot must not repeat the English one. The exact
- * `nameEn` suffix is the evidence that the two languages were concatenated; legitimate Latin
- * text inside a Chinese place name is left alone.
+ * When the clause starts at a timetable word, everything before it is part of the Chinese
+ * place/route name: `香港 Disneyland Special Departure` keeps ` Disneyland`, `往屯門站-C1
+ * Special Departure` keeps `-C1`, and `香港 MTR Station Special` keeps ` MTR Station`.
+ * Opening brackets and separators that wrap the clause are dropped, while a closing bracket
+ * belonging to the Chinese text is kept.
+ */
+function preservedLeading(leading) {
+  const text = leading.trimEnd();
+  if (!text) return "";
+
+  const tokens = [...text.matchAll(/[A-Za-z0-9]+/g)];
+  if (tokens.length > 0) {
+    const last = tokens[tokens.length - 1];
+    const through = text.slice(0, last.index + last[0].length);
+    const after = text.slice(last.index + last[0].length);
+    const closing = after.match(/^\s*[)\]}>）】〕〗〙〛」』》〉〞”’»›]+/);
+    return `${through}${closing?.[0] ?? ""}`;
+  }
+
+  /* No Latin content: keep a Chinese closing bracket, but drop an opening bracket or
+   * separator that belongs to the clause. */
+  const opening = text.search(/[([{（【「『《〈〔〖]/);
+  const beforeSuffixBracket = opening === -1 ? text : text.slice(0, opening);
+  const closing = beforeSuffixBracket.match(/[)\]}>）】〕〗〙〛」』》〉〞”’»›]+/g);
+  return closing ? closing.join("") : "";
+}
+
+/**
+ * Remove an English translation appended to a Chinese journey name.
+ *
+ * Citybus's mobile response occasionally places the two languages in the Chinese field, for
+ * example `不停中電總部（…）Omit CLP Headquarters (During KTSP Major Events)` while `nameEn`
+ * carries the same sentence. The audit must keep its strict mixed-language/shorthand check, so
+ * the builder normalises the field instead. An exact `nameEn` match is not required: the
+ * trailing Latin-script clause is the evidence, which covers new routes, missing or differently
+ * formatted English fields, and partially appended translations.
+ *
+ * Legitimate bilingual place/route content is preserved. `經 MTR 站` has no trailing Latin,
+ * `往屯門站-C1` ends in an embedded code, and `香港 Disneyland` / "Hong Kong Disneyland" keeps
+ * its proper name. Ordinary translation words and multi-word clauses are removed, leaving the
+ * English label in its own field.
  */
 export function stripAppendedTranslation(chinese, english) {
   const text = String(chinese ?? "").trim();
   const translation = String(english ?? "").trim();
-  if (!text || !translation || !text.endsWith(translation)) return text;
-  return text.slice(0, -translation.length).trimEnd();
+  if (!text) return text;
+
+  const appended = TRAILING_LATIN.exec(text);
+  if (!appended) return text;
+  const [, prefix, suffix] = appended;
+
+  const tokens = [...suffix.matchAll(/[A-Za-z0-9]+/g)];
+  if (tokens.length === 0) return text;
+  const chineseLabel = CHINESE_LABEL_ONLY.test(prefix);
+
+  /*
+   * A clear timetable phrase starts the appended clause. Everything before it is legitimate
+   * bilingual content and stays in the Chinese label: 香港 Disneyland Special Departure,
+   * 香港 MTR Station Special, 往屯門站-C1 Special Departure.
+   */
+  const clauseIndex = tokens.findIndex((_match, index) => clauseStartsAt(tokens, index));
+  if (clauseIndex !== -1) {
+    const leading = suffix.slice(0, tokens[clauseIndex].index);
+    return `${prefix}${preservedLeading(leading)}`.trimEnd();
+  }
+
+  /*
+   * No clause word: an acronym/code after a place-like Chinese prefix is part of a legitimate
+   * bilingual place or route name (香港 MTR, 往屯門站-C1, 中電總部 CLP Headquarters). After a
+   * journey-label prefix it is an appended English name and the exact/proper-name checks below
+   * decide whether the separate English label can carry it.
+   */
+  if (!chineseLabel && tokens.some((match) => embeddedLatinToken(match[0]))) return text;
+
+  const first = tokens[0];
+  const clause = suffix.slice(first.index);
+  const clauseWords = clause.match(/[A-Za-z]+/g) ?? [];
+  if (clauseWords.length === 0) return text;
+
+  const suffixKey = latinKey(suffix);
+  const clauseKey = latinKey(clause);
+  const translationKey = latinKey(translation);
+  const exact = Boolean(
+    translationKey && (suffixKey === translationKey || clauseKey === translationKey),
+  );
+  const leading = suffix.slice(0, first.index);
+  const stripped = () => `${prefix}${preservedLeading(leading)}`.trimEnd();
+
+  /*
+   * An exact proper-name English label is a complete bilingual name, not an appended
+   * translation: 香港 Disneyland / Disneyland, 香港 The Peak / The Peak. Strip it when the
+   * Chinese says this is a journey label (特別班次 Tsing Yi West / Tsing Yi West).
+   */
+  if (exact) return chineseLabel ? stripped() : text;
+
+  /* With no English to carry the meaning, never discard a proper-name tail. */
+  if (!translationKey) return text;
+
+  /*
+   * A proper-name phrase at the end of the English label is legitimate bilingual content when
+   * the English leading up to it is also a place name (香港 Disneyland / Hong Kong
+   * Disneyland). If that leading English is itself a timetable clause (特別班次 Tsing Yi
+   * West / Special Departure to Tsing Yi West), the Latin is an appended translation.
+   */
+  for (const phrase of [suffixKey, clauseKey]) {
+    if (!properSuffix(translationKey, phrase)) continue;
+    const englishPrefix = translationKey.slice(0, -phrase.length).trim();
+    if (!hasClauseWord(englishPrefix)) return text;
+  }
+
+  /*
+   * The Chinese is a journey label and a separate English label is available to carry the
+   * meaning. Otherwise the bilingual text has no clause signal and stays as it is.
+   */
+  return chineseLabel ? stripped() : text;
 }
 
 /**
