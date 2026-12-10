@@ -27,7 +27,7 @@
     "fares:index": "tsx scripts/build-fares.mts",
     "fares:stops": "tsx scripts/build-fare-stops.mts",
     "fares:gmb": "tsx scripts/build-gmb-fares.mts",
-    "data:refresh": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run gtfs:schedules && npm run gtfs:ctb-schedules && npm run joint:routes && npm run joint:journeys && npm run data:lwb-ownership && npm run data:routes && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:relationships && npm run data:check && npm run audit:routes && npm test",
+    "data:refresh": "npm run data:build && npm run data:check && npm run audit:routes && npm test",
     "data:check": "tsx scripts/check-data.mts",
     "refresh:data": "tsx scripts/build-stop-index.mts --include-ctb",
     "worker:dev": "wrangler dev",
@@ -63,7 +63,9 @@
     "rollback:reference-snapshot": "tsx scripts/rollback-reference-snapshot.mts",
     "patterns:nlb": "tsx scripts/build-nlb-patterns.mts",
     "data:poles": "tsx scripts/build-pole-evidence.mts",
-    "source:snapshot": "tsx scripts/source-snapshot.mts"
+    "source:snapshot": "tsx scripts/source-snapshot.mts",
+    "data:build": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run gtfs:schedules && npm run gtfs:ctb-schedules && npm run joint:routes && npm run joint:journeys && npm run data:lwb-ownership && npm run data:routes && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:relationships",
+    "source:build": "npm run data:build && npm run index:rail && npm run data:routes"
   },
   "devDependencies": {
     "prettier": "^3.10.2",

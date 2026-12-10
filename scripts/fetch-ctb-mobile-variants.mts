@@ -27,7 +27,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { RouteIndexFile } from "./lib/data-types.mts";
-import { ctbMobileCensusTargets, ctbMobileNameTargets } from "./lib/ctb-mobile-cache-policy.mts";
+import {
+  ctbMobileCensusRefreshMode,
+  ctbMobileCensusTargets,
+  ctbMobileNameTargets,
+  ctbMobileNamesRefreshMode,
+} from "./lib/ctb-mobile-cache-policy.mts";
 
 const ROOT = join(dirname(new URL(import.meta.url).pathname), "..");
 const CACHE = join(ROOT, ".cache", "ctb-mobile", "variants.json");
@@ -42,6 +47,7 @@ const { values, positionals } = parseArgs({
     all: { type: "boolean", default: false },
     refresh: { type: "boolean", default: false },
     names: { type: "boolean", default: false },
+    "refresh-if-stale": { type: "boolean", default: false },
     "require-complete": { type: "boolean", default: false },
     delay: { type: "string", default: "300" },
   },
@@ -311,6 +317,21 @@ if (codes.length === 0) {
 const previous: CacheFile = existsSync(CACHE)
   ? (JSON.parse(readFileSync(CACHE, "utf8")) as CacheFile)
   : { numbers: {} };
+// The build owns its own bounded freshness policy. A complete cache inside the 14-day window is
+// reused, a recent partial cache resumes only its failed/missing work, and stale or persistently
+// failing work is refreshed completely. Keeping that decision here leaves the publishing workflow
+// as a plain source-build pipeline rather than a second cache-policy implementation.
+if (values["refresh-if-stale"]) {
+  const mode = values.names
+    ? ctbMobileNamesRefreshMode(previous, Date.now(), undefined, codes)
+    : ctbMobileCensusRefreshMode(previous, Date.now(), undefined, codes);
+  if (mode === "reuse") {
+    console.error("Reusing the complete Citybus mobile cache (inside the 14-day window).");
+    process.exit(0);
+  }
+  if (mode === "refresh") values.refresh = true;
+  else console.error("Resuming only failed or missing Citybus mobile cache work.");
+}
 // A refresh updates entries in place. Unprocessed numbers therefore keep their last complete
 // response if the runner is interrupted, instead of turning the cache into a partial census.
 const numbers: NumberCache = { ...previous.numbers };
@@ -372,7 +393,14 @@ if (values.refresh && !values.names) {
 
 if (values.names) {
   // Without errors this is a full pass. With errors it is a resume: only the failed/pending
-  // numbers are fetched, while completed names remain untouched in the checkpoint.
+  // numbers are fetched, while completed names remain untouched in the checkpoint. A number
+  // absent from the census cannot be named here; record it so --require-complete fails rather
+  // than letting a partial cache look like a complete English-name snapshot.
+  for (const code of codes) {
+    if (!Array.isArray(numbers[code])) {
+      nameErrors[code] = "missing from the mobile census";
+    }
+  }
   const forceNames = values.refresh || Object.keys(nameErrors).length === 0;
   if (forceNames) namesProgressAt = new Date().toISOString();
   const targets = ctbMobileNameTargets(numbers, nameErrors, codes, forceNames);
