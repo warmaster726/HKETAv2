@@ -255,9 +255,11 @@ and explicit rollback all use the same AIO reference-release guard
 manifest revision, every exact dataset length/hash and schema, and the cross-dataset
 route/relationship invariants. It independently verifies the active and previous control records
 against their immutable archives, uploads the candidate archive, reads it back, and moves
-`manifest.json` last. The previous pointer can only be replaced by a fully verified existing
-release, so a malformed active manifest or corrupt active archive cannot overwrite a good rollback
-target. A failed publish or rollback invokes the same ensure path before rethrowing the original
+`manifest.json` last. Just-written archive and pointer values use a separate 25-attempt,
+five-second read-back budget because KV caches negative lookups and a new value can take 60 seconds
+or more to become visible. Ordinary checks of existing releases keep their shorter retry budget.
+The previous pointer can only be replaced by a fully verified existing release, so a malformed
+active manifest or corrupt active archive cannot overwrite a good rollback target. A failed publish or rollback invokes the same ensure path before rethrowing the original
 error; the workflow also runs one independent guard pass so a crashed publisher cannot skip
 recovery. A healthy active release is always retained, and fallback cannot make a failed candidate
 pipeline succeed.

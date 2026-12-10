@@ -15,6 +15,19 @@ import { pruneReferenceSnapshots, type CloudflareKvClient } from "./reference-kv
 export const ACTIVE_REFERENCE_MANIFEST_KEY = "manifest.json";
 export const PREVIOUS_REFERENCE_MANIFEST_KEY = "control/previous-manifest.json";
 
+/**
+ * Read-back budget for an archive/pointer that was just written.
+ *
+ * Workers KV caches negative lookups as well as values. A key read before its write becomes
+ * visible can therefore keep returning 404 for up to roughly a minute. The publication guard
+ * must not mistake that propagation delay for a lost dataset, so archive read-back gets a
+ * two-minute budget instead of the short retry used for ordinary control-pointer discovery.
+ */
+export const KV_ARCHIVE_READBACK_POLICY = {
+  attempts: 25,
+  retryDelayMs: 5_000,
+} as const;
+
 export type ReferenceReleaseOrigin = "active" | "previous" | "candidate" | "archive";
 export type ReferenceGuardAction =
   | "active"
@@ -55,6 +68,9 @@ export interface ReferenceGuardOptions {
   /** Re-read KV before declaring a release unusable (KV is eventually consistent). */
   verificationAttempts?: number;
   retryDelayMs?: number;
+  /** Longer read-back budget for keys that were just written. */
+  archiveVerificationAttempts?: number;
+  archiveRetryDelayMs?: number;
 }
 
 export type ReferenceGuardRequest =
@@ -87,6 +103,8 @@ interface GuardContext {
   kv: CloudflareKvClient;
   verificationAttempts: number;
   retryDelayMs: number;
+  archiveVerificationAttempts: number;
+  archiveRetryDelayMs: number;
   writes: string[];
 }
 
@@ -282,8 +300,8 @@ async function verifyActiveRevision(
       const active = await readManifest(ctx.kv, ACTIVE_REFERENCE_MANIFEST_KEY, revision);
       return verifyRelease(ctx.kv, active, "active");
     },
-    ctx.verificationAttempts,
-    ctx.retryDelayMs,
+    ctx.archiveVerificationAttempts,
+    ctx.archiveRetryDelayMs,
   );
 }
 
@@ -380,8 +398,8 @@ async function publishRelease(
   await put(ctx, `snapshots/${revision}/manifest.json`, candidateManifest.bytes);
   await withRetries(
     () => verifyRelease(ctx.kv, candidateManifest, "candidate"),
-    ctx.verificationAttempts,
-    ctx.retryDelayMs,
+    ctx.archiveVerificationAttempts,
+    ctx.archiveRetryDelayMs,
   );
 
   // Never replace a valid previous pointer with an active manifest whose archive did not verify.
@@ -417,9 +435,16 @@ async function rollbackRelease(
     throw new Error("Rollback revision must be 64 lowercase hex characters");
   }
 
-  // Validate the requested target before touching either control pointer.
-  const archived = await readManifest(ctx.kv, `snapshots/${revision}/manifest.json`, revision);
-  const target = await verifyRelease(ctx.kv, archived, "archive");
+  // Validate the requested target before touching either control pointer. The archive may have
+  // been written recently, so use the same negative-cache-tolerant read-back budget as publish.
+  const target = await withRetries(
+    async () => {
+      const archived = await readManifest(ctx.kv, `snapshots/${revision}/manifest.json`, revision);
+      return verifyRelease(ctx.kv, archived, "archive");
+    },
+    ctx.archiveVerificationAttempts,
+    ctx.archiveRetryDelayMs,
+  );
   const known = await verifyKnownReleases(ctx);
 
   if (validateOnly) {
@@ -475,10 +500,17 @@ export async function handleReferenceRelease(
   kv: CloudflareKvClient,
   request: ReferenceGuardRequest,
 ): Promise<ReferenceGuardResult> {
+  const verificationAttempts = Math.max(1, request.verificationAttempts ?? 1);
+  const retryDelayMs = Math.max(0, request.retryDelayMs ?? 0);
   const ctx: GuardContext = {
     kv,
-    verificationAttempts: Math.max(1, request.verificationAttempts ?? 1),
-    retryDelayMs: Math.max(0, request.retryDelayMs ?? 0),
+    verificationAttempts,
+    retryDelayMs,
+    archiveVerificationAttempts: Math.max(
+      1,
+      request.archiveVerificationAttempts ?? verificationAttempts,
+    ),
+    archiveRetryDelayMs: Math.max(0, request.archiveRetryDelayMs ?? retryDelayMs),
     writes: [],
   };
 

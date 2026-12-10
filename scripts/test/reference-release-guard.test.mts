@@ -74,6 +74,28 @@ class CorruptCandidateAfterSwitch extends FakeKv {
   }
 }
 
+/** Simulate a just-written archive value whose KV 404 remains cached for the first reads. */
+class DelayedStopsReadKv extends FakeKv {
+  private hiddenStopsReads: number;
+
+  constructor(
+    private readonly candidateRevision: string,
+    hiddenStopsReads: number,
+  ) {
+    super();
+    this.hiddenStopsReads = hiddenStopsReads;
+  }
+
+  override async get(key: string) {
+    const value = await super.get(key);
+    if (key === `snapshots/${this.candidateRevision}/stops.json` && this.hiddenStopsReads > 0) {
+      this.hiddenStopsReads -= 1;
+      return null;
+    }
+    return value;
+  }
+}
+
 let current: FixtureRelease;
 let previous: FixtureRelease;
 let next: FixtureRelease;
@@ -348,6 +370,53 @@ test("publish validates, archives, switches previous then active, and retains bo
   assert.ok(kv.values.has(`snapshots/${current.revision}/manifest.json`));
   // The superseded previous archive is pruned only after both control pointers verify.
   assert.equal(kv.values.has(`snapshots/${previous.revision}/manifest.json`), false);
+});
+
+test("publish read-back tolerates a temporarily invisible just-written stops archive", async () => {
+  const kv = new DelayedStopsReadKv(next.revision, 2);
+  seedStandardReleases(kv);
+
+  const result = await handleReferenceRelease(client(kv), {
+    action: "publish",
+    candidate: candidate(next),
+    verificationAttempts: 1,
+    archiveVerificationAttempts: 3,
+    archiveRetryDelayMs: 0,
+  });
+
+  assert.equal(result.action, "published");
+  assert.equal(result.release?.manifest.revision, next.revision);
+  assert.deepEqual(kv.values.get(ACTIVE_REFERENCE_MANIFEST_KEY), next.manifestBytes);
+  assert.deepEqual(kv.values.get(PREVIOUS_REFERENCE_MANIFEST_KEY), current.manifestBytes);
+});
+
+test("an exhausted archive read-back leaves the verified active release in place", async () => {
+  const kv = new DelayedStopsReadKv(next.revision, 2);
+  seedStandardReleases(kv);
+
+  const error = await expectGuardFailure(
+    handleReferenceRelease(client(kv), {
+      action: "publish",
+      candidate: candidate(next),
+      verificationAttempts: 1,
+      archiveVerificationAttempts: 2,
+      archiveRetryDelayMs: 0,
+    }),
+  );
+
+  assert.match(
+    error.message,
+    new RegExp(`Archived stops dataset is missing for revision ${next.revision}`),
+  );
+  assert.equal(error.recovery?.action, "active");
+  assert.equal(error.recovery?.release?.manifest.revision, current.revision);
+  assert.deepEqual(kv.values.get(ACTIVE_REFERENCE_MANIFEST_KEY), current.manifestBytes);
+  assert.deepEqual(kv.values.get(PREVIOUS_REFERENCE_MANIFEST_KEY), previous.manifestBytes);
+  assert.ok(error.recovery?.writes.length);
+  assert.ok(
+    error.recovery.writes.every((key) => key.startsWith(`snapshots/${next.revision}/`)),
+    "a failed read-back must not move either control pointer",
+  );
 });
 
 test("publishing the already active healthy release performs no writes", async () => {
