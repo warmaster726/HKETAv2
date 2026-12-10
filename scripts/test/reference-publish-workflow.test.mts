@@ -18,6 +18,10 @@ const publisherScript = readFileSync(
   new URL("../publish-reference-snapshot.mts", import.meta.url),
   "utf8",
 );
+const ensureScript = readFileSync(
+  new URL("../ensure-reference-snapshot.mts", import.meta.url),
+  "utf8",
+);
 const ci = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
 const guardScript = readFileSync(
   new URL("../lib/reference-release-guard.mts", import.meta.url),
@@ -226,6 +230,29 @@ test("candidate data is fully validated and read back before the active KV point
   );
   assert.ok(archiveReadback > firstKvWrite && activeSwitch > archiveReadback);
   assert.match(guardScript, /await verifyActiveRevision\(ctx, revision\)/);
+});
+
+test("just-written archives use the long KV negative-cache read-back budget", () => {
+  assert.match(
+    guardScript,
+    /KV_ARCHIVE_READBACK_POLICY = \{\n\s+attempts: 25,\n\s+retryDelayMs: 5_000,/,
+  );
+  for (const [name, script] of [
+    ["publisher", publisherScript],
+    ["ensure", ensureScript],
+    ["rollback", rollbackScript],
+  ] as const) {
+    assert.match(
+      script,
+      /archiveVerificationAttempts: KV_ARCHIVE_READBACK_POLICY\.attempts/,
+      `${name} must use the archive read-back attempt budget`,
+    );
+    assert.match(
+      script,
+      /archiveRetryDelayMs: KV_ARCHIVE_READBACK_POLICY\.retryDelayMs/,
+      `${name} must use the archive read-back delay`,
+    );
+  }
 });
 
 test("only the AIO guard supplies verified rollback targets and recovery", () => {

@@ -29,7 +29,10 @@ import {
   type RawReferenceSnapshot,
   type ReferenceManifest,
 } from "../apps/web/src/data/referenceSnapshotSchema.js";
-import { handleReferenceRelease } from "./lib/reference-release-guard.mts";
+import {
+  handleReferenceRelease,
+  KV_ARCHIVE_READBACK_POLICY,
+} from "./lib/reference-release-guard.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUTPUT_DIR = join(ROOT, ".cache", "reference-snapshot");
@@ -186,6 +189,8 @@ async function publish(
     candidate: { manifestBytes, datasets: bytes },
     verificationAttempts: 5,
     retryDelayMs: 1_000,
+    archiveVerificationAttempts: KV_ARCHIVE_READBACK_POLICY.attempts,
+    archiveRetryDelayMs: KV_ARCHIVE_READBACK_POLICY.retryDelayMs,
   });
   for (const attempt of result.attempts) {
     console.warn(`Existing ${attempt.origin} release is unusable: ${attempt.error}`);
