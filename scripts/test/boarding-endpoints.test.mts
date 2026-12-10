@@ -64,6 +64,22 @@ test("missing native order is fetched at build time, and unavailable sources fai
   assert.deepEqual(unavailable, rows);
 });
 
+test("an unavailable refreshed stop sequence retains the previously published order", async () => {
+  const rows: RouteRow[] = [
+    { o: "CTB", code: "20R", dir: "I" },
+    { o: "KMB", code: "1", dir: "O", st: 1 },
+    { o: "KMB", code: "2", dir: "O", st: 1 },
+  ];
+  const previous: RouteRow[] = [
+    { o: "CTB", code: "20R", dir: "I", stops: ["A", "B"] },
+    { o: "KMB", code: "1", dir: "O", st: 1, end: ["B", false, 2] },
+  ];
+  const result = await withBoardingEndpoints(rows, {}, async () => [], previous);
+  assert.deepEqual(result[0]?.stops, ["A", "B"]);
+  assert.deepEqual(result[1]?.end, ["B", false, 2]);
+  assert.deepEqual(result[2], rows[2]);
+});
+
 test("GMB metadata survives enrichment without using a franchised-bus number namespace", async () => {
   const row: RouteRow = {
     o: "GMB",

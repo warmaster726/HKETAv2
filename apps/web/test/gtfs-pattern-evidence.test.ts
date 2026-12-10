@@ -20,6 +20,15 @@ const ctbArtifact = JSON.parse(
   patterns: Record<string, unknown>;
   coverage?: { routeCatalogueAttached?: number };
 };
+const kmbArtifact = JSON.parse(
+  readFileSync(new URL("../../../data/kmb-gtfs-schedules.json", import.meta.url), "utf8"),
+) as {
+  verifiedMappings: Array<{
+    key?: string;
+    crosswalkEvidence?: { resolutionBasis?: string };
+  }>;
+  coverage?: { uniqueSequence?: number };
+};
 const catalogue = raw.routes.map(expandRouteRow);
 const names = (en: string) => ({ en, tc: en, sc: null });
 
@@ -202,9 +211,20 @@ describe("GTFS schedule evidence resolves eligible Citybus and copied KMB patter
       raw.routes.map((row) => [`KMB:${row.code}:${row.dir}:${row.st ?? 1}`, row]),
     );
     for (const key of keys) expect(rows.get(key)?.gtfs).toBeUndefined();
-    expect(raw.routes.filter((row) => row.o === "KMB" && row.gtfs)).toHaveLength(1440);
+    const attachedKmb = raw.routes
+      .filter((row) => row.o === "KMB" && row.gtfs)
+      .map((row) => `KMB:${row.code}:${row.dir}:${row.st ?? 1}`);
+    const runtimeKmb = new Set(
+      kmbArtifact.verifiedMappings
+        .filter((row) => row.crosswalkEvidence?.resolutionBasis === "unique-sequence")
+        .map((row) => row.key),
+    );
     // The monitor refreshes this crosswalk, so pin the attachment keys to the current artifact
-    // rather than to a volatile count recorded on one date.
+    // rather than to a volatile count recorded on one date. This also proves that every
+    // dominant-candidate profile stayed out of runtime attachment.
+    expect(new Set(attachedKmb)).toEqual(runtimeKmb);
+    expect(attachedKmb).toHaveLength(kmbArtifact.coverage?.uniqueSequence);
+    // The Citybus crosswalk follows the same artifact-relative rule.
     const attachedCtb = new Set(
       raw.routes
         .filter((row) => row.o === "CTB" && row.gtfs)

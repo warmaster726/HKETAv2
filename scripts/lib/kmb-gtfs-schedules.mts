@@ -317,6 +317,69 @@ function selectGtfsCandidate(candidates, { allowDominant = true } = {}) {
   return winners.length === 1 ? { candidate: winners[0], resolution: "dominant-candidate" } : null;
 }
 
+interface LegacyScheduleArtifact {
+  patterns?: Record<string, unknown>;
+  verifiedMappings?: Array<{
+    key?: unknown;
+    crosswalkEvidence?: { resolutionBasis?: unknown };
+    [field: string]: unknown;
+  }>;
+  coverage?: {
+    mapped?: number;
+    mappedSchedules?: number;
+    dominantCandidate?: number;
+    [field: string]: unknown;
+  };
+  [field: string]: unknown;
+}
+
+/**
+ * Carry forward legacy dominant-candidate mappings as evidence-only records.
+ *
+ * KMB runtime attachment is deliberately unique-sequence-only now. A fresh crosswalk may no
+ * longer produce the old dominant-candidate records, but deleting them would also erase the
+ * audit trail that the runtime filter is supposed to exclude. Preserve the reviewed records
+ * for keys that still exist in the catalogue, without changing their non-unique resolution
+ * basis. `uniqueGtfsSchedulePatterns` therefore continues to omit them.
+ */
+export function preserveLegacyDominantKmbSchedules<T extends LegacyScheduleArtifact>(
+  current: T,
+  previous: LegacyScheduleArtifact | null | undefined,
+  catalogueKeys: ReadonlySet<string>,
+): T {
+  const patterns = current.patterns;
+  const verifiedMappings = current.verifiedMappings;
+  const coverage = current.coverage;
+  if (!patterns || !verifiedMappings || !coverage || !previous) return current;
+
+  const existing = new Set(Object.keys(patterns));
+  let addedMappings = 0;
+  let addedProfiles = 0;
+  for (const mapping of previous.verifiedMappings ?? []) {
+    if (mapping?.crosswalkEvidence?.resolutionBasis !== "dominant-candidate") continue;
+    const key = typeof mapping.key === "string" ? mapping.key : "";
+    if (!key || existing.has(key) || !catalogueKeys.has(key)) continue;
+    const profile = previous.patterns?.[key];
+    if (!profile) continue;
+    patterns[key] = profile;
+    verifiedMappings.push(mapping);
+    existing.add(key);
+    addedMappings += 1;
+    addedProfiles += Array.isArray(profile) ? profile.length : 1;
+  }
+  if (addedMappings) {
+    coverage.mapped =
+      (Number.isFinite(coverage.mapped) ? Number(coverage.mapped) : 0) + addedMappings;
+    coverage.dominantCandidate =
+      (Number.isFinite(coverage.dominantCandidate) ? Number(coverage.dominantCandidate) : 0) +
+      addedMappings;
+    coverage.mappedSchedules =
+      (Number.isFinite(coverage.mappedSchedules) ? Number(coverage.mappedSchedules) : 0) +
+      addedProfiles;
+  }
+  return current;
+}
+
 /** Restrict runtime attachment to artifacts explicitly carrying unique crosswalk evidence. */
 export function uniqueGtfsSchedulePatterns(schedules) {
   const uniqueKeys = new Set(

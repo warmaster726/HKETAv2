@@ -10,6 +10,11 @@ import {
   fetchRawSourceTextWithMetadata,
 } from "../lib/raw-source.mts";
 
+// The publisher sets a shared raw-source cache for builder steps. These tests use fixed
+// fixture URLs and temporary snapshot roots, so sharing that cache would leak state between
+// test runs and make a fresh fetch look like a cache hit.
+delete process.env.RAW_SOURCE_CACHE_DIR;
+
 async function tempSnapshotRoot(t: TestContext): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), "hkbus-raw-source-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

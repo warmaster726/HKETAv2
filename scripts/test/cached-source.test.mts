@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fetchCachedSourceText } from "../lib/cached-source.mts";
 
+// The publisher sets a shared raw-source cache for builder steps. These tests use fixed
+// fixture URLs and temporary snapshot roots, so sharing that cache would leak state between
+// test runs and make a fresh fetch look like a cache hit.
+delete process.env.RAW_SOURCE_CACHE_DIR;
+
 async function fixture(t, body = "last known good page") {
   const directory = await mkdtemp(join(tmpdir(), "hkbus-cached-source-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

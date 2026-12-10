@@ -120,11 +120,12 @@ describe("all-operator shipped final-call coverage", () => {
     const entries = routes.filter((route) => route.operator === "CTB");
     const rows = entries.map((route) => atEnd(route, "CTB", true));
     const marked = markArrivalOnly(rows, undefined, routes);
-    expect(marked).toHaveLength(925);
-    // 924 final calls are distinguishable by their native pole, position and published
-    // destination. The remaining same-position/same-destination call also has a through
-    // pattern, so the feed cannot prove it is final; never invent a pattern identity.
-    expect(marked.filter((row) => row.arrivalOnly)).toHaveLength(924);
+    expect(marked).toHaveLength(entries.length);
+    // Exactly one final call remains indistinguishable: it shares its native pole, position
+    // and published destination with a through pattern, so the feed cannot prove finality.
+    // All the others must be marked, and the count must follow the refreshed catalogue rather
+    // than freezing one day's route total.
+    expect(marked.filter((row) => !row.arrivalOnly)).toHaveLength(1);
     for (let i = 0; i < rows.length; i++)
       expect(marked[i]?.arrivals[0]?.etaIso).toBe(rows[i]?.arrivals[0]?.etaIso);
   });
