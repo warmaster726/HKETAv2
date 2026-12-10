@@ -9,6 +9,11 @@ import { test, type TestContext } from "node:test";
 import { NLB_WEBSITE_CA_CERTIFICATES } from "../lib/nlb-source.mts";
 import { fetchRawSourceText } from "../lib/raw-source.mts";
 
+// The publisher sets a shared raw-source cache for builder steps. These tests use fixed
+// fixture URLs and temporary snapshot roots, so sharing that cache would leak state between
+// test runs and make a fresh fetch look like a cache hit.
+delete process.env.RAW_SOURCE_CACHE_DIR;
+
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/tls-chain/${name}`, import.meta.url), "utf8");
 }
