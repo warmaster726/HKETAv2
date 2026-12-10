@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: kmb-final-unresolved-patterns-main
@@ -56,13 +57,60 @@ jobs:
           echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resolve all duplicate KMB ETA events through the production resolver
+        id: monitor
         run: npm run monitor:kmb-runtime -- --output "$RUNNER_TEMP/kmb-final-unresolved-patterns.json"
 
-      - name: Upload complete final-unresolved report
+      # Each run adds its result to the previous run's rolling report. Keeping one compact weekly
+      # artifact avoids downloading every per-run scan while retaining a full seven-day window.
+      - name: Restore previous weekly KMB report
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/previous-weekly"
+          # Ask the artifact index for this report name directly; do not make one API call per
+          # recent run merely to discover that older runs predate the weekly report.
+          ids="$(gh api --method GET "repos/${{ github.repository }}/actions/artifacts" -f name=kmb-weekly-report -f per_page=20 --jq '.artifacts[] | select(.workflow_run.head_branch == env.BRANCH) | .workflow_run.id' 2>/dev/null || true)"
+          for id in $ids; do
+            if gh run download "$id" --repo "${{ github.repository }}" --name kmb-weekly-report --dir "$RUNNER_TEMP/previous-weekly" 2>/dev/null; then
+              echo "Restored weekly KMB report from run $id."
+              break
+            fi
+          done
+
+      - name: Build rolling seven-day KMB report
+        if: always()
+        shell: bash
+        run: |
+          node --import tsx scripts/monitor-weekly-rollup.mts \
+            --kind kmb \
+            --current "$RUNNER_TEMP/kmb-final-unresolved-patterns.json" \
+            --previous "$RUNNER_TEMP/previous-weekly/kmb-weekly-report.json" \
+            --output "$RUNNER_TEMP/kmb-weekly-report.json" \
+            --markdown "$RUNNER_TEMP/kmb-weekly-report.md" \
+            --run-id "${{ github.run_id }}" \
+            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            --outcome "${{ steps.monitor.outcome }}"
+
+      - name: Upload complete per-run unresolved report
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: kmb-final-unresolved-patterns-${{ github.run_id }}
           path: ${{ runner.temp }}/kmb-final-unresolved-patterns.json
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
+
+      - name: Upload rolling seven-day KMB report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kmb-weekly-report
+          overwrite: true
+          path: |
+            ${{ runner.temp }}/kmb-weekly-report.json
+            ${{ runner.temp }}/kmb-weekly-report.md
+          if-no-files-found: warn
+          retention-days: 7
