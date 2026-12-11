@@ -3,7 +3,15 @@ import { DEPARTURE_GRACE_MS } from "@hkbus/domain";
 /** One published call's prediction window, in any order. No vehicle IDs are inferred. */
 export interface StopPredictions {
   seq: number;
+  /** Every published time at this call: live predictions and timetable times together. */
   times: readonly number[];
+  /**
+   * The subset of `times` the operator published as a timetable rather than a prediction
+   * (KMB “Scheduled Bus”, NLB's no-GPS row, a minibus “未開出”). Matching treats both alike —
+   * they are equally the operator's own numbers for this call — but the line view must not
+   * present a reprint of the timetable as a live arrival.
+   */
+  scheduled?: readonly number[];
 }
 
 export type TraceState = "anchor" | "traced" | "no-prediction";

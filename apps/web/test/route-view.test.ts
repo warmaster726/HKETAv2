@@ -179,6 +179,8 @@ function followingHtml({
   fetching = false,
   duplicate = false,
   selectedWindow = undefined as number[] | undefined,
+  scheduledAnchor = false,
+  scheduledByCall = undefined as Map<string, number[]> | undefined,
   stopNames = ["a", "b", "c"],
   failedCalls = new Set<string>(),
 } = {}) {
@@ -202,7 +204,11 @@ function followingHtml({
     options.queryKey[0] === "route-stops"
       ? { data: { rows, published: 3 }, isLoading: false, isError: false, dataUpdatedAt: updatedAt }
       : {
-          data: loading ? undefined : { byCall, failedCalls },
+          data: loading
+            ? undefined
+            : scheduledByCall
+              ? { byCall, scheduledByCall, failedCalls }
+              : { byCall, failedCalls },
           isLoading: loading,
           isFetching: fetching,
           isError: failed,
@@ -240,6 +246,7 @@ function followingHtml({
           atMs: minute(5),
           ordinal: "Next",
           times: selectedWindow,
+          ...(scheduledAnchor ? { scheduled: true } : {}),
         },
         backLabel: "Stops",
         onBack: () => {},
@@ -420,7 +427,10 @@ it("leaves a downstream call without a corroborating answer unattributed", () =>
   expect(html).toContain(">20:05<");
   expect(html).not.toContain(">20:09<");
   expect(html).not.toContain(">20:19<");
-  expect(html).toContain("No current prediction for this departure");
+  // The call did publish times; they simply cannot be this departure's. Saying so is not the
+  // same statement as "the operator has nothing here", and the blank cell keeps the difference.
+  expect(html).toContain("none can be matched to this departure");
+  expect(html).not.toContain("No current prediction for this departure");
 });
 
 it("updates the tapped ETA when its captured window supports a bounded prediction shift", () => {
@@ -807,4 +817,47 @@ it("shows a failed downstream lookup separately from a successful empty window",
   expect(failed).toContain("Update failed");
   expect(failed).toContain(">20:05<");
   expect(failed).not.toContain(">20:09<");
+});
+
+it("never presents a timetable reprint in a followed chain as a live arrival", () => {
+  /*
+   * The tapped row was a timetable departure. Its downstream calls are reprinted timetable
+   * minutes: the same minute at every call, in the same order. The line view shows them — they
+   * are this departure's own published times — but it says a timetable departure is not a
+   * tracked bus, and the numbers are coloured as timetable times rather than live ones.
+   */
+  const downstreamKey = "KMB:c:3";
+  const html = followingHtml({
+    anchorWindow: [minute(5)],
+    downstream: [minute(5)],
+    scheduledAnchor: true,
+    scheduledByCall: new Map([
+      ["KMB:a:1", [minute(1)]],
+      ["KMB:b:2", [minute(5)]],
+      [downstreamKey, [minute(5)]],
+    ]),
+  });
+  expect(html).toContain("This is a timetable departure, not a tracked bus");
+  // Each reprinted call is visibly and accessibly a timetable time, not a live arrival.
+  expect(html).toContain('class="text-warn"');
+  expect(html).toContain(" · timetable<");
+  expect(html).toContain("Timetable time — not a live prediction");
+});
+
+it("keeps live predictions labelled as live in a followed chain", () => {
+  const html = followingHtml();
+  expect(html).toContain("Times ahead follow this departure’s current predictions");
+  expect(html).not.toContain("This is a timetable departure, not a tracked bus");
+  expect(html).toContain("Matched from arrival times");
+});
+
+it("says when a followed call published times that cannot be this departure, not that it is empty", () => {
+  /*
+   * The middle call publishes two buses, neither of which can be the tapped departure without a
+   * pace to corroborate it. The cell is a gap either way; the difference between "no prediction"
+   * and "predictions that are not this bus" is the difference between waiting and not believing
+   * the chain, so the two blanks are labelled separately.
+   */
+  const html = followingHtml({ anchorWindow: [minute(5)], downstream: [minute(9), minute(19)] });
+  expect(html).toContain("none can be matched to this departure");
 });

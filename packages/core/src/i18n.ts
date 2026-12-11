@@ -313,6 +313,19 @@ export const MESSAGES = {
     en: "Times ahead follow this departure’s current predictions.",
     tc: "前方各站的時間跟隨此班次的即時預報。",
   },
+  "route.followingScheduledNotice": {
+    en: "This is a timetable departure, not a tracked bus. A time marked yellow is a printed timetable time, not a live prediction.",
+    tc: "這是時間表班次，並非實時追蹤的巴士。黃色時間為時間表預定時間，並非實時預報。",
+  },
+  "route.scheduledPrediction": {
+    en: "Timetable time — not a live prediction",
+    tc: "時間表預定時間 — 並非實時預報",
+  },
+  "route.scheduledShort": { en: "timetable", tc: "時間表" },
+  "route.unmatchedPrediction": {
+    en: "This stop has arrival times, but none can be matched to this departure",
+    tc: "此站有到站時間，但全部無法配對到這個班次",
+  },
   "route.etaLookupFailed": { en: "Update failed", tc: "更新失敗" },
   "route.selectedPrediction": {
     en: "Arrival prediction — not live bus tracking",
