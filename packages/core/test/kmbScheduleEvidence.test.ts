@@ -158,7 +158,7 @@ test("KMB day classes and overnight service dates use the Hong Kong calendar", (
   );
 });
 
-test("KMB gaps can support a candidate but a gap miss alone cannot reject its peer", () => {
+test("KMB unique positive gap evidence is decisive even when a peer remains unresolved", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
@@ -179,13 +179,68 @@ test("KMB gaps can support a candidate but a gap miss alone cannot reject its pe
   const first = bus(1, "2026-11-30T10:10:00+08:00");
   const second = { ...bus(3, first.etaIso!), seq: 1 };
   const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
-  assert.equal(result.status, "ambiguous");
-  assert.equal(result.entry, null);
-  assert.equal(result.kmbScheduleEvidence?.supported[0], one);
+  assert.equal(result.status, "resolved");
+  assert.equal(result.entry, one);
+  assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
+  assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, []);
   assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [three]);
 });
 
-test("KMB positive gap evidence combines only with a complete GTFS exclusion", () => {
+test("KMB unique positive gap evidence is decisive over an unmapped peer", () => {
+  const one = route(1, { kmbScheduleEvidence: profile() });
+  const three = route(3, { stops: ["A", "C"] });
+  const first = bus(1, "2026-11-30T10:10:00+08:00");
+  const second = { ...bus(3, first.etaIso!), seq: 1 };
+  const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
+  assert.equal(result.status, "resolved");
+  assert.equal(result.entry, one);
+  assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
+  assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, []);
+  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [three]);
+});
+
+test("multiple positive KMB gap fits remain ambiguous", () => {
+  const one = route(1, { kmbScheduleEvidence: profile() });
+  const three = route(3, { stops: ["A", "C"], kmbScheduleEvidence: profile() });
+  const first = bus(1, "2026-11-30T10:10:00+08:00");
+  const second = { ...bus(3, first.etaIso!), seq: 1 };
+  const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.kmbScheduleEvidence?.recommended, null);
+  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one, three]);
+  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, []);
+});
+
+test("no positive KMB gap fit remains ambiguous", () => {
+  const late = profile({
+    entries: [
+      {
+        dayType: "D",
+        kind: "window",
+        startSeconds: 11 * 3600,
+        endSeconds: 11 * 3600 + 1800,
+        headway: "15",
+        time: "11:00-11:30",
+        signature: "D:window:660:690",
+      },
+    ],
+  });
+  const one = route(1, { kmbScheduleEvidence: late });
+  const three = route(3, { stops: ["A", "C"], kmbScheduleEvidence: late });
+  const first = bus(1, "2026-11-30T10:10:00+08:00");
+  const second = { ...bus(3, first.etaIso!), seq: 1 };
+  const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.kmbScheduleEvidence?.recommended, null);
+  assert.deepEqual(result.kmbScheduleEvidence?.supported, []);
+  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [one, three]);
+});
+
+test("KMB positive gap evidence can combine with a complete GTFS exclusion", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
