@@ -945,3 +945,80 @@ test("a long session never grows without bound", () => {
   assert.ok((session!.snappedAt ?? []).length <= 41, "one loss entry per call at most");
   assert.ok((session!.boundAt ?? []).length <= 41, "one estimate per call at most");
 });
+
+test("freshness ends exactly one minute after the feed was read", () => {
+  /*
+   * The view re-renders on a 15-second tick, so the freshness rule is what stops an old snapshot
+   * from being repainted as if it were current. Its boundary is part of the contract: a feed read
+   * exactly a minute ago still answers, a millisecond later it does not, and the times are never
+   * silently replaced by older ones.
+   */
+  const fresh = (ageMs: number) =>
+    followDepartureBestEffort(windows([[5], [9], [13]]), 1, at(5), {
+      now: at(0),
+      observedAt: at(0) - ageMs,
+    }).stops.map((s) => s.atMs);
+
+  assert.deepEqual(fresh(59_999), [at(5), at(9), at(13)]);
+  assert.deepEqual(fresh(60_000), [at(5), at(9), at(13)]);
+  assert.deepEqual(fresh(60_001), [null, null, null]);
+});
+
+test("a call that lost its row is not revived by a bus from a later headway", () => {
+  /*
+   * A failed read looks like the departure vanishing for a snapshot. The operator republishing
+   * the same time inside the snap budget is that departure coming back. A number from a whole
+   * headway later is the next bus, and must stay a gap rather than be adopted as this one.
+   * Two buses twenty minutes apart, five minutes between calls: this one is 9, 14, 19.
+   */
+  const first = followDepartureBestEffort(windows([[9, 29], [34], [19, 39]]), 1, at(9), options());
+  assert.deepEqual(
+    first.stops.map((s) => s.atMs),
+    [at(9), null, at(19)],
+  );
+
+  const republished = followDepartureBestEffort(
+    windows([
+      [9, 29],
+      [14, 34],
+      [19, 39],
+    ]),
+    1,
+    at(9),
+    { ...options(1), previous: first.session },
+  );
+  assert.deepEqual(
+    republished.stops.map((s) => s.atMs),
+    [at(9), at(14), at(19)],
+    "the same departure republished is followed again",
+  );
+
+  for (const nextBus of [[54], [34]]) {
+    const later = followDepartureBestEffort(windows([[9, 29], nextBus, [19, 39]]), 1, at(9), {
+      ...options(1),
+      previous: first.session,
+    });
+    assert.equal(
+      later.stops[1]?.atMs,
+      null,
+      `a bus a headway later (${nextBus.join(",")}) is not this departure`,
+    );
+  }
+});
+
+test("a tapped departure missing from its own call is never guessed at", () => {
+  /*
+   * The tap names a time, not a bus. If the feed does not list that time at the tapped call, the
+   * only honest answer is that this departure cannot be followed — picking the nearest published
+   * time would follow a different bus for the whole trip.
+   */
+  const result = followDepartureBestEffort(windows([[30], [30], [30]]), 1, at(9), options());
+  assert.deepEqual(
+    result.stops.map((s) => s.atMs),
+    [null, null, null],
+  );
+  assert.deepEqual(
+    result.stops.map((s) => s.reason),
+    ["unmatched", "unmatched", "unmatched"],
+  );
+});
