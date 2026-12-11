@@ -260,3 +260,59 @@ it("attributes a sole sequence-less NLB prediction at an unrepeated pole", async
   const result = await fetchRouteTimeline(nlb("NLB"), [row("NLB", "only", 1)], index);
   expect(result.byCall.get("NLB:only:1")).toEqual([Date.parse(iso("30"))]);
 });
+
+it("keeps which KMB times are timetable reprints, and matches them all the same", async () => {
+  vi.spyOn(api, "getJson").mockResolvedValue(
+    envelope([
+      { co: "KMB", route: "1", dir: "O", service_type: 1, seq: 1, eta: iso("01") },
+      {
+        co: "KMB",
+        route: "1",
+        dir: "O",
+        service_type: 1,
+        seq: 2,
+        eta: iso("09"),
+        rmk_en: "Scheduled Bus",
+      },
+      { co: "KMB", route: "1", dir: "O", service_type: 1, seq: 3, eta: iso("13") },
+    ]),
+  );
+  const result = await fetchRouteTimeline(
+    entry("KMB"),
+    [row("KMB", "a", 1), row("KMB", "b", 2), row("KMB", "c", 3)],
+    index,
+  );
+  // The timetable time is still a time this route publishes; only its label differs.
+  expect(result.byCall.get("KMB:b:2")).toEqual([Date.parse(iso("09"))]);
+  expect(result.scheduledByCall?.get("KMB:b:2")).toEqual([Date.parse(iso("09"))]);
+  expect(result.scheduledByCall?.has("KMB:a:1")).toBe(false);
+});
+
+it("keeps a minibus timetable row's label when the stop feed reports it as scheduled", async () => {
+  vi.spyOn(api, "getJson").mockResolvedValue({
+    ...envelope([
+      {
+        route_id: 7,
+        route_seq: 1,
+        stop_seq: 2,
+        enabled: true,
+        eta: [{ eta_seq: 1, timestamp: iso("20"), remarks_en: "Scheduled Bus" }],
+      },
+      {
+        route_id: 7,
+        route_seq: 1,
+        stop_seq: 2,
+        enabled: true,
+        eta: [{ eta_seq: 2, timestamp: iso("30") }],
+      },
+    ]),
+    generated_timestamp: iso("00"),
+  });
+  const result = await fetchRouteTimeline(
+    { ...entry("GMB"), code: "7", routeId: 7, routeSeq: 1 },
+    [row("GMB", "mid", 2)],
+    { gmbByKey: new Map() } as StopIndex,
+  );
+  expect(result.byCall.get("GMB:mid:2")).toEqual([Date.parse(iso("20")), Date.parse(iso("30"))]);
+  expect(result.scheduledByCall?.get("GMB:mid:2")).toEqual([Date.parse(iso("20"))]);
+});

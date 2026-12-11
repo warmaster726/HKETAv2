@@ -235,6 +235,8 @@ export {
   type TraceState,
 } from "./timeline.js";
 export {
+  CHAIN_CARRY_MS,
+  SNAP_BUDGET_MS,
   followDepartureBestEffort,
   refreshDepartureTime,
   type BestEffortOptions,
