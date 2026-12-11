@@ -17,8 +17,8 @@ on:
         default: ""
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
+  actions: read
 
 concurrency:
   group: kmb-final-unresolved-patterns-main
@@ -62,60 +62,6 @@ jobs:
 
       # Each run adds its result to the previous run's rolling report. Keeping one compact weekly
       # artifact avoids downloading every per-run scan while retaining a full seven-day window.
-      # One-time reset for the KMB rolling report. The cutoff is fixed, so later runs only ever remove
-      # artifacts that predate this reset; the newly rebuilt report is retained normally.
-      - name: Reset pre-change KMB weekly report artifacts
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -uo pipefail
-          cutoff="2026-12-11T15:55:00Z"
-          ids="$(gh api --paginate "repos/${{ github.repository }}/actions/artifacts?name=kmb-weekly-report&per_page=100" --jq ".artifacts[] | select(.created_at < \"$cutoff\") | .id" 2>/tmp/kmb-reset-list-error)"
-          list_status=$?
-          deleted=0
-          failed=0
-          errors=()
-          if [ "$list_status" -eq 0 ]; then
-            while IFS= read -r id; do
-              [ -n "$id" ] || continue
-              if gh api --method DELETE "repos/${{ github.repository }}/actions/artifacts/$id" >/tmp/kmb-reset-delete-out 2>/tmp/kmb-reset-delete-error; then
-                deleted=$((deleted + 1))
-              else
-                failed=$((failed + 1))
-                errors+=("artifact $id: $(tr '\n' ' ' </tmp/kmb-reset-delete-error)")
-              fi
-            done <<< "$ids"
-          else
-            errors+=("list: $(tr '\n' ' ' </tmp/kmb-reset-list-error)")
-          fi
-          if [ "${#errors[@]}" -eq 0 ]; then
-            errors_json='[]'
-          else
-            errors_json="$(printf '%s\n' "${errors[@]}" | jq -R . | jq -s .)"
-          fi
-          mkdir -p .tmp
-          jq -n \
-            --arg cutoff "$cutoff" \
-            --argjson listStatus "$list_status" \
-            --argjson deleted "$deleted" \
-            --argjson failed "$failed" \
-            --argjson errors "$errors_json" \
-            '{cutoff: $cutoff, listStatus: $listStatus, deleted: $deleted, failed: $failed, errors: $errors}' \
-            > .tmp/kmb-weekly-reset-result.json
-          cat .tmp/kmb-weekly-reset-result.json
-
-      - name: Publish KMB weekly reset result
-        if: always()
-        shell: bash
-        run: |
-          git config user.name "arena-agent"
-          git config user.email "297053741+arena-agent@users.noreply.github.com"
-          git add -f .tmp/kmb-weekly-reset-result.json
-          git commit -m "Record KMB weekly artifact reset result"
-          git push --force origin HEAD:refs/heads/maintenance/kmb-reset-result
-
       - name: Restore previous weekly KMB report
         if: always()
         env:
