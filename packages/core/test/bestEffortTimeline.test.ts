@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { followDepartureBestEffort, refreshDepartureTime } from "../src/bestEffortTimeline.js";
+import {
+  followDepartureBestEffort,
+  refreshDepartureTime,
+  type FollowSession,
+} from "../src/bestEffortTimeline.js";
 
 const T = Date.parse("2026-11-01T20:00:00+08:00");
 const at = (n: number) => T + n * 60_000;
@@ -768,4 +772,176 @@ test("a scheduled departure only second call is jumped past regardless of the cl
     result.stops.map((stop) => stop.atMs),
     [at(10), at(14), at(18)],
   );
+});
+
+test("an unusable invocation still reports its gaps instead of throwing", () => {
+  /*
+   * Defensive edges: a call list with no stops, an anchor sequence the list does not contain, an
+   * unknown clock and a non-finite selection all have to answer, because the line view renders
+   * whatever comes back. A lost call also has to say *why* it is blank, so these answers are
+   * gaps with reasons rather than silent empty rows.
+   */
+  const cases: Array<[string, Parameters<typeof followDepartureBestEffort>]> = [
+    ["no stops", [[], 1, at(5), options()]],
+    ["anchor not in the list", [windows([[5], [9]]), 9, at(5), options()]],
+    ["no predictions at all", [windows([[], [], []]), 2, at(5), options()]],
+    ["unknown clock", [windows([[5], [9]]), 1, at(5), { now: Number.NaN, observedAt: at(0) }]],
+    ["non-finite selection", [windows([[5], [9]]), 1, Number.NaN, options()]],
+  ];
+  for (const [name, args] of cases) {
+    const result = followDepartureBestEffort(...args);
+    assert.ok(Array.isArray(result.stops), name);
+    for (const stop of result.stops)
+      assert.ok(
+        stop.atMs !== null || stop.reason === "no-times" || stop.reason === "unmatched",
+        `${name}: a blank call must still say why it is blank`,
+      );
+  }
+  const missing = followDepartureBestEffort(...cases[1]![1]);
+  assert.deepEqual(
+    missing.stops.map((stop) => stop.reason),
+    ["unmatched", "unmatched"],
+  );
+});
+
+test("a single call, an anchor at the end and a lone-window call are all handled", () => {
+  assert.deepEqual(
+    followDepartureBestEffort(windows([[5]]), 1, at(5), options()).stops.map((s) => s.atMs),
+    [at(5)],
+  );
+  // Tapping the last call still traces the calls before it.
+  assert.deepEqual(
+    followDepartureBestEffort(windows([[5], [9], [13]]), 3, at(13), options()).stops.map(
+      (s) => s.atMs,
+    ),
+    [at(5), at(9), at(13)],
+  );
+  const only = followDepartureBestEffort(windows([[]]), 1, at(5), options());
+  assert.equal(only.stops[0]?.atMs, null);
+  assert.equal(only.stops[0]?.reason, "no-times");
+});
+
+test("a carried session survives a JSON round trip unchanged", () => {
+  /*
+   * The session is held in React memory, but it is plain data and may be serialised (tests,
+   * devtools, a future offline store). A new field that cannot survive that must not change the
+   * answer, and the two maps this version added must therefore be arrays on the wire.
+   */
+  const first = followDepartureBestEffort(
+    windows([
+      [5, 15],
+      [9, 19],
+      [13, 23],
+    ]),
+    1,
+    at(15),
+    options(),
+  );
+  const second = followDepartureBestEffort(
+    windows([
+      [5, 15],
+      [9, 19],
+      [13, 23],
+    ]),
+    1,
+    at(15),
+    {
+      ...options(1),
+      previous: JSON.parse(JSON.stringify(first.session)),
+    },
+  );
+  const direct = followDepartureBestEffort(
+    windows([
+      [5, 15],
+      [9, 19],
+      [13, 23],
+    ]),
+    1,
+    at(15),
+    {
+      ...options(1),
+      previous: first.session,
+    },
+  );
+  assert.deepEqual(second, direct);
+});
+
+test("following a long route stays linear in the number of calls", () => {
+  /*
+   * A cross-harbour route publishes a hundred calls and the view polls every 25 seconds. The
+   * alignment is a matrix per downstream call, so this is the case that would turn a screen into
+   * a battery problem if the chain ever re-scanned its whole history.
+   */
+  const calls = 120,
+    buses = 5,
+    headway = 9,
+    step = 2;
+  const truth = Array.from({ length: buses }, (_, bus) =>
+    Array.from({ length: calls }, (_, call) => bus * headway + call * step),
+  );
+  const windowAt = (call: number, nowMin: number) =>
+    truth
+      .map((row) => row[call]!)
+      .filter((t) => t >= nowMin - 3)
+      .slice(0, 3);
+  const tapCall = 10,
+    tapBus = 2;
+  let session: FollowSession | undefined;
+  let future = 0,
+    gaps = 0;
+  const started = performance.now();
+  for (
+    let nowMin = truth[tapBus]![tapCall]!;
+    nowMin <= truth[tapBus]![tapCall]! + 60;
+    nowMin += 25 / 60
+  ) {
+    const result = followDepartureBestEffort(
+      Array.from({ length: calls }, (_, call) => ({
+        seq: call + 1,
+        times: windowAt(call, nowMin).map(at),
+      })),
+      tapCall + 1,
+      at(truth[tapBus]![tapCall]!),
+      {
+        now: at(nowMin),
+        observedAt: at(nowMin),
+        previous: session,
+        initialWindow: truth.map((row) => row[tapCall]!).map(at),
+      },
+    );
+    session = result.session;
+    for (const stop of result.stops) {
+      if (truth[tapBus]![stop.seq - 1]! < nowMin - 3) continue;
+      future++;
+      if (stop.atMs === null) gaps++;
+      else assert.equal(stop.atMs, at(truth[tapBus]![stop.seq - 1]!), "wrong bus on a long route");
+    }
+  }
+  assert.ok(future > 10_000, `expected the whole route to be followed, saw ${future} cells`);
+  assert.ok(gaps / future < 0.01, `gaps should be rare on a consistent feed, saw ${gaps}`);
+  assert.ok(
+    performance.now() - started < 5_000,
+    "144 polls of 120 calls should take well under 5 s",
+  );
+});
+
+test("a long session never grows without bound", () => {
+  const windowAt = (call: number, nowMin: number) => [
+    at(nowMin + 3 + (call % 7)),
+    at(nowMin + 12 + (call % 5)),
+    at(nowMin + 25),
+  ];
+  let session: FollowSession | undefined;
+  for (let tick = 0; tick < 400; tick++) {
+    const nowMin = tick * 0.25;
+    session = followDepartureBestEffort(
+      Array.from({ length: 40 }, (_, call) => ({ seq: call + 1, times: windowAt(call, nowMin) })),
+      1,
+      at(nowMin + 3),
+      { now: at(nowMin), observedAt: at(nowMin), previous: session },
+    ).session;
+  }
+  assert.ok(session!.memory.length <= 41, "one memory entry per call at most");
+  assert.ok((session!.snappedAt ?? []).length <= 41, "one loss entry per call at most");
+  assert.ok((session!.boundAt ?? []).length <= 41, "one estimate per call at most");
 });
