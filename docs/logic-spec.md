@@ -502,7 +502,7 @@ Resolve the operator's own route, direction, service type or variant, stop, sequ
 published destination evidence before consulting a schedule. If that native evidence uniquely
 identifies a matching pattern, keep it; GTFS must not veto or replace it.
 
-Schedule fallback is operator-specific (PR-4/PR-6); do not generalize the Citybus single-observation
+Schedule fallback is operator-specific (PR-4/PR-6/PR-15); do not generalize the Citybus single-observation
 case to KMB. For a KMB ETA advertised under one `service_type`, retain its native pattern rather
 than selecting a different one from schedule, getschedule, or origin evidence (PR-6). A confirmed
 local follow ID may only carry an already-selected pattern to the exact downstream event described
@@ -513,12 +513,15 @@ stop, call and published-time match requirement applies downstream. Known jointl
 use their verified canonical joint key; unrelated routes, bounds, or operators must not be compared
 as pattern alternatives.
 
-Only a unique, fully evaluated schedule fit can select a pattern. Overlapping ranges, missing
-schedule/call evidence, or incomplete candidate evidence leave the result ambiguous or unknown.
-A route-envelope fit is weaker than a precise origin, terminal, or stop-time window, and no
-schedule fit proves which live vehicle generated an ETA. A lone ETA outside its schedule window
-is retained rather than discarded. These points are stated normatively as `PR-7`, `PR-8` and
-`PR-9` in [gtfs-pattern-evidence.md § Resolution rules](gtfs-pattern-evidence.md#resolution-rules-normative),
+Only a unique, fully evaluated official-GTFS fit can select a pattern under PR-6/PR-14.
+Overlapping ranges, missing schedule/call evidence, or incomplete candidate evidence leave that
+GTFS result ambiguous or unknown. The separate KMB-only `getschedule` gap path (PR-15) applies to
+exact duplicate service-type events: a unique positive gap fit not excluded by GTFS selects that
+candidate even when other candidates remain unmapped or unresolved, while zero or multiple
+positive gap fits stay unresolved. A route-envelope fit is weaker than a precise origin, terminal,
+or stop-time window, and no schedule fit proves which live vehicle generated an ETA. A lone ETA
+outside its schedule window is retained rather than discarded. These points are stated
+normatively as `PR-6` through `PR-9`, `PR-14` and `PR-15` in [gtfs-pattern-evidence.md § Resolution rules](gtfs-pattern-evidence.md#resolution-rules-normative),
 which is the only place a resolution rule may be defined; cite the `PR-n` IDs rather than
 restating one here. The primary implementation is
 `packages/core/src/departureResolution.ts` and `apps/web/src/data/lines.ts`.

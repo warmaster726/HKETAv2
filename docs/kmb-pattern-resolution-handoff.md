@@ -9,9 +9,11 @@ inventory or a claim that every KMB pattern is mapped.
 - Keep a KMB ETA's native `service_type` when KMB advertises it under only one pattern; do not
   override it using GTFS, getschedule, or origin evidence. A confirmed local follow ID may only
   carry that already-selected pattern to the exact downstream event defined by PR-13.
-- The KMB schedule-resolution exception is limited to an exact same-event ETA copied under at
-  least two distinct `service_type`s, as specified by PR-6 and PR-14. Overlaps or incomplete
-  evidence stay unresolved.
+- The KMB GTFS schedule-resolution exception is limited to an exact same-event ETA copied under
+  at least two distinct `service_type`s, as specified by PR-6 and PR-14. Overlaps or incomplete
+  GTFS evidence stay unresolved by GTFS. PR-15 separately permits a unique positive KMB
+  `getschedule` gap fit to resolve that same exact-event class even when other candidates remain
+  unmapped or unresolved; zero or multiple positive gap fits stay unresolved.
 - The every-two-hour Worker runtime monitor is the guardrail for duplicated ETA events; its scan
   reports both the runtime-resolver view and the GTFS-overlap view. They are diagnostic monitors, not persistent vehicle
   trackers and not proof that equal ETAs are one bus.

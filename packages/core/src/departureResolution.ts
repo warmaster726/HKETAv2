@@ -82,7 +82,7 @@ export interface DepartureResolution {
   arrivalOnly: boolean;
   /** Supporting official GTFS evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
-  /** KMB gap support, with non-matches left unresolved unless GTFS rules them out. */
+  /** KMB gap support, with non-matches retained as unresolved evidence. */
   kmbScheduleEvidence?: KmbDepartureEvidence;
 }
 
@@ -345,7 +345,12 @@ function gtfsEvidenceOf(
   };
 }
 
-/** KMB gaps can add positive support; only complete GTFS profiles can rule out a candidate. */
+/**
+ * KMB gaps can add positive support. For an exact duplicated KMB service-type event, one
+ * non-GTFS-excluded positive gap fit is decisive: unresolved peers do not veto it. A gap miss is
+ * still never negative evidence, so zero or multiple positively supported candidates stay
+ * unresolved.
+ */
 function kmbScheduleEvidenceOf(
   candidates: readonly RouteEntry[],
   observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
@@ -368,12 +373,9 @@ function kmbScheduleEvidenceOf(
   const unresolved = scored
     .filter((row) => !row.supported && !row.excludedByGtfs)
     .map((row) => row.entry);
-  const recommended =
-    supported.length === 1 &&
-    excludedByGtfs.length === candidates.length - 1 &&
-    unresolved.length === 0
-      ? supported[0]!
-      : null;
+  // A unique positive KMB gap fit is decisive for this exact duplicate-service-type event.
+  // Other candidates remain visible as unresolved/excluded evidence, but cannot veto that fit.
+  const recommended = supported.length === 1 ? supported[0]! : null;
   return {
     source: "kmb-getschedule",
     status: recommended ? "supported" : "mixed",
