@@ -414,6 +414,11 @@ export function RouteView({
           rows.map((row) => ({
             seq: row.seq,
             times: timelineUsable ? (timeline.data!.byCall.get(routeRowKey(row)) ?? []) : [],
+            // A timetable reprint is matched with the predictions — the operator's number is
+            // the operator's number — but it has to reach the screen as what it is.
+            scheduled: timelineUsable
+              ? (timeline.data!.scheduledByCall?.get(routeRowKey(row)) ?? [])
+              : [],
           })),
           anchorSeq,
           anchor.atMs,
@@ -442,6 +447,28 @@ export function RouteView({
   const hasCurrentMatch = followed?.stops.some((stop) => stop.atMs !== null);
   const predictionStatus = (state: FollowedStop["state"]) =>
     t(state === "anchor" ? "route.selectedPrediction" : "route.inferredPrediction");
+  /**
+   * What the number beside a stop actually is.
+   *
+   * Following hands back the operator's own timestamps, and the operator publishes two kinds:
+   * a live prediction and a timetable reprint. Both are this departure's time; only one of them
+   * is tracking. The heading already says which kind of departure is being followed, so a row
+   * repeats it only when it differs from that — a live chain whose next call falls back to the
+   * printed timetable is exactly the case a rider would otherwise misread.
+   */
+  const followedStatus = (stop: FollowedStop) =>
+    stop.basis === "scheduled" ? t("route.scheduledPrediction") : predictionStatus(stop.state);
+  /**
+   * A gap is either "the operator published nothing at this call" or "it published numbers,
+   * none of which can be shown as this departure". Only the second is a mismatch; both are
+   * gaps, and neither is ever filled with another bus.
+   */
+  const gapReason = (row: (typeof rows)[number]) => {
+    if (lookupFailed(row)) return "failed";
+    const reason = traced.get(row.seq)?.reason;
+    if (reason === "unmatched") return "unmatched";
+    return "none";
+  };
 
   /** Show upstream ETA cells only while the tapped departure is still ahead of the rider. */
   const followsCall = (seq: number) =>
@@ -769,7 +796,11 @@ export function RouteView({
                 })}
               </p>
               <p className="mt-1 text-[11px] leading-snug text-muted">
-                {t("route.followingEstimateNotice")}
+                {t(
+                  anchor.scheduled
+                    ? "route.followingScheduledNotice"
+                    : "route.followingEstimateNotice",
+                )}
               </p>
               {followingLoading && (
                 <p role="status" className="mt-2 flex items-center gap-2 text-[11px] text-muted">
@@ -909,12 +940,19 @@ export function RouteView({
                         </span>
                       )}
                       {traced.get(row.seq)?.atMs != null ? (
-                        <span title={predictionStatus(traced.get(row.seq)!.state)}>
+                        <span
+                          className={
+                            traced.get(row.seq)!.basis === "scheduled" ? "text-warn" : undefined
+                          }
+                          title={followedStatus(traced.get(row.seq)!)}
+                        >
                           {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
-                          <span className="sr-only">
-                            {" "}
-                            · {predictionStatus(traced.get(row.seq)!.state)}
-                          </span>
+                          {/* Visible, not only a tooltip: a timetable time in a followed chain
+                              must not be read as a measured arrival. */}
+                          {traced.get(row.seq)!.basis === "scheduled" && (
+                            <span aria-hidden="true"> · {t("route.scheduledShort")}</span>
+                          )}
+                          <span className="sr-only"> {followedStatus(traced.get(row.seq)!)}</span>
                         </span>
                       ) : lookupFailed(row) ? (
                         ""
@@ -926,8 +964,16 @@ export function RouteView({
                       ) : (
                         <span
                           className="text-muted"
-                          title={t("route.noFollowPrediction")}
-                          aria-label={t("route.noFollowPrediction")}
+                          title={
+                            gapReason(row) === "unmatched"
+                              ? t("route.unmatchedPrediction")
+                              : t("route.noFollowPrediction")
+                          }
+                          aria-label={
+                            gapReason(row) === "unmatched"
+                              ? t("route.unmatchedPrediction")
+                              : t("route.noFollowPrediction")
+                          }
                         >
                           —
                         </span>

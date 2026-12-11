@@ -628,3 +628,144 @@ test("a scheduled anchor renews only its own exact time, never a nearby-drift su
   });
   assert.equal(secondLive.stops[1]?.atMs, at(9.5), "a live anchor takes the bounded drift");
 });
+
+test("a bus that left a call does not come back on a later snapshot", () => {
+  /*
+   * The rider tapped the second of three buses. At minute 1 its own row is gone from the next
+   * call and the bus behind it sits in that slot; at minute 4.5, past the moment a republished
+   * row could still be this bus, the window is unchanged. The slot now holds the FOLLOWING
+   * departure's time. Re-attaching it would print another bus's arrival under this one, so the
+   * call stays a gap for as long as the departure that left it is being followed.
+   */
+  const first = followDepartureBestEffort(
+    windows([
+      [5, 15, 25],
+      [9, 19, 29],
+      [13, 23, 33],
+    ]),
+    1,
+    at(15),
+    options(),
+  );
+  assert.equal(first.stops[1]?.atMs, at(19));
+  const lost = followDepartureBestEffort(
+    windows([
+      [5, 15, 25],
+      [9, 29, 39],
+      [13, 33, 43],
+    ]),
+    1,
+    at(15),
+    {
+      ...options(1),
+      previous: first.session,
+    },
+  );
+  assert.equal(lost.stops[1]?.atMs, null);
+  const later = followDepartureBestEffort(
+    windows([
+      [5, 15, 25],
+      [9, 29, 39],
+      [13, 33, 43],
+    ]),
+    1,
+    at(15),
+    {
+      ...options(4.5),
+      previous: lost.session,
+    },
+  );
+  assert.equal(later.stops[1]?.atMs, null, "29 is the following bus, not the followed one");
+  assert.equal(later.stops[1]?.reason, "unmatched");
+});
+
+test("a row republished inside the snap budget is the same bus", () => {
+  const first = followDepartureBestEffort(windows([[5], [9], [13]]), 1, at(5), options());
+  // One failed read: the same bus is back, a minute later, at the same call.
+  const back = followDepartureBestEffort(windows([[5.2], [10], [13.2]]), 1, at(5), {
+    ...options(1),
+    previous: first.session,
+  });
+  assert.equal(back.stops[1]?.atMs, at(10), "a republished row inside three minutes is ours");
+});
+
+test("a call whose own times cannot be matched says so, and one with no times says that instead", () => {
+  /*
+   * Two different blanks, and they are told apart. The last call publishes exactly one time,
+   * 90 minutes out, while the tapped departure is the fourth bus of the list and has already
+   * been watched reaching the second call at minute 12: nothing about that run puts it at 90,
+   * so the number belongs to a later departure. The empty call in the middle is simply no data.
+   */
+  const result = followDepartureBestEffort(windows([[0], [12], [], [90]]), 1, T, options());
+  assert.equal(result.stops[1]?.atMs, at(12));
+  assert.equal(result.stops[2]?.atMs, null);
+  assert.equal(result.stops[2]?.reason, "no-times");
+  assert.equal(result.stops[3]?.atMs, null);
+  assert.equal(result.stops[3]?.reason, "unmatched");
+});
+
+test("a single-slot call never moves the departure backwards in the queue", () => {
+  // The queue at the next call holds one bus. It can be this departure (if the bus ahead finished)
+  // only when this departure was the first one; from a later slot it is another bus.
+  const result = followDepartureBestEffort(windows([[5, 15], [21], [25]]), 1, at(15), options());
+  assert.equal(result.stops[1]?.atMs, null);
+});
+
+test("a timetable that reprints an empty minute is matched by queue position, not by arithmetic", () => {
+  /*
+   * Citybus and NLB timetables reprint minute 0 at several calls: every bus "arrives" at the
+   * hour. The order still says which bus follows which, so the tapped departure keeps the same
+   * rank while the minute stays where it was.
+   */
+  const result = followDepartureBestEffort(
+    windows([
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+      [0, 0, 0, 0],
+    ]),
+    2,
+    T,
+    { ...options(), scheduledAnchor: true, initialWindow: [T, T, T, T] },
+  );
+  assert.deepEqual(
+    result.stops.map((stop) => stop.atMs),
+    [T, T, T],
+  );
+});
+
+test("every shown time carries whether the operator published it live or as a timetable", () => {
+  const result = followDepartureBestEffort(
+    [
+      { seq: 1, times: [at(5)], scheduled: [at(5)] },
+      { seq: 2, times: [at(9)] },
+      { seq: 3, times: [at(13)] },
+    ],
+    1,
+    at(5),
+    options(),
+  );
+  assert.equal(result.stops[0]?.basis, "scheduled", "the tap was a timetable row");
+  assert.equal(result.stops[1]?.basis, "live", "the next call is a real prediction");
+  assert.equal(result.stops[2]?.basis, "live");
+});
+
+test("a gap says whether the call published nothing or published none of this departure's times", () => {
+  const empty = followDepartureBestEffort(windows([[5], [], [13]]), 1, at(5), options());
+  assert.equal(empty.stops[1]?.atMs, null);
+  assert.equal(empty.stops[1]?.reason, "no-times");
+  const unmatched = followDepartureBestEffort(windows([[0], [12], [], [90]]), 1, T, options());
+  assert.equal(unmatched.stops[3]?.reason, "unmatched");
+});
+
+test("a scheduled departure only second call is jumped past regardless of the clock", () => {
+  // At now = 0 the origin time (minute 10) is still ahead, but the bus reaches call 2 at 14,
+  // which is later than that origin time: calls 1 and 2 are behind the bus and must show.
+  const result = followDepartureBestEffort(windows([[10], [14], [18]]), 1, at(10), {
+    ...options(),
+    scheduledAnchor: true,
+  });
+  assert.deepEqual(
+    result.stops.map((stop) => stop.atMs),
+    [at(10), at(14), at(18)],
+  );
+});

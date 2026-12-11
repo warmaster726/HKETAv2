@@ -545,7 +545,18 @@ competing or crossing changes stay unmatched rather than silently rolling onto t
 The line view traces both sides of a middle-stop tap while the selected departure is still
 current. Earlier route calls may show their own published ETAs only when those times are still
 future and a unique reverse, order-preserving window match connects them to the tapped departure;
-ambiguous, missing, or already-passed calls stay blank. After the selected call has passed, the
+ambiguous, missing, or already-passed calls stay blank.
+
+A timetable reprints times instead of measuring them, so the two readings of a window can
+disagree there in a way they never do on a live feed. Two departures can share one published
+minute, and the by-time alignment then has no unique answer while the queue still does. The
+reading is therefore chosen from the evidence, not declared by the app: when a watched time
+survives into the new window while the row around it changes, the feed reprints in place, and the
+queue (the only order a reprint carries) must name the same minute as the by-time alignment.
+Otherwise time is the default and the queue position is only a veto. At the middle call, where
+the chain has no pace yet, a queue position lower than the departure's own is the bus behind it,
+never this departure: buses on one route do not pass each other. A call that publishes no time at
+all is no data and is reported as such. After the selected call has passed, the
 trace continues from remembered downstream calls and does not revive upstream predictions. The
 forward chain then proceeds as follows. A downstream call first updates through the bounded
 same-call continuity above from the previous snapshot. If that check fails, a previously known
@@ -575,6 +586,16 @@ outside the bound stays a gap. Every candidate must be no earlier than
 the previous resolved call. The chosen value is one of the operator's own timestamps; no value is
 interpolated, averaged, or speed-estimated.
 
+A gap is a fact about the departure, not an empty slot in a queue. Once a call has published
+predictions without this departure's own time, the departure has left that call: it may be
+re-attached only while the row's reappearance is still the same bus's republished number, bounded
+by the shared three-minute departure grace and by how far that bus's own time could have moved. A
+row that comes back later is whichever departure now holds that slot — the following bus on a
+narrow headway — and is never printed as this one. The chain also stops reading a call once the
+departure's own pace (or its last recorded estimate for that call) says the bus should have been
+there more than that grace ago. These rules hold whether a call is entered from the tap, from a
+recently matched call, from the queue, from elimination, or from the reverse pass.
+
 A gap at one call never blanks the calls after it: the next call continues from the last call
 that was resolved. Every downstream call with a compatible, current published time can be
 considered; there is no total elapsed-time cutoff from the tapped departure. Genuine missing
@@ -582,6 +603,16 @@ evidence — a failed lookup, an empty window, or no candidate compatible with t
 pace rules — remains a gap. No earlier/later departure label or dividing notice is drawn. These matches infer one physical bus
 from the operator's published order; they are not GPS tracking. Each time keeps its tooltip and
 accessible status, and failed lookups are distinguished from missing predictions.
+
+Three statuses are distinct and must stay distinct. A **live** time is the operator's real-time
+prediction. A **timetable** time is the operator's own published schedule for that call — KMB's
+“Scheduled Bus”, NLB's no-GPS row, a minibus “未開出” row — carried with the same matching rules but
+never presented as tracking; in the line view it is coloured as a timetable time and its accessible
+status says so. A **gap** is either `no-times` (the call published nothing) or `unmatched` (the call
+published times, none of which can be shown as this departure), and the two are labelled
+differently because only the second is a mismatch to investigate. A followed chain never upgrades
+a timetable reprint to a live arrival, and a tapped timetable departure says so in its heading
+rather than leaving the rider to infer it from the colour.
 
 After the tapped call passes, continue from a recently matched upcoming call rather than switch
 to a later bus back at the original stop. A missing current anchor must not erase independently

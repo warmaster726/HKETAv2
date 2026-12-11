@@ -131,6 +131,11 @@ export async function fetchRouteStops(
 export interface RouteTimeline {
   /** `OPERATOR:stopId:seq` → predicted arrivals at this particular call. */
   byCall: Map<string, number[]>;
+  /**
+   * `OPERATOR:stopId:seq` → the times in `byCall` the operator published as a timetable rather
+   * than a live prediction. Both are matched the same way; only the presentation differs.
+   */
+  scheduledByCall?: Map<string, number[]>;
   /** Calls whose pole request failed, not successful requests with no ETA. */
   failedCalls: Set<string>;
 }
@@ -262,6 +267,7 @@ export async function fetchRouteTimeline(
   variants: readonly RouteEntry[] = [],
 ): Promise<RouteTimeline> {
   const byCall = new Map<string, number[]>();
+  const scheduledByCall = new Map<string, number[]>();
   const failedCalls = new Set<string>();
   const selectedKey = entryKey(entry);
   const competingCitybusPatterns = entry.operator === "CTB"
@@ -274,6 +280,7 @@ export async function fetchRouteTimeline(
   if (entry.operator === "KMB" || entry.operator === "LWB") {
     const payload = await getJson(kmbUrls.routeEta(entry.code, entry.serviceType ?? 1), signal);
     const times = new Map<number, number[]>();
+    const timetable = new Map<number, number[]>();
     for (const row of parseKmbRouteEta(payload)) {
       if (row.direction !== entry.direction) continue;
       if (row.serviceType !== (entry.serviceType ?? 1)) continue;
@@ -282,12 +289,22 @@ export async function fetchRouteTimeline(
       const list = times.get(row.seq);
       if (list) list.push(at);
       else times.set(row.seq, [at]);
+      // The route feed reports the same “Scheduled Bus” remark the stop feed does; a
+      // timetable time is kept, and labelled, rather than dropped.
+      if (row.state === "scheduled") {
+        const marked = timetable.get(row.seq);
+        if (marked) marked.push(at);
+        else timetable.set(row.seq, [at]);
+      }
     }
     for (const row of rows) {
       const list = times.get(row.seq);
-      if (list) byCall.set(routeRowKey(row), list);
+      if (!list) continue;
+      byCall.set(routeRowKey(row), list);
+      const marked = timetable.get(row.seq);
+      if (marked?.length) scheduledByCall.set(routeRowKey(row), marked);
     }
-    return { byCall, failedCalls };
+    return { byCall, scheduledByCall, failedCalls };
   }
 
   // A repeated call remains a distinct route row, but the feed is per pole: request it once.
@@ -316,13 +333,21 @@ export async function fetchRouteTimeline(
         // A published position is native call evidence even at a pole visited only once by
         // the selected pattern: another pattern can visit it at a different position. Only
         // unnumbered feeds may use a sole pole; never smear them across repeated calls.
-        const times = arrivals.filter(a => a.seq !== null ? a.seq === call.seq : calls.length === 1)
-          .map(a => Date.parse(a.etaIso!)).filter(Number.isFinite);
-        if (times.length) byCall.set(routeRowKey(call), times);
+        const matched = arrivals.filter(a => a.seq !== null ? a.seq === call.seq : calls.length === 1);
+        const times = matched.map(a => Date.parse(a.etaIso!)).filter(Number.isFinite);
+        if (!times.length) continue;
+        byCall.set(routeRowKey(call), times);
+        // NLB's no-GPS row and the minibus “not yet departed” row are timetables too; they
+        // are matched like any other time but must not be shown as a live arrival.
+        const marked = matched
+          .filter(a => a.state === "scheduled")
+          .map(a => Date.parse(a.etaIso!))
+          .filter(Number.isFinite);
+        if (marked.length) scheduledByCall.set(routeRowKey(call), marked);
       }
     }
   }
-  return { byCall, failedCalls };
+  return { byCall, scheduledByCall, failedCalls };
 
   async function stopPredictions(
     route: RouteEntry,
