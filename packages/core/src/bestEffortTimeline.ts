@@ -474,6 +474,11 @@ export function followDepartureBestEffort(
       ...(departureInstanceId ? { departureInstanceId } : {}),
     },
   });
+  const live = Number.isFinite(observedAt) && now - observedAt <= MINUTE;
+  // Only current, unexpired predictions can answer a call. A clock tick cannot revive old data.
+  const windows = ordered.map((s) =>
+    live ? sorted(s.times).filter((t) => t >= now - DEPARTURE_GRACE_MS) : [],
+  );
   /*
    * Whether a published time was live or a timetable time is the operator's own label, kept
    * per call: the same number may be live at one stop and a reprint at the next, because a
@@ -490,18 +495,16 @@ export function followDepartureBestEffort(
     }
     return finish();
   };
+  // An unusable invocation still reports gaps (never silence), and still reports the session.
   if (anchorIndex < 0 || !Number.isFinite(anchorAtMs) || !Number.isFinite(now)) return markGaps();
-  const live = Number.isFinite(observedAt) && now - observedAt <= MINUTE;
-  // Only current, unexpired predictions can answer a call. A clock tick cannot revive old data.
-  const windows = ordered.map((s) =>
-    live ? sorted(s.times).filter((t) => t >= now - DEPARTURE_GRACE_MS) : [],
-  );
   /** The departure's own lost its call: remember when, unless the call is already past. */
   const lose = (index: number) => {
     const seq = ordered[index]!.seq;
     if (!snappedAt.has(seq)) snappedAt.set(seq, observedAt);
     return snappedAt.get(seq)!;
   };
+  /** Where the departure was actually seen at the call it can no longer be read at. */
+  const established = new Map<number, number>();
 
   /* ------------------------------------------------- where the chain starts -- */
 
@@ -594,8 +597,6 @@ export function followDepartureBestEffort(
 
   let gap: number | null = null;
   let resolvedAt = -1;
-  /** The middle call — the anchor itself, or the first downstream call — has no pace yet. */
-  const atMiddleCall = (index: number) => index === anchorIndex || index === pivot + 1;
   /*
    * Is the queue's pace reading evidence, or just the least unlikely number in the window?
    *
@@ -652,8 +653,10 @@ export function followDepartureBestEffort(
         // operator may simply have republished it a moment later, which is the snap budget's
         // business, and only where the queue agrees with the number.
         const lostAt = lose(i);
+        if (!established.has(ordered[i]!.seq)) established.set(ordered[i]!.seq, old.atMs);
         if (revivable(lostAt)) {
           const again = attachedCounterpart(window, next, index, true, true);
+          const anchorTime = established.get(ordered[i]!.seq)!;
           /*
            * A row that comes back a headway later is the next departure at this call, not a
            * late reprint of this one: the budget is how long the disappearance may last, and
@@ -662,7 +665,7 @@ export function followDepartureBestEffort(
           if (
             again !== null &&
             next[again]! >= window[index]! &&
-            Math.abs(next[again]! - old.atMs) <= snapBudget
+            Math.abs(next[again]! - anchorTime) <= snapBudget
           ) {
             const time = next[again]!;
             put(i, time, "inferred");
@@ -691,14 +694,14 @@ export function followDepartureBestEffort(
         if (Math.abs(next[attached]! - predicted) > driftLimitFor(window, index)) attached = null;
       }
       /*
-       * With no pace yet — the middle call, where the chain has nothing to compare against —
-       * the departure's own slot is the bound. Buses on one route do not pass each other, so a
-       * bus in a lower slot at the next call arrived after the one behind this departure got
-       * there; that is the following bus, published where the departure's own time should have
-       * been. Only the slot itself, or a higher one (the bus ahead finished its run and this one
-       * moved up), can still be this departure.
+       * With no pace yet — the first downstream call, where the chain has nothing to compare
+       * against — the departure's own slot is the bound: a bus in a lower slot arrived after the
+       * one behind this departure got there, which no route reports. A longer step is not
+       * evidence by itself (a slow segment looks exactly like a substitution), so length is only
+       * judged once the chain has a pace of its own.
        */
       if (attached !== null && predicted === null && attached < index) attached = null;
+
       /*
        * Nor can it be a time the departure's own earlier estimate says it cannot be that late
        * for. When the chain restarted from a carried call rather than from the tap, there is no
@@ -723,13 +726,16 @@ export function followDepartureBestEffort(
          * every departure, which makes the by-time reading meaningless, and the queue — the
          * only evidence such a list carries — has to name the same minute.
          */
-        if (atMiddleCall(i) && reprintsInPlace(previousWindow, next)) {
+        if ((predicted === null || i === anchorIndex) && reprintsInPlace(previousWindow, next)) {
           const byQueue = attachedCounterpart(window, next, index, true, true);
           chosen = byQueue !== null && next[byQueue] === next[attached] ? next[attached]! : null;
         } else {
           chosen = next[attached]!;
         }
-      } else if (chain !== null && paceIsEvidence(chain, index, atMiddleCall(i))) {
+      } else if (
+        chain !== null &&
+        paceIsEvidence(chain, index, predicted === null || i === anchorIndex)
+      ) {
         /*
          * The queue position is the reading the alignments left standing. It has to earn the
          * call, though: a reading whose error is a whole headway or more is not this bus
@@ -745,6 +751,7 @@ export function followDepartureBestEffort(
         // should have been here rather than against the clock.
         lose(i);
         if (predicted !== null) boundAt.set(ordered[i]!.seq, predicted);
+        else if (window[index] !== undefined) established.set(ordered[i]!.seq, window[index]!);
         continue;
       }
       put(i, chosen, "inferred");
