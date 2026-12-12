@@ -22,7 +22,7 @@ Cloudflare Workers Builds' Git integration starts from repository pushes; it doe
 In the repository's **Settings → Rules → Rulesets** (or branch protection settings), protect `main` with:
 
 - Require changes to arrive through a pull request.
-- Require the status check **`CI / Full review (Node 22)`**.
+- Require the status check **`CICD / Full review (Node 22)`**.
 - Require the branch to be up to date before merging.
 - Block force pushes and deletion of `main`.
 - Do not configure a bypass actor for routine pushes. If the repository uses a merge queue, keep the `merge_group` CI trigger enabled.
@@ -107,5 +107,5 @@ Only a successful `review` on a push to `main` unlocks the `deploy` job. That jo
 1. Add the two GitHub Actions secrets above, using a narrowly scoped Cloudflare API token.
 2. Disable/disconnect Cloudflare's production Git-triggered `wrangler deploy`; optionally retain isolated non-production previews.
 3. Apply and verify `main` branch protection.
-4. Open a PR and wait for **`CI / Full review (Node 22)`** to pass. After merge, confirm the `Deploy production Worker` job starts only after the full review passes.
+4. Open a PR and wait for **`CICD / Full review (Node 22)`** to pass. After merge, confirm the `Deploy production Worker` job starts only after the full review passes.
 5. Confirm the Cloudflare deployment version corresponds to the merged commit and check the Worker from a Hong Kong network; a non-Hong-Kong probe is expected to be rejected by the application region gate.
