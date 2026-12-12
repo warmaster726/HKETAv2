@@ -1,4 +1,4 @@
-name: CI
+name: CICD
 
 # The full review runs on all PRs, merge-queue candidates, and branch pushes. The production
 # deploy job is a separate, main-only job that cannot start unless this review succeeds.
