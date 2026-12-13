@@ -25,6 +25,7 @@ import {
   searchRoutes,
   searchStops,
   serviceFareAtStop,
+  stopKind,
   warmSearchIndex,
   type Arrival,
   type RouteEntry,
@@ -37,7 +38,7 @@ import { useAutoLocation } from "./data/location.js";
 import { useReferenceSnapshotSync } from "./data/referenceSnapshotSync.js";
 import { useTheme } from "./theme.js";
 import { LogoMark, SettingsBar, TopProgress } from "./components.js";
-import { Sidebar } from "./Sidebar.js";
+import { Sidebar, type SidebarSection } from "./Sidebar.js";
 import {
   clearStopIndexCache,
   loadRouteIndex,
@@ -320,6 +321,21 @@ export default function App() {
     [pins, savedLines, routeCatalogue, alternateAt, patternAt, lang, t, now],
   );
 
+  const nearbySectionsLoading = indexQuery.isLoading || waitingForFix;
+  const sidebarSections: SidebarSection[] = [
+    "location",
+    ...(position.source !== "default" ? ["rail-arrivals" as const] : []),
+    ...(pinRows.length > 0 ? ["saved-lines" as const] : []),
+    ...(!indexQuery.error &&
+    (nearbySectionsLoading || nearby.some((cluster) => stopKind(cluster) !== "minibus"))
+      ? ["bus-stops" as const]
+      : []),
+    ...(!indexQuery.error &&
+    (nearbySectionsLoading || nearby.some((cluster) => stopKind(cluster) === "minibus"))
+      ? ["minibus-stops" as const]
+      : []),
+  ];
+
   /**
    * Open the line view for a departure the rider tapped at a stop.
    *
@@ -524,6 +540,23 @@ export default function App() {
     window.setTimeout(() => document.getElementById("stop-search")?.focus(), 60);
   }, [closeSidebar]);
 
+  const jumpToSection = useCallback(
+    (section: SidebarSection) => {
+      setQuery("");
+      setSearchOpen(false);
+      home();
+      window.requestAnimationFrame(() => {
+        document.getElementById(`main-section-${section}`)?.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+          block: "start",
+        });
+      });
+    },
+    [home],
+  );
+
   const swipe = useSwipeBack(canGoBack || searchOpen, goBack);
 
   // Coming back to the list with a search still in the box puts the results back in front of
@@ -563,11 +596,13 @@ export default function App() {
         expanded={sidebarExpanded}
         mobileOpen={mobileSidebarOpen}
         currentPage={view.kind === "route" ? null : "nearby"}
+        sections={sidebarSections}
         triggerRef={sidebarTriggerRef}
         onToggleExpanded={toggleSidebar}
         onCloseMobile={closeSidebar}
         onOpenNearby={goHome}
         onOpenSearch={focusSearchFromSidebar}
+        onJumpToSection={jumpToSection}
       />
       <main
         className={`min-h-dvh min-w-0 transition-[margin-left] duration-200 ${

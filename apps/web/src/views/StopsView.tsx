@@ -271,7 +271,7 @@ export function StopsView({
 
   return (
     <div className="home-content space-y-5">
-      <Card className="location-card p-5">
+      <Card id="main-section-location" className="location-card scroll-mt-5 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-faint">
@@ -333,10 +333,14 @@ export function StopsView({
         </dl>
       </Card>
 
-      {position.source !== "default" && <RailEtaPanel position={position} />}
+      {position.source !== "default" && (
+        <div id="main-section-rail-arrivals" className="scroll-mt-5">
+          <RailEtaPanel position={position} />
+        </div>
+      )}
 
       {board.rows.length > 0 && (
-        <Card>
+        <Card id="main-section-saved-lines" className="scroll-mt-5">
           <SectionHeader
             title={t("saved.title")}
             hint={`${board.rows.length}`}
@@ -727,6 +731,7 @@ export function StopsView({
       ) : (
         <>
           <StopGroup
+            id="main-section-bus-stops"
             title={t("board.busStops")}
             subtitle={t("board.busStopsSub")}
             clusters={busStops}
@@ -734,6 +739,7 @@ export function StopsView({
             onSelect={onSelect}
           />
           <StopGroup
+            id="main-section-minibus-stops"
             title={t("board.minibusStops")}
             subtitle={t("board.minibusSub")}
             clusters={minibusStops}
@@ -753,12 +759,14 @@ export function StopsView({
 }
 
 function StopGroup({
+  id,
   title,
   subtitle,
   clusters,
   loading,
   onSelect,
 }: {
+  id: string;
   title: string;
   subtitle: string;
   clusters: StopCluster[];
@@ -774,7 +782,7 @@ function StopGroup({
   const ambiguous = duplicatedNames(clusters);
 
   return (
-    <Card>
+    <Card id={id} className="scroll-mt-5">
       <SectionHeader
         title={title}
         hint={loading ? t("app.loading") : `${clusters.length} · ${subtitle}`}

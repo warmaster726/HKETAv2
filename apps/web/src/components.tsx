@@ -146,12 +146,15 @@ export function Stat({ label, value }: { label: string; value: string }) {
 export function Card({
   children,
   className = "",
+  id,
 }: {
   children: React.ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <section
+      id={id}
       className={`overflow-hidden rounded-2xl border border-border bg-raised shadow-card ${className}`}
     >
       {children}
