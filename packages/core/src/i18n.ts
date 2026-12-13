@@ -56,6 +56,8 @@ export const MESSAGES = {
   "sidebar.open": { en: "Open navigation", tc: "開啟導覽" },
   "sidebar.close": { en: "Close navigation", tc: "關閉導覽" },
   "sidebar.explore": { en: "Explore", tc: "瀏覽" },
+  "sidebar.sections": { en: "Jump to", tc: "跳至" },
+  "sidebar.location": { en: "Location", tc: "位置" },
   "sidebar.nearby": { en: "Nearby stops", tc: "附近車站" },
   "sidebar.search": { en: "Search routes or stops", tc: "搜尋路線或車站" },
 

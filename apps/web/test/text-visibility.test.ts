@@ -17,16 +17,22 @@ it("shows complete labels in the expanded sidebar", () => {
       expanded: true,
       mobileOpen: false,
       currentPage: null,
+      sections: ["location", "saved-lines", "bus-stops", "minibus-stops"],
       triggerRef: { current: null },
       onToggleExpanded: noop,
       onCloseMobile: noop,
       onOpenNearby: noop,
       onOpenSearch: noop,
+      onJumpToSection: noop,
     }),
   );
 
   expect(html).toContain("Nearby stops");
   expect(html).toContain("Search routes or stops");
+  expect(html).toContain("Jump to");
+  expect(html).toContain("Saved lines");
+  expect(html).toContain("Bus stops");
+  expect(html).toContain("Minibus stops");
   expect(html).toContain("break-words");
   expect(html).not.toContain("truncate");
   // The planned second feature is not on screen: it has no row, no "in preparation" hint and

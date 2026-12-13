@@ -4,26 +4,32 @@ import { LogoMark } from "./components.js";
 import { useT } from "./i18n.js";
 
 type NavPage = "nearby" | null;
-type IconName = "nearby" | "search" | "panel" | "close";
+export type SidebarSection =
+  "location" | "rail-arrivals" | "saved-lines" | "bus-stops" | "minibus-stops";
+type IconName = "nearby" | "search" | "panel" | "close" | "bus" | "saved" | "rail";
 
 export function Sidebar({
   expanded,
   mobileOpen,
   currentPage,
+  sections,
   triggerRef,
   onToggleExpanded,
   onCloseMobile,
   onOpenNearby,
   onOpenSearch,
+  onJumpToSection,
 }: {
   expanded: boolean;
   mobileOpen: boolean;
   currentPage: NavPage;
+  sections: SidebarSection[];
   triggerRef: { current: HTMLButtonElement | null };
   onToggleExpanded: () => void;
   onCloseMobile: () => void;
   onOpenNearby: () => void;
   onOpenSearch: () => void;
+  onJumpToSection: (section: SidebarSection) => void;
 }) {
   const t = useT();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -84,8 +90,10 @@ export function Sidebar({
         <SidebarNavigation
           expanded={expanded}
           currentPage={currentPage}
+          sections={sections}
           onOpenNearby={onOpenNearby}
           onOpenSearch={onOpenSearch}
+          onJumpToSection={onJumpToSection}
           onCloseMobile={onCloseMobile}
         />
       </aside>
@@ -128,8 +136,10 @@ export function Sidebar({
             <SidebarNavigation
               expanded
               currentPage={currentPage}
+              sections={sections}
               onOpenNearby={onOpenNearby}
               onOpenSearch={onOpenSearch}
+              onJumpToSection={onJumpToSection}
               onCloseMobile={onCloseMobile}
             />
           </aside>
@@ -161,14 +171,18 @@ export function Sidebar({
 function SidebarNavigation({
   expanded,
   currentPage,
+  sections,
   onOpenNearby,
   onOpenSearch,
+  onJumpToSection,
   onCloseMobile,
 }: {
   expanded: boolean;
   currentPage: NavPage;
+  sections: SidebarSection[];
   onOpenNearby: () => void;
   onOpenSearch: () => void;
+  onJumpToSection: (section: SidebarSection) => void;
   onCloseMobile: () => void;
 }) {
   const t = useT();
@@ -200,6 +214,32 @@ function SidebarNavigation({
           }}
         />
       </div>
+      {sections.length > 0 && (
+        <>
+          {expanded && (
+            <p className="mb-2 mt-5 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">
+              {t("sidebar.sections")}
+            </p>
+          )}
+          <div className="flex flex-col gap-1">
+            {sections.map((section) => {
+              const details = sectionDetails[section];
+              return (
+                <NavItem
+                  key={section}
+                  icon={details.icon}
+                  label={t(details.label)}
+                  expanded={expanded}
+                  onClick={() => {
+                    onJumpToSection(section);
+                    onCloseMobile();
+                  }}
+                />
+              );
+            })}
+          </div>
+        </>
+      )}
       {/*
        * The planned second feature is deliberately not listed here. It is still a plan, and a
        * disabled "coming soon" row spent attention on a screen that does not exist. Its wording
@@ -209,6 +249,21 @@ function SidebarNavigation({
     </nav>
   );
 }
+
+const sectionDetails: Record<
+  SidebarSection,
+  {
+    icon: IconName;
+    label:
+      "sidebar.location" | "rail.title" | "saved.title" | "board.busStops" | "board.minibusStops";
+  }
+> = {
+  location: { icon: "nearby", label: "sidebar.location" },
+  "rail-arrivals": { icon: "rail", label: "rail.title" },
+  "saved-lines": { icon: "saved", label: "saved.title" },
+  "bus-stops": { icon: "bus", label: "board.busStops" },
+  "minibus-stops": { icon: "bus", label: "board.minibusStops" },
+};
 
 function NavItem({
   icon,
@@ -293,6 +348,33 @@ function Icon({ name, expanded }: { name: IconName; expanded?: boolean }) {
     return (
       <svg {...common}>
         <path d="m6 6 12 12M18 6 6 18" />
+      </svg>
+    );
+  }
+  if (name === "bus") {
+    return (
+      <svg {...common}>
+        <path d="M5 16V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5V16" />
+        <path d="M5 12h14M7.5 16v2m9-2v2M5 16h14" />
+        <circle cx="8" cy="14" r=".7" fill="currentColor" />
+        <circle cx="16" cy="14" r=".7" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (name === "saved") {
+    return (
+      <svg {...common}>
+        <path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z" />
+      </svg>
+    );
+  }
+  if (name === "rail") {
+    return (
+      <svg {...common}>
+        <rect x="5" y="3" width="14" height="15" rx="4" />
+        <path d="M8 18l-2 3m10-3 2 3M8 8h8M8 13h8" />
+        <circle cx="8.5" cy="15.5" r=".6" fill="currentColor" />
+        <circle cx="15.5" cy="15.5" r=".6" fill="currentColor" />
       </svg>
     );
   }
