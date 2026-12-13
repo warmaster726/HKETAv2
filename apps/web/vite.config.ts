@@ -1,8 +1,10 @@
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { visualizer } from "rollup-plugin-visualizer";
 // The relay's rules are shared with the Worker that serves production; only the transport
 // below is dev-specific. See packages/core/src/relay.ts.
 import {
@@ -49,6 +51,11 @@ import {
  */
 const DATA_FILE = fileURLToPath(new URL("../../data/stops.index.json", import.meta.url));
 const DATA_URL = "/data/stops.index.json";
+const ANALYSIS_REPORT = join(
+  fileURLToPath(new URL("../../", import.meta.url)),
+  ".cache",
+  "web-bundle-stats.html",
+);
 /** Route catalogue — searched by bus number, loaded in the background. */
 const ROUTES_FILE = fileURLToPath(new URL("../../data/routes.index.json", import.meta.url));
 const ROUTES_URL = "/data/routes.index.json";
@@ -467,36 +474,64 @@ function buildVersionPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [
+export default defineConfig(({ mode }) => {
+  const plugins = [
     react(),
     tailwindcss(),
     referenceSnapshotDevPlugin(),
     stopIndexPlugin(),
     buildVersionPlugin(),
     devRelayPlugin(),
-  ],
-  define: {
-    __INDEX_TAG__: JSON.stringify(INDEX_TAG),
-    __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
-    __RAIL_TAG__: JSON.stringify(RAIL_TAG),
-    __REFERENCE_TAG__: JSON.stringify(REFERENCE_TAG),
-    __REFERENCE_DATASET_HASHES__: JSON.stringify(REFERENCE_DATASET_HASHES),
-  },
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks(id) {
-          if (id.includes("/node_modules/")) return "vendor";
+  ];
+
+  if (mode === "analyze") {
+    mkdirSync(dirname(ANALYSIS_REPORT), { recursive: true });
+    plugins.push(
+      visualizer({
+        filename: ANALYSIS_REPORT,
+        template: "treemap",
+        gzipSize: true,
+        brotliSize: true,
+      }),
+    );
+  }
+
+  return {
+    plugins,
+    define: {
+      __INDEX_TAG__: JSON.stringify(INDEX_TAG),
+      __ROUTES_TAG__: JSON.stringify(ROUTES_TAG),
+      __RAIL_TAG__: JSON.stringify(RAIL_TAG),
+      __REFERENCE_TAG__: JSON.stringify(REFERENCE_TAG),
+      __REFERENCE_DATASET_HASHES__: JSON.stringify(REFERENCE_DATASET_HASHES),
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("/node_modules/@tanstack/react-query/")) return "react-query";
+            if (
+              id.includes("/node_modules/react-dom/") ||
+              id.includes("/node_modules/scheduler/")
+            ) {
+              return "react-dom";
+            }
+            if (id.includes("/node_modules/react/") || id.includes("/node_modules/react-is/")) {
+              return "react";
+            }
+            if (id.includes("/node_modules/dexie/")) return "dexie";
+            if (id.includes("/node_modules/zod/")) return "zod";
+            if (id.includes("/node_modules/")) return "vendor";
+          },
         },
       },
     },
-  },
-  server: {
-    // Bind all interfaces so the sandbox preview proxy can reach the dev server.
-    host: "0.0.0.0",
-    port: 5173,
-    strictPort: true,
-    allowedHosts: true,
-  },
+    server: {
+      // Bind all interfaces so the sandbox preview proxy can reach the dev server.
+      host: "0.0.0.0",
+      port: 5173,
+      strictPort: true,
+      allowedHosts: true,
+    },
+  };
 });
