@@ -36,17 +36,6 @@ Use Node.js **24 or newer** (`package.json` is the version authority), then inst
 
 `npm run review:app` remains the full review command for explicit local review: tests, typechecking, data validation, route audit, and production build. Data refreshes can access external services, take a long time, be rate-limited, and rewrite generated files; read [`docs/data-sources.md`](docs/data-sources.md) before running them. Review the generated diff and verify source coverage; do not run a refresh merely to make an old audit look current.
 
-## Commit identity — mandatory
-
-Commit authors and committers may be real-world contributors or `arena-agent`; the only disallowed identity is one containing the standalone token **`bot`** (case-insensitive) in its name or email. Configure Git with the identity you want attributed to your work; do not use a bot identity. Arena Agent Mode uses the exact lowercase **`arena-agent <297053741+arena-agent@users.noreply.github.com>`** identity, not a capitalized display name or an unlinked Arena email address.
-
-For each fresh clone, enable the tracked guard hooks before committing:
-
-```bash
-git config --local core.hooksPath .githooks
-```
-
-The `commit-msg` hook rejects bot author or committer identities for ordinary commits; the `pre-push` hook checks outgoing post-policy commits, including commits made with hooks bypassed. GitHub Actions independently checks new commits in every pull request, merge group, and main-branch push. Legacy history before the identity-policy checkpoint is grandfathered; every later commit must have non-bot author and committer identities. Validate a range with `npm run check:commit-identity -- <base-sha> <head-sha>`. Never bypass these checks. See [`docs/testing.md` § Commit identity](docs/testing.md#commit-identity-mandatory).
 
 ## Documentation changes
 
