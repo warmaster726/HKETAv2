@@ -50,7 +50,9 @@ export async function fetchCachedSourceText(
 
   const cachedAgeMs = cachedAt ? Math.max(0, Date.now() - cachedAt) : Number.POSITIVE_INFINITY;
   const withinFreshnessWindow =
-    options.maxCacheAgeMs != null && cachedAgeMs <= options.maxCacheAgeMs;
+    options.maxCacheAgeMs != null &&
+    options.maxCacheAgeMs > 0 &&
+    cachedAgeMs <= options.maxCacheAgeMs;
   if (
     cachedText !== null &&
     (options.refresh
