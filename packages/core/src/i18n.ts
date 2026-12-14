@@ -39,6 +39,7 @@ export const MESSAGES = {
     en: "Back to nearby stops and clear the search",
     tc: "返回附近車站並清除搜尋",
   },
+  "app.backToTop": { en: "Back to top", tc: "返回頁頂" },
   "app.newVersion": { en: "A newer version of the app is ready.", tc: "有新版本可以使用。" },
   "app.reload": { en: "Reload", tc: "重新載入" },
   "app.dismiss": { en: "Dismiss", tc: "關閉" },

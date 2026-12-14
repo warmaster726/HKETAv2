@@ -19,6 +19,7 @@ Ownership is split deliberately: `packages/domain` holds pure shared identity, f
 - [Data and sources](#7-where-the-data-comes-from)
 - [Changing a rule](#8-changing-a-rule)
 - [Exact-number search and joint summaries](#9-exact-number-search-and-joint-departure-summaries)
+- [App navigation and scrolling](#10-app-navigation-and-scrolling)
 
 ---
 
@@ -1135,3 +1136,11 @@ never labels every bus at a shared stop.
 Refresh with `npm run patterns:nlb`, then `npm run data:nlb`. Full and route-only builds use the
 same pattern decorator, so these notes and the corrected ordinary/special classification survive
 all refresh paths. NLB fare keys continue to contain the original journey ID.
+
+## 10. App navigation and scrolling
+
+- Sidebar “Jump to” controls scroll to their matching sections. After scrolling down, a
+  bilingual back-to-top action appears as a regular sidebar navigation item. It scrolls the
+  current view to the top, respects reduced-motion settings, and stays within the sidebar's
+  normal layout rather than overlaying app content. On mobile it is available inside the
+  navigation drawer.
