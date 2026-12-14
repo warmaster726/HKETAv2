@@ -34,6 +34,7 @@ import {
   type StopInfo,
 } from "@hkbus/core";
 import { lineMarks } from "./lineLabels.js";
+import { BackToTopButton } from "./BackToTopButton.js";
 import { useAutoLocation } from "./data/location.js";
 import { useReferenceSnapshotSync } from "./data/referenceSnapshotSync.js";
 import { useTheme } from "./theme.js";
@@ -775,6 +776,11 @@ export default function App() {
               </button>
             </div>
           )}
+
+          <BackToTopButton
+            hidden={mobileSidebarOpen || searchOpen}
+            updateNotice={Boolean(newVersion)}
+          />
 
           <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
             <p>{t("app.footer")}</p>

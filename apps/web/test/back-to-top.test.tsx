@@ -2,15 +2,15 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { BackToTopButton } from "../src/BackToTopButton.js";
 import { LanguageProvider } from "../src/i18n.js";
-import { Sidebar } from "../src/Sidebar.js";
 
 afterEach(() => {
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
 });
 
-it("offers back-to-top inside sidebar navigation without covering app content", () => {
+it("offers a floating back-to-top button only after scrolling and offsets the update notice", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const matchMedia = vi.fn().mockReturnValue({ matches: false });
   vi.stubGlobal("matchMedia", matchMedia);
@@ -24,87 +24,54 @@ it("offers back-to-top inside sidebar navigation without covering app content", 
   localStorage.setItem("hkbus.lang", "en");
   document.body.innerHTML = '<div id="root"></div>';
   const root = createRoot(document.getElementById("root")!);
-  const onCloseMobile = vi.fn();
 
   try {
-    act(() =>
-      root.render(
-        createElement(
-          LanguageProvider,
-          null,
-          createElement(Sidebar, {
-            expanded: true,
-            mobileOpen: false,
-            currentPage: "nearby",
-            sections: ["location"],
-            triggerRef: { current: null },
-            onToggleExpanded: () => {},
-            onCloseMobile,
-            onOpenNearby: () => {},
-            onOpenSearch: () => {},
-            onJumpToSection: () => {},
-          }),
-        ),
-      ),
-    );
+    act(() => root.render(createElement(LanguageProvider, null, createElement(BackToTopButton))));
 
-    expect(document.querySelector('button[aria-label="Back to top"]')).toBeNull();
+    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Back to top"]')!;
+    expect(button.parentElement?.hidden).toBe(true);
 
     Object.defineProperty(window, "scrollY", { configurable: true, value: 500 });
     act(() => window.dispatchEvent(new Event("scroll")));
-    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Back to top"]')!;
-    expect(button.closest("nav")).not.toBeNull();
-    expect(button.className).toContain("w-full");
-    expect(button.className).not.toContain("fixed");
-
+    expect(button.parentElement?.hidden).toBe(false);
+    expect(button.parentElement?.getAttribute("aria-hidden")).toBe("false");
+    expect(button.className).toContain("fixed");
+    expect(button.className).toContain("pointer-events-auto");
+    expect(button.parentElement?.className).toContain("pointer-events-none");
+    act(() => button.click());
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+    matchMedia.mockReturnValue({ matches: true });
+    act(() => button.click());
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "auto" });
     act(() => button.focus());
+    expect(document.activeElement).toBe(button);
     Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
     act(() => window.dispatchEvent(new Event("scroll")));
-    expect(button.isConnected).toBe(true);
+    expect(button.parentElement?.hidden).toBe(false);
     act(() => button.blur());
-    expect(document.querySelector('button[aria-label="Back to top"]')).toBeNull();
-
+    expect(button.parentElement?.hidden).toBe(true);
     Object.defineProperty(window, "scrollY", { configurable: true, value: 500 });
     act(() => window.dispatchEvent(new Event("scroll")));
-    const visibleButton = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="Back to top"]',
-    )!;
-    act(() => visibleButton.click());
-    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
-    expect(onCloseMobile).toHaveBeenCalledOnce();
-    matchMedia.mockReturnValue({ matches: true });
-    act(() => visibleButton.click());
-    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "auto" });
-    onCloseMobile.mockClear();
+
     act(() =>
       root.render(
         createElement(
           LanguageProvider,
           null,
-          createElement(Sidebar, {
-            expanded: true,
-            mobileOpen: true,
-            currentPage: "nearby",
-            sections: ["location"],
-            triggerRef: { current: null },
-            onToggleExpanded: () => {},
-            onCloseMobile,
-            onOpenNearby: () => {},
-            onOpenSearch: () => {},
-            onJumpToSection: () => {},
-          }),
+          createElement(BackToTopButton, { updateNotice: true }),
         ),
       ),
     );
-    expect(
-      document.querySelector("#mobile-navigation button[aria-label='Back to top']"),
-    ).not.toBeNull();
+    expect(button.style.bottom).toContain("5.25rem");
+
     act(() =>
-      document
-        .querySelector<HTMLButtonElement>("#mobile-navigation button[aria-label='Back to top']")!
-        .click(),
+      root.render(
+        createElement(LanguageProvider, null, createElement(BackToTopButton, { hidden: true })),
+      ),
     );
-    expect(onCloseMobile).toHaveBeenCalledOnce();
+    expect(button.parentElement?.hidden).toBe(true);
+    expect(button.parentElement?.getAttribute("aria-hidden")).toBe("true");
+    expect(button.tabIndex).toBe(-1);
   } finally {
     act(() => root.unmount());
   }
