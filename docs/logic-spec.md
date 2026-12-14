@@ -1139,8 +1139,8 @@ all refresh paths. NLB fare keys continue to contain the original journey ID.
 
 ## 10. App navigation and scrolling
 
-- Sidebar “Jump to” controls scroll to their matching sections. After scrolling down, a
-  bilingual back-to-top action appears as a regular sidebar navigation item. It scrolls the
-  current view to the top, respects reduced-motion settings, and stays within the sidebar's
-  normal layout rather than overlaying app content. On mobile it is available inside the
-  navigation drawer.
+- Sidebar “Jump to” controls scroll to their matching sections. A compact, bilingual back-to-top
+  button floats at the lower-right after the reader scrolls down, respects reduced-motion
+  settings, and scrolls the current view to the top. It is hidden while search or mobile
+  navigation is open, moves above the update notice when present, and uses a pointer-transparent
+  full-screen layer so only the button's own hit area intercepts input.

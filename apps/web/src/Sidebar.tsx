@@ -1,13 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { LogoMark } from "./components.js";
 import { useT } from "./i18n.js";
 
 type NavPage = "nearby" | null;
-const SHOW_BACK_TO_TOP_AFTER_PX = 420;
 export type SidebarSection =
   "location" | "rail-arrivals" | "saved-lines" | "bus-stops" | "minibus-stops";
-type IconName = "nearby" | "search" | "panel" | "close" | "bus" | "saved" | "rail" | "top";
+type IconName = "nearby" | "search" | "panel" | "close" | "bus" | "saved" | "rail";
 
 export function Sidebar({
   expanded,
@@ -34,23 +33,6 @@ export function Sidebar({
 }) {
   const t = useT();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const [pageScrolled, setPageScrolled] = useState(false);
-  const [backToTopFocused, setBackToTopFocused] = useState(false);
-
-  useEffect(() => {
-    const updateScrollState = () => setPageScrolled(window.scrollY > SHOW_BACK_TO_TOP_AFTER_PX);
-    updateScrollState();
-    window.addEventListener("scroll", updateScrollState, { passive: true });
-    return () => window.removeEventListener("scroll", updateScrollState);
-  }, []);
-
-  const onBackToTop = useCallback(() => {
-    window.scrollTo({
-      top: 0,
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    });
-  }, []);
-  const showBackToTop = pageScrolled || backToTopFocused;
 
   // A mobile drawer behaves like a dialog: lock the page behind it, close on Escape, and
   // return keyboard focus to the menu button when it closes.
@@ -113,10 +95,6 @@ export function Sidebar({
           onOpenSearch={onOpenSearch}
           onJumpToSection={onJumpToSection}
           onCloseMobile={onCloseMobile}
-          showBackToTop={showBackToTop}
-          onBackToTop={onBackToTop}
-          onBackToTopFocus={() => setBackToTopFocused(true)}
-          onBackToTopBlur={() => setBackToTopFocused(false)}
         />
       </aside>
 
@@ -163,10 +141,6 @@ export function Sidebar({
               onOpenSearch={onOpenSearch}
               onJumpToSection={onJumpToSection}
               onCloseMobile={onCloseMobile}
-              showBackToTop={showBackToTop}
-              onBackToTop={onBackToTop}
-              onBackToTopFocus={() => setBackToTopFocused(true)}
-              onBackToTopBlur={() => setBackToTopFocused(false)}
             />
           </aside>
         </div>
@@ -202,10 +176,6 @@ function SidebarNavigation({
   onOpenSearch,
   onJumpToSection,
   onCloseMobile,
-  showBackToTop,
-  onBackToTop,
-  onBackToTopFocus,
-  onBackToTopBlur,
 }: {
   expanded: boolean;
   currentPage: NavPage;
@@ -214,10 +184,6 @@ function SidebarNavigation({
   onOpenSearch: () => void;
   onJumpToSection: (section: SidebarSection) => void;
   onCloseMobile: () => void;
-  showBackToTop: boolean;
-  onBackToTop: () => void;
-  onBackToTopFocus: () => void;
-  onBackToTopBlur: () => void;
 }) {
   const t = useT();
   return (
@@ -228,19 +194,6 @@ function SidebarNavigation({
         </p>
       )}
       <div className="flex flex-col gap-1">
-        {showBackToTop && (
-          <NavItem
-            icon="top"
-            label={t("app.backToTop")}
-            expanded={expanded}
-            onClick={() => {
-              onBackToTop();
-              onCloseMobile();
-            }}
-            onFocus={onBackToTopFocus}
-            onBlur={onBackToTopBlur}
-          />
-        )}
         <NavItem
           icon="nearby"
           label={t("sidebar.nearby")}
@@ -320,8 +273,6 @@ function NavItem({
   active = false,
   disabled = false,
   onClick,
-  onFocus,
-  onBlur,
 }: {
   icon: IconName;
   label: string;
@@ -330,15 +281,11 @@ function NavItem({
   active?: boolean;
   disabled?: boolean;
   onClick?: () => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      onFocus={onFocus}
-      onBlur={onBlur}
       disabled={disabled}
       aria-label={hint ? `${label} — ${hint}` : label}
       aria-current={active ? "page" : undefined}
@@ -428,13 +375,6 @@ function Icon({ name, expanded }: { name: IconName; expanded?: boolean }) {
         <path d="M8 18l-2 3m10-3 2 3M8 8h8M8 13h8" />
         <circle cx="8.5" cy="15.5" r=".6" fill="currentColor" />
         <circle cx="15.5" cy="15.5" r=".6" fill="currentColor" />
-      </svg>
-    );
-  }
-  if (name === "top") {
-    return (
-      <svg {...common}>
-        <path d="M12 19V5M6 11l6-6 6 6" />
       </svg>
     );
   }
