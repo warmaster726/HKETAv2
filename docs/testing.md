@@ -147,8 +147,8 @@ KV read-back before the active pointer moves, and the independent release guard.
 
 The `Citybus pattern monitor` workflow is not part of `npm run review:app` and is not triggered by
 a GitHub schedule. Scheduled evaluations are dispatched by the Cloudflare Worker feed watch
-(`workers/api/src/feedWatch.ts`), which probes the TD feed's revision marker every two hours and
-dispatches the workflow only when the revision moves. The gate and its configuration are described
+(`workers/api/src/feedWatch.ts`), which probes the TD feed's revision marker every two hours.
+Without the optional `FEED_WATCH` KV binding, it dispatches on every cycle and the workflow's cached revision gate skips unchanged evaluations. With KV, the Worker can suppress unchanged dispatches. The gate and its configuration are described
 in [the monitor guide](ctb-pattern-monitor.md).
 
 The decision rules live in `packages/core/src/feedRevision.ts` and are pinned by
@@ -156,7 +156,8 @@ The decision rules live in `packages/core/src/feedRevision.ts` and are pinned by
 probing, and recording only after a clean evaluation — is `scripts/lib/feed-revision.mts`, pinned
 by `scripts/test/feed-revision.test.mts`. The Worker handler is pinned by
 `apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. No test reaches
-the network, and the revision state is a cache file rather than a Cloudflare binding.
+the network. The evaluation baseline is an Actions-cached file; optional Worker KV state is
+only used to suppress unnecessary dispatches.
 
 `scripts/test/wrangler-config.test.mts` pins the deployment configuration itself: `keep_vars` (a
 deploy deletes dashboard vars without it), the committed `vars`, the cron string, and the absence
@@ -164,8 +165,9 @@ of any committed token. A revert of those settings fails `npm test` rather than 
 
 ## What the gate cannot prove
 
-- **The deployed site.** CI and the local gate build and test the repository. They do not deploy,
-  and a passing gate says nothing about the Cloudflare build that is currently live.
+- **The deployed site.** The local gate and CI review job build and test the repository; a separate
+  main-only CI job deploys after review. A passing review alone does not prove that deployment
+  succeeded or that the live Worker is healthy.
 - **Live operator behaviour.** Every feed test uses captured or synthetic responses. Fares,
   patterns and duplicated advertisements change without notice; the committed fixtures are
   evidence about the past.
