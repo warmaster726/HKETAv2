@@ -77,6 +77,6 @@ The review gate is defined in `package.json` and used by [GitHub Actions CI](.gi
 
 ## Deployment and attribution
 
-The Cloudflare Worker serves the web app and Citybus relay from one origin. Its configuration is in [`wrangler.jsonc`](wrangler.jsonc). GitHub Actions runs the merge gates; Cloudflare Workers Builds is the sole deployment runner for `main`. See the [deployment gate guide](docs/deployment.md) before changing either side.
+The Cloudflare Worker serves the web app and Citybus relay from one origin. Its configuration is in [`wrangler.jsonc`](wrangler.jsonc). GitHub Actions runs the review gates and defines a main-only deployment job that depends on a passing review. Cloudflare production Git-triggered deployments must be disabled to avoid bypassing that gate. See the [deployment gate guide](docs/deployment.md) before changing either side.
 
 HKETA is an unofficial client. Data comes from DATA.GOV.HK, the Transport Department, and operator-published sources. Predictions, routes, and fares can change; verify important travel details against the operator's own service information.

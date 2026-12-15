@@ -55,7 +55,7 @@ Only if you see duplicate dispatches in practice:
 
 1. **Cloudflare dashboard → Storage & Databases → KV → Create namespace.** Name it `feed-watch`. Copy the generated id.
 2. **Open `wrangler.jsonc`** and uncomment the `kv_namespaces` block at the end of the file, replacing `<namespace id from the dashboard>` with the id. Commit and merge that change.
-3. Cloudflare redeploys `main` on merge. The next cron cycle can now suppress duplicates.
+3. After merge, the main-only GitHub Actions deploy job must succeed after its review gate. The next cron cycle can then suppress duplicates.
 
 The Worker also needs `GITHUB_REPOSITORY` and `GITHUB_DISPATCH_TOKEN` before it dispatches anything at all — see below. Those are required for the schedule regardless of KV.
 
@@ -102,8 +102,8 @@ next deploy, with no log line saying so.
 
 Wrangler treats `wrangler.jsonc` as the source of truth for plain environment variables: on every
 deploy it **deletes the vars it does not find there**, including ones added in the dashboard.
-Deployments here run from Cloudflare Workers Builds on each merge to `main`, so a dashboard-only
-variable survives until the next merge and then vanishes.
+The main-only GitHub Actions deployment uses Wrangler after the review gate. Without
+`keep_vars`, an uncommitted dashboard variable can be removed by the next deployment.
 
 `"keep_vars": true` is therefore set in [`wrangler.jsonc`](../wrangler.jsonc). It makes vars
 additive — the committed `vars` are still applied, and anything set in the dashboard is left
