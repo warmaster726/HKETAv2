@@ -56,7 +56,8 @@
   //
   // The Worker fails OPEN if the binding is missing or errors (see workers/api/src/index.ts):
   // public arrival data must not go down because its backstop did. `period` must be 10 or 60
-  // (Cloudflare Workers rate-limiting API); the limit is per colo and eventually consistent.
+  // (Cloudflare Workers rate-limiting API); the limit is per colo and eventually consistent, so
+  // concurrent or fresh TCP connections can overshoot before counters sync (see docs/hardening.md).
   // Tune `limit` here, not in the dashboard — this file is the reviewed source of truth.
   "ratelimits": [
     {
