@@ -82,7 +82,7 @@ export interface DepartureResolution {
   arrivalOnly: boolean;
   /** Supporting official GTFS evidence; it never erases the original native candidates. */
   gtfsEvidence?: GtfsDepartureEvidence;
-  /** KMB gap support, with non-matches retained as unresolved evidence. */
+  /** KMB gap support, with record-backed non-matches retained as unresolved evidence. */
   kmbScheduleEvidence?: KmbDepartureEvidence;
 }
 
@@ -233,6 +233,19 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
   return Boolean(end && end[0] === stopId && !end[1] && end[2] !== undefined && seq <= end[2]);
 }
 
+/**
+ * Whether a KMB candidate has a schedule record available to compare. A missing record is not
+ * negative evidence: it is omitted from the relevant schedule comparison, while the native
+ * candidate remains in the resolver's full candidate list. A getschedule profile that misses
+ * the observed event is still a record and remains unresolved under PR-15.
+ */
+function hasScheduleEvidenceRecord(entry: RouteEntry): boolean {
+  return (
+    entry.operator !== "KMB" ||
+    Boolean(entry.gtfsSchedules?.length || entry.gtfsSchedule || entry.kmbScheduleEvidence)
+  );
+}
+
 function isKmbDuplicateServiceTypeSet(observations: readonly Arrival[]): boolean {
   if (observations.length < 2) return false;
   const first = observations[0]!;
@@ -366,15 +379,21 @@ function kmbScheduleEvidenceOf(
     );
     const gtfsOutside = gtfsEvidence?.outsideWindow.includes(entry) ?? false;
     const supported = kmbSupported && !gtfsOutside;
-    return { entry, supported, excludedByGtfs: gtfsOutside && !kmbSupported };
+    return {
+      entry,
+      supported,
+      excludedByGtfs: gtfsOutside && !kmbSupported,
+      recordBacked: hasScheduleEvidenceRecord(entry),
+    };
   });
   const supported = scored.filter((row) => row.supported).map((row) => row.entry);
   const excludedByGtfs = scored.filter((row) => row.excludedByGtfs).map((row) => row.entry);
   const unresolved = scored
-    .filter((row) => !row.supported && !row.excludedByGtfs)
+    .filter((row) => row.recordBacked && !row.supported && !row.excludedByGtfs)
     .map((row) => row.entry);
   // A unique positive KMB gap fit is decisive for this exact duplicate-service-type event.
-  // Other candidates remain visible as unresolved/excluded evidence, but cannot veto that fit.
+  // Other record-backed candidates remain visible as unresolved/excluded evidence, but cannot
+  // veto that fit. No-record candidates stay in the native list without becoming unresolved.
   const recommended = supported.length === 1 ? supported[0]! : null;
   return {
     source: "kmb-getschedule",
