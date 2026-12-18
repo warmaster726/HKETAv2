@@ -15,7 +15,7 @@ import {
   type RawRouteRow,
 } from "@hkbus/core";
 import { buildLines, dropCopies, onePerTime } from "@hkbus/domain";
-import { markArrivalOnly, scopedStopLines } from "../src/data/lines.js";
+import { markArrivalOnly, presentArrivals, scopedStopLines } from "../src/data/lines.js";
 import { entryForDeparture, departurePredictionWindow } from "../src/data/departure.js";
 import { savedLineState } from "../src/data/savedLines.js";
 import { gmbResolver, nlbJourneysAt, type StopIndex } from "../src/data/stopIndex.js";
@@ -98,6 +98,14 @@ describe("official-response journey and call evidence", () => {
       gtfsEvidence: { recommended: { serviceType: 2 }, unmapped: [{ serviceType: 3 }] },
     });
     expect(entryForDeparture(bus, routes, null)?.serviceType).toBe(2);
+    const presented = presentArrivals(line.arrivals, routes);
+    const presentedBus = presented.find((row) => row.etaIso === etaIso)!;
+    expect(
+      presentedBus.alternatives?.map((row) =>
+        row.service.kind === "kmb" ? row.service.serviceType : null,
+      ),
+    ).toEqual([1, 2, 3]);
+    expect(presentedBus.resolution?.candidates.map((row) => row.serviceType)).toEqual([1, 2, 3]);
   });
   it("84M preserves different destinations instead of dropping the ordinary return under circular type 2", () => {
     const lines = board(kmb("KMB84M Lok Fu", "8569ED53DDB3A570"));

@@ -158,7 +158,7 @@ test("KMB day classes and overnight service dates use the Hong Kong calendar", (
   );
 });
 
-test("KMB unique positive gap evidence is decisive even when a peer remains unresolved", () => {
+test("KMB unique positive gap evidence is decisive even when a record-backed peer remains unresolved", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
@@ -176,29 +176,42 @@ test("KMB unique positive gap evidence is decisive even when a peer remains unre
       ],
     }),
   });
+  const four = route(4, { stops: ["A", "C"], kmbScheduleStatus: "empty" });
   const first = bus(1, "2026-11-30T10:10:00+08:00");
   const second = { ...bus(3, first.etaIso!), seq: 1 };
-  const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
+  const fourth = { ...bus(4, first.etaIso!), seq: 1 };
+  const result = resolveDeparture({ ...first, alternatives: [first, second, fourth] }, [
+    one,
+    three,
+    four,
+  ]);
   assert.equal(result.status, "resolved");
   assert.equal(result.entry, one);
   assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.deepEqual(result.candidates, [one, three, four]);
   assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
   assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, []);
   assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [three]);
 });
 
-test("KMB unique positive gap evidence is decisive over an unmapped peer", () => {
+test("KMB unique positive gap evidence ignores a no-record peer only in schedule comparison", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
-  const three = route(3, { stops: ["A", "C"] });
+  const three = route(3, {
+    stops: ["A", "C"],
+    kmbScheduleStatus: "empty",
+  });
   const first = bus(1, "2026-11-30T10:10:00+08:00");
   const second = { ...bus(3, first.etaIso!), seq: 1 };
   const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
   assert.equal(result.status, "resolved");
   assert.equal(result.entry, one);
   assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.deepEqual(result.candidates, [one, three]);
   assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
   assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, []);
-  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [three]);
+  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, []);
+  assert.equal(result.kmbScheduleEvidence?.candidateCount, 2);
+  assert.equal(result.kmbScheduleEvidence?.evaluatedCount, 1);
 });
 
 test("multiple positive KMB gap fits remain ambiguous", () => {

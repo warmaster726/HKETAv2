@@ -630,7 +630,7 @@ test("a unique GTFS fit resolves an exact KMB ETA copied across different servic
   }
 });
 
-test("an exact KMB duplicate may resolve among mapped profiles while retaining profileless candidates", () => {
+test("an exact KMB duplicate may resolve among mapped profiles while retaining no-record candidates", () => {
   const mapped = (serviceType: number, startSeconds: number) => ({
     operator: "KMB" as const,
     code: "EMPTY",
@@ -648,7 +648,16 @@ test("an exact KMB duplicate may resolve among mapped profiles while retaining p
   });
   const type1 = mapped(1, 6 * 3600);
   const type2 = mapped(2, 8 * 3600);
-  const profileless = { ...mapped(3, 10 * 3600), gtfsSchedule: undefined };
+  const profileless = {
+    ...mapped(3, 10 * 3600),
+    gtfsSchedule: undefined,
+    kmbScheduleStatus: "empty" as const,
+  };
+  const withoutPositiveProfile = {
+    ...mapped(4, 12 * 3600),
+    gtfsSchedule: undefined,
+    kmbScheduleStatus: "timed-data-present" as const,
+  };
   const etaIso = "2026-11-02T06:30:00+08:00";
   const observation = (serviceType: number): Arrival => ({
     service: { kind: "kmb", operator: "KMB", route: "EMPTY", direction: "O", serviceType },
@@ -665,20 +674,20 @@ test("an exact KMB duplicate may resolve among mapped profiles while retaining p
   const result = resolveDeparture(
     {
       ...first,
-      alternatives: [first, observation(2), observation(3)],
+      alternatives: [first, observation(2), observation(3), observation(4)],
       journeyAmbiguous: true,
     },
-    [type1, type2, profileless],
+    [type1, type2, profileless, withoutPositiveProfile],
   );
 
   assert.equal(result.status, "resolved");
   assert.equal(result.resolutionSource, "td-gtfs");
   assert.equal(result.entry, type1);
-  assert.deepEqual(result.candidates, [type1, type2, profileless]);
+  assert.deepEqual(result.candidates, [type1, type2, profileless, withoutPositiveProfile]);
   assert.deepEqual(result.gtfsEvidence?.supported, [type1]);
   assert.deepEqual(result.gtfsEvidence?.outsideWindow, [type2]);
-  assert.deepEqual(result.gtfsEvidence?.unmapped, [profileless]);
-  assert.equal(result.gtfsEvidence?.candidateCount, 3);
+  assert.deepEqual(result.gtfsEvidence?.unmapped, [profileless, withoutPositiveProfile]);
+  assert.equal(result.gtfsEvidence?.candidateCount, 4);
   assert.equal(result.gtfsEvidence?.evaluatedCount, 2);
 });
 

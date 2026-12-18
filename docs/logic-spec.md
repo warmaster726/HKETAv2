@@ -516,12 +516,16 @@ as pattern alternatives.
 
 Only a unique, fully evaluated official-GTFS fit can select a pattern under PR-6/PR-14.
 Overlapping ranges, missing schedule/call evidence, or incomplete candidate evidence leave that
-GTFS result ambiguous or unknown. The separate KMB-only `getschedule` gap path (PR-15) applies to
-exact duplicate service-type events: a unique positive gap fit not excluded by GTFS selects that
-candidate even when other candidates remain unmapped or unresolved, while zero or multiple
-positive gap fits stay unresolved. A route-envelope fit is weaker than a precise origin, terminal,
-or stop-time window, and no schedule fit proves which live vehicle generated an ETA. A lone ETA
-outside its schedule window is retained rather than discarded. These points are stated
+GTFS result ambiguous or unknown, except for the narrow no-record KMB exception in PR-14/PR-15:
+a KMB candidate with neither runtime GTFS nor a getschedule profile is omitted from schedule
+comparison but remains in the native `candidates`, and missing records do not imply inactivity.
+The separate KMB-only `getschedule` gap path (PR-15) applies to exact duplicate service-type
+events: a unique positive gap fit not excluded by GTFS selects that candidate even when other
+record-backed candidates remain unmapped or unresolved, while zero or multiple positive gap fits
+stay unresolved. A getschedule profile that misses the event remains unresolved; it is not
+negative evidence. A route-envelope fit is weaker than a precise origin, terminal, or stop-time
+window, and no schedule fit proves which live vehicle generated an ETA. A lone ETA outside its
+schedule window is retained rather than discarded. These points are stated
 normatively as `PR-6` through `PR-9`, `PR-14` and `PR-15` in [gtfs-pattern-evidence.md § Resolution rules](gtfs-pattern-evidence.md#resolution-rules-normative),
 which is the only place a resolution rule may be defined; cite the `PR-n` IDs rather than
 restating one here. The primary implementation is
