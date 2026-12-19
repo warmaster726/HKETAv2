@@ -89,6 +89,33 @@ test("the KMB final-unresolved scan is dispatched to a workflow with a visible J
   });
 });
 
+test("the Citybus workflow always runs its runtime shard and gates only GTFS evaluation", () => {
+  const at = new Date("2026-12-07T01:00:00Z");
+  const job = scheduledJobs("0 * * * *", at)[0]!;
+  assert.equal(job.name, "ctb-feed-watch");
+  assert.equal(job.kind, "worker");
+  assert.match(job.cadence, /rotating live-ETA shard/);
+
+  const workflow = read(".github/workflows/ctb-pattern-monitor.yml");
+  assert.match(workflow, /runtime_shard:\n\s+description:.*Zero-based live-ETA shard/);
+  assert.match(workflow, /runtime_shards:\n\s+description:.*Six gives bounded runs/);
+  assert.match(workflow, /id: runtime\n\s+continue-on-error: true/);
+  assert.match(workflow, /monitor:ctb-runtime/);
+  assert.match(workflow, /name: ctb-final-unresolved-patterns-\$\{\{ github\.run_id \}\}/);
+  assert.match(
+    workflow,
+    /steps\.monitor\.outputs\.failed == 'true' \|\| steps\.runtime\.outcome == 'failure'/,
+  );
+  assert.ok(
+    workflow.indexOf("id: runtime") < workflow.indexOf("id: revision"),
+    "the routine runtime scan must not sit behind the GTFS revision gate",
+  );
+  assert.match(
+    workflow,
+    /No GTFS refresh or focused GTFS test ran; the routine runtime result above is independent/,
+  );
+});
+
 test("the weekly publisher runs on Sundays, and only after the anchor", () => {
   const sunday = (day: string): Date => new Date(`${day}T01:45:00Z`);
   assert.equal(isReferencePublishDue(sunday("2026-12-06")), true);

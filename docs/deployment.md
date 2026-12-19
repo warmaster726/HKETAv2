@@ -67,17 +67,17 @@ The deployed Worker carries two grouped cron triggers and is the repository's on
 
 | Cron                   | Routed job(s)                                                                                  | Where the work runs                                                                        |
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `0 * * * *`            | KMB scan on even UTC hours; Citybus feed-watch on odd UTC hours                                | Worker dispatches KMB to GitHub; Citybus gate runs in Worker and may dispatch its workflow |
+| `0 * * * *`            | KMB runtime scan on even UTC hours; Citybus runtime shard + GTFS probe on odd UTC hours        | Worker dispatches both to GitHub; the Citybus workflow independently gates GTFS refresh |
 | `5,45 1,2 * * SUN,MON` | Reference publisher Sunday 01:45; dependency audit Monday 02:05; other listed slots are no-ops | Worker routes by exact UTC weekday/hour/minute; GitHub runs both workflows                 |
 
-KMB and Citybus therefore both start at minute zero in alternate hours. The KMB workflow uploads a JSON report artifact for inspection. The Worker owns _when_ and GitHub owns the runner. A cron slot without a matching job gate logs `scheduled-job-not-due`; an expression absent from the routing table logs `unknown-worker-schedule`. `scripts/test/scheduled-jobs.test.mts` checks the grouped cron list, time-slot gates, dispatch requests, and that workflows do not re-add a separate `schedule:`.
+KMB and Citybus therefore both start at minute zero in alternate hours. Both runtime workflows upload JSON report artifacts for inspection; Citybus rotates six runtime shards and gates only its GTFS refresh by revision. The Worker owns _when_ and GitHub owns the runner. A cron slot without a matching job gate logs `scheduled-job-not-due`; an expression absent from the routing table logs `unknown-worker-schedule`. `scripts/test/scheduled-jobs.test.mts` checks the grouped cron list, time-slot gates, dispatch requests, and that workflows do not re-add a separate `schedule:`.
 
 | Setting                   | Where                           | Required?                   | Effect if missing                                                                                                                     |
 | ------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `GITHUB_DISPATCH_TOKEN`   | Cloudflare dashboard, secret    | **yes**, for every schedule | scheduled handler logs the missing variable and dispatches nothing — stopping KMB, Citybus, weekly publish, and dependency audit      |
 | `GITHUB_REPOSITORY`       | `wrangler.jsonc` `vars`         | yes                         | workflow dispatch cannot resolve its repository                                                                                       |
 | `GITHUB_WORKFLOW_REF`     | `wrangler.jsonc` `vars`         | no                          | defaults to `main` in code                                                                                                            |
-| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no                          | Citybus still dispatches every odd UTC hour; the workflow cache skips unchanged evaluations, but a short no-op Actions run is created |
+| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no                          | Optional Worker-side probe history is unavailable; routine runtime dispatch and the Actions-cached GTFS gate are unaffected |
 
 ### `keep_vars` — the deployment-drift guard
 
@@ -85,7 +85,7 @@ Wrangler treats the configuration file as the source of truth for plain environm
 
 ### Bindings
 
-The KV namespace is deliberately optional and its binding is **commented out**: an enabled binding with an unresolved id makes `wrangler deploy` fail. The workflow's cache-backed revision gate makes KV unnecessary; rationale and opt-in steps are in [the monitor guide](ctb-pattern-monitor.md#do-you-need-kv). A Worker deployed without the dispatch token still serves the app normally — only scheduled workflow dispatch is inert.
+The KV namespace is deliberately optional and its binding is **commented out**: an enabled binding with an unresolved id makes `wrangler deploy` fail. It retains optional Worker-side probe history only; it never suppresses routine Citybus runtime dispatches, and the workflow's cache-backed GTFS gate makes it unnecessary. See [the monitor guide](ctb-pattern-monitor.md#configuration-and-deployment). A Worker deployed without the dispatch token still serves the app normally — only scheduled workflow dispatch is inert.
 
 The `API_RATE_LIMITER` binding (`ratelimits`) is committed and active. It is an abuse backstop for the relay and `/api` paths, deliberately generous for carrier NAT, and the Worker fails open if it is missing or errors. Its shape is pinned by `scripts/test/wrangler-config.test.mts`; tuning guidance is in [hardening.md](hardening.md).
 

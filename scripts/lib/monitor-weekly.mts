@@ -1,5 +1,7 @@
 import type { KmbRuntimeMonitorReport } from "../../workers/api/src/kmbRuntimeMonitor.ts";
+import type { CtbRuntimeMonitorReport } from "../../workers/api/src/ctbRuntimeMonitor.ts";
 import type { KmbRuntimeUnresolvedDuplicate } from "../../packages/core/src/kmbRuntimeDuplicates.ts";
+import type { CtbRuntimeUnresolvedDuplicate } from "../../packages/core/src/ctbRuntimeDuplicates.ts";
 
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -66,6 +68,46 @@ export interface CitybusCheckResult {
   exitCode: number;
 }
 
+/** Compact Citybus pattern totals; complete event evidence stays in the per-run artifact. */
+export type CtbWeeklyPatternTuple = [
+  patternKey: string,
+  route: string,
+  direction: "O" | "I",
+  variant: number | null,
+  observations: number,
+  ambiguous: number,
+  unknown: number,
+  gtfsOverlap: number,
+  noGtfsOverlap: number,
+  gtfsSupported: number,
+  gtfsOutsideWindow: number,
+  gtfsNotApplicable: number,
+  observedPatternKeys: string[],
+];
+
+export interface CitybusRuntimeRunResult {
+  workflowOutcome: string;
+  status: "complete" | "partial" | "missing";
+  shard: number | null;
+  shards: number | null;
+  availableBounds: number;
+  targetBounds: number;
+  targetStopRouteQueries: number;
+  etaSucceeded: number;
+  etaFailed: number;
+  etaSkipped: number;
+  emptyEtaQueries: number;
+  returnedEtaRows: number;
+  timedEtaRows: number;
+  etaRowsWithoutSeq: number;
+  unresolvedObservations: number;
+  ambiguousObservations: number;
+  unknownObservations: number;
+  candidatePatternCount: number;
+  failureCount: number;
+  patterns: CtbWeeklyPatternTuple[];
+}
+
 export interface CitybusRunResult extends MonitorRunIdentity {
   schemaVersion: 1;
   kind: "citybus-pattern-monitor";
@@ -75,6 +117,8 @@ export interface CitybusRunResult extends MonitorRunIdentity {
   outcome: string;
   simulatedFailure: boolean;
   checks: CitybusCheckResult[];
+  /** Absent only in historical GTFS-only results produced before routine runtime scanning. */
+  runtime?: CitybusRuntimeRunResult;
 }
 
 export interface CitybusWeeklyReport {
@@ -85,6 +129,8 @@ export interface CitybusWeeklyReport {
   periodEnd: string;
   periodDays: 7;
   runs: CitybusRunResult[];
+  /** Collective routine-runtime totals; optional when reading an older weekly artifact. */
+  runtimePatterns?: CtbWeeklyPatternTuple[];
 }
 
 interface WeeklyWindow {
@@ -297,6 +343,231 @@ export function buildKmbWeeklyReport(
   };
 }
 
+/** Keep the weekly Citybus scope aligned with the production duplicate finder. */
+export function unresolvedCtbEvents(
+  report: CtbRuntimeMonitorReport,
+): CtbRuntimeUnresolvedDuplicate[] {
+  return report.events.filter(
+    (event) =>
+      (event.resolutionStatus === "ambiguous" || event.resolutionStatus === "unknown") &&
+      event.observations.length >= 2 &&
+      new Set(event.observations.map((observation) => observation.candidatePatternKeys.join("|")))
+        .size >= 2,
+  );
+}
+
+interface MutableCtbPattern {
+  patternKey: string;
+  route: string;
+  direction: "O" | "I";
+  variant: number | null;
+  observations: number;
+  ambiguous: number;
+  unknown: number;
+  gtfsOverlap: number;
+  noGtfsOverlap: number;
+  gtfsSupported: number;
+  gtfsOutsideWindow: number;
+  gtfsNotApplicable: number;
+  observedPatternKeys: Set<string>;
+}
+
+function emptyCtbPattern(
+  event: CtbRuntimeUnresolvedDuplicate,
+  candidate: CtbRuntimeUnresolvedDuplicate["candidatePatterns"][number],
+): MutableCtbPattern {
+  return {
+    patternKey: candidate.patternKey,
+    route: event.route,
+    direction: event.direction,
+    variant: candidate.variant,
+    observations: 0,
+    ambiguous: 0,
+    unknown: 0,
+    gtfsOverlap: 0,
+    noGtfsOverlap: 0,
+    gtfsSupported: 0,
+    gtfsOutsideWindow: 0,
+    gtfsNotApplicable: 0,
+    observedPatternKeys: new Set(),
+  };
+}
+
+function sortCtbPatterns(patterns: MutableCtbPattern[]): MutableCtbPattern[] {
+  return patterns.sort(
+    (a, b) =>
+      b.observations - a.observations ||
+      a.route.localeCompare(b.route) ||
+      a.direction.localeCompare(b.direction) ||
+      a.patternKey.localeCompare(b.patternKey),
+  );
+}
+
+function ctbPatternToTuple(row: MutableCtbPattern): CtbWeeklyPatternTuple {
+  return [
+    row.patternKey,
+    row.route,
+    row.direction,
+    row.variant,
+    row.observations,
+    row.ambiguous,
+    row.unknown,
+    row.gtfsOverlap,
+    row.noGtfsOverlap,
+    row.gtfsSupported,
+    row.gtfsOutsideWindow,
+    row.gtfsNotApplicable,
+    [...row.observedPatternKeys].sort(),
+  ];
+}
+
+export function aggregateCtbPatterns(
+  events: readonly CtbRuntimeUnresolvedDuplicate[],
+): CtbWeeklyPatternTuple[] {
+  const patterns = new Map<string, MutableCtbPattern>();
+  for (const event of events) {
+    const candidates = new Map(
+      event.candidatePatterns.map((candidate) => [candidate.patternKey, candidate]),
+    );
+    for (const candidate of candidates.values()) {
+      let row = patterns.get(candidate.patternKey);
+      if (!row) {
+        row = emptyCtbPattern(event, candidate);
+        patterns.set(candidate.patternKey, row);
+      }
+      row.observations++;
+      if (event.resolutionStatus === "ambiguous") row.ambiguous++;
+      else row.unknown++;
+      if (event.gtfsOverlap) row.gtfsOverlap++;
+      else row.noGtfsOverlap++;
+      if (event.gtfsSupportedPatternKeys.includes(candidate.patternKey)) row.gtfsSupported++;
+      if (event.gtfsOutsideWindowPatternKeys.includes(candidate.patternKey)) {
+        row.gtfsOutsideWindow++;
+      }
+      if (event.gtfsNotApplicablePatternKeys.includes(candidate.patternKey)) {
+        row.gtfsNotApplicable++;
+      }
+      for (const key of event.observedPatternKeys) row.observedPatternKeys.add(key);
+    }
+  }
+  return sortCtbPatterns([...patterns.values()]).map(ctbPatternToTuple);
+}
+
+/** Build one compact runtime result. A missing report remains visible as a failed scan. */
+export function buildCitybusRuntimeRun(
+  report: CtbRuntimeMonitorReport | null,
+  workflowOutcome: string,
+): CitybusRuntimeRunResult {
+  if (!report) {
+    return {
+      workflowOutcome,
+      status: "missing",
+      shard: null,
+      shards: null,
+      availableBounds: 0,
+      targetBounds: 0,
+      targetStopRouteQueries: 0,
+      etaSucceeded: 0,
+      etaFailed: 0,
+      etaSkipped: 0,
+      emptyEtaQueries: 0,
+      returnedEtaRows: 0,
+      timedEtaRows: 0,
+      etaRowsWithoutSeq: 0,
+      unresolvedObservations: 0,
+      ambiguousObservations: 0,
+      unknownObservations: 0,
+      candidatePatternCount: 0,
+      failureCount: 0,
+      patterns: [],
+    };
+  }
+  const events = unresolvedCtbEvents(report);
+  const patterns = aggregateCtbPatterns(events);
+  return {
+    workflowOutcome,
+    status: report.status,
+    shard: report.shard,
+    shards: report.shards,
+    availableBounds: report.availableBounds,
+    targetBounds: report.targetBounds,
+    targetStopRouteQueries: report.targetStopRouteQueries,
+    etaSucceeded: report.etaQueries.succeeded,
+    etaFailed: report.etaQueries.failed,
+    etaSkipped: report.etaQueries.skipped ?? 0,
+    emptyEtaQueries: report.etaQueries.empty,
+    returnedEtaRows: report.returnedEtaRows,
+    timedEtaRows: report.timedEtaRows,
+    etaRowsWithoutSeq: report.etaRowsWithoutSeq,
+    unresolvedObservations: events.length,
+    ambiguousObservations: events.filter((event) => event.resolutionStatus === "ambiguous").length,
+    unknownObservations: events.filter((event) => event.resolutionStatus === "unknown").length,
+    candidatePatternCount: patterns.length,
+    failureCount: report.failures.length,
+    patterns,
+  };
+}
+
+function addCtbTuple(patterns: Map<string, MutableCtbPattern>, tuple: CtbWeeklyPatternTuple): void {
+  const [
+    patternKey,
+    route,
+    direction,
+    variant,
+    observations,
+    ambiguous,
+    unknown,
+    gtfsOverlap,
+    noGtfsOverlap,
+    gtfsSupported,
+    gtfsOutsideWindow,
+    gtfsNotApplicable,
+    observedPatternKeys,
+  ] = tuple;
+  let row = patterns.get(patternKey);
+  if (!row) {
+    row = {
+      patternKey,
+      route,
+      direction,
+      variant,
+      observations: 0,
+      ambiguous: 0,
+      unknown: 0,
+      gtfsOverlap: 0,
+      noGtfsOverlap: 0,
+      gtfsSupported: 0,
+      gtfsOutsideWindow: 0,
+      gtfsNotApplicable: 0,
+      observedPatternKeys: new Set(),
+    };
+    patterns.set(patternKey, row);
+  }
+  row.observations += observations;
+  row.ambiguous += ambiguous;
+  row.unknown += unknown;
+  row.gtfsOverlap += gtfsOverlap;
+  row.noGtfsOverlap += noGtfsOverlap;
+  row.gtfsSupported += gtfsSupported;
+  row.gtfsOutsideWindow += gtfsOutsideWindow;
+  row.gtfsNotApplicable += gtfsNotApplicable;
+  for (const key of observedPatternKeys) row.observedPatternKeys.add(key);
+}
+
+function aggregateCtbPatternTuples(
+  groups: readonly (readonly CtbWeeklyPatternTuple[])[],
+): MutableCtbPattern[] {
+  const patterns = new Map<string, MutableCtbPattern>();
+  for (const tuples of groups) for (const tuple of tuples) addCtbTuple(patterns, tuple);
+  return sortCtbPatterns([...patterns.values()]);
+}
+
+function aggregateCtbWeeklyPatterns(runs: readonly CitybusRunResult[]): MutableCtbPattern[] {
+  return aggregateCtbPatternTuples(
+    runs.flatMap((run) => (run.runtime ? [run.runtime.patterns] : [])),
+  );
+}
+
 export function buildCitybusWeeklyReport(
   previous: CitybusWeeklyReport | null,
   current: CitybusRunResult,
@@ -311,6 +582,7 @@ export function buildCitybusWeeklyReport(
     periodEnd: merged.periodEnd,
     periodDays: 7,
     runs: merged.runs,
+    runtimePatterns: aggregateCtbWeeklyPatterns(merged.runs).map(ctbPatternToTuple),
   };
 }
 
@@ -523,8 +795,9 @@ export function renderCitybusWeeklySummary(report: CitybusWeeklyReport): string 
       : "- No feed evaluation occurred in this window.",
     `- Failed check executions recorded: **${failedChecks.length}**.`,
     "",
-    "The weekly report is assembled from the per-run results. A run that skips because the TD " +
-      "feed revision has not moved is a successful skip, not a failed evaluation.",
+    "The evaluation counts above belong to the GTFS revision gate. A run that skips because the TD " +
+      "feed revision has not moved is a successful GTFS skip, not a failed evaluation; its routine " +
+      "runtime scan is reported separately below.",
     "",
     "### Recent runs",
     "",
@@ -549,6 +822,78 @@ export function renderCitybusWeeklySummary(report: CitybusWeeklyReport): string 
     lines.push("", "### Failed checks", "", "| Run (UTC) | Check | Exit code |", "|---|---|---:|");
     for (const { run, check } of failedChecks.slice(0, 50)) {
       lines.push(`| ${runTime(run.generatedAt)} | ${check.label} | ${check.exitCode} |`);
+    }
+  }
+
+  const runtimeRuns = runs.flatMap((run) => (run.runtime ? [{ run, runtime: run.runtime }] : []));
+  const complete = runtimeRuns.filter(({ runtime }) => runtime.status === "complete").length;
+  const partial = runtimeRuns.filter(({ runtime }) => runtime.status === "partial").length;
+  const missing = runtimeRuns.filter(({ runtime }) => runtime.status === "missing").length;
+  const etaSucceeded = runtimeRuns.reduce((sum, { runtime }) => sum + runtime.etaSucceeded, 0);
+  const etaFailed = runtimeRuns.reduce((sum, { runtime }) => sum + runtime.etaFailed, 0);
+  const etaSkipped = runtimeRuns.reduce((sum, { runtime }) => sum + (runtime.etaSkipped ?? 0), 0);
+  const unresolved = runtimeRuns.reduce(
+    (sum, { runtime }) => sum + runtime.unresolvedObservations,
+    0,
+  );
+  const ambiguous = runtimeRuns.reduce(
+    (sum, { runtime }) => sum + runtime.ambiguousObservations,
+    0,
+  );
+  const unknown = runtimeRuns.reduce((sum, { runtime }) => sum + runtime.unknownObservations, 0);
+  const runtimePatterns = report.runtimePatterns?.length
+    ? aggregateCtbPatternTuples([report.runtimePatterns])
+    : aggregateCtbWeeklyPatterns(runs);
+  const latestRuntime = runtimeRuns.at(-1);
+  lines.push(
+    "",
+    "### Routine live ETA duplicate resolution",
+    "",
+    `- Runtime results in window: **${runtimeRuns.length}** (${complete} complete, ${partial} partial, ${missing} failed/missing).`,
+    `- ETA queries across scans: **${etaSucceeded}** succeeded, **${etaFailed}** unsuccessful (${etaSkipped} deadline-skipped).`,
+    `- Unresolved duplicate observations across scans: **${unresolved}** (${ambiguous} ambiguous, ${unknown} unknown).`,
+    `- Candidate Citybus patterns implicated: **${runtimePatterns.length}**.`,
+    latestRuntime
+      ? `- Latest runtime result: \`${latestRuntime.run.generatedAt}\`, ` +
+          (latestRuntime.runtime.shard === null
+            ? "report missing"
+            : `shard ${latestRuntime.runtime.shard}/${latestRuntime.runtime.shards} (zero-based)`) +
+          `, status **${latestRuntime.runtime.status}**, ` +
+          `${latestRuntime.runtime.etaSucceeded}/${latestRuntime.runtime.targetStopRouteQueries} ETA queries succeeded.`
+      : "- No routine runtime result occurs in this window; older GTFS-only runs did not contain one.",
+    "",
+    "Counts are per-scan observations. Complete means complete for the named rotating shard, not a full Citybus census. Inclusion requires multiple actual ETA rows with different individual native candidate sets and a final ambiguous/unknown production-resolver result; single rows and resolved groups are excluded. Seq and destination stay attached to each actual row and are evaluated together. No rider-specific local-follow session is available, so this is not a browser-session replay.",
+    "",
+    "| Route | Bound | Pattern | Observations | Ambiguous | Unknown | GTFS overlap | No GTFS overlap | Supported | Outside window | Not applicable/unmapped |",
+    "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+  );
+  for (const row of runtimePatterns.slice(0, 50)) {
+    lines.push(
+      `| ${row.route} | ${row.direction} | ${row.variant === null ? "ordinary" : `variant ${row.variant}`} | ` +
+        `${row.observations} | ${row.ambiguous} | ${row.unknown} | ${row.gtfsOverlap} | ` +
+        `${row.noGtfsOverlap} | ${row.gtfsSupported} | ${row.gtfsOutsideWindow} | ` +
+        `${row.gtfsNotApplicable} |`,
+    );
+  }
+  if (runtimePatterns.length > 50) {
+    lines.push(
+      "",
+      `Showing 50 of ${runtimePatterns.length} candidate patterns; the weekly JSON is complete.`,
+    );
+  }
+  if (runtimeRuns.length) {
+    lines.push(
+      "",
+      "| Scan (UTC) | Shard | Workflow / status | ETA queries | Unresolved | Candidate patterns |",
+      "|---|---|---|---:|---:|---:|",
+    );
+    const recentRuntime = [...runtimeRuns].reverse().slice(0, 25);
+    for (const { run, runtime } of recentRuntime) {
+      lines.push(
+        `| ${runTime(run.generatedAt)} | ${runtime.shard === null ? "—" : `${runtime.shard}/${runtime.shards}`} | ` +
+          `${runtime.workflowOutcome} / ${runtime.status} | ${runtime.etaSucceeded}/${runtime.targetStopRouteQueries} | ` +
+          `${runtime.unresolvedObservations} | ${runtime.candidatePatternCount} |`,
+      );
     }
   }
   return `${lines.join("\n")}\n`;
