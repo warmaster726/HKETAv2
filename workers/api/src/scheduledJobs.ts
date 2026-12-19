@@ -80,12 +80,14 @@ function atUtcSlot(at: Date, weekday: number, hour: number, minute: number): boo
  * Two Cloudflare expressions cover every standing cadence:
  *
  *   "0 * * * *"                         top of every hour: KMB workflow on even hours,
- *                                        CTB feed-watch on odd hours.
+ *                                        CTB routine runtime + feed-watch on odd hours.
  *   "5,45 1,2 * * SUN,MON"              Sunday 01:45 reference publish and Monday 02:05 audit;
  *                                        the other listed combinations are deliberate no-ops.
  *
- * KMB and CTB therefore remain two-hourly and alternate at minute zero. The long-running KMB
- * scan is a GitHub workflow so its JSON report is available as an Actions artifact.
+ * KMB and CTB therefore remain two-hourly and alternate at minute zero. Both runtime scans are
+ * GitHub workflows so their JSON reports are available as Actions artifacts. The CTB Worker job
+ * also probes the GTFS revision; its workflow runs a runtime shard even when that revision is
+ * unchanged and gates only the expensive GTFS evaluation independently.
  */
 export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
   {
@@ -101,7 +103,8 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     cron: HOURLY_MONITORS_CRON,
     name: "ctb-feed-watch",
     kind: "worker",
-    cadence: "every two hours at minute 0 on odd UTC hours",
+    cadence:
+      "every two hours at minute 0 on odd UTC hours; rotating live-ETA shard plus GTFS revision probe",
     due: (at) => at.getUTCMinutes() === 0 && at.getUTCHours() % 2 === 1,
   },
   {

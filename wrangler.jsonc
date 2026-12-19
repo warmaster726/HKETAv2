@@ -98,25 +98,25 @@
   // these two grouped expressions by the exact scheduled UTC time through `scheduledJobs.ts`.
   // A listed expression with no job due at that particular time is an intentional no-op.
   //
-  //   0 * * * *                         KMB workflow on even hours; CTB feed-watch on odd hours
+  //   0 * * * *                         KMB on even hours; CTB runtime + feed-watch on odd hours
   //   5,45 1,2 * * SUN,MON              Sunday 01:45 publisher; Monday 02:05 dependency audit
   //
-  // KMB and CTB therefore both run at minute zero in alternate hours. The KMB scan is dispatched
-  // to GitHub Actions to retain its JSON artifact; the Worker owns *when*, GitHub owns *where*.
+  // KMB and CTB therefore both start at minute zero in alternate hours. Both runtime scans are
+  // dispatched to GitHub Actions to retain JSON artifacts; the Worker owns *when*, GitHub owns
+  // *where*. CTB always scans its routine shard and independently gates GTFS refresh by revision.
   // The weekly publisher and audit share one expression and are routed by exact day/time gates.
   // `scripts/test/wrangler-config.test.mts` pins this list to the routing table.
   "triggers": {
     "crons": ["0 * * * *", "5,45 1,2 * * SUN,MON"],
   },
 
-  // OPTIONAL. The evaluation's durable baseline lives in a GitHub Actions cache entry owned by
-  // the workflow, not here: the feed-revision decision runs in the workflow, so Cloudflare does
-  // not need to store it. Without this binding the Worker dispatches on every odd-hour cycle and
-  // the workflow cache skips expensive evaluation when the feed is unchanged. KV can suppress
-  // those short no-op workflow runs; it is an optimization, not a prerequisite for the schedule.
+  // OPTIONAL. The GTFS evaluation's durable baseline lives in a GitHub Actions cache entry owned
+  // by the workflow, not here. This optional KV only retains Worker-side probe history for logs;
+  // it never suppresses the odd-hour dispatch because every cycle owes a live-ETA runtime shard.
+  // The workflow cache independently skips expensive GTFS evaluation when the feed is unchanged.
   //
-  // To enable dispatch suppression, create the namespace in the dashboard and uncomment, replacing
-  // the id. `npx wrangler deploy` fails while the id below does not exist.
+  // To enable Worker-side probe history, create the namespace in the dashboard and uncomment,
+  // replacing the id. `npx wrangler deploy` fails while the id below does not exist.
   // "kv_namespaces": [
   //   { "binding": "FEED_WATCH", "id": "<namespace id from the dashboard>" }
   // ],
