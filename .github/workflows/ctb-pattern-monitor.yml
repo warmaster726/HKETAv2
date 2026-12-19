@@ -115,7 +115,7 @@ jobs:
           # only the unchanged-revision skip.
           npm run gtfs:ctb-revision-gate -- gate
 
-      - name: GTFS evaluation not required
+      - name: Evaluation not required
         if: steps.revision.outputs.should_evaluate == 'false' && !inputs.force_evaluate
         shell: bash
         run: |
