@@ -1,11 +1,10 @@
 name: Citybus pattern monitor
 
 on:
-  # No `schedule:` trigger. Something has to ask "did the feed change?" between runs, and that
-  # question is small enough for the Cloudflare Worker's cron (workers/api/src/feedWatch.ts),
-  # which dispatches this workflow. The feed-revision decision itself lives in the workflow
-  # (`npm run gtfs:ctb-revision-gate`), so its state is a cached file here rather than a
-  # Cloudflare KV namespace: one less account, one less binding, and the state is auditable.
+  # No `schedule:` trigger. The Cloudflare Worker dispatches every odd UTC hour. Every dispatch
+  # runs a bounded live-ETA runtime shard, even when the TD feed revision is unchanged. The
+  # independent feed-revision gate below controls only the expensive GTFS refresh and tests; its
+  # state is an auditable Actions cache rather than a required Cloudflare KV namespace.
   workflow_dispatch:
     inputs:
       simulate_failure:
@@ -28,6 +27,16 @@ on:
         required: false
         type: string
         default: ""
+      runtime_shard:
+        description: "Zero-based live-ETA shard to scan. The Worker rotates this each odd UTC hour."
+        required: false
+        type: string
+        default: "0"
+      runtime_shards:
+        description: "Total live-ETA shards. Six gives bounded runs and full rotation over twelve hours."
+        required: false
+        type: string
+        default: "6"
       force_evaluate:
         description: "Evaluate even if the feed revision has not moved since the last evaluation"
         required: false
@@ -48,9 +57,9 @@ concurrency:
 
 jobs:
   gate:
-    name: Refresh and check Citybus GTFS pattern resolution
+    name: Monitor live Citybus patterns and GTFS resolution
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -71,9 +80,23 @@ jobs:
           echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Dispatcher-observed revision | \`${{ inputs.revision || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Runtime shard | \`${{ inputs.runtime_shard }}/${{ inputs.runtime_shards }} (zero-based)\` |" >> "$GITHUB_STEP_SUMMARY"
 
-      # The baseline is the only state this job needs, and a cache entry is a durable store with
-      # no binding, no namespace and no second account. `restore-keys` lets a cached entry be found
+      - name: Resolve the routine live Citybus duplicate-ETA shard
+        id: runtime
+        continue-on-error: true
+        shell: bash
+        env:
+          RUNTIME_SHARD: ${{ inputs.runtime_shard }}
+          RUNTIME_SHARDS: ${{ inputs.runtime_shards }}
+        run: |
+          npm run monitor:ctb-runtime -- \
+            --output "$RUNNER_TEMP/ctb-final-unresolved-patterns.json" \
+            --shard "$RUNTIME_SHARD" \
+            --shards "$RUNTIME_SHARDS"
+
+      # The GTFS baseline is independent of runtime artifacts. Its cache entry is a durable store
+      # with no binding, no namespace and no second account. `restore-keys` lets a cached entry be found
       # even though the key contains the run id; the newest match wins.
       - name: Restore the feed-revision baseline
         uses: actions/cache/restore@v6
@@ -96,10 +119,10 @@ jobs:
         if: steps.revision.outputs.should_evaluate == 'false' && !inputs.force_evaluate
         shell: bash
         run: |
-          echo "### No evaluation: the feed revision has not moved" >> "$GITHUB_STEP_SUMMARY"
+          echo "### No GTFS evaluation: the feed revision has not moved" >> "$GITHUB_STEP_SUMMARY"
           echo "Revision \`${{ steps.revision.outputs.revision || 'unknown' }}\` is already the one last" >> "$GITHUB_STEP_SUMMARY"
-          echo "evaluated. Nothing was refreshed and no test ran." >> "$GITHUB_STEP_SUMMARY"
-          echo "feed-revision-gate: revision ${{ steps.revision.outputs.revision || 'unknown' }} already evaluated; nothing to do."
+          echo "evaluated. No GTFS refresh or focused GTFS test ran; the routine runtime result above is independent." >> "$GITHUB_STEP_SUMMARY"
+          echo "feed-revision-gate: revision ${{ steps.revision.outputs.revision || 'unknown' }} already evaluated; no GTFS work to do."
 
       - name: Refresh Citybus schedules and run focused resolution checks
         id: monitor
@@ -163,6 +186,8 @@ jobs:
           REVISION: ${{ steps.revision.outputs.revision }}
           MONITOR_OUTCOME: ${{ steps.monitor.outcome }}
           FAILED: ${{ steps.monitor.outputs.failed }}
+          RUNTIME_REPORT: ${{ runner.temp }}/ctb-final-unresolved-patterns.json
+          RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
           SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
           JOB_STATUS: ${{ job.status }}
         run: node --import tsx scripts/write-ctb-monitor-result.mts
@@ -199,7 +224,7 @@ jobs:
             --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             --outcome "${{ steps.monitor.outcome }}"
 
-      - name: Upload Citybus per-run and weekly results
+      - name: Upload Citybus GTFS per-run result
         if: always()
         uses: actions/upload-artifact@v6
         with:
@@ -208,6 +233,15 @@ jobs:
             ${{ runner.temp }}/ctb-pattern-monitor-result.json
             ${{ runner.temp }}/ctb-pattern-monitor.txt
           if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload complete routine Citybus runtime report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ctb-final-unresolved-patterns-${{ github.run_id }}
+          path: ${{ runner.temp }}/ctb-final-unresolved-patterns.json
+          if-no-files-found: warn
           retention-days: 7
 
       - name: Upload rolling seven-day Citybus report
@@ -255,9 +289,9 @@ jobs:
               `- Commit: \`${context.sha}\``,
               `- Run: ${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
               '',
-              'Scheduled evaluations are dispatched by the Cloudflare Worker feed watch on odd UTC hours, not by a GitHub cron. The worker-observed revision above is informational: the gate re-reads the feed itself and skips unchanged revisions.',
+              'The Cloudflare Worker dispatches on odd UTC hours, not by a GitHub cron. Every dispatch runs a rotating live-ETA runtime shard; this issue is specifically for the independent GTFS resolution gate. The worker-observed revision above is informational: the gate re-reads the feed itself and skips unchanged revisions.',
               '',
-              'The gate refreshes the TD Citybus GTFS crosswalk, checks unresolved native-pattern mapping/profile invariants, then runs focused core and web resolution tests. Expected no-route/no-sequence-match coverage gaps are reported but do not fail the gate.',
+              'The gate refreshes the TD Citybus GTFS crosswalk, checks unresolved native-pattern mapping/profile invariants, then runs focused core and web resolution tests. Expected no-route/no-sequence-match coverage gaps are reported but do not fail the gate. Runtime findings and incomplete runtime coverage are recorded in their own JSON artifact and workflow result.',
               '',
               '<details><summary>Latest diagnostic output</summary>',
               '',
@@ -295,6 +329,6 @@ jobs:
               core.info(`Closed resolved monitoring issue #${existing.number}.`);
             }
 
-      - name: Fail the workflow gate if Citybus resolution checks failed
-        if: steps.monitor.outputs.failed == 'true'
+      - name: Fail for GTFS check failures or incomplete routine runtime coverage
+        if: steps.monitor.outputs.failed == 'true' || steps.runtime.outcome == 'failure'
         run: exit 1

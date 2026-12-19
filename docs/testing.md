@@ -146,18 +146,22 @@ KV read-back before the active pointer moves, and the independent release guard.
 ## The Citybus pattern monitor is separate from the review gate
 
 The `Citybus pattern monitor` workflow is not part of `npm run review:app` and is not triggered by
-a GitHub schedule. Scheduled evaluations are dispatched by the Cloudflare Worker feed watch
-(`workers/api/src/feedWatch.ts`), which probes the TD feed's revision marker every two hours.
-Without the optional `FEED_WATCH` KV binding, it dispatches on every cycle and the workflow's cached revision gate skips unchanged evaluations. With KV, the Worker can suppress unchanged dispatches. The gate and its configuration are described
-in [the monitor guide](ctb-pattern-monitor.md).
+a GitHub schedule. The Cloudflare Worker feed watch (`workers/api/src/feedWatch.ts`) dispatches on
+odd UTC hours. Every dispatch runs a rotating live-ETA runtime shard; six shards cover the target
+set over twelve hours. The workflow's independent cached revision gate skips only the expensive
+GTFS refresh and focused tests when the feed is unchanged. Optional `FEED_WATCH` KV retains probe
+history and never suppresses the routine runtime dispatch. See [the monitor guide](ctb-pattern-monitor.md).
 
-The decision rules live in `packages/core/src/feedRevision.ts` and are pinned by
+The GTFS decision rules live in `packages/core/src/feedRevision.ts` and are pinned by
 `packages/core/test/feedRevision.test.ts`. The durable side — reading the cached baseline,
-probing, and recording only after a clean evaluation — is `scripts/lib/feed-revision.mts`, pinned
-by `scripts/test/feed-revision.test.mts`. The Worker handler is pinned by
-`apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and the GitHub API. No test reaches
-the network. The evaluation baseline is an Actions-cached file; optional Worker KV state is
-only used to suppress unnecessary dispatches.
+probing, and recording only after a clean GTFS evaluation — is `scripts/lib/feed-revision.mts`,
+pinned by `scripts/test/feed-revision.test.mts`. The Worker handler is pinned by
+`apps/web/test/feed-watch.test.ts`, which stubs the clock, KV and GitHub API and checks that
+runtime-only dispatches do not advance the GTFS baseline. Runtime grouping/collection is pinned by
+`packages/core/test/ctbRuntimeDuplicates.test.ts` and `scripts/test/ctb-runtime-monitor.test.mts`;
+weekly aggregation and workflow routing have their own focused tests. These tests use synthetic or
+mocked responses; none reaches the live Citybus feed. The GTFS evaluation baseline is an
+Actions-cached file.
 
 `scripts/test/wrangler-config.test.mts` pins the deployment configuration itself: `keep_vars` (a
 deploy deletes dashboard vars without it), the committed `vars`, the cron string, and the absence

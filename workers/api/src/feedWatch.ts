@@ -1,27 +1,21 @@
 /**
- * Feed-change trigger for the Citybus pattern gate.
+ * Routine trigger for the Citybus pattern monitor.
  *
- * The full Citybus GTFS-to-catalogue evaluation is a Node job: it downloads the TD English
- * headway feed (about 51 MB of `stop_times.txt` in the `2026-11-18` revision), parses it, and
- * re-runs the crosswalk builder and its tests. Cloudflare gives a Worker 30 s of CPU, a much
- * smaller measurement window than that job needs, and it needs the repository's tests, which
- * are not in the deployed bundle. So the Worker does not evaluate anything here.
+ * Every odd-hour cycle dispatches the workflow for a bounded live-ETA runtime shard. The same
+ * cycle cheaply probes the TD GTFS revision marker; the workflow's own Actions-cache gate decides
+ * whether the expensive crosswalk refresh and tests are needed. Optional KV retains probe state
+ * for observability, but must never suppress the routine runtime dispatch when a revision is
+ * unchanged.
  *
- * What it does is ask the cheap question on a schedule: *has the feed's revision changed?*
- * That is one request for a one-row CSV. On the default deployment it dispatches the
- * `Citybus pattern monitor` workflow each odd-hour cycle; the workflow's Actions-cache revision
- * gate decides whether the expensive refresh and evaluation are needed. An optional KV binding
- * lets the Worker suppress dispatches for unchanged revisions before starting a workflow run.
+ * The full GTFS evaluation remains a Node job: it downloads and parses a large feed and runs
+ * repository tests, so it does not run in the Worker. This handler runs before the region gate by
+ * construction — a scheduled event has no request and no visitor country.
  *
- * This handler runs before the region gate by construction — a scheduled event has no request
- * and no visitor country — so it never inherits the Hong Kong-only rule that guards the app.
- *
- * Both bindings are optional. Without them the cycle refuses to dispatch rather than guessing
- * a repository or silently doing nothing; `reason` always says which.
+ * GitHub repository/dispatch bindings are optional by configuration, not by silently guessing a
+ * destination. Without them the cycle refuses to dispatch and `reason` says which value is absent.
  */
 import {
   decideFeedRevision,
-  dispatchAllowed,
   feedRevisionUrl,
   parseFeedRevisionDate,
   parseFeedWatchState,
@@ -31,7 +25,7 @@ import { dispatchWorkflow as dispatchGithubWorkflow } from "./scheduledJobs.js";
 
 /** Everything the trigger reads from the environment. Each field is optional by design. */
 export interface FeedTriggerEnv {
-  /** KV namespace holding the last-observed revision. Namespace `FEED_WATCH` in wrangler.jsonc. */
+  /** Optional KV namespace holding the last revision for which evaluation was started. */
   FEED_WATCH?: {
     get: (key: string) => Promise<string | null>;
     put: (key: string, value: string) => Promise<void>;
@@ -48,8 +42,9 @@ export interface FeedTriggerEnv {
 
 /** The KV key. One key, so a read and a write are always of a complete state. */
 const STATE_KEY = "td-headway-revision";
-
 const DEFAULT_WORKFLOW_FILE = "ctb-pattern-monitor.yml";
+/** Six odd-hour slots cover the target bounds over twelve hours, twice per UTC day. */
+export const CTB_RUNTIME_SHARDS = 6;
 
 /** Bounds the revision probe: it is a one-row file, and the cycle budget is short. */
 const PROBE_TIMEOUT_MS = 8_000;
@@ -60,6 +55,15 @@ export interface FeedTriggerResult {
   revision: string | null;
   previous: string | null;
   reason: string;
+}
+
+/** Deterministic zero-based shard for the two-hourly odd-UTC-hour routine. */
+export function ctbRuntimeShard(at: Date, shards = CTB_RUNTIME_SHARDS): number {
+  if (!(at instanceof Date) || !Number.isFinite(at.getTime())) {
+    throw new TypeError("A valid Date is required to select a Citybus runtime shard");
+  }
+  if (!Number.isInteger(shards) || shards < 1) throw new Error("shards must be a positive integer");
+  return Math.floor(at.getUTCHours() / 2) % shards;
 }
 
 async function readRevision(
@@ -80,107 +84,92 @@ async function readRevision(
   }
 }
 
-/**
- * Ask GitHub to run the Citybus evaluation.
- *
- * The request itself is `scheduledJobs.dispatchWorkflow`, the same function the weekly jobs use:
- * one place builds the URL, the bearer header and the body, so a change to the API version or the
- * ref handling cannot drift between the two schedules.
- */
+/** Ask GitHub to run both the routine runtime shard and the independent revision gate. */
 async function dispatchWorkflow(
   env: FeedTriggerEnv,
   revision: string,
   now: Date,
+  trigger: "feed-revision" | "runtime-schedule",
 ): Promise<{ ok: boolean; reason: string }> {
-  // `revision` is informational on the run; the gate re-reads the feed itself and must not
+  // The revision is informational on the run; the gate re-reads the feed itself and must not
   // trust a value that arrived from outside its own checkout.
+  const shard = ctbRuntimeShard(now);
   return dispatchGithubWorkflow(env, DEFAULT_WORKFLOW_FILE, {
-    trigger: "feed-revision",
+    trigger,
     revision,
     requested_at: now.toISOString(),
+    runtime_shard: String(shard),
+    runtime_shards: String(CTB_RUNTIME_SHARDS),
   });
 }
 
 /**
  * One scheduled cycle. Never throws: a monitor that dies leaves a schedule running blind, so
- * every branch ends in a logged result.
+ * every branch ends in a logged result. KV can describe revision state but cannot skip runtime.
  */
 export async function runFeedWatch(
   env: FeedTriggerEnv,
   now: Date = new Date(),
 ): Promise<FeedTriggerResult> {
-  // KV is optional. The evaluation's durable baseline lives in a GitHub Actions cache entry, so
-  // the workflow itself can skip unchanged revisions. A bound KV store lets the Worker avoid
-  // starting those short no-op workflow runs; without it, every scheduled odd-hour cycle dispatches.
   const store = env.FEED_WATCH;
-
   let stored: string | null = null;
   if (store) {
     try {
       stored = await store.get(STATE_KEY);
     } catch {
-      // A store read failure is not a reason to skip the probe; it only means no baseline here.
+      // A store read failure is not a reason to skip the probe or routine runtime dispatch.
       stored = null;
     }
   }
   const state: FeedWatchState = parseFeedWatchState(stored);
-
   const { text, error } = await readRevision(env);
   const revision = parseFeedRevisionDate(text);
+  const decision = store ? decideFeedRevision(state.lastEvaluatedRevision, revision) : null;
+  const evaluationRequested = !store || Boolean(decision?.dispatch);
+  const trigger = evaluationRequested ? "feed-revision" : "runtime-schedule";
+  const sent = await dispatchWorkflow(env, revision ?? "", now, trigger);
+  const shard = ctbRuntimeShard(now);
+  const outcome = sent.ok ? (decision?.outcome ?? "scheduled") : "dispatch-failed";
 
   if (!store) {
-    // KV is an optional dispatch-deduplication optimization, not a prerequisite for the schedule.
-    // The workflow has its own durable revision gate in the Actions cache, so dispatch each odd-hour
-    // cycle and let that gate skip unchanged feeds. This keeps the monitor alive in the default
-    // configuration without making the expensive evaluation run every two hours.
-    const sent = await dispatchWorkflow(env, revision ?? "", now);
     const observed = revision
       ? `Observed feed revision ${revision}.`
       : `The revision marker was unreadable (${error ?? "no date in response"}); the workflow will probe it independently.`;
     return {
-      outcome: sent.ok ? "scheduled" : "dispatch-failed",
+      outcome,
       dispatch: sent.ok,
       revision,
       previous: null,
       reason:
-        `${observed} FEED_WATCH is not bound; dispatching this cycle and relying on the workflow's ` +
-        `cached revision gate to skip unchanged feeds. ${sent.reason}`,
+        `${observed} Routine runtime shard ${shard}/${CTB_RUNTIME_SHARDS} is requested every cycle; ` +
+        `FEED_WATCH is not bound and the workflow's cached revision gate controls GTFS evaluation. ${sent.reason}`,
     };
   }
 
-  const decision = decideFeedRevision(state.lastEvaluatedRevision, revision);
+  let reason = decision!.reason;
+  if (error && decision!.outcome === "unreadable") reason += ` Probe error: ${error}.`;
+  reason += decision!.dispatch
+    ? ` Routine runtime shard ${shard}/${CTB_RUNTIME_SHARDS} is included with the revision dispatch.`
+    : ` Routine runtime shard ${shard}/${CTB_RUNTIME_SHARDS} is still dispatched; only the GTFS evaluation is gated.`;
+  reason += ` ${sent.reason}`;
 
-  let dispatch = false;
-  let reason = decision.reason;
-
-  if (decision.dispatch) {
-    if (!dispatchAllowed(state.lastDispatchedAt, now)) {
-      reason = `${decision.reason} Dispatch suppressed: the previous dispatch was less than the minimum interval ago.`;
-    } else {
-      const sent = await dispatchWorkflow(env, revision as string, now);
-      dispatch = sent.ok;
-      reason = `${decision.reason} ${sent.reason}`;
-    }
-  } else if (error && decision.outcome === "unreadable") {
-    reason = `${decision.reason} Probe error: ${error}.`;
-  }
-
+  const evaluationStarted = sent.ok && Boolean(decision!.dispatch);
   const next: FeedWatchState = {
-    // Only a dispatched revision advances the baseline. A failed dispatch must be retried on the
-    // next cycle, otherwise one transient GitHub error would park the gate until the feed moves again.
-    lastEvaluatedRevision: dispatch ? revision : state.lastEvaluatedRevision,
-    lastDispatchedAt: dispatch ? now.toISOString() : state.lastDispatchedAt,
-    lastProbe: { at: now.toISOString(), outcome: decision.outcome, revision },
+    // Runtime-only dispatches never advance the revision baseline. A failed evaluation dispatch
+    // is retried on the next cycle instead of waiting for another feed move.
+    lastEvaluatedRevision: evaluationStarted ? revision : state.lastEvaluatedRevision,
+    lastDispatchedAt: evaluationStarted ? now.toISOString() : state.lastDispatchedAt,
+    lastProbe: { at: now.toISOString(), outcome: decision!.outcome, revision },
   };
   try {
     await store.put(STATE_KEY, JSON.stringify(next));
   } catch (error) {
-    reason = `${reason} State write failed: ${error instanceof Error ? error.message : String(error)}`;
+    reason += ` State write failed: ${error instanceof Error ? error.message : String(error)}`;
   }
 
   return {
-    outcome: decision.outcome,
-    dispatch,
+    outcome,
+    dispatch: sent.ok,
     revision,
     previous: state.lastEvaluatedRevision,
     reason,
