@@ -56,6 +56,15 @@ export {
   type KmbGtfsOverlapTargets,
   type KmbRuntimeUnresolvedDuplicate,
 } from "./kmbRuntimeDuplicates.js";
+export {
+  ctbRuntimeDuplicateTargets,
+  findCtbRuntimeUnresolvedDuplicates,
+  type CtbRuntimeCoverageLimit,
+  type CtbRuntimeDuplicateTargets,
+  type CtbRuntimeObservedCall,
+  type CtbRuntimeQueryTarget,
+  type CtbRuntimeUnresolvedDuplicate,
+} from "./ctbRuntimeDuplicates.js";
 
 export {
   expandRouteRow,

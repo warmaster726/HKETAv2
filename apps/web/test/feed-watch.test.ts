@@ -1,14 +1,14 @@
 import { expect, it, vi, afterEach } from "vitest";
 import worker from "../../../workers/api/src/index.js";
-import { runFeedWatch } from "../../../workers/api/src/feedWatch.js";
+import { ctbRuntimeShard, runFeedWatch } from "../../../workers/api/src/feedWatch.js";
 
 /**
  * The feed-change trigger as the Worker actually runs it.
  *
- * These pin the promises the schedule makes: one small probe per cycle, a dispatch only when
- * the revision moved forward, a failed dispatch retried next cycle, and a scheduled event that
- * never touches the Hong Kong-only request gate. Cloudflare's clock, KV and the GitHub API are
- * stubbed; nothing here reaches the network.
+ * These pin the promises the schedule makes: one small probe and one routine runtime dispatch
+ * per cycle, GTFS evaluation only when the revision warrants it, a failed dispatch retried next
+ * cycle, and a scheduled event that never touches the Hong Kong-only request gate. Cloudflare's
+ * clock, KV and the GitHub API are stubbed; nothing here reaches the network.
  */
 
 const REVISION_BODY = (date: string) => `DATA_LAST_UPDATED_DATE\n${date}\n`;
@@ -56,7 +56,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("dispatches once for a new revision, then leaves the next cycle alone", async () => {
+it("dispatches a new revision, then still runs routine runtime when it is unchanged", async () => {
   const store = memoryStore();
   const calls = stubFetch({});
   const now = new Date("2026-12-01T08:17:00Z");
@@ -85,11 +85,22 @@ it("dispatches once for a new revision, then leaves the next cycle alone", async
     new Date(now.getTime() + 2 * 3600_000),
   );
   expect(second.outcome).toBe("unchanged");
-  expect(second.dispatch).toBe(false);
-  expect(calls.filter((call) => call.url.includes("/actions/workflows/"))).toHaveLength(1);
+  expect(second.dispatch).toBe(true);
+  expect(second.reason).toContain("Routine runtime shard");
+  const dispatches = calls.filter((call) => call.url.includes("/actions/workflows/"));
+  expect(dispatches).toHaveLength(2);
+  const runtimeOnly = JSON.parse(String(dispatches[1]!.init?.body));
+  expect(runtimeOnly.inputs).toMatchObject({
+    trigger: "runtime-schedule",
+    runtime_shard: "5",
+    runtime_shards: "6",
+  });
+  const state = JSON.parse(store.data.get("td-headway-revision")!);
+  expect(state.lastEvaluatedRevision).toBe("2026-11-18");
+  expect(state.lastDispatchedAt).toBe(now.toISOString());
 });
 
-it("dispatches again only when the revision advances", async () => {
+it("marks a GTFS evaluation dispatch when the revision advances", async () => {
   const store = memoryStore();
   let revision = "2026-11-18";
   const calls = stubFetch({ revision: () => new Response(REVISION_BODY(revision)) });
@@ -128,7 +139,7 @@ it("does not park the baseline when GitHub refuses the dispatch", async () => {
   expect(state.lastProbe.outcome).toBe("first-observation");
 });
 
-it("treats an unreadable marker as unknown and changes no baseline", async () => {
+it("treats an unreadable marker as unknown, changes no baseline, and still runs runtime", async () => {
   const store = memoryStore({
     "td-headway-revision": JSON.stringify({
       lastEvaluatedRevision: "2026-11-18",
@@ -143,15 +154,16 @@ it("treats an unreadable marker as unknown and changes no baseline", async () =>
     new Date("2026-12-01T08:17:00Z"),
   );
   expect(result.outcome).toBe("unreadable");
-  expect(result.dispatch).toBe(false);
+  expect(result.dispatch).toBe(true);
   expect(result.revision).toBeNull();
+  expect(result.reason).toContain("only the GTFS evaluation is gated");
   // The stored baseline survives, so the next real move is still detected.
   expect(JSON.parse(store.data.get("td-headway-revision")!).lastEvaluatedRevision).toBe(
     "2026-11-18",
   );
 });
 
-it("keeps the baseline when the mirror serves an older revision", async () => {
+it("keeps the GTFS baseline for an older revision but still dispatches routine runtime", async () => {
   const store = memoryStore({
     "td-headway-revision": JSON.stringify({
       lastEvaluatedRevision: "2026-11-19",
@@ -166,7 +178,8 @@ it("keeps the baseline when the mirror serves an older revision", async () => {
     new Date("2026-12-01T08:17:00Z"),
   );
   expect(result.outcome).toBe("older-revision");
-  expect(result.dispatch).toBe(false);
+  expect(result.dispatch).toBe(true);
+  expect(result.reason).toContain("Routine runtime shard");
   expect(JSON.parse(store.data.get("td-headway-revision")!).lastEvaluatedRevision).toBe(
     "2026-11-19",
   );
@@ -192,8 +205,8 @@ it("refuses to dispatch without configuration, and says which piece is missing",
 
 it("dispatches on every scheduled cycle without KV and leaves revision gating to Actions", async () => {
   // KV is optional: the durable evaluation baseline lives in the workflow's Actions cache.
-  // Without KV the Worker dispatches each odd-hour cycle; the workflow skips the expensive
-  // refresh/tests when the cached revision is unchanged.
+  // Without KV the Worker dispatches each odd-hour cycle; the workflow always scans runtime and
+  // skips only the expensive GTFS refresh/tests when the cached revision is unchanged.
   const calls = stubFetch({});
   const start = new Date("2026-12-01T09:00:00Z");
   const result = await runFeedWatch({ ...BASE_ENV, FEED_WATCH: undefined }, start);
@@ -209,7 +222,22 @@ it("dispatches on every scheduled cycle without KV and leaves revision gating to
   );
   expect(next.dispatch).toBe(true);
   expect(next.outcome).toBe("scheduled");
-  expect(calls.filter((call) => call.url.includes("/actions/workflows/"))).toHaveLength(2);
+  const dispatches = calls.filter((call) => call.url.includes("/actions/workflows/"));
+  expect(dispatches).toHaveLength(2);
+  expect(
+    dispatches.map((call) => JSON.parse(String(call.init?.body)).inputs.runtime_shard),
+  ).toEqual(["4", "5"]);
+});
+
+it("rotates six runtime shards across the odd-hour routine", () => {
+  const hours = [1, 3, 5, 7, 9, 11, 13];
+  expect(
+    hours.map((hour) =>
+      ctbRuntimeShard(new Date(`2026-12-01T${String(hour).padStart(2, "0")}:00:00Z`)),
+    ),
+  ).toEqual([0, 1, 2, 3, 4, 5, 0]);
+  expect(() => ctbRuntimeShard(new Date("invalid"))).toThrow(/valid Date/);
+  expect(() => ctbRuntimeShard(new Date(), 0)).toThrow(/positive integer/);
 });
 
 it("still dispatches when the Worker probe is unreadable so the workflow can re-probe", async () => {
