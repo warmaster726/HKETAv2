@@ -34,6 +34,7 @@ export default defineConfig({
     __RAIL_TAG__: JSON.stringify(RAIL_TAG),
     __REFERENCE_TAG__: JSON.stringify(REFERENCE_TAG),
     __REFERENCE_DATASET_HASHES__: JSON.stringify(REFERENCE_DATASET_HASHES),
+    __SOURCE_REPO_URL__: JSON.stringify("https://github.com/warmaster726/HKETAv2"),
   },
   test: {
     environment: "node",

@@ -48,6 +48,7 @@ export const MESSAGES = {
     tc: "資料來自 DATA.GOV.HK 及港鐵開放數據（九巴、龍運、城巴、新大嶼山巴士、綠色專線小巴、港鐵及輕鐵）。非官方應用程式 — 到站時間僅供參考，請以營運商本身的顯示為準。",
   },
   "app.build": { en: "Build {version}", tc: "版本 {version}" },
+  "app.source": { en: "Source code", tc: "原始碼" },
   "app.loading": { en: "Loading…", tc: "載入中…" },
   /* ------------------------------------------------------------- navigation -- */
   "sidebar.navigation": { en: "Navigation", tc: "導覽" },

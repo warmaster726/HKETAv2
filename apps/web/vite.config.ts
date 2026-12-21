@@ -474,6 +474,17 @@ function buildVersionPlugin(): Plugin {
   };
 }
 
+/**
+ * Where the running copy's source code lives, for the AGPL-3.0 section 13 source offer.
+ *
+ * A modified deployment can override it with the `VITE_SOURCE_URL` environment variable, but
+ * the default points at the upstream repository. It is compiled into the bundle, so the footer
+ * link can never be changed by remote data.
+ */
+const SOURCE_REPO_URL = (
+  process.env.VITE_SOURCE_URL ?? "https://github.com/warmaster726/HKETAv2"
+).replace(/\/+$/, "");
+
 export default defineConfig(({ mode }) => {
   const plugins = [
     react(),
@@ -504,6 +515,7 @@ export default defineConfig(({ mode }) => {
       __RAIL_TAG__: JSON.stringify(RAIL_TAG),
       __REFERENCE_TAG__: JSON.stringify(REFERENCE_TAG),
       __REFERENCE_DATASET_HASHES__: JSON.stringify(REFERENCE_DATASET_HASHES),
+      __SOURCE_REPO_URL__: JSON.stringify(SOURCE_REPO_URL),
     },
     build: {
       rollupOptions: {

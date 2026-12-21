@@ -5,7 +5,7 @@ A browser-first, stop-focused arrivals board for **KMB/LWB, Citybus, New Lantao 
 **Open the app:** [hketa.warmaster726.workers.dev](https://hketa.warmaster726.workers.dev/)
 
 [![CI](https://github.com/warmaster726/HKETAv2/actions/workflows/ci.yml/badge.svg)](https://github.com/warmaster726/HKETAv2/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 
 > **Access:** The deployed app is restricted to requests Cloudflare identifies as coming from Hong Kong. This checks network location, not GPS location or citizenship; VPNs, roaming, and some work networks can affect the result. See the [access policy](docs/geo-restriction.md).
 >
@@ -85,7 +85,18 @@ The review gate is defined in `package.json` and used by [GitHub Actions CI](.gi
 
 The Cloudflare Worker serves the web app and Citybus relay from one origin. Its configuration is in [`wrangler.jsonc`](wrangler.jsonc). GitHub Actions runs the review gates and defines a main-only deployment job that depends on a passing review. Cloudflare production Git-triggered deployments must be disabled to avoid bypassing that gate. See the [deployment gate guide](docs/deployment.md) before changing either side.
 
-HKETA is an unofficial client. Data comes from DATA.GOV.HK, the Transport Department, and operator-published sources. Predictions, routes, and fares can change; verify important travel details against the operator's own service information. Each upstream source keeps its own terms of use; the repository's [MIT license](LICENSE) applies to the code only. See [NOTICE](NOTICE) for source attribution and trademark notes.
+HKETA is an unofficial client. Data comes from DATA.GOV.HK, the Transport Department, and operator-published sources. Predictions, routes, and fares can change; verify important travel details against the operator's own service information. Each upstream source keeps its own terms of use; the repository's [GNU Affero General Public License v3.0](LICENSE) applies to the code only. See [NOTICE](NOTICE) for source attribution and trademark notes.
+
+## License
+
+The source code in this repository is licensed under the **GNU Affero General Public License
+v3.0 only** ([`LICENSE`](LICENSE), SPDX: `AGPL-3.0-only`). If you modify the code and make it
+available to users over a network (including deploying the web app or Worker), AGPL section 13
+requires you to offer those users the corresponding source. The app footer links to this
+repository for that purpose; keep an equivalent source link in any modified deployment.
+
+Committed operator/government data and third-party marks are not relicensed by the AGPL; see
+[NOTICE](NOTICE).
 
 ## Contributing and security
 

@@ -589,6 +589,14 @@ function wantsJson(url: URL): boolean {
 }
 
 /**
+ * Where the running copy's source code lives, for the AGPL-3.0 section 13 source offer on the
+ * blocked page. Written out here rather than read from configuration so a deployment cannot
+ * silently drop the offer; a fork that modifies the Worker should update this URL (and set
+ * `VITE_SOURCE_URL` for the app footer).
+ */
+const SOURCE_REPO_URL = "https://github.com/warmaster726/HKETAv2";
+
+/**
  * The deployed bundle file name for the footer of the blocked page. Cache it per isolate;
  * this page is the only one a visitor outside HK can receive from the gateway.
  */
@@ -673,7 +681,10 @@ function blockedPage(country: string, build: string): string {
 
   <footer>The location comes from your connection's IP address, not from your phone's GPS.
     Nothing about you was stored.${stamp}
-    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。</span></footer>
+    <span lang="zh-Hant-HK"><br>位置來自你連線的 IP 位址，並非手機的 GPS；我們沒有儲存任何關於你的資料。</span>
+    <br><a href="${SOURCE_REPO_URL}" rel="noopener noreferrer">Source code</a> ·
+    <span lang="zh-Hant-HK"><a href="${SOURCE_REPO_URL}" rel="noopener noreferrer">原始碼</a></span>
+  </footer>
 </main></body></html>`;
 }
 
