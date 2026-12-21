@@ -452,9 +452,10 @@ export function RouteView({
    *
    * Following hands back the operator's own timestamps, and the operator publishes two kinds:
    * a live prediction and a timetable reprint. Both are this departure's time; only one of them
-   * is tracking. The heading already says which kind of departure is being followed, so a row
-   * repeats it only when it differs from that — a live chain whose next call falls back to the
-   * printed timetable is exactly the case a rider would otherwise misread.
+   * is tracking. The heading already says which kind of departure is being followed, and no
+   * visible word is printed beside the number on this page — a scheduled time is yellow, and
+   * this status is its tooltip and accessible wording. A live chain whose next call falls back
+   * to the printed timetable is exactly the case a rider would otherwise misread.
    */
   const followedStatus = (stop: FollowedStop) =>
     stop.basis === "scheduled" ? t("route.scheduledPrediction") : predictionStatus(stop.state);
@@ -947,11 +948,9 @@ export function RouteView({
                           title={followedStatus(traced.get(row.seq)!)}
                         >
                           {clockOf(new Date(traced.get(row.seq)!.atMs!).toISOString())}
-                          {/* Visible, not only a tooltip: a timetable time in a followed chain
-                              must not be read as a measured arrival. */}
-                          {traced.get(row.seq)!.basis === "scheduled" && (
-                            <span aria-hidden="true"> · {t("route.scheduledShort")}</span>
-                          )}
+                          {/* No visible word beside a scheduled time on this page: the yellow
+                              colour above (and the heading notice) carry it visually, and the
+                              sr-only status below carries it accessibly. */}
                           <span className="sr-only"> {followedStatus(traced.get(row.seq)!)}</span>
                         </span>
                       ) : lookupFailed(row) ? (
