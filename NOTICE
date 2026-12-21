@@ -1,0 +1,52 @@
+HKETA — attribution, trademarks, and data-use notes
+
+The MIT License in LICENSE covers the source code in this repository. It does
+not grant rights to third-party data, marks, or services that the project
+fetches, derives, or displays.
+
+Third-party data sources
+------------------------
+
+Committed files under `data/` and the bundled fallback snapshots under
+`packages/*/src/data/` are generated from publicly published sources. See
+`docs/data-sources.md` for each file's origin and rebuild path. Sources
+include, among others:
+
+- DATA.GOV.HK (data.gov.hk) and the Hong Kong Transport Department (TD):
+  GTFS schedules, green minibus route/stop/fare XML, and Lands Department
+  iGeoCom coordinates.
+- KMB / LWB (Kowloon Motor Bus, Long Win Bus) published route, stop, schedule,
+  and arrival endpoints.
+- Citybus (including the Citybus mobile passenger site) published routes,
+  stops, fares, and arrival endpoints, plus the public
+  `hkbus.github.io/hk-bus-crawling` fare-list reference where noted.
+- New Lantao Bus (NLB) published timetables, route pages, and stop endpoints.
+- MTR / Light Rail station, route, and ETA endpoints, and the Hong Kong
+  government 1823 public-holiday calendar feed.
+
+Use of those sources remains subject to each publisher's own terms of use,
+licensing, schedule, and rate-limiting. A generated file's presence in this
+repository is not a relicense of upstream content. Verify important travel
+information against the operator's own service publications.
+
+At runtime the browser and Cloudflare Worker request live predictions from the
+relevant operator/gov endpoints. Those requests are subject to the same
+upstream terms.
+
+Trademarks and affiliation
+--------------------------
+
+HKETA is an unofficial, independent project. It is not affiliated with,
+endorsed by, or sponsored by the Transport Department, DATA.GOV.HK, KMB, LWB,
+Citybus, NLB, MTR, or any other transport operator or government body. All
+operator names, route brands, logos, and product names are the property of
+their respective owners and are used only to identify the services shown.
+
+Test fixtures
+-------------
+
+`scripts/lib/certificates/*.pem` contains public intermediate CA certificates
+used to repair incomplete upstream TLS chains. `scripts/test/fixtures/**`
+contains synthetic certificates and keys (for example a `CN=localhost` test
+key) generated only for offline TLS tests; they are not production secrets
+and do not authorise access to anything.

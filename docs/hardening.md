@@ -102,7 +102,7 @@ Test rate limiting against `npm run worker:dev` locally (sending `cf-ipcountry: 
 
 **Recorded live probe (2026-12-17 — dated snapshot, not proof of current deployed state):**
 
-- **Target and client:** `https://hketa.warmaster726.workers.dev` from a single Hong Kong IP using Windows PowerShell `5.1` over HTTP/1.1; all observed `CF-Ray` responses resolved to `HKG`. `GET /version.json` reported `/assets/index-ZjccKD6r.js` (`builtAt` `2026-12-15T12:53:40.560Z`) and did not consume the API bucket.
+- **Target and client:** `https://hketa.warmaster726.workers.dev` from a single Hong Kong IP using a scripted HTTP/1.1 client; all observed `CF-Ray` responses resolved to `HKG`. `GET /version.json` reported `/assets/index-ZjccKD6r.js` (`builtAt` `2026-12-15T12:53:40.560Z`) and did not consume the API bucket.
 - **Scope and exclusions:** Zero-upstream, zero-KV probes only (`/api/stop-eta` with no query string, `/__relay`, `/?url=https://x.test`, `/api/reference/probe`, `/`, `/data/stops.index.json`, `/version.json`). Did not test live upstream feed fan-out, custom-domain `caches.default` caching, local `wrangler dev`, multi-colo routing, or non-HK `451` refusals.
 - **Observed results:**
   - *30 concurrent connections:* `950` `GET /api/stop-eta` requests finished in `2.43 s` (`390.4 req/s`) with `950 × 400` and `0 × 429`, showing overshoot across parallel connections before background sync.

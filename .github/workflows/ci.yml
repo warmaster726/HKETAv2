@@ -40,7 +40,7 @@ jobs:
       - name: Validate Cloudflare Worker deployment bundle
         run: npx wrangler deploy --dry-run --outdir "$RUNNER_TEMP/wrangler-dry-run"
       - name: Upload production web assets
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'warmaster726/HKETAv2'
         uses: actions/upload-artifact@v7
         with:
           name: worker-web-assets-${{ github.sha }}
@@ -51,7 +51,7 @@ jobs:
   deploy:
     name: Deploy production Worker
     needs: review
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'warmaster726/HKETAv2'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:

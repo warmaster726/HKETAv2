@@ -94,7 +94,7 @@ async function fetchJson<T>(url: string, attempts = 4): Promise<T | null> {
       // the fix is to wait and reuse .cache/gmb-audit, not to retry.
       if (res.status === 403) {
         throw new Error(
-          "HTTP 403 — this host has rate-limited the sandbox. Responses already fetched are " +
+          "HTTP 403 — this host has rate-limited the client. Responses already fetched are " +
             "cached under .cache/gmb-audit; wait, then re-run (it will not re-request them).",
         );
       }

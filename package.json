@@ -2,6 +2,15 @@
   "name": "hkbus-eta-widget",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/warmaster726/HKETAv2.git"
+  },
+  "bugs": {
+    "url": "https://github.com/warmaster726/HKETAv2/issues"
+  },
+  "homepage": "https://hketa.warmaster726.workers.dev",
   "type": "module",
   "workspaces": [
     "apps/*",
@@ -32,7 +41,6 @@
     "refresh:data": "tsx scripts/build-stop-index.mts --include-ctb",
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
-    "push": "bash scripts/push.sh",
     "deploy": "npm run build && wrangler deploy",
     "audit:variants": "tsx scripts/audit-variants.mts --stops",
     "audit:joint": "tsx scripts/joint-audit.mts",

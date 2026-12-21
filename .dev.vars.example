@@ -1,0 +1,9 @@
+# Example local Cloudflare Worker variables. Copy to `.dev.vars` (gitignored) only for local
+# development of the scheduled workflow dispatcher. Never commit real values.
+#
+# GITHUB_DISPATCH_TOKEN is a fine-grained GitHub token with Actions read/write access on the
+# repository the Worker should dispatch workflows to. In production it is a Cloudflare Worker
+# secret set in the dashboard, not a committed file. See docs/deployment.md.
+GITHUB_DISPATCH_TOKEN=
+GITHUB_REPOSITORY=warmaster726/HKETAv2
+GITHUB_WORKFLOW_REF=main

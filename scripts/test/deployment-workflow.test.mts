@@ -13,7 +13,7 @@ test("production deploy waits for successful full CI on a main push", () => {
   assert.match(deployJob, /^    needs: review$/m);
   assert.match(
     deployJob,
-    /^    if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'$/m,
+    /^    if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/main' && github\.repository == 'warmaster726\/HKETAv2'$/m,
   );
   assert.match(deployJob, /cloudflare\/wrangler-action@v4/);
   assert.match(deployJob, /apiToken: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);

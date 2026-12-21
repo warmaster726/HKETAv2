@@ -1,10 +1,15 @@
 # HKETA — Hong Kong bus arrivals near you
 
-A browser-first, stop-focused arrivals board for **KMB/LWB, Citybus, New Lantao Bus (NLB), and green minibuses**. Find a nearby stop, search for a route, save a line, or follow a selected departure through its published stops. The interface supports English and Traditional Chinese, with system, light, and dark themes.
+A browser-first, stop-focused arrivals board for **KMB/LWB, Citybus, New Lantao Bus (NLB), and green minibuses**, with MTR and Light Rail arrivals alongside. Find a nearby stop, search for a route, save a line, or follow a selected departure through its published stops. The interface supports English and Traditional Chinese, with system, light, and dark themes.
 
 **Open the app:** [hketa.warmaster726.workers.dev](https://hketa.warmaster726.workers.dev/)
 
+[![CI](https://github.com/warmaster726/HKETAv2/actions/workflows/ci.yml/badge.svg)](https://github.com/warmaster726/HKETAv2/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 > **Access:** The deployed app is restricted to requests Cloudflare identifies as coming from Hong Kong. This checks network location, not GPS location or citizenship; VPNs, roaming, and some work networks can affect the result. See the [access policy](docs/geo-restriction.md).
+>
+> **Unofficial project:** HKETA is not affiliated with or endorsed by any transport operator, the Transport Department, or DATA.GOV.HK. Data comes from public government and operator sources; verify important travel details against the operator's own information. See [NOTICE](NOTICE) and [attribution](docs/data-sources.md).
 
 ## Start here
 
@@ -27,12 +32,13 @@ The same-origin Citybus relay is available in Vite development. For the combined
 
 ### Find the right guide
 
+- **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md), then [AGENTS.md](AGENTS.md)
 - **Understand product behavior:** [Logic specification](docs/logic-spec.md)
 - **Find all docs and their authority/freshness:** [Documentation index](docs/README.md)
-- **Work as a contributor or coding agent:** [AGENTS.md](AGENTS.md)
 - **Refresh or validate committed data:** [Data sources and maintenance](docs/data-sources.md)
 - **Run or interpret checks:** [Automatic testing](docs/testing.md)
 - **Review the security and reliability posture:** [Production hardening](docs/hardening.md)
+- **Report a vulnerability:** [SECURITY.md](SECURITY.md)
 - **Review language rules:** [English and Traditional Chinese](docs/i18n.md)
 
 ## What the app does
@@ -47,15 +53,15 @@ Detailed behavior and limitations belong in the [logic specification](docs/logic
 
 ## Repository map
 
-| Path | Responsibility |
-|---|---|
-| `apps/web/` | React + Vite browser application and presentation/state |
-| `packages/domain/` | Shared identity, fare, time, and line-building rules |
-| `packages/core/` | Feed adapters, catalogue matching, search, translations, and evidence evaluation |
-| `workers/api/` | Cloudflare Worker, access gate, and same-origin API relay |
-| `scripts/` | Data builders, audits, and regression checks |
-| `data/` | Committed operator indexes, fares, schedules, and pattern metadata |
-| `docs/` | Behavior references, maintenance guides, and clearly labeled snapshots/audits |
+| Path               | Responsibility                                                                   |
+| ------------------ | -------------------------------------------------------------------------------- |
+| `apps/web/`        | React + Vite browser application and presentation/state                          |
+| `packages/domain/` | Shared identity, fare, time, and line-building rules                             |
+| `packages/core/`   | Feed adapters, catalogue matching, search, translations, and evidence evaluation |
+| `workers/api/`     | Cloudflare Worker, access gate, and same-origin API relay                        |
+| `scripts/`         | Data builders, audits, and regression checks                                     |
+| `data/`            | Committed operator indexes, fares, schedules, and pattern metadata               |
+| `docs/`            | Behavior references, maintenance guides, and clearly labeled snapshots/audits    |
 
 See the [documentation index](docs/README.md) for a task-based map and for which pages are maintained references versus historical reports.
 
@@ -65,13 +71,13 @@ The app ships generated data in the repository and requests short-lived predicti
 
 Useful commands:
 
-| Task | Command |
-|---|---|
-| Run all test suites | `npm test` |
-| Typecheck all workspaces | `npm run typecheck` |
-| Validate committed data | `npm run data:check` |
-| Run the complete local review gate | `npm run review:app` |
-| Rebuild operator data | `npm run data:refresh` — see refresh prerequisites first |
+| Task                               | Command                                                  |
+| ---------------------------------- | -------------------------------------------------------- |
+| Run all test suites                | `npm test`                                               |
+| Typecheck all workspaces           | `npm run typecheck`                                      |
+| Validate committed data            | `npm run data:check`                                     |
+| Run the complete local review gate | `npm run review:app`                                     |
+| Rebuild operator data              | `npm run data:refresh` — see refresh prerequisites first |
 
 The review gate is defined in `package.json` and used by [GitHub Actions CI](.github/workflows/ci.yml). Passing repository checks does not prove that upstream feeds are currently available or that the deployed Worker has been independently tested from Hong Kong.
 
@@ -79,4 +85,11 @@ The review gate is defined in `package.json` and used by [GitHub Actions CI](.gi
 
 The Cloudflare Worker serves the web app and Citybus relay from one origin. Its configuration is in [`wrangler.jsonc`](wrangler.jsonc). GitHub Actions runs the review gates and defines a main-only deployment job that depends on a passing review. Cloudflare production Git-triggered deployments must be disabled to avoid bypassing that gate. See the [deployment gate guide](docs/deployment.md) before changing either side.
 
-HKETA is an unofficial client. Data comes from DATA.GOV.HK, the Transport Department, and operator-published sources. Predictions, routes, and fares can change; verify important travel details against the operator's own service information.
+HKETA is an unofficial client. Data comes from DATA.GOV.HK, the Transport Department, and operator-published sources. Predictions, routes, and fares can change; verify important travel details against the operator's own service information. Each upstream source keeps its own terms of use; the repository's [MIT license](LICENSE) applies to the code only. See [NOTICE](NOTICE) for source attribution and trademark notes.
+
+## Contributing and security
+
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md) before opening a pull request.
+- Use the issue templates for bugs, data corrections, and feature requests.
+- Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md) — never in a public issue.
+- Contributors must use non-bot author and committer identities (see [docs/testing.md](docs/testing.md#commit-identity-mandatory)).

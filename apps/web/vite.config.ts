@@ -527,7 +527,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      // Bind all interfaces so the sandbox preview proxy can reach the dev server.
+      // Bind all interfaces so container/remote preview proxies can reach the dev server.
       host: "0.0.0.0",
       port: 5173,
       strictPort: true,

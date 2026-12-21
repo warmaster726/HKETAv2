@@ -1,0 +1,74 @@
+name: Data issue (route, stop, fare, or arrival)
+description: Report incorrect, missing, or stale generated or runtime transport data.
+title: "[Data]: "
+labels: ["data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The project ships generated operator data under `data/` and fetches live predictions at
+        runtime. Missing or blocked upstream data is shown as **unknown**, not zero. Before
+        filing, check the operator's own published information — it is the authority. Do not
+        run `npm run data:refresh` just to update a report; read
+        [docs/data-sources.md](../docs/data-sources.md) first.
+  - type: dropdown
+    id: operator
+    attributes:
+      label: Operator
+      options:
+        - KMB
+        - LWB
+        - Citybus
+        - NLB
+        - Green minibus (GMB)
+        - MTR / Light Rail
+        - Multiple / not sure
+    validations:
+      required: true
+  - type: input
+    id: route
+    attributes:
+      label: Route / service
+      placeholder: e.g. 84M, or MTR Tsuen Wan Line
+    validations:
+      required: true
+  - type: input
+    id: stop
+    attributes:
+      label: Stop / pole (name or ID)
+      placeholder: e.g. Chevalier Garden Bus Terminus, or a stop ID
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is wrong?
+      options:
+        - Missing route or stop
+        - Wrong route, direction, or pattern
+        - Wrong or missing fare
+        - Wrong or missing schedule / special departure
+        - Wrong or missing arrival prediction
+        - Wrong stop name / coordinates / language
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: What the app shows, and what the operator shows
+      description: Include the date/time (HKT) and whether this is a generated data file or a live prediction.
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Official source link
+      description: Operator/DATA.GOV.HK page or endpoint supporting the correction.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I checked the operator's own published information for this date/time.
+          required: true
+        - label: This is not a security issue (those go to SECURITY.md).
+          required: true
