@@ -32,8 +32,8 @@ An approval-count requirement is a separate governance choice. It is not require
 The ready-to-apply repository ruleset is [`.github/main-branch-ruleset.json`](../.github/main-branch-ruleset.json). A repository administrator with ruleset-write access can create it using GitHub CLI from the repository root:
 
 ```sh
-gh api --method POST /repos/warmaster726/HKETAv2/rulesets \
-  --input .github/main-branch-ruleset.json
+REPO="$(gh repo view --json nameWithOwner -q .nameWithOwner)"
+gh api --method POST "/repos/${REPO}/rulesets" --input .github/main-branch-ruleset.json
 ```
 
 If a matching ruleset already exists, update it rather than creating a duplicate. The same settings can be applied in the GitHub UI. Branch protection is still valuable even though the deploy job itself waits for CI: it keeps unreviewed code out of `main` and makes the PR check the normal release gate.
@@ -50,6 +50,31 @@ Add these repository Actions secrets under **Settings → Secrets and variables 
 Do not commit either value or print them in logs. The deploy job uses Cloudflare's `wrangler-action` only after the review job succeeds. The deploy job is serialized with a non-cancelling production concurrency group, and its asset artifact is tied to the exact commit SHA.
 
 In Cloudflare **Workers & Pages → `hketa` → Settings → Builds**, disable/disconnect the production Git-triggered deployment (or otherwise ensure the production deploy command cannot publish). Workers Builds has no built-in wait-for-GitHub-checks gate. If the Git integration is retained only for previews, verify that the `main` branch cannot deploy to the active production Worker. This dashboard action cannot be enforced by a repository commit.
+
+## Using your own repository or fork
+
+If you fork or clone HKETA to deploy your own copy, CI still runs the full review on your
+repository, but the production deploy job is restricted to the upstream repository
+(`warmaster726/HKETAv2`) so a fork without Cloudflare secrets does not fail on `main`.
+
+To deploy your own Worker:
+
+1. Create your own Cloudflare Worker, KV namespace, and API token, and update the
+   account-specific values in [`wrangler.jsonc`](../wrangler.jsonc): the `REFERENCE_DATA` KV
+   namespace id, the Worker `name` if you want a different hostname, and `GITHUB_REPOSITORY`
+   in `vars` (set it to your own `OWNER/REPO`). Remove or adjust the pinned HKUST placement
+   if it does not suit you.
+2. Update the repository guard in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)
+   (`github.repository == 'warmaster726/HKETAv2'`) to your repository, or delete the deploy
+   job if you deploy another way.
+3. Add your own `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and Worker
+   `GITHUB_DISPATCH_TOKEN` secrets as described above. The scheduled workflow dispatch only
+   runs when `GITHUB_REPOSITORY` and `GITHUB_DISPATCH_TOKEN` point at your repository.
+4. Keep the Hong Kong access policy in mind. It is a product decision, not a licensing
+   requirement; see [geo-restriction.md](geo-restriction.md). If you serve a different
+   region, update `packages/core/src/region.ts`, the Worker gate, tests, and docs together.
+5. The upstream data sources, operator endpoints, and their terms of use still apply to your
+   deployment. See [NOTICE](../NOTICE) and [data-sources.md](data-sources.md).
 
 ## Optional non-production previews
 

@@ -7,7 +7,7 @@
 > current expectations, then verify the live site separately when needed.
 
 Build served: `/assets/index-DIe1IZit.js`, built 2026-11-10T09:21:40Z (i.e. commit `7c3fdff`).
-Access: the production URL answered 200 from this sandbox; the Hong Kong gate is indeed gone.
+Access: the production URL answered 200 from the test environment; the Hong Kong gate is indeed gone.
 Browser: Chromium, 390×844 (mobile), English, Traditional Chinese and dark theme.
 Console: 0 errors, 0 warnings across every screen below.
 

@@ -8,21 +8,15 @@ Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses t
 
 ## Commit identity — mandatory
 
-Real-world contributors and `arena-agent` are both valid author and committer identities. The
+Human contributors and automation agents are both valid author and committer identities. The
 only rejected identity is one containing the standalone token **`bot`** (case-insensitive) in its
 name or email. Configure Git with the identity you want attributed to your work; bot identities
-are not permitted.
-
-Arena Agent Mode work uses the exact, lowercase GitHub-linked identity
-**`arena-agent <297053741+arena-agent@users.noreply.github.com>`**. Public Arena-generated commits
-from December 2026 use this name and noreply address, including
-[AgriRent `9707fa0`](https://github.com/aniketjumde/AgriRent/commit/9707fa0) and
-[Platforme_intelg_d-apprendre `57b103e`](https://github.com/SAMOU2/Platforme_intelg_d-apprendre/commit/57b103e).
-Configure this checkout for Agent Mode work with:
+are not permitted. Use a GitHub-linked noreply address where possible so you do not publish a
+personal email in commit history:
 
 ```bash
-git config --local user.name "arena-agent"
-git config --local user.email "297053741+arena-agent@users.noreply.github.com"
+git config --local user.name "Your Name"
+git config --local user.email "you@users.noreply.github.com"
 ```
 
 After cloning, enable the tracked enforcement hooks once:
@@ -36,8 +30,8 @@ The `.githooks/pre-push` hook checks outgoing post-policy commits, including com
 hooks bypassed. CI runs `scripts/check-commit-identity.mts` over the pull-request, merge-group, or
 push range as a second gate. History before the identity-policy checkpoint is grandfathered; every
 commit after it must have non-bot author and committer identities. Do not use `--no-verify` or
-disable the hooks to bypass the policy. The short operating rule is also in the repo
-[`AGENTS.md`](../AGENTS.md) and workspace `/home/user/AGENTS.md`.
+disable the hooks to bypass the policy. The short operating rule is also in
+[`AGENTS.md`](../AGENTS.md).
 
 To check a range locally:
 

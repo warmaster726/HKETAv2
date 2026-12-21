@@ -1,5 +1,5 @@
 #!/bin/sh
-# Reject pushes containing post-policy commits whose author or committer is not arena-agent.
+# Reject pushes containing post-policy commits with a disallowed bot author or committer identity.
 set -eu
 
 while read -r local_ref local_sha remote_ref remote_sha; do

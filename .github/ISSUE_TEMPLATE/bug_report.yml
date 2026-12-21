@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in the app, Worker, data, or documentation is wrong.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem with HKETA, an **unofficial** Hong Kong arrivals board.
+        Do **not** use this form for security issues — see [SECURITY.md](../SECURITY.md).
+        For data accuracy (routes, stops, fares, ETAs), please check the operator's own
+        published information too; the operator publication is the authority.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the wrong or missing behavior, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the page/view, route, operator, stop, direction, and language/theme if relevant.
+      placeholder: |
+        1. Open ...
+        2. Select route ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where did you see it?
+      options:
+        - Deployed app (hketa.warmaster726.workers.dev or a fork)
+        - Local `npm run dev`
+        - Local `npm run worker:dev`
+        - Data / build scripts (`npm run ...`)
+        - Documentation or repository tooling
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: App build / commit
+      description: If known, the `/version.json` build or the Git commit SHA.
+  - type: input
+    id: environment
+    attributes:
+      label: Browser / OS
+      placeholder: e.g. Chrome 130 on Android 15, or Node 22.12 on Linux
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Logs, screenshots, or an operator link that shows the correct value.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This is not a security vulnerability (those go to SECURITY.md).
+          required: true

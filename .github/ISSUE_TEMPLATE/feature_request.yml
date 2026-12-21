@@ -1,0 +1,60 @@
+name: Feature request
+description: Suggest a product, data, accessibility, or developer-experience improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        HKETA is a focused, stop-first arrivals board. Before proposing a feature, read the
+        [README](../README.md), the [logic specification](../docs/logic-spec.md), and the
+        documented gaps in the [competitive analysis](../docs/competitive-analysis.md).
+        Features that invent a fare, assume a pattern, or treat missing data as zero are
+        intentionally out of scope.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Rider problem
+      description: What are you trying to do, and what makes it hard today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should the app do? Cite existing rules/spec sections if it changes a product rule.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Rider UI / presentation
+        - Routes, stops, fares, or joint services
+        - Arrivals / following a departure
+        - Rail / Light Rail / minibus data
+        - Data refresh or build tooling
+        - Worker / relay / deployment
+        - Documentation or contributor tooling
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, or why the current behavior might be intentional.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Links to official operator/government sources or relevant docs.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and discussions for this idea.
+          required: true
+        - label: I understand operator data use is subject to each publisher's terms.
+          required: false
