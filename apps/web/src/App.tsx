@@ -784,6 +784,16 @@ export default function App() {
 
           <footer className="mt-auto space-y-1.5 pt-3 text-center text-[11px] leading-relaxed text-faint">
             <p>{t("app.footer")}</p>
+            <p className="text-[10px]">
+              <a
+                href={__SOURCE_REPO_URL__}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-muted"
+              >
+                {t("app.source")}
+              </a>
+            </p>
             {buildVersion && (
               <p className="text-[10px] text-faint">{t("app.build", { version: buildVersion })}</p>
             )}

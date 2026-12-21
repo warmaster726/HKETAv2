@@ -75,6 +75,13 @@ To deploy your own Worker:
    region, update `packages/core/src/region.ts`, the Worker gate, tests, and docs together.
 5. The upstream data sources, operator endpoints, and their terms of use still apply to your
    deployment. See [NOTICE](../NOTICE) and [data-sources.md](data-sources.md).
+6. **AGPL-3.0 source offer (required for a network deployment).** The code is licensed under
+   AGPL-3.0-only. Section 13 requires that users interacting with your modified copy over a
+   network can reach its corresponding source. The app footer already links to the source at
+   `__SOURCE_REPO_URL__`, compiled from `VITE_SOURCE_URL` (default
+   `https://github.com/warmaster726/HKETAv2`). Set `VITE_SOURCE_URL` to your own repository
+   when you deploy modified code, or replace the footer link with an equivalent source offer.
+   Do not remove the offer from a public deployment.
 
 ## Optional non-production previews
 
@@ -90,19 +97,19 @@ The Worker still needs its own dispatch secret, separate from the Actions deploy
 
 The deployed Worker carries two grouped cron triggers and is the repository's only clock — no workflow declares a `schedule:` of its own. The routing table is [`workers/api/src/scheduledJobs.ts`](../workers/api/src/scheduledJobs.ts):
 
-| Cron                   | Routed job(s)                                                                                  | Where the work runs                                                                        |
-| ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Cron                   | Routed job(s)                                                                                  | Where the work runs                                                                     |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `0 * * * *`            | KMB runtime scan on even UTC hours; Citybus runtime shard + GTFS probe on odd UTC hours        | Worker dispatches both to GitHub; the Citybus workflow independently gates GTFS refresh |
-| `5,45 1,2 * * SUN,MON` | Reference publisher Sunday 01:45; dependency audit Monday 02:05; other listed slots are no-ops | Worker routes by exact UTC weekday/hour/minute; GitHub runs both workflows                 |
+| `5,45 1,2 * * SUN,MON` | Reference publisher Sunday 01:45; dependency audit Monday 02:05; other listed slots are no-ops | Worker routes by exact UTC weekday/hour/minute; GitHub runs both workflows              |
 
 KMB and Citybus therefore both start at minute zero in alternate hours. Both runtime workflows upload JSON report artifacts for inspection; Citybus rotates six runtime shards and gates only its GTFS refresh by revision. The Worker owns _when_ and GitHub owns the runner. A cron slot without a matching job gate logs `scheduled-job-not-due`; an expression absent from the routing table logs `unknown-worker-schedule`. `scripts/test/scheduled-jobs.test.mts` checks the grouped cron list, time-slot gates, dispatch requests, and that workflows do not re-add a separate `schedule:`.
 
-| Setting                   | Where                           | Required?                   | Effect if missing                                                                                                                     |
-| ------------------------- | ------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `GITHUB_DISPATCH_TOKEN`   | Cloudflare dashboard, secret    | **yes**, for every schedule | scheduled handler logs the missing variable and dispatches nothing — stopping KMB, Citybus, weekly publish, and dependency audit      |
-| `GITHUB_REPOSITORY`       | `wrangler.jsonc` `vars`         | yes                         | workflow dispatch cannot resolve its repository                                                                                       |
-| `GITHUB_WORKFLOW_REF`     | `wrangler.jsonc` `vars`         | no                          | defaults to `main` in code                                                                                                            |
-| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no                          | Optional Worker-side probe history is unavailable; routine runtime dispatch and the Actions-cached GTFS gate are unaffected |
+| Setting                   | Where                           | Required?                   | Effect if missing                                                                                                                |
+| ------------------------- | ------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GITHUB_DISPATCH_TOKEN`   | Cloudflare dashboard, secret    | **yes**, for every schedule | scheduled handler logs the missing variable and dispatches nothing — stopping KMB, Citybus, weekly publish, and dependency audit |
+| `GITHUB_REPOSITORY`       | `wrangler.jsonc` `vars`         | yes                         | workflow dispatch cannot resolve its repository                                                                                  |
+| `GITHUB_WORKFLOW_REF`     | `wrangler.jsonc` `vars`         | no                          | defaults to `main` in code                                                                                                       |
+| `FEED_WATCH` KV namespace | `wrangler.jsonc`, commented out | no                          | Optional Worker-side probe history is unavailable; routine runtime dispatch and the Actions-cached GTFS gate are unaffected      |
 
 ### `keep_vars` — the deployment-drift guard
 

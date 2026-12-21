@@ -17,3 +17,5 @@ declare const __REFERENCE_DATASET_HASHES__: {
   relationships: string;
   holidays: string;
 };
+/** Base URL of the running copy's source repository, for the AGPL-3.0 source offer. */
+declare const __SOURCE_REPO_URL__: string;

@@ -5,7 +5,9 @@ arrivals board. Bug reports, data-quality notes, documentation fixes, and
 focused pull requests are all welcome.
 
 By participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
-Contributions are accepted under the [MIT License](LICENSE).
+Contributions are accepted under the [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0-only). By opening a pull request you agree that your contribution is licensed
+under those terms.
 
 ## Before you start
 
@@ -80,6 +82,10 @@ disable the hooks to bypass the policy. Details:
   Worker secrets, never in Git.
 - Make sure the full review gate passes before merging. Maintainers may
   squash or rebase your branch when merging.
+- **Deploying your own copy:** AGPL-3.0 section 13 requires a modified network service to
+  offer its users the corresponding source. This repository's app footer links to the
+  upstream source as an example; keep an equivalent, accurate source link in any
+  deployment. See [NOTICE](NOTICE) for data/trademark attribution.
 
 ## Reporting vulnerabilities
 
