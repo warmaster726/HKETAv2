@@ -823,8 +823,9 @@ it("never presents a timetable reprint in a followed chain as a live arrival", (
   /*
    * The tapped row was a timetable departure. Its downstream calls are reprinted timetable
    * minutes: the same minute at every call, in the same order. The line view shows them — they
-   * are this departure's own published times — but it says a timetable departure is not a
-   * tracked bus, and the numbers are coloured as timetable times rather than live ones.
+   * are this departure's own published times — but it says a scheduled departure is not a
+   * tracked bus, and the numbers are coloured as scheduled times rather than live ones. No
+   * visible "timetable" wording is printed beside them on this page.
    */
   const downstreamKey = "KMB:c:3";
   const html = followingHtml({
@@ -837,18 +838,23 @@ it("never presents a timetable reprint in a followed chain as a live arrival", (
       [downstreamKey, [minute(5)]],
     ]),
   });
-  expect(html).toContain("This is a timetable departure, not a tracked bus");
-  // Each reprinted call is visibly and accessibly a timetable time, not a live arrival.
+  expect(html).toContain("This is a scheduled departure, not a tracked bus");
+  // Each reprinted call is coloured and accessibly a scheduled time, not a live arrival,
+  // and no "timetable" wording is printed beside it. Its status is the tooltip (and the
+  // screen-reader text carrying the same words).
   expect(html).toContain('class="text-warn"');
-  expect(html).toContain(" · timetable<");
-  expect(html).toContain("Timetable time — not a live prediction");
+  expect(html).not.toContain("timetable");
+  expect(html).not.toContain("Timetable");
+  expect(html).toContain("Scheduled time — not a live prediction");
+  expect(html).toContain('title="Scheduled time — not a live prediction"');
 });
 
 it("keeps live predictions labelled as live in a followed chain", () => {
   const html = followingHtml();
   expect(html).toContain("Times ahead follow this departure’s current predictions");
-  expect(html).not.toContain("This is a timetable departure, not a tracked bus");
+  expect(html).not.toContain("This is a scheduled departure, not a tracked bus");
   expect(html).toContain("Matched from arrival times");
+  expect(html).toContain('title="Matched from arrival times');
 });
 
 it("says when a followed call published times that cannot be this departure, not that it is empty", () => {
