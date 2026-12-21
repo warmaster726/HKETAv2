@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { buildLines, onePerTime, type DepartureLike } from "../src/lines.js";
 
 /*
- * Regression coverage for the row split introduced in 7de5912, kept as its own file so the
+ * Regression coverage for the row split introduced in “Fix non-baseline violet labels and native-pattern departure following”,
+ * kept as its own file so the
  * rule can be reasoned about without the pattern-label and Following machinery that shipped
  * in the same commit.
  */

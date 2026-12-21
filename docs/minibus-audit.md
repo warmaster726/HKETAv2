@@ -7,7 +7,7 @@
 > [data-sources.md](data-sources.md) for current refresh procedures and
 > [the documentation index](README.md) for authority/freshness rules.
 
-Audit baseline: **`2105c28`**.
+Audit baseline: the commit “Remove Citybus routes misclassified as minibuses and isolate GMB catalogue sources”.
 
 ## Completed: remove wrongly classified franchised routes
 

@@ -6,7 +6,7 @@
 > See the [documentation index](README.md) for how to interpret other snapshots.
 
 **Prepared:** 2026-11-01  
-**Product baseline:** repository at `c74b6dc` and its README/logic specification.  
+**Product baseline:** repository at the commit “ui: remove manual stop pattern choices” and its README/logic specification.\
 **Scope:** representative public-transport products, not an exhaustive market census or a hands-on ETA accuracy benchmark.
 
 ## Executive view
