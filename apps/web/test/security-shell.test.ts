@@ -8,17 +8,18 @@
  * so the failure appears in `npm test`, not in production.
  */
 import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 import { expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const html = read("index.html");
 
 it("the shell has no inline script: every script element loads an external file", () => {
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
-    const attrs = match[1] ?? "";
-    const body = match[2] ?? "";
-    expect(attrs, "script element must carry src").toMatch(/\bsrc=/);
-    expect(body.trim(), "script element must be empty").toBe("");
+  const scripts = [...new JSDOM(html).window.document.querySelectorAll("script")];
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const script of scripts) {
+    expect(script.getAttribute("src"), "script element must carry src").toBeTruthy();
+    expect((script.textContent ?? "").trim(), "script element must be empty").toBe("");
   }
   // No inline event handlers either — they are script execution under CSP.
   expect(html).not.toMatch(/\son[a-z]+\s*=/i);

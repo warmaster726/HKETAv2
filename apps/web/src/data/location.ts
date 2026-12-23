@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { acceptedFix } from "@hkbus/core";
 
-/** Where the board is centred: a GPS fix, a remembered one, or the built-in fallback. */
-export type LocationSource = "gps" | "cached" | "default";
+/** Where the board is centred: a GPS fix or the built-in fallback. */
+export type LocationSource = "gps" | "default";
 
 export type LocationStatus =
   | "locating"
@@ -20,16 +20,8 @@ export interface Position {
   accuracyM?: number;
 }
 
-interface CachedFix {
-  lat: number;
-  lng: number;
-  accuracyM: number;
-  at: number;
-}
-
-const CACHE_KEY = "hkbus.lastFix";
-/** A fix this old is still a useful starting point, but it is re-taken straight away. */
-const MAX_CACHE_AGE_MS = 6 * 60 * 60 * 1000;
+/** Where earlier builds kept the last fix. Precise location is no longer stored on the device. */
+const LEGACY_CACHE_KEY = "hkbus.lastFix";
 const TIMEOUT_MS = 12_000;
 /**
  * How far the device has to move before the board re-centres.
@@ -40,24 +32,11 @@ const TIMEOUT_MS = 12_000;
  */
 const MOVE_EPSILON_M = 12;
 
-function readCache(): CachedFix | null {
+function forgetStoredFix() {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
-    if (!raw) return null;
-    const fix = JSON.parse(raw) as CachedFix;
-    if (typeof fix.lat !== "number" || typeof fix.lng !== "number") return null;
-    if (Date.now() - fix.at > MAX_CACHE_AGE_MS) return null;
-    return fix;
+    localStorage.removeItem(LEGACY_CACHE_KEY);
   } catch {
-    return null;
-  }
-}
-
-function writeCache(fix: CachedFix) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(fix));
-  } catch {
-    /* private mode: no cache, no problem */
+    /* storage blocked: nothing was kept */
   }
 }
 
@@ -70,9 +49,9 @@ const fixLabel = (accuracyM: number) => `My location (±${Math.round(accuracyM)}
  * user to correct it — and a button that has to be pressed again at the next stop makes the
  * board a photograph rather than a board. So this *watches* the device: one fix arrives on
  * first load, and every later one re-centres the board as the rider moves, which is what the
- * nearby-stop list is for. The last fix is cached, so a cold start draws the right part of the
- * city before the GPS answers, and every failure is reported in the user's own terms rather
- * than silently leaving them at Central Ferry Piers.
+ * nearby-stop list is for. Every failure is reported in the user's own terms rather than
+ * silently leaving them at Central Ferry Piers. The fix lives in memory only: where a rider
+ * was is not written to the device, so a cold start waits for the first fix.
  *
  * Two things are deliberately not done. A fix is ignored when the device has not actually moved
  * (see `MOVE_EPSILON_M`) — the alternative is re-clustering the whole directory several times a
@@ -81,21 +60,12 @@ const fixLabel = (accuracyM: number) => `My location (±${Math.round(accuracyM)}
  * prompt the user has already answered.
  */
 export function useAutoLocation(fallback: { lat: number; lng: number; label: string }) {
-  const cached = useRef<CachedFix | null>(null);
-  if (cached.current === null) cached.current = readCache();
-  const first = cached.current;
-
-  const [position, setPosition] = useState<Position>(() =>
-    first
-      ? {
-          lat: first.lat,
-          lng: first.lng,
-          label: fixLabel(first.accuracyM),
-          source: "cached",
-          accuracyM: first.accuracyM,
-        }
-      : { lat: fallback.lat, lng: fallback.lng, label: fallback.label, source: "default" },
-  );
+  const [position, setPosition] = useState<Position>({
+    lat: fallback.lat,
+    lng: fallback.lng,
+    label: fallback.label,
+    source: "default",
+  });
   const [status, setStatus] = useState<LocationStatus>("locating");
   /** A message-table key, so the notice is read in the language on screen. */
   const [error, setError] = useState<string | null>(null);
@@ -145,7 +115,6 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
         }
         lastAccepted.current = accepted;
         setPosition({ lat, lng, label: fixLabel(accuracyM), source: "gps", accuracyM });
-        writeCache({ lat, lng, accuracyM, at: Date.now() });
         setStatus("ready");
       },
       (err) => {
@@ -174,6 +143,7 @@ export function useAutoLocation(fallback: { lat: number; lng: number; label: str
 
   // Straight away on first paint: a location app should open where you are.
   useEffect(() => {
+    forgetStoredFix();
     track();
     return stopWatching;
   }, [track, stopWatching]);

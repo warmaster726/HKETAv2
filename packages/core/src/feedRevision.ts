@@ -41,7 +41,9 @@ export function parseFeedRevisionDate(text: string | null | undefined): string |
 
 /** Absolute URL of the revision marker for a feed base (defaults to the TD English feed). */
 export function feedRevisionUrl(base: string = TD_HEADWAY_GTFS_BASE): string {
-  return `${base.replace(/\/+$/, "")}/${TD_FEED_REVISION_FILE}`;
+  let end = base.length;
+  while (base[end - 1] === "/") end -= 1;
+  return `${base.slice(0, end)}/${TD_FEED_REVISION_FILE}`;
 }
 
 /**

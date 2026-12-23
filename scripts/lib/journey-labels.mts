@@ -531,9 +531,12 @@ const CLAUSE_WORD =
  * deliberately anchored: `特別班次` is a label, but `特別班次，往屯門站` also contains a place
  * and must keep its Latin code/name. Place-prefix words such as 往, 經, 不停 and 不經 are not
  * in the vocabulary, so `往 The Peak`, `經 MTR Station` and `往屯門站-C1` stay bilingual.
+ *
+ * Every character must have exactly one way to match, or a long label backtracks exponentially:
+ * hence no `+` inside the group, and 星期日 is read as 星期 followed by the separate 日.
  */
 const CHINESE_LABEL_ONLY =
-  /^(?:特別|特别|短程|短途|特快|通宵|正常|循環|循环|路線|路线|服務|服务|班次|班片|開出|开出|指定日子|上課日|上课日|上午|早上|中午|下午|晚上|夜間|夜间|日間|日间|繁忙|時間|时间|假日|公眾|公众|假期|星期[日一二三四五六]?|週[一二三四五六日]?|周[一二三四五六日]?|及|與|与|至|每|日|平日|週末|周末|[\s，,、；;：:（）()\-—–]+)+$/;
+  /^(?:特別|特别|短程|短途|特快|通宵|正常|循環|循环|路線|路线|服務|服务|班次|班片|開出|开出|指定日子|上課日|上课日|上午|早上|中午|下午|晚上|夜間|夜间|日間|日间|繁忙|時間|时间|假日|公眾|公众|假期|星期[一二三四五六]?|週[一二三四五六]?|周[一二三四五六]?|及|與|与|至|每|日|平日|週末|周末|[\s，,、；;：:（）()\-—–])+$/;
 
 /** Latin words, with full-width punctuation and the operator's HTML entities normalised. */
 function latinKey(value) {

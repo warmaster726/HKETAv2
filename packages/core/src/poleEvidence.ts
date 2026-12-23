@@ -1,5 +1,10 @@
 import { buildJointStopPartners } from "./jointStopPairs.js";
-import { compatibleStopNames, haversineMeters, headingDifference } from "./geo.js";
+import {
+  compatibleStopNames,
+  haversineMeters,
+  headingDifference,
+  withoutBracketedCode,
+} from "./geo.js";
 import { jointPartnerBound, isJointRoute } from "./joint.js";
 import type { Operator, StopInfo, ServiceRef } from "./types.js";
 
@@ -38,8 +43,7 @@ export function buildPoleEvidence(
       ? [
           ...new Set(
             [name.en, name.tc].map((name) =>
-              name
-                .replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i, "")
+              withoutBracketedCode(name)
                 .toUpperCase()
                 .replace(/[\s\p{P}]+/gu, ""),
             ),

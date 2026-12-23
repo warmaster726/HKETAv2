@@ -260,14 +260,8 @@ export function StopsView({
   const locating = locationStatus === "locating";
   const usingFallback = position.source === "default";
   /** The device is being watched right now — i.e. the board will move on its own. */
-  const tracking =
-    position.source === "gps" ||
-    (position.source === "cached" && locationStatus !== "denied" && locationStatus !== "insecure");
-  const heading = usingFallback
-    ? t("location.title")
-    : position.source === "cached"
-      ? t("location.cachedHeading")
-      : t("location.mineHeading");
+  const tracking = position.source === "gps";
+  const heading = usingFallback ? t("location.title") : t("location.mineHeading");
 
   return (
     <div className="home-content space-y-5">

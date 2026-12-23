@@ -161,7 +161,7 @@ export function positionLabel(
   position: { label: string; source?: string; accuracyM?: number },
   t: Translate,
 ): string {
-  if (position.source === "gps" || position.source === "cached") {
+  if (position.source === "gps") {
     return typeof position.accuracyM === "number"
       ? t("location.mine", { metres: Math.round(position.accuracyM) })
       : position.label;

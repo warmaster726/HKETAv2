@@ -127,7 +127,7 @@ export default function App() {
   const buildVersion = shortVersion(runningVersion());
 
   // The board opens where you are and follows you: the browser starts reporting the device's
-  // position on first paint, with the last known fix (or a default) as the instant centre while
+  // position on first paint, with the default stop as the instant centre while
   // it answers, and every later fix re-centres the list as the rider moves.
   const {
     position,

@@ -17,6 +17,7 @@ export function isStale(running: string | null, published: string | null): boole
 /** "/assets/index-8rt2f7Rv.js" → "8rt2f7Rv", for a footer nobody has to parse. */
 export function shortVersion(version: string | null): string | null {
   if (!version) return null;
-  const match = /index-([A-Za-z0-9_-]+)\.js/.exec(version);
+  const file = version.split("?")[0]!.split("/").pop()!;
+  const match = /^index-([A-Za-z0-9_-]+)\.js$/.exec(file);
   return match?.[1] ?? null;
 }

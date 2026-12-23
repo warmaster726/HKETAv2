@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { expandRouteRow, type StopInfo } from "@hkbus/core";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { JSDOM } from "jsdom";
 import { useQuery } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RouteEntry } from "@hkbus/core";
@@ -9,6 +10,8 @@ import { gmbFareBook, type StopIndex } from "../src/data/stopIndex.js";
 import { LanguageProvider } from "../src/i18n.js";
 import { RouteView } from "../src/views/RouteView.js";
 import type { JointLineChoices } from "../src/data/jointLine.js";
+
+const textOf = (markup: string) => (JSDOM.fragment(markup).textContent ?? "").trim();
 
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
 beforeEach(() => {
@@ -75,7 +78,7 @@ it.each(["KMB", "LWB", "CTB", "NLB", "GMB"] as const)(
     const variantGroup =
       html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
     const visibleChoices = [...variantGroup.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(
-      ([, content]) => content!.replace(/<[^>]*>/g, "").trim(),
+      ([, content]) => textOf(content!),
     );
     expect(visibleChoices).toEqual(["Pattern 1", "Pattern 2"]);
     expect(variantGroup).toContain('aria-label="Pattern 2: Test alternate"');
@@ -640,7 +643,7 @@ it("keeps a one-journey line simple and numbers KMB journey choices", () => {
   const variantGroup =
     html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
   const visibleChoices = [...variantGroup.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(
-    ([, content]) => content!.replace(/<[^>]*>/g, "").trim(),
+    ([, content]) => textOf(content!),
   );
   expect(visibleChoices).toEqual(["Pattern 1", "Pattern 2"]);
   expect(variantGroup).toContain('aria-label="Pattern 2: Special trip"');
@@ -661,7 +664,7 @@ it("numbers KMB journey choices in Traditional Chinese too", () => {
   try {
     const html = renderVariantSwitch([entry, special]);
     const visibleChoices = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
-      .map(([, content]) => content!.replace(/<[^>]*>/g, "").trim())
+      .map(([, content]) => textOf(content!))
       .filter((label) => label.startsWith("走線 "));
     expect(visibleChoices).toEqual(["走線 1", "走線 2"]);
   } finally {
@@ -729,7 +732,7 @@ it("shows the standard option on a joint-line selector without marking it violet
   const group =
     html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
   const visibleChoices = [...group.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(
-    ([, content]) => content!.replace(/<[^>]*>/g, "").trim(),
+    ([, content]) => textOf(content!),
   );
   expect(visibleChoices).toEqual(["Pattern 1", "Pattern 2"]);
   expect(group).toContain('aria-label="Pattern 2: Special trip"');
@@ -796,7 +799,7 @@ it("numbers long joint Citybus pattern labels and shows the selected wording bel
   const group =
     html.match(/<div role="group" aria-label="Service option"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
   const buttonLabels = [...group.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map(
-    ([, content]) => content!.replace(/<[^>]*>/g, "").trim(),
+    ([, content]) => textOf(content!),
   );
   expect(buttonLabels).toEqual(["Pattern 1", "Pattern 2"]);
   expect(html).toContain("Selected pattern · Pattern 2");
