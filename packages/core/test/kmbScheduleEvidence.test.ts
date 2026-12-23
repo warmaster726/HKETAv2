@@ -4,7 +4,12 @@ import { readFileSync } from "node:fs";
 import { evaluateKmbScheduleEvidence } from "../src/kmbScheduleEvidence.js";
 import { resolveDeparture } from "../src/departureResolution.js";
 import { findKmbRuntimeUnresolvedDuplicates } from "../src/kmbRuntimeDuplicates.js";
-import type { Arrival, KmbScheduleEvidenceProfile, RouteEntry } from "../src/types.js";
+import type {
+  Arrival,
+  GtfsPatternSchedule,
+  KmbScheduleEvidenceProfile,
+  RouteEntry,
+} from "../src/types.js";
 
 const names = (en: string) => ({ en, tc: en, sc: null });
 const profile = (over: Partial<KmbScheduleEvidenceProfile> = {}): KmbScheduleEvidenceProfile => ({
@@ -46,6 +51,34 @@ const bus = (serviceType: number, etaIso: string): Arrival => ({
   remark: null,
   state: "live",
   dataTimestamp: null,
+});
+
+const gtfsWindowSchedule = (
+  routeId: string,
+  startSeconds: number,
+  endSeconds: number,
+  calls: Array<{ sequence: number; stopId: string }> = [
+    { sequence: 1, stopId: "A" },
+    { sequence: 2, stopId: "Z" },
+  ],
+): GtfsPatternSchedule => ({
+  source: "td-pt-headway-gtfs",
+  revisionDate: "2026-11-18",
+  routeId,
+  directionId: "0",
+  origin: { operator: "KMB", stopId: calls[0]!.stopId, sequence: 1 },
+  calls,
+  terminalSequence: calls.at(-1)!.sequence,
+  toleranceSeconds: 60,
+  services: [
+    {
+      serviceId: "weekdays",
+      days: [1, 2, 3, 4, 5],
+      startDate: "20260101",
+      endDate: "20271231",
+      windows: [{ startSeconds, endSeconds, headwaySeconds: 900 }],
+    },
+  ],
 });
 
 test("KMB gap timing supports only the exact origin call and never makes a negative fit", () => {
@@ -287,6 +320,68 @@ test("KMB positive gap evidence can combine with a complete GTFS exclusion", () 
   assert.equal(result.entry, one);
   assert.equal(result.resolutionSource, "kmb-getschedule");
   assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, [three]);
+});
+
+test("a unique gap fit cannot override a different GTFS-supported candidate", () => {
+  // GTFS supports type 1, type 3 is mapped but not-applicable at this call (so the GTFS
+  // comparison is incomplete and Step 7 cannot select), and type 4 is unmapped by GTFS but
+  // uniquely gap-supported. GTFS priority blocks the type-4 gap fit.
+  const one = route(1, {
+    gtfsSchedule: gtfsWindowSchedule("gtfs-one", 10 * 3600, 11 * 3600),
+  });
+  const three = route(3, {
+    stops: ["A", "C"],
+    gtfsSchedule: gtfsWindowSchedule("gtfs-three", 10 * 3600, 11 * 3600, [
+      { sequence: 1, stopId: "X" },
+      { sequence: 2, stopId: "C" },
+    ]),
+  });
+  const four = route(4, { stops: ["A", "C"], kmbScheduleEvidence: profile() });
+  const first = bus(1, "2026-11-30T10:10:00+08:00");
+  const result = resolveDeparture(
+    {
+      ...first,
+      alternatives: [
+        first,
+        { ...bus(3, first.etaIso!), seq: 1 },
+        { ...bus(4, first.etaIso!), seq: 1 },
+      ],
+    },
+    [one, three, four],
+  );
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.gtfsEvidence?.recommended, null);
+  assert.deepEqual(result.gtfsEvidence?.supported, [one]);
+  assert.deepEqual(result.kmbScheduleEvidence?.supported, [four]);
+  assert.equal(result.kmbScheduleEvidence?.recommended, null);
+  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [one, three]);
+});
+
+test("a unique gap fit tie-breaks among GTFS-supported candidates", () => {
+  // GTFS supports both candidates (overlap, so Step 7 cannot select); only type 1 also has a
+  // positive getschedule fit at the origin, so Step 9 selects it.
+  const one = route(1, {
+    gtfsSchedule: gtfsWindowSchedule("gtfs-one", 10 * 3600, 11 * 3600),
+    kmbScheduleEvidence: profile(),
+  });
+  const three = route(3, {
+    stops: ["A", "C"],
+    gtfsSchedule: gtfsWindowSchedule("gtfs-three", 10 * 3600, 11 * 3600, [
+      { sequence: 1, stopId: "A" },
+      { sequence: 2, stopId: "C" },
+    ]),
+  });
+  const first = bus(1, "2026-11-30T10:10:00+08:00");
+  const result = resolveDeparture(
+    { ...first, alternatives: [first, { ...bus(3, first.etaIso!), seq: 1 }] },
+    [one, three],
+  );
+  assert.equal(result.status, "resolved");
+  assert.equal(result.entry, one);
+  assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.deepEqual(result.gtfsEvidence?.supported, [one, three]);
+  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
 });
 
 test("the committed gap map preserves held overlaps, distinct service types, and unique assignments", () => {

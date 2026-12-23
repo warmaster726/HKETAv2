@@ -8,23 +8,25 @@ inventory or a claim that every KMB pattern is mapped.
 
 - Keep a KMB ETA's native `service_type` when KMB advertises it under only one pattern; do not
   override it using GTFS, getschedule, or origin evidence. A confirmed local follow ID may only
-  carry that already-selected pattern to the exact downstream event defined by PR-13.
+  carry that already-selected pattern to the exact downstream event defined by Step 4 of the
+  integrated procedure.
 - The KMB GTFS schedule-resolution exception is limited to an exact same-event ETA copied under
-  at least two distinct `service_type`s, as specified by PR-6 and PR-14. Overlaps or incomplete
-  GTFS evidence stay unresolved by GTFS. PR-15 separately permits a unique positive KMB
-  `getschedule` gap fit to resolve that same exact-event class even when other candidates remain
-  unmapped or unresolved; zero or multiple positive gap fits stay unresolved.
+  at least two distinct `service_type`s (integrated Steps 5–7, including the Step 6 profileless
+  exception). Overlaps or incomplete GTFS evidence stay unresolved by GTFS. Step 9 separately
+  permits a unique positive KMB `getschedule` gap fit to resolve that same exact-event class
+  when GTFS supports no candidate or that same candidate (GTFS priority); zero, multiple or
+  GTFS-blocked positive gap fits stay unresolved.
 - The every-two-hour Worker runtime monitor is the guardrail for duplicated ETA events; its scan
   reports both the runtime-resolver view and the GTFS-overlap view. They are diagnostic monitors, not persistent vehicle
   trackers and not proof that equal ETAs are one bus.
 - App-local follow IDs carry only a departure pattern that was already confirmed at the origin
-  to an exact matching downstream observation (PR-13). They are not a general KMB classifier.
+  to an exact matching downstream observation (Step 4). They are not a general KMB classifier.
 - Keep KMB getschedule timing evidence separate from official GTFS, and do not state its day-type
   meanings as verified. The held 272A signatures and shared H candidate stay unassigned.
 
 ## Current change
 
-On branch `KMB-resolve`, the resolver now implements PR-14 in
+On branch `KMB-resolve`, the resolver now implements the Step 6 profileless exception in
 [`gtfs-pattern-evidence.md`](gtfs-pattern-evidence.md#resolution-rules-normative):
 
 - The exception applies only to exact same-event KMB ETA copies across distinct `service_type`s
@@ -73,7 +75,7 @@ resolver. No intermediate KMB stop times were inferred.
 
 A live KMB duplicate-event crawl on 2026-12-01 14:56 HKT covered all **432** route/service-type
 ETA targets on **181** multi-service routes. It returned 27,714 ETA rows, mapped 27,688 to native
-calls, and grouped 9,041 exact duplicate events. The pre-PR-14 GTFS-only classification was:
+calls, and grouped 9,041 exact duplicate events. The pre-profileless-exception GTFS-only classification was:
 
 | Classification | Events |
 |---|---:|
@@ -82,11 +84,11 @@ calls, and grouped 9,041 exact duplicate events. The pre-PR-14 GTFS-only classif
 | All candidates outside-window | 1 |
 | At least one profileless/not-applicable candidate | 718 |
 
-This is a time-bounded scan, not live inventory. It was computed before the PR-14 code change and
+This is a time-bounded scan, not live inventory. It was computed before the profileless-exception code change and
 must not be represented as post-change resolver output. The KMB website schedule endpoint was
 retrieved for 182 route/bounds; an origin-only supplement found 11 possible unique schedule
 comparisons, but those had candidates without unique GTFS mappings and therefore do not satisfy
-PR-14's mapping condition. No event-level scan artifact was committed.
+the Step 6 mapping condition. No event-level scan artifact was committed.
 
 ## Next-session checks
 
@@ -101,5 +103,5 @@ PR-14's mapping condition. No event-level scan artifact was committed.
 4. Do not widen resolution to a GTFS-mapped candidate that evaluates `not-applicable`, and do not
    convert missing mappings into `outside-window`.
 
-The normative rule is PR-14 in the linked GTFS evidence guide; update that rule and its focused
+The normative rule is the integrated procedure (Step 6) in the linked GTFS evidence guide; update that rule and its focused
 tests together for any behavior change.

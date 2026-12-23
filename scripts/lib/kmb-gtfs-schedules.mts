@@ -336,11 +336,12 @@ interface LegacyScheduleArtifact {
 /**
  * Carry forward legacy dominant-candidate mappings as evidence-only records.
  *
- * KMB runtime attachment is deliberately unique-sequence-only now. A fresh crosswalk may no
- * longer produce the old dominant-candidate records, but deleting them would also erase the
- * audit trail that the runtime filter is supposed to exclude. Preserve the reviewed records
- * for keys that still exist in the catalogue, without changing their non-unique resolution
- * basis. `uniqueGtfsSchedulePatterns` therefore continues to omit them.
+ * A fresh crosswalk may no longer produce the old dominant-candidate records, but deleting
+ * them would also erase the audit trail for reviewed mappings. Preserve the records for keys
+ * that still exist in the catalogue, without changing their dominant resolution basis.
+ * `runtimeKmbGtfsSchedulePatterns` admits these records to runtime attachment (Step 6 in
+ * `docs/gtfs-pattern-evidence.md`); `uniqueGtfsSchedulePatterns` remains the strict
+ * unique-sequence-only filter for conservative consumers.
  */
 export function preserveLegacyDominantKmbSchedules<T extends LegacyScheduleArtifact>(
   current: T,
@@ -380,7 +381,7 @@ export function preserveLegacyDominantKmbSchedules<T extends LegacyScheduleArtif
   return current;
 }
 
-/** Restrict runtime attachment to artifacts explicitly carrying unique crosswalk evidence. */
+/** Restrict attachment to artifacts explicitly carrying unique crosswalk evidence. */
 export function uniqueGtfsSchedulePatterns(schedules) {
   const uniqueKeys = new Set(
     (schedules?.verifiedMappings ?? [])
@@ -389,6 +390,23 @@ export function uniqueGtfsSchedulePatterns(schedules) {
   );
   return Object.fromEntries(
     Object.entries(schedules?.patterns ?? []).filter(([key]) => uniqueKeys.has(key)),
+  );
+}
+
+/**
+ * Runtime-eligible KMB profiles: unique-sequence or dominant-candidate crosswalks.
+ * The dominant basis stays recorded in the artifact; attachment only decides that the
+ * profile is compared at Step 6, where selection still requires a unique GTFS fit.
+ */
+export function runtimeKmbGtfsSchedulePatterns(schedules) {
+  const eligibleBases = new Set(["unique-sequence", "dominant-candidate"]);
+  const eligibleKeys = new Set(
+    (schedules?.verifiedMappings ?? [])
+      .filter((mapping) => eligibleBases.has(mapping.crosswalkEvidence?.resolutionBasis))
+      .map((mapping) => mapping.key),
+  );
+  return Object.fromEntries(
+    Object.entries(schedules?.patterns ?? []).filter(([key]) => eligibleKeys.has(key)),
   );
 }
 

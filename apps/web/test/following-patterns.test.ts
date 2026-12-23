@@ -128,7 +128,7 @@ it("preserves an origin-confirmed local ID when following the same event from a 
 
 it("uses the origin-confirmed context in the stop-board pattern resolver for the exact scheduled mid-stop event", () => {
   // KMB fixed-time journeys are advertised as 'Scheduled Bus' rows and the timetable feeds
-  // publish the same timestamp at every call; PR-13 does not require a live prediction.
+  // publish the same timestamp at every call; Step 4 does not require a live prediction.
   const ordinary: RouteEntry = {
     operator: "KMB",
     code: "SCHEDCTX",

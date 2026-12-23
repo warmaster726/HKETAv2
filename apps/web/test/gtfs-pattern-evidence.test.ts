@@ -27,7 +27,7 @@ const kmbArtifact = JSON.parse(
     key?: string;
     crosswalkEvidence?: { resolutionBasis?: string };
   }>;
-  coverage?: { uniqueSequence?: number };
+  coverage?: { uniqueSequence?: number; dominantCandidate?: number };
 };
 const catalogue = raw.routes.map(expandRouteRow);
 const names = (en: string) => ({ en, tc: en, sc: null });
@@ -205,25 +205,31 @@ describe("GTFS schedule evidence resolves eligible Citybus and copied KMB patter
     expect(result.gtfsEvidence).toBeUndefined();
   });
 
-  it("keeps KMB dominant-only profiles out while attaching eligible Citybus crosswalks", () => {
+  it("attaches KMB dominant-candidate profiles alongside eligible Citybus crosswalks", () => {
     const keys = ["KMB:5C:I:2", "KMB:11:I:2", "KMB:272A:O:1", "KMB:272A:O:4", "KMB:285A:I:2"];
     const rows = new Map(
       raw.routes.map((row) => [`KMB:${row.code}:${row.dir}:${row.st ?? 1}`, row]),
     );
-    for (const key of keys) expect(rows.get(key)?.gtfs).toBeUndefined();
+    for (const key of keys) expect(rows.get(key)?.gtfs).toBeDefined();
     const attachedKmb = raw.routes
       .filter((row) => row.o === "KMB" && row.gtfs)
       .map((row) => `KMB:${row.code}:${row.dir}:${row.st ?? 1}`);
     const runtimeKmb = new Set(
       kmbArtifact.verifiedMappings
-        .filter((row) => row.crosswalkEvidence?.resolutionBasis === "unique-sequence")
+        .filter((row) =>
+          ["unique-sequence", "dominant-candidate"].includes(
+            row.crosswalkEvidence?.resolutionBasis ?? "",
+          ),
+        )
         .map((row) => row.key),
     );
     // The monitor refreshes this crosswalk, so pin the attachment keys to the current artifact
     // rather than to a volatile count recorded on one date. This also proves that every
-    // dominant-candidate profile stayed out of runtime attachment.
+    // dominant-candidate profile is in runtime attachment (basis retained in the artifact).
     expect(new Set(attachedKmb)).toEqual(runtimeKmb);
-    expect(attachedKmb).toHaveLength(kmbArtifact.coverage?.uniqueSequence);
+    expect(attachedKmb).toHaveLength(
+      (kmbArtifact.coverage?.uniqueSequence ?? 0) + (kmbArtifact.coverage?.dominantCandidate ?? 0),
+    );
     // The Citybus crosswalk follows the same artifact-relative rule.
     const attachedCtb = new Set(
       raw.routes

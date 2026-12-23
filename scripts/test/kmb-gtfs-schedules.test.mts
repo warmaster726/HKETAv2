@@ -8,6 +8,7 @@ import {
   parseCsv,
   parseTripStopTimes,
   preserveLegacyDominantKmbSchedules,
+  runtimeKmbGtfsSchedulePatterns,
   uniqueGtfsSchedulePatterns,
 } from "../lib/kmb-gtfs-schedules.mts";
 import type { RouteRow } from "../lib/data-types.mts";
@@ -225,7 +226,7 @@ function simpleDiscovery({
 }
 
 test("published schedule profiles are attached only to verified KMB catalogue keys", () => {
-  const keys = Object.keys(uniqueGtfsSchedulePatterns(source)).sort();
+  const keys = Object.keys(runtimeKmbGtfsSchedulePatterns(source)).sort();
   const attached = routeIndex.routes
     .filter((row) => row.o === "KMB" && row.gtfs)
     .map((row) => `KMB:${row.code}:${row.dir}:${row.st ?? 1}`)
@@ -233,7 +234,7 @@ test("published schedule profiles are attached only to verified KMB catalogue ke
   assert.equal(source.version, 2);
   assert.ok(keys.length > 3, "the GTFS build should extend beyond the original 84M profiles");
   assert.deepEqual(attached, keys);
-  assert.equal(attached.length, source.coverage.uniqueSequence);
+  assert.equal(attached.length, source.coverage.uniqueSequence + source.coverage.dominantCandidate);
   assert.equal(
     source.coverage.cataloguePatterns,
     routeIndex.routes.filter((row) => row.o === "KMB").length,
@@ -270,7 +271,7 @@ test("published schedule profiles are attached only to verified KMB catalogue ke
   assert.ok(stopTimeWindows.every((window: any) => window.complete === true));
 });
 
-test("a refresh retains legacy dominant-candidate evidence without making it runtime-eligible", () => {
+test("a refresh retains legacy dominant-candidate evidence and keeps it runtime-eligible", () => {
   const current = {
     patterns: {} as Record<string, unknown>,
     verifiedMappings: [] as Array<Record<string, unknown>>,
@@ -300,17 +301,23 @@ test("a refresh retains legacy dominant-candidate evidence without making it run
     mappedSchedules: 1,
     dominantCandidate: 1,
   });
+  // The strict unique-sequence filter still omits the preserved record, while the KMB
+  // runtime filter admits it (its dominant basis stays recorded in the artifact).
   assert.deepEqual(uniqueGtfsSchedulePatterns(current), {});
+  assert.deepEqual(Object.keys(runtimeKmbGtfsSchedulePatterns(current)), ["KMB:old:O:1"]);
 });
 
-test("legacy dominant-candidate schedule profiles are excluded from runtime attachment", () => {
+test("legacy dominant-candidate schedule profiles are included in runtime attachment", () => {
   const expected = ["KMB:5C:I:2", "KMB:11:I:2", "KMB:272A:O:1", "KMB:272A:O:4", "KMB:285A:I:2"];
-  const usable: Record<string, unknown> = uniqueGtfsSchedulePatterns(source);
+  const usable: Record<string, unknown> = runtimeKmbGtfsSchedulePatterns(source);
   assert.equal(source.coverage.dominantCandidate, expected.length);
-  assert.equal(Object.keys(usable).length, source.coverage.uniqueSequence);
+  assert.equal(
+    Object.keys(usable).length,
+    source.coverage.uniqueSequence + source.coverage.dominantCandidate,
+  );
   for (const k of expected) {
     assert.ok(source.patterns[k], `fixture should retain the legacy record for ${k}`);
-    assert.equal(usable[k], undefined, `ambiguous profile must remain unknown for ${k}`);
+    assert.equal(usable[k], source.patterns[k], `dominant profile must attach for ${k}`);
   }
 });
 
