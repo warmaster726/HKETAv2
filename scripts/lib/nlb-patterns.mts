@@ -1,3 +1,5 @@
+import { decodeEntities, replaceTags } from "./html-text.mts";
+
 /** Decode the route data embedded by NLB's public Nuxt site, not its reactive UI state. */
 export function nlbPageData(html) {
   const match = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
@@ -18,15 +20,10 @@ export function nlbPageData(html) {
 }
 
 function textLines(html = "") {
-  return html
-    .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, "")
-    .replace(/<br\s*\/?\s*>|<\/(?:p|div|h\d)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;|&#160;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCodePoint(Number(code)))
+  const lines = html
+    .replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, "\n")
+    .replace(/<br\s*\/?\s*>|<\/(?:p|div|h\d)>/gi, "\n");
+  return decodeEntities(replaceTags(lines, ""))
     .split("\n")
     .map((line) => line.replace(/\s+/g, " ").trim())
     .filter(Boolean);

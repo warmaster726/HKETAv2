@@ -194,3 +194,15 @@ test("valid bilingual place names stay intact while duplicated translations are 
     assert.equal(stripAppendedTranslation(`香港 ${suffix}`, english), "香港");
   }
 });
+
+test("a long Chinese journey label is classified without exponential backtracking", () => {
+  const started = performance.now();
+  // The final character is outside the label vocabulary, which forces a full failure.
+  const text = `${"星期日".repeat(200)}${"（）".repeat(200)}站 Disneyland`;
+  assert.equal(stripAppendedTranslation(text, "Hong Kong Disneyland"), text);
+  assert.ok(performance.now() - started < 1_000);
+  assert.equal(
+    stripAppendedTranslation("星期日特別班次 Tsing Yi West", "Tsing Yi West"),
+    "星期日特別班次",
+  );
+});

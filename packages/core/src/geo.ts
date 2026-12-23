@@ -164,13 +164,22 @@ export function poleCodeOf(name: { en: string; tc: string; sc?: string | null })
   code: string | null;
 } {
   const raw = (name.en || name.tc || "").trim();
-  const bracketed = raw.match(/^(.*?)\s*[\(（]\s*([A-Z]{1,3}\d{2,4}[a-z]?)\s*[\)）]\s*$/);
-  if (bracketed) return { name: bracketed[1]!.trim(), code: bracketed[2]! };
+  const bracketed = /[(（]\s*([A-Z]{1,3}\d{2,4}[a-z]?)\s*[)）]$/.exec(raw);
+  if (bracketed) return { name: raw.slice(0, bracketed.index).trim(), code: bracketed[1]! };
 
-  const dashed = raw.match(/^(.*?)\s*[-–—]\s*([A-Z]{1,3}\d{2,4}[a-z]?)\s*$/);
-  if (dashed) return { name: dashed[1]!.trim(), code: dashed[2]! };
+  const dashed = /[-–—]\s*([A-Z]{1,3}\d{2,4}[a-z]?)$/.exec(raw);
+  if (dashed) return { name: raw.slice(0, dashed.index).trim(), code: dashed[1]! };
 
   return { name: raw, code: null };
+}
+
+/** A name without a trailing bracketed pole code of any case, for whole-name comparison. */
+export function withoutBracketedCode(name: string): string {
+  // Trimmed first, so the pattern never has to search a run of spaces for the end.
+  return name
+    .trimEnd()
+    .replace(/[（(][A-Z]{1,4}\d{2,4}[)）]$/i, "")
+    .trimEnd();
 }
 
 /** A physical stop, which two or three operators may publish separately. */
@@ -433,8 +442,7 @@ function projectCluster(
 /** Exact full-name or operator street-suffix stem matches, within the same language. */
 function stopNameKeys(stop: StopInfo, fullOnly = false): string[] {
   const normalize = (value: string | null | undefined) =>
-    (value ?? "")
-      .replace(/\s*[（(][A-Z]{1,4}\d{2,4}[)）]\s*$/i, "")
+    withoutBracketedCode(value ?? "")
       .replace(/\bBBI\b/gi, "Bus Bus Interchange")
       .toUpperCase()
       .replace(/[\s\p{P}]+/gu, "");

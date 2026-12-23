@@ -249,7 +249,6 @@ export const MESSAGES = {
     en: "Your device could not get a location right now — the board is centred on the default stop.",
     tc: "此裝置暫時無法取得位置 — 現以預設車站為中心。",
   },
-  "location.cachedHeading": { en: "Last known location", tc: "上次位置" },
   "location.mineHeading": { en: "My location", tc: "我的位置" },
   "location.finding": { en: "Finding your location", tc: "正在定位" },
   "location.asking": { en: "Asking your device…", tc: "正在向裝置查詢…" },

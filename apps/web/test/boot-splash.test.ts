@@ -50,8 +50,10 @@ it("stays out of the CSP's way: inline style is fine, inline script is not", () 
   // `style-src 'unsafe-inline'` is already required by React's style attributes; the splash
   // uses the same allowance, so it adds no policy surface.
   expect(html).toMatch(/<style>[\s\S]*#boot-splash[\s\S]*<\/style>/);
-  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
-    expect((match[2] ?? "").trim(), "script element must be empty").toBe("");
+  const scripts = new DOMParser().parseFromString(html, "text/html").querySelectorAll("script");
+  expect(scripts.length).toBeGreaterThan(0);
+  for (const script of scripts) {
+    expect((script.textContent ?? "").trim(), "script element must be empty").toBe("");
   }
 });
 

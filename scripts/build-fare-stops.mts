@@ -33,6 +33,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FareStopsFile, FareTable } from "./lib/data-types.mts";
 import { fetchCachedSourceText } from "./lib/cached-source.mts";
+import { htmlToText } from "./lib/html-text.mts";
 import {
   ctbPageFetchPolicy,
   ctbPageRequestHeaders,
@@ -306,14 +307,6 @@ async function buildKmb(rows, stopNames) {
 
 /* --------------------------------------------------------------------- Citybus -- */
 
-const stripTags = (html) =>
-  html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-
 /**
  * The stop table of one Citybus route page, split into its `From …` sections.
  *
@@ -325,7 +318,7 @@ function ctbSectionsFromPage(html) {
   const out = [];
   const headings = [...html.matchAll(/From\s+([^<&]{2,90}?)\s*(?:&nbsp;)?\s*<\//gi)].map((m) => ({
     at: m.index,
-    from: stripTags(m[1]),
+    from: htmlToText(m[1]),
   }));
   const tables = [...html.matchAll(/<b>\s*Adult\s*<\/b>/gi)].map((m) => m.index);
   if (tables.length === 0) return out;

@@ -37,6 +37,7 @@ import type {
   RouteRow,
 } from "./lib/data-types.mts";
 import { fetchCachedSourceText } from "./lib/cached-source.mts";
+import { htmlToText } from "./lib/html-text.mts";
 import { ctbPageFetchPolicy, ctbPageRequestHeaders } from "./lib/ctb-pattern-pages.mts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -149,18 +150,6 @@ async function buildKmbFares() {
 
 const CTB_EP = "https://www.citybus.com.hk/routes/routesearch.aspx";
 
-const stripTags = (html) =>
-  html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
-
 /**
  * Every service pattern Citybus publishes under one number.
  *
@@ -199,16 +188,16 @@ function ctbFromResultsList(body, code) {
         cells[0] ?? "",
       );
     if (!link) continue;
-    if (stripTags(cells[0]).toUpperCase() !== code.toUpperCase()) continue;
-    const fare = Number(stripTags(cells[2] ?? "").replace(/[^0-9.]/g, ""));
-    const [from, to] = splitRouteContent(stripTags(cells[1] ?? ""));
+    if (htmlToText(cells[0]).toUpperCase() !== code.toUpperCase()) continue;
+    const fare = Number(htmlToText(cells[2] ?? "").replace(/[^0-9.]/g, ""));
+    const [from, to] = splitRouteContent(htmlToText(cells[1] ?? ""));
     rows.push({
       routetype: link[2],
       company: link[3],
       from,
       to,
       fare: Number.isFinite(fare) && fare > 0 ? fare : null,
-      note: stripTags(cells[4] ?? ""),
+      note: htmlToText(cells[4] ?? ""),
     });
   }
   return rows;
@@ -222,7 +211,7 @@ function ctbFromDetail(body) {
 
   // Each stop table runs until the next section or the fare-remark block.
   const bounds = [...body.matchAll(/From\s+([^<&]{2,90}?)\s*(?:&nbsp;)?\s*<\//gi)]
-    .map((m) => ({ at: m.index, from: stripTags(m[1]) }))
+    .map((m) => ({ at: m.index, from: htmlToText(m[1]) }))
     .filter((m) => m.from.length > 1);
 
   const patterns = [];
@@ -244,7 +233,7 @@ function ctbFromDetail(body) {
 
     const heading = bounds.filter((b) => b.at < start).pop();
     const ends = [...body.slice(start, stop).matchAll(/<span\s+class=["']hd["']>([^<]+)<\/span>/gi)]
-      .map((m) => stripTags(m[1]))
+      .map((m) => htmlToText(m[1]))
       .filter(Boolean);
     patterns.push({
       routetype: "",
