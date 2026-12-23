@@ -237,7 +237,7 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
  * Whether a KMB candidate has a schedule record available to compare. A missing record is not
  * negative evidence: it is omitted from the relevant schedule comparison, while the native
  * candidate remains in the resolver's full candidate list. A getschedule profile that misses
- * the observed event is still a record and remains unresolved under PR-15.
+ * the observed event is still a record and remains unresolved at Step 9.
  */
 function hasScheduleEvidenceRecord(entry: RouteEntry): boolean {
   return (
@@ -391,10 +391,17 @@ function kmbScheduleEvidenceOf(
   const unresolved = scored
     .filter((row) => row.recordBacked && !row.supported && !row.excludedByGtfs)
     .map((row) => row.entry);
-  // A unique positive KMB gap fit is decisive for this exact duplicate-service-type event.
-  // Other record-backed candidates remain visible as unresolved/excluded evidence, but cannot
-  // veto that fit. No-record candidates stay in the native list without becoming unresolved.
-  const recommended = supported.length === 1 ? supported[0]! : null;
+  // A unique positive KMB gap fit is decisive for this exact duplicate-service-type event,
+  // unless GTFS supports a different candidate (GTFS priority): the gap candidate may itself
+  // be one of several GTFS-supported candidates (tie-break) or GTFS may support none, but it
+  // must not override a different GTFS-supported peer. Other record-backed candidates remain
+  // visible as unresolved/excluded evidence. No-record candidates stay in the native list
+  // without becoming unresolved.
+  const gtfsSupported = gtfsEvidence?.supported ?? [];
+  const recommended =
+    supported.length === 1 && (!gtfsSupported.length || gtfsSupported.includes(supported[0]!))
+      ? supported[0]!
+      : null;
   return {
     source: "kmb-getschedule",
     status: recommended ? "supported" : "mixed",

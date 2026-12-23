@@ -42,7 +42,7 @@ import {
 } from "./lib/raw-source.mts";
 import {
   runtimeCtbGtfsSchedulePatterns,
-  uniqueGtfsSchedulePatterns,
+  runtimeKmbGtfsSchedulePatterns,
 } from "./lib/kmb-gtfs-schedules.mts";
 import { attachKmbGetscheduleGapFills } from "./lib/kmb-getschedule-gap-fills.mts";
 import { endCall, withBoardingEndpoints } from "./lib/boarding-endpoints.mts";
@@ -1593,17 +1593,17 @@ async function boardingEndpoints(routes) {
   let enriched = withEndpoints;
   if (existsSync(KMB_GTFS_SCHEDULES_FILE)) {
     const schedules = JSON.parse(readFileSync(KMB_GTFS_SCHEDULES_FILE, "utf8"));
-    const uniquePatterns = uniqueGtfsSchedulePatterns(schedules);
+    const runtimePatterns = runtimeKmbGtfsSchedulePatterns(schedules);
     const matched = new Set();
     enriched = enriched.map((row) => {
       if (row.o !== "KMB") return row;
       const key = `KMB:${row.code}:${row.dir}:${row.st ?? 1}`;
-      const gtfs = uniquePatterns[key];
+      const gtfs = runtimePatterns[key];
       if (!gtfs) return row;
       matched.add(key);
       return { ...row, gtfs };
     });
-    const missing = Object.keys(uniquePatterns).filter((key) => !matched.has(key));
+    const missing = Object.keys(runtimePatterns).filter((key) => !matched.has(key));
     if (missing.length)
       console.warn(
         `KMB GTFS schedule mappings did not match a catalogue row: ${missing.join(", ")}`,

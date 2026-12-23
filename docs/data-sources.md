@@ -26,10 +26,12 @@ the refresh still fails closed rather than publishing an incomplete snapshot; th
 fare-page downloads from that attempt so a rerun can reuse them. If the legacy route-search page cannot be reached or yields no matching rows, the builder tries
 the known route-type combinations; when it does return matching rows, the builder avoids probing
 extra guessed combinations. Each fallback is recorded in `data/fare-stops.json` `sourceWarnings` and surfaced in the
-Actions summary; permanent refusals are not masked. GTFS runtime attachment accepts only
-`unique-sequence` evidence. Legacy `dominant-candidate` records can remain in the schedule
-artifact as evidence-only audit history for keys still present in the catalogue, but they are not
-attached to the runtime route index or treated as schedule proof. For how this page relates to other docs, see the
+Actions summary; permanent refusals are not masked. GTFS runtime attachment accepts
+`unique-sequence` and `dominant-candidate` evidence (the basis stays recorded in the artifact).
+Legacy `dominant-candidate` records can remain in the schedule
+artifact as audit history for keys still present in the catalogue, and those records are attached
+to the runtime route index and compared like other mapped profiles (selection still requires a
+unique fit). For how this page relates to other docs, see the
 [documentation index](README.md).
 
 ## Committed files
@@ -207,7 +209,8 @@ previously published evidence:
 - Per-route KMB fare-stop alignments fall back to the previous successful alignment only when the
   current run cannot read that route. One route's failure must not remove another route's evidence.
 - Legacy `dominant-candidate` schedule mappings may be retained as audit evidence when their key
-  still exists, but runtime attachment remains `unique-sequence`-only.
+  still exists, and such records are runtime-attached alongside `unique-sequence` mappings
+  (selection still requires a unique fit at the call).
 
 These rules preserve evidence across transient upstream gaps while keeping fresh data authoritative.
 They do not prove that an absent route is still operating.

@@ -8,10 +8,19 @@ and worked coverage totals below are source-revision snapshots. See the
 
 ## Resolution rules (normative)
 
-This section is the canonical statement of the pattern-resolution rules. The IDs are stable: cite
-`PR-n` from other pages, code comments, commit messages and issue reports instead of restating a
-rule, so there is one definition to change. Each rule names the code that enforces it and a test
-that pins it; a behavioral change must update the rule, the code and the test together.
+This section is the **single integrated statement** of pattern-resolution behaviour. Read the
+[glossary](#glossary), then follow the [integrated decision procedure](#integrated-decision-procedure)
+from the top: evaluate the steps in order and stop at the first matching step. Every condition
+needed to choose an action is spelled out in the step itself, and the
+[situation → action matrix](#situation--action-matrix) maps each recurring situation directly to
+its outcome, so no situation requires composing two or more separate rules to decode what
+happens. **Steps 1–10 are the only rule identifiers.** The historical `PR-n` labels have been
+retired: citing them forced readers to compose separate rules — notably the former GTFS and
+getschedule rules — to decode a single outcome. Cite the step (for example “Step 9”) in code
+comments, tests and other pages instead (see the [implementation map](#implementation-map-by-step)).
+A behavioral change must update this procedure, the owning code and the pinned tests together;
+changes that are not yet in effect are listed separately and must not be implemented from this
+section alone.
 
 Implementation: `packages/core/src/departureResolution.ts` (selection), `packages/core/src/gtfsSchedule.ts`
 (official GTFS evidence), `packages/core/src/kmbScheduleEvidence.ts` (positive-only KMB gap evidence),
@@ -20,58 +29,131 @@ Implementation: `packages/core/src/departureResolution.ts` (selection), `package
 ### Glossary
 
 | Term | Meaning |
-|---|---|
+| --- | --- |
 | **native evidence** | The operator's own published data: route, direction, `service_type`/variant, stop ID, call sequence, destination text |
 | **candidate** | A catalogue `RouteEntry` that survives the native stop/sequence filter for an observation (`entriesAtCall`) |
 | **canonical line** | `resolutionLineKey(service)`: a published joint boarding key when one exists, otherwise `operator:route:direction`, with LWB folded into KMB |
-| **evaluable** | A candidate whose schedule evidence yields `supported` or `outside-window`. `not-applicable` means *not* evaluable |
-| **complete** | Every candidate being compared is evaluable; for the narrow profileless-KMB exception, see PR-14 |
+| **compared candidate** | A candidate included in a schedule comparison at Steps 6–9. In an exact-duplicate KMB event, profileless candidates are not compared (Step 6); everywhere else every candidate is compared |
+| **mapped candidate** | A compared candidate with a runtime-eligible GTFS profile attached |
+| **evaluable** | A candidate whose GTFS fit is `supported` or `outside-window`. `not-applicable` means *not* evaluable |
+| **complete** | Every compared candidate is evaluable; for the narrow profileless-KMB exception, see Step 7 |
 | **no-record KMB candidate** | A KMB candidate with neither a runtime-eligible GTFS profile nor a KMB `getschedule` profile. It is omitted from schedule comparison only and remains in the native `candidates`; missing records do not imply inactivity |
+| **gap-supported candidate** | A candidate with positive KMB `getschedule` proof at its origin (Step 9) that GTFS has not ruled `outside-window` |
 | **basis** | Strength of the evidence at the observed call: `origin-window` > `terminal-window` > `stop-window` > `route-envelope` |
 
-Runtime eligibility is attachment-based: a standalone or legacy GTFS artifact record without a
-runtime catalogue attachment is not promoted to resolver evidence. Likewise,
-`kmbScheduleStatus: 'empty'` or `'timed-data-present'` alone is assessment metadata, not a
-positive getschedule profile or a positive fit for an event.
+Runtime eligibility is attachment-based: a standalone GTFS artifact record without a runtime
+catalogue attachment is not promoted to resolver evidence. For KMB, both `unique-sequence` and
+`dominant-candidate` crosswalk records are runtime-eligible (the basis stays recorded in the
+artifact; see [Implemented rule changes](#implemented-rule-changes-and-outstanding-validation)).
+A dominant crosswalk is weaker *mapping* evidence, but once attached the profile is compared
+like any other mapped profile at Step 6 — attachment alone never selects a pattern; Step 7
+still requires a unique fit. Likewise, `kmbScheduleStatus: 'empty'` or `'timed-data-present'`
+alone is assessment metadata, not a positive getschedule profile or a positive fit for an event.
 
-### Decision ladder
+### Integrated decision procedure
 
 Evaluate in order and stop at the first matching step. Steps 2 through 4 exit *before* any
 schedule is read: native evidence stays authoritative, and an exact origin-confirmed follow
 context may carry its pattern only to the same downstream stop, call, and published ETA.
+Schedule selection is available only at Steps 7 and 9, under the eligibility gate at Step 5.
 
-| # | Condition | Outcome | Rules |
-|---:|---|---|---|
-| 1 | Build candidates from native evidence for every observation | — | PR-1 |
-| 2 | Some observation has no candidates, **or** candidates span more than one canonical line | `status: 'unknown'`; GTFS not consulted | PR-3, PR-5 |
-| 3 | Exactly one candidate and all observations agree on it | `status: 'resolved'`, `resolutionSource: 'native'`; GTFS not consulted | PR-1, PR-2 |
-| 4 | A carried origin-confirmed local ID names one candidate and the observation has the exact same stop, pattern call, and published ETA | `status: 'resolved'`, `resolutionSource: 'local-follow'`; keep the ID and all native candidates | PR-13 |
-| 5 | More than one candidate on one canonical line, set complete (except profileless KMB candidates under PR-14), with no exact local-follow match | GTFS evidence may be evaluated, but it may select only in the Citybus case or the exact duplicated-KMB-event case defined by PR-6; other KMB cases retain their native assignment | PR-3, PR-4, PR-6, PR-14 |
-| 6 | Any candidate with an existing GTFS profile is `not-applicable` | No GTFS recommendation; retain unresolved native candidates (evidence may be omitted if none are evaluable) | PR-6, PR-11 |
-| 7 | Exact KMB same-event copies across distinct service types include candidates without runtime GTFS, but all mapped candidates are evaluable; exactly one is `supported` and every other mapped candidate is `outside-window` | `status: 'resolved'`, `resolutionSource: 'td-gtfs'`; excluded candidates are reported as `unmapped` and retained in the native candidate list; no-record candidates are also omitted from getschedule comparison under PR-15 | PR-14, PR-15 |
-| 8 | Citybus candidates, or exact KMB same-event copies across distinct service types; all candidates being compared are evaluable; exactly one `supported` and all others `outside-window` | `status: 'resolved'`, `resolutionSource: 'td-gtfs'`, `recommended` set, basis recorded | PR-6, PR-7, PR-14 |
-| 9 | GTFS produces no recommendation for an exact KMB same-event copy set across distinct service types, and exactly one candidate has positive KMB `getschedule` gap support while not being excluded by GTFS | `status: 'resolved'`, `resolutionSource: 'kmb-getschedule'`; other record-backed candidates remain in `candidates` and are reported as `excludedByGtfs` or `unresolved`; no-record candidates remain in `candidates` but are omitted from the getschedule comparison | PR-15 |
-| 10 | Any case not selected above (≥2 supported, 0 supported, all supported, a mapped candidate not applicable, or zero/multiple positive KMB gap fits) | `status: 'ambiguous'`, `recommended: null`, applicable evidence attached | PR-6, PR-11, PR-15 |
+| # | Condition (complete as written — no other rule is needed to act) | Action / outcome |
+| --- | --- | --- |
+| 1 | Build the candidate set: for every observation (the arrival plus any explicitly linked alternatives), take the catalogue entries matching its native evidence (operator, route/code, direction, `service_type`/variant, route ID where applicable) and keep those that survive the native stop/sequence filter (`entriesAtCall`, including its single-visit stop fallback); de-duplicate entries across observations, remembering which observations each candidate accounts for. Destination text narrows only Citybus candidates with genuinely different published endpoints. | Candidate set built; go to Step 2 |
+| 2 | Some observation produced **no** candidates, **or** the observations do not all share one canonical line (comparing patterns across different lines/joint keys is never permitted) | `status: 'unknown'`; no schedule evidence is consulted; go to Step 10 output rules |
+| 3 | Exactly one candidate remains and every observation agrees on it (native evidence unique — including a KMB ETA advertised under a single `service_type`) | `status: 'resolved'`, `resolutionSource: 'native'`; GTFS is not evaluated and cannot veto or replace this pattern, even if its window contradicts the ETA |
+| 4 | No Step 3 winner, but a carried origin-confirmed local-follow context names one of the candidates and an observation matching that candidate has the exact same stop, pattern call and published ETA | `status: 'resolved'`, `resolutionSource: 'local-follow'`; keep the departure ID and all native candidates. A follow context never selects a different pattern, a nearby ETA or a different call, and a scheduled-only departure is eligible on the same terms as a live one |
+| 5 | **Schedule eligibility gate.** None of Steps 2–4 fired, there is more than one candidate, and all observations share one canonical line. Schedule *selection* is then available only for: (a) Citybus candidates — one ETA observation is enough, no duplicate rows required; or (b) an **exact KMB duplicate event** — ≥2 observations, all KMB, same route and direction, same stop operator and stop ID, identical `etaIso`, identical state (`live` or `scheduled`), spanning ≥2 distinct `service_type`s. Every other case (single-service-type KMB, non-duplicate KMB/LWB ambiguity) keeps its native assignment with no schedule selection; go to Step 10 | Eligible: go to Step 6. Ineligible: Step 10 |
+| 6 | **Score GTFS fits** (eligible cases only). For each candidate, evaluate its attached GTFS profile(s) against each observation assigned to it, at that observation's own stop/sequence: a call the profile cannot map, a stop-namespace mismatch, a missing sequence, or missing duration evidence yields `not-applicable` and is never counted as `outside-window`; a service that is calendar-covered but does not run that day yields `outside-window`. Candidate fit is `supported` only if *every* assigned observation is supported, `outside-window` only if every assigned observation is outside, otherwise `not-applicable`. Per-call times are never invented: an intermediate call uses a mapped complete `stop_times` window or the whole-trip origin-to-terminal envelope, never an interpolated duration. **Profileless exception (exact KMB duplicates only):** a KMB candidate with no runtime-eligible GTFS profile attached is scored `unmapped`, removed from the comparison, reported in `gtfsEvidence.unmapped` and retained in `candidates`; it does not block selection and implies nothing about activity. Record the evidence basis (the weakest basis among the candidate evaluations; `route-envelope` dominates) | If no candidate is `supported` or `outside-window`, GTFS evidence is omitted entirely; go to Step 9. Otherwise go to Step 7 |
+| 7 | **GTFS selection.** At least one mapped candidate remains after Step 6 exclusions, no mapped candidate is `not-applicable`, exactly one compared candidate is `supported`, and every other compared candidate is `outside-window` | `status: 'resolved'`, `resolutionSource: 'td-gtfs'`, `recommended` = the supported candidate, basis recorded; unmapped/no-record candidates stay in `candidates` (and are also omitted from the Step 9 comparison) |
+| 8 | **GTFS non-selection.** Any other evaluable outcome: ≥2 `supported` (overlap), 0 `supported` (all outside), all `supported`, or a mapped `not-applicable` candidate (Step 7 completeness failed). GTFS makes no recommendation; candidates and applicable evidence are retained | Go to Step 9 if the case is an exact KMB duplicate event; otherwise Step 10 |
+| 9 | **Getschedule selection** (exact KMB duplicate events only, and only when Steps 3, 4 and 7 produced no selection). A candidate is *gap-supported* when: it carries a KMB `getschedule` profile, an observation assigned to it sits at that profile's exact origin stop with `seq = 1`, and the ETA clock (Asia/Hong_Kong, current or previous service date) falls inside a day-type entry for that date within the profile tolerance — **and** GTFS did not rule that same candidate `outside-window` (such candidates are reported `excludedByGtfs`). No-record candidates are omitted from this comparison and from the `unresolved` list but stay in `candidates`; a profiled candidate that misses stays `unresolved` and a miss is never negative evidence. **Precedence (GTFS priority):** the sole gap-supported candidate is selected only if GTFS supports no candidate, or supports that same candidate (tie-break among GTFS-supported candidates); a gap fit must **not** override a *different* GTFS-`supported` candidate. A GTFS-`not-applicable` peer does not by itself block selection (see [Implemented rule changes](#implemented-rule-changes-and-outstanding-validation)) | Exactly one gap-supported and not blocked by a different GTFS-`supported` candidate: `status: 'resolved'`, `resolutionSource: 'kmb-getschedule'`, other record-backed candidates retained as `excludedByGtfs`/`unresolved`. Zero, multiple, or blocked: go to Step 10 |
+| 10 | **Fallback.** No step above selected a pattern (including ineligible schedules at Step 5, GTFS non-selection at Step 8 with no gap rescue, and zero/multiple gap fits at Step 9) | `status: 'ambiguous'` (or `unknown` from Step 2), `recommended: null`; all native candidates and applicable evidence are retained, and the ETA is retained and shown — being outside every window is not, by itself, grounds to discard it |
 
-### Rules
+**Output contract (all outcomes).** A schedule selection must not erase native data: `candidates`
+always retains every native candidate, `resolutionSource` records which step answered, and the
+evidence `basis` records how strong that answer was (`origin-window` > `terminal-window` >
+`stop-window` > `route-envelope`; a unique route-envelope fit is weaker feasibility evidence,
+never proof of which vehicle generated the ETA). Relative time tolerance is 25% of the matched
+pattern's scheduled journey duration on each window edge, as carried by the profile and
+implemented in `evaluateGtfsScheduleEvidence` (see *What the GTFS actually times*).
+Suppression of a copied display row on a stop board is a separate, stricter decision — see
+[Stop-board copy suppression](#stop-board-copy-suppression-separate-gate) below.
 
-| ID | Rule | Enforced by | Pinned by |
-|---|---|---|---|
-| **PR-1** | Native evidence MUST be resolved before any schedule is consulted: route, direction, `service_type`/variant, stop, sequence and published destination. | `resolveDeparture` computes `nativeEntry` before `gtfsEligible` | `operator-native unique matches outrank GTFS for KMB, LWB and CTB patterns` |
-| **PR-2** | When native evidence yields exactly one candidate, that candidate MUST be used and GTFS MUST NOT be evaluated. A schedule MUST NOT veto or replace it, **even when the pattern's own window contradicts the ETA**. | `gtfsEligible` is false when `nativeEntry` exists, so `gtfsEvidence` stays `undefined` | `a unique operator pattern bypasses GTFS even when its own window does not match`; `follows the Citybus-native pattern when its exact call is decisive, even if GTFS says outside-window` |
-| **PR-3** | GTFS MAY be consulted only when native evidence left no unique entry, the candidate set is complete (subject to the narrow profileless-KMB exception in PR-14), there are at least two candidates, and all observations share one canonical line. | the four conjuncts of `gtfsEligible` | `GTFS never compares ambiguities from different lines as if they were pattern alternatives` |
-| **PR-4** | Citybus schedule fallback MUST NOT require duplicate ETA rows: one ETA observation with two or more CTB candidates can be eligible. KMB is narrower: schedule-based selection requires one exact same-event ETA copied under at least two distinct KMB `service_type`s (PR-6). A KMB ETA advertised under only one `service_type` MUST retain that native pattern assignment; GTFS, getschedule, origin heuristics, and line-follow matching MUST NOT reclassify it. | Citybus's single-observation candidate path; KMB's `isKmbDuplicateServiceTypeSet` gate and `gtfsEntry`/`kmbScheduleEvidence` guards | `a Citybus GTFS fit can disambiguate same-stop ETA candidates without proving a live bus identity`; `operator-native unique matches outrank GTFS for KMB, LWB and CTB patterns` |
-| **PR-5** | Only observations on one canonical line MAY be compared as pattern alternatives. A verified joint boarding key makes jointly operated KMB/LWB/CTB bounds comparable; unrelated routes, bounds or operators MUST NOT be compared. | `resolutionLineKey`, `jointBoardingKey`, `observationsShareLine` | `a same-line joint KMB/CTB ambiguity may use GTFS across reversed native bounds`; `unrelated KMB and LWB observations cannot become one native pattern by catalogue normalization` |
-| **PR-6** | For Citybus pattern ambiguity, and for KMB exact same-event ETA copies advertised under at least two distinct `service_type`s, official GTFS evidence MAY resolve the pattern only when every candidate being compared is evaluable and **exactly one** is `supported` while every other compared candidate is `outside-window`. The KMB case requires one operator, route, direction, stop, exact ETA and state; it applies to both live and scheduled ETAs. A KMB ETA advertised under only one `service_type` is not eligible for schedule-based reassignment: keep KMB's native pattern. Overlapping fits, all-outside fits, multiple supported candidates or any mapped-but-not-applicable candidate MUST remain unresolved by GTFS. Other KMB/LWB cases retain native-first behavior. Profileless KMB candidates are handled by PR-14 in the GTFS comparison. The separate positive-only KMB `getschedule` path is PR-15 and does not relax these GTFS conditions. | `recommended` requires one supported and all other compared candidates outside; the KMB gate additionally verifies exact duplicate event identity and distinct service types | `a unique Citybus schedule fit resolves a shared native pattern`; `a unique GTFS fit resolves an exact KMB duplicate-type ETA; KMB overlap and incomplete evidence remain unresolved` |
-| **PR-7** | Evidence strength MUST be recorded and MUST NOT be flattened. `origin-window` > `terminal-window` > `stop-window` > `route-envelope`. A unique `route-envelope` fit MAY resolve an eligible Citybus or KMB duplicate-type pattern under PR-6, but is lower-precision feasibility evidence, **not proof of which vehicle generated the ETA**. Relative time tolerance is 25% of the matched pattern's scheduled journey duration on each window edge. | `basis` and journey-fraction tolerance in `evaluateGtfsScheduleEvidence` | `a unique intermediate-envelope fit resolves a shared Citybus or eligible KMB pattern; overlapping envelopes remain ambiguous` |
-| **PR-8** | A schedule selection MUST NOT erase native data. `candidates` retains every native candidate, `resolutionSource` records which layer answered, and `gtfsEvidence.basis` or `kmbScheduleEvidence.basis` records how strong that answer was. | `candidates: all` plus the `resolutionSource`/`gtfsEvidence`/`kmbScheduleEvidence` spread | `a unique GTFS fit resolves a duplicate pattern while preserving all native candidates`; `renders a GTFS-resolved copied prediction without a chooser and preserves variant/final-call labels`; `KMB unique positive gap evidence is decisive even when a record-backed peer remains unresolved` |
-| **PR-9** | An ETA outside every published window MUST be retained and shown. It MUST NOT be discarded, and being out of window is not by itself evidence that a pattern is wrong. | suppression is gated on exactly one supported candidate; a suppressed copy still renders as **No prediction** | `does not let a service filter resolve copied departures by hiding their other candidate` |
-| **PR-10** | Per-call times MUST NOT be invented. At an intermediate call the evidence is either a mapped complete `stop_times` window or the whole-trip envelope between scheduled origin departure and terminal arrival; a duration MUST NOT be interpolated to a specific call. | unmapped or mismatched `calls` → `not-applicable`; the envelope branch states it proves feasibility only | `intermediate calls use a mapped whole-trip envelope; the terminal uses its exact GTFS offset`; `ETAs are interpreted in Hong Kong local time and only the exact mapped origin call is eligible` |
-| **PR-11** | `not-applicable` and `outside-window` MUST be kept distinct. An existing profile with an unmapped call, mismatched stop namespace, or missing duration evidence required by the evaluator is `not-applicable`; it MUST NOT be treated as outside-window or count toward a unique GTFS recommendation. Preserve the native ambiguity for the GTFS decision. A candidate with no runtime-eligible profile in the exact KMB duplicate-event case is instead marked `unmapped` for the GTFS comparison and handled there by PR-14; this is not evidence that the route is inactive or absent. If GTFS makes no selection, the separate KMB gap path may still resolve under PR-15. A service that simply **does not run that day** is still evaluable and yields `outside-window`, because calendar coverage is recorded before the day test. | the incomplete-service guard returns early; `covered` is set from the calendar range before `serviceRunsOn`; tolerance cannot be derived without duration; resolver distinguishes `unmapped` from a mapped but non-applicable profile | `Sunday and public-holiday exceptions use the GTFS service calendar, not weekday guesses`; `exception-only calendars do not claim coverage on dates between their exceptions`; `terminal tolerance and missing duration remain explicit` |
-| **PR-12** | Stop-board copy suppression is **stricter** than ordinary fallback. It requires one observation per distinct native pattern, evaluable evidence for every one, exactly one supported with the others outside range, and the canonical resolver reaching the same unique `td-gtfs` fit independently. | the group gates in `lines.ts`: missing native pattern key, `byPattern.size < 2`, repeated rows, `fit === null`, `supported.length !== 1`, and the `groupResolution.resolutionSource !== "td-gtfs"` checks | `keeps a shared Citybus call unfollowable when origin schedule windows overlap`; `80 resolves a copied origin ETA only when the verified GTFS windows uniquely support one pattern` |
-| **PR-13** | An app-local departure ID minted only at the confirmed first call MAY carry that already selected pattern to a later stop-board observation only when the native candidate includes the same exact pattern and the stop, call ordinal/sequence, and published ETA match exactly. It MUST NOT resolve a nearby ETA, a different call, or an event with no candidate for that pattern. It carries a prior decision; it is not a general KMB pattern classifier and MUST NOT reclassify a KMB ETA advertised under only one `service_type`. The ID represents the app's tracked departure context, not a physical bus or GTFS `trip_id` and not a real-time claim: a scheduled-only departure (a KMB “Scheduled Bus” row, an NLB timetable row or a scheduled remark) is eligible on exactly the same terms, and without a matching origin-confirmed context, retain ordinary ambiguity. | `FollowedDepartureContext`, `followedEntryFor`, RouteView's matched-call context handoff, and `resolveDeparture`'s local-follow precedence before GTFS | `an origin-confirmed local departure ID resolves its exact fixed-time event at a mid-stop` (covers both `live` and `scheduled` observations); `carries an origin-confirmed local departure ID into an exact matched mid-stop context`; `uses the origin-confirmed context in the stop-board pattern resolver for the exact mid-stop event`; `uses the origin-confirmed context in the stop-board pattern resolver for the exact scheduled mid-stop event`; `preserves an origin-confirmed local ID when following the same scheduled event from a mid-stop board` |
-| **PR-14** | For an exact KMB same-event ETA copied across distinct `service_type`s (PR-6), candidates with **no runtime-eligible GTFS profile** MAY be excluded from the GTFS comparison. A candidate with neither such a profile nor a KMB `getschedule` profile is a **no-record** candidate: it MUST be omitted from schedule comparison, reported as `unmapped` for GTFS when GTFS evidence is returned, and retained in `candidates`. At least one mapped candidate must remain, every mapped candidate must be evaluable, and exactly one must be `supported` while all other mapped candidates are `outside-window`. Excluded candidates MUST remain in `candidates`; their missing profiles do not mean no service, and the result selects only among mapped candidates. A candidate with a profile that evaluates `not-applicable` is not excluded. A candidate with a getschedule profile is not a no-record candidate merely because that profile misses this event; PR-15 keeps that gap miss unresolved rather than treating it as negative evidence. This rule does not apply to Citybus, non-duplicate KMB ETAs, LWB-only ambiguity, or duplicate-event groups that fail the exact identity gate. | `gtfsEvidenceOf` marks candidates without runtime GTFS as `unmapped` only for `isKmbDuplicateServiceTypeSet`; `kmbScheduleEvidenceOf` omits no-record candidates from `unresolved`; recommendation requires complete evaluable evidence for all remaining mapped candidates | `an exact KMB duplicate resolves among mapped GTFS candidates while retaining no-record candidates`; `KMB unique positive gap evidence ignores a no-record peer only in schedule comparison`; `a mapped but non-applicable KMB candidate still blocks resolution` |
-| **PR-15** | For an exact KMB same-event ETA copied across distinct `service_type`s, if native, local-follow and GTFS evidence produce no selection, positive-only KMB `getschedule` gap evidence MAY supply it. When `kmbScheduleEvidence.supported` contains exactly one candidate, that candidate MUST be selected even if other record-backed candidates remain `unresolved` or `unmapped`; those peers need not be outside a GTFS window and MUST remain in `candidates`. A candidate with neither runtime GTFS nor a getschedule profile is a no-record candidate: it MUST be omitted from this comparison and from `unresolved`, while remaining in `candidates`. A candidate with a getschedule profile that misses the event remains `unresolved`; a gap miss MUST NOT exclude it or be treated as evidence of inactivity. Zero or multiple entries in `supported` MUST leave the result unresolved. `excludedByGtfs` records only candidates ruled out by their GTFS profile, not candidates that merely lack one. This rule does not apply to Citybus, LWB-only ambiguity, non-duplicate KMB ETAs, or a case already selected by native/local-follow/GTFS evidence. Gap support never identifies a physical vehicle. | `resolveDeparture` consults `kmbScheduleEvidenceOf` only after the earlier selection paths return no entry and `isKmbDuplicateServiceTypeSet` holds; `recommended` is the sole `supported` entry; no-record candidates are filtered from `unresolved` | `KMB unique positive gap evidence is decisive even when a record-backed peer remains unresolved`; `KMB unique positive gap evidence ignores a no-record peer only in schedule comparison`; `multiple positive KMB gap fits remain ambiguous`; `no positive KMB gap fit remains ambiguous`; `runtime unresolved monitoring excludes a duplicate resolved by elevated KMB gap evidence` |
+### Situation → action matrix
+
+One row per recurring situation; the step column is where the procedure above produces it.
+
+| Situation | Action | Step |
+| --- | --- | --- |
+| Some observation matches no catalogue pattern, or linked observations span different canonical lines | `unknown`; schedules not consulted | 2 |
+| KMB ETA announced under one `service_type` only (native pattern unique) | `resolved` / `native`; GTFS and getschedule never consulted or applied | 3, 5 |
+| Origin-confirmed follow ID matches the exact downstream stop, call and ETA | `resolved` / `local-follow`, before any schedule | 4 |
+| Citybus, several candidates, exactly one GTFS-`supported`, all others `outside-window`, none `not-applicable` | `resolved` / `td-gtfs` | 6–7 |
+| KMB exact duplicate, exactly one mapped candidate `supported`, all other mapped candidates `outside-window` (profileless candidates may also be present and are reported `unmapped`) | `resolved` / `td-gtfs`; unmapped candidates retained, not excluded from `candidates` | 6–7 |
+| KMB exact duplicate, ≥2 GTFS-`supported` (overlap) | GTFS makes no pick; a unique origin getschedule fit on one of the GTFS-`supported` candidates may tie-break at Step 9, otherwise `ambiguous` | 8–10 |
+| KMB exact duplicate, 0 GTFS-`supported` (all mapped candidates `outside-window`) | `ambiguous`; a getschedule fit on a GTFS-outside candidate is vetoed and cannot rescue it | 8–10 |
+| KMB exact duplicate, a mapped candidate is `not-applicable` | GTFS makes no pick; a unique origin getschedule fit may still resolve at Step 9 unless a different candidate is GTFS-`supported`, otherwise `ambiguous` | 8–10 |
+| KMB exact duplicate, no mapped/evaluable candidate at all (e.g. only profileless patterns were announced) | No GTFS evidence is returned; a unique origin getschedule fit may still resolve at Step 9, otherwise `ambiguous` | 6, 9–10 |
+| KMB exact duplicate, exactly one gap-supported candidate (not GTFS-outside, not blocked by a different GTFS-`supported` candidate) | `resolved` / `kmb-getschedule` | 9 |
+| KMB exact duplicate, exactly one gap-supported candidate but a different candidate is GTFS-`supported` | `ambiguous` — GTFS priority blocks the gap override; the gap fit stays in the evidence | 9–10 |
+| KMB exact duplicate, zero or ≥2 gap-supported candidates | `ambiguous` (a gap miss is not evidence against any candidate) | 9–10 |
+| Non-duplicate KMB/LWB ambiguity (no exact copied event) | No schedule selection is available; native candidates retained, outcome `ambiguous` | 5, 10 |
+
+### Stop-board copy suppression (separate gate)
+
+Pattern *selection* (above) and suppression of a copied display row are separate decisions. The
+board may suppress a copied row only under a stricter gate than Step 7: one observation per
+distinct native pattern, evaluable GTFS evidence for every pattern, exactly one `supported`
+with the others outside range, **and** the canonical resolver independently reaching the same
+unique `td-gtfs` fit. Grouping mechanics for board copies are described under
+[Resolving stop-board ambiguities](#resolving-stop-board-ambiguities) below.
+
+### Implementation map (by step)
+
+Where each part of the procedure is enforced and pinned. Steps are the only rule identifiers;
+historical `PR-n` labels are retired and must not be cited for new work.
+
+| Step(s) | Concern | Enforced by | Pinned by |
+| --- | --- | --- | --- |
+| 1, 3 | Native evidence first; a unique native pattern bypasses GTFS entirely | `resolveDeparture` computes `nativeEntry` before `gtfsEligible`; `gtfsEligible` is false when `nativeEntry` exists, so `gtfsEvidence` stays `undefined` | `operator-native unique matches outrank GTFS for KMB, LWB and CTB patterns`; `a unique operator pattern bypasses GTFS even when its own window does not match`; `follows the Citybus-native pattern when its exact call is decisive, even if GTFS says outside-window` |
+| 2 | One canonical line only (glossary, Step 2) | `resolutionLineKey`, `jointBoardingKey`, `observationsShareLine` | `GTFS never compares ambiguities from different lines as if they were pattern alternatives`; `a same-line joint KMB/CTB ambiguity may use GTFS across reversed native bounds`; `unrelated KMB and LWB observations cannot become one native pattern by catalogue normalization` |
+| 3, 5 | Operator scope: Citybus single-observation vs KMB exact-duplicate only; GTFS eligibility conditions | Citybus's single-observation candidate path; KMB's `isKmbDuplicateServiceTypeSet` gate and `gtfsEntry`/`kmbScheduleEvidence` guards; the conjuncts of `gtfsEligible` | `a Citybus GTFS fit can disambiguate same-stop ETA candidates without proving a live bus identity` |
+| 4 | Origin-confirmed local follow | `FollowedDepartureContext`, `followedEntryFor`, RouteView's matched-call context handoff, and `resolveDeparture`'s local-follow precedence before GTFS | `an origin-confirmed local departure ID resolves its exact fixed-time event at a mid-stop` (covers both `live` and `scheduled` observations); `carries an origin-confirmed local departure ID into an exact matched mid-stop context`; `uses the origin-confirmed context in the stop-board pattern resolver for the exact mid-stop event`; `uses the origin-confirmed context in the stop-board pattern resolver for the exact scheduled mid-stop event`; `preserves an origin-confirmed local ID when following the same scheduled event from a mid-stop board` |
+| 5–8 | GTFS unique fit (exactly one `supported`, every other compared candidate `outside-window`; KMB gate verifies exact duplicate event identity and distinct service types) | `recommended` in `gtfsEvidenceOf` requires one supported and all other compared candidates outside | `a unique Citybus schedule fit resolves a shared native pattern`; `a unique GTFS fit resolves an exact KMB duplicate-type ETA; KMB overlap and incomplete evidence remain unresolved` |
+| 6 | Basis strength recorded; no invented per-call times; `not-applicable` ≠ `outside-window` | `basis` and journey-fraction tolerance in `evaluateGtfsScheduleEvidence`; unmapped or mismatched `calls` → `not-applicable`; the envelope branch states it proves feasibility only; the incomplete-service guard returns early; `covered` is set from the calendar range before `serviceRunsOn` | `a unique intermediate-envelope fit resolves a shared Citybus or eligible KMB pattern; overlapping envelopes remain ambiguous`; `intermediate calls use a mapped whole-trip envelope; the terminal uses its exact GTFS offset`; `ETAs are interpreted in Hong Kong local time and only the exact mapped origin call is eligible`; `Sunday and public-holiday exceptions use the GTFS service calendar, not weekday guesses`; `exception-only calendars do not claim coverage on dates between their exceptions`; `terminal tolerance and missing duration remain explicit` |
+| 6–7, 9 | Profileless KMB candidates excluded from comparison (`unmapped`), retained in `candidates` | `gtfsEvidenceOf` marks candidates without runtime GTFS as `unmapped` only for `isKmbDuplicateServiceTypeSet`; `kmbScheduleEvidenceOf` omits no-record candidates from `unresolved`; recommendation requires complete evaluable evidence for all remaining mapped candidates | `an exact KMB duplicate resolves among mapped GTFS candidates while retaining no-record candidates`; `KMB unique positive gap evidence ignores a no-record peer only in schedule comparison`; `a mapped but non-applicable KMB candidate still blocks resolution` |
+| 9 | Positive-only getschedule gap path, with GTFS priority (no override of a different GTFS-`supported` candidate) | `resolveDeparture` consults `kmbScheduleEvidenceOf` only after the earlier selection paths return no entry and `isKmbDuplicateServiceTypeSet` holds; `recommended` is the sole gap-`supported` entry not blocked by a different GTFS-supported candidate; no-record candidates are filtered from `unresolved` | `KMB unique positive gap evidence is decisive even when a record-backed peer remains unresolved`; `KMB unique positive gap evidence ignores a no-record peer only in schedule comparison`; `a unique gap fit cannot override a different GTFS-supported candidate`; `a unique gap fit tie-breaks among GTFS-supported candidates`; `multiple positive KMB gap fits remain ambiguous`; `no positive KMB gap fit remains ambiguous`; `runtime unresolved monitoring excludes a duplicate resolved by elevated KMB gap evidence` |
+| 10; output contract | Selections retain all native data; out-of-window ETAs are retained | `candidates: all` plus the `resolutionSource`/`gtfsEvidence`/`kmbScheduleEvidence` spread; suppression is gated on exactly one supported candidate; a suppressed copy still renders as **No prediction** | `a unique GTFS fit resolves a duplicate pattern while preserving all native candidates`; `renders a GTFS-resolved copied prediction without a chooser and preserves variant/final-call labels`; `does not let a service filter resolve copied departures by hiding their other candidate` |
+| Stop-board gate | Copy suppression stricter than selection | the group gates in `lines.ts`: missing native pattern key, `byPattern.size < 2`, repeated rows, `fit === null`, `supported.length !== 1`, and the `groupResolution.resolutionSource !== "td-gtfs"` checks | `keeps a shared Citybus call unfollowable when origin schedule windows overlap`; `80 resolves a copied origin ETA only when the verified GTFS windows uniquely support one pattern` |
+
+### Implemented rule changes and outstanding validation
+
+Implemented 2026-12-23 (code, data and tests changed together with the steps above).
+Evidence and analysis: [KMB final unresolved patterns — weekly analysis 2026-12-23](kmb-final-unresolved-analysis-2026-12-23.md).
+The validation gates listed for each item were **not** run in the implementation sandbox
+(no outbound access to the live GTFS/KMB endpoints) and remain required before relying on
+the change in production monitoring; if a gate fails, revert that item on its own.
+
+- **Dominant-candidate runtime attachment (Step 6 eligibility).** KMB runtime GTFS attachment
+  now admits `dominant-candidate` crosswalk records as well as `unique-sequence` ones
+  (`runtimeKmbGtfsSchedulePatterns` in `scripts/lib/kmb-gtfs-schedules.mts`, used by
+  `scripts/build-stop-index.mts`); the basis stays recorded as dominant in the artifact, and
+  `uniqueGtfsSchedulePatterns` remains as the strict unique-only filter. The five preserved
+  dominant records (272A O1/O4, 5C I2, 11 I2, 285A I2) are attached in `data/routes.index.json`,
+  so those patterns are `mapped` at Step 6 instead of `unmapped`; selection still requires the
+  Step 7 unique fit. *Outstanding validation:* regenerate crosswalk discovery on the current
+  GTFS revision and confirm the same dominant mappings are still emitted (the preserved records
+  are at revision 2026-11-18); run paired monitor scans (catalogue with/without the five
+  attachments) showing unique fits without sibling flips beyond the window joins identified in
+  the analysis. If fresh discovery no longer emits a mapping, drop that attachment.
+- **Getschedule precedence tightening (Step 9).** A unique gap-supported candidate no longer
+  overrides a *different* GTFS-`supported` candidate: getschedule may tie-break among
+  GTFS-supported candidates, or decide when GTFS supports no candidate (the candidate must
+  still not be GTFS-`outside-window`). Pooling getschedule evidence into the Step 7 GTFS
+  unique fit was evaluated and **rejected** — do not implement pooling. *Outstanding
+  validation:* paired-scan measurement of how many current gap resolutions the tightening
+  removes (expected: a small number become `ambiguous`; no new resolutions).
 
 ### Forbidden inferences
 
@@ -80,9 +162,9 @@ An agent or contributor MUST NOT reason in any of these ways, however plausible 
 - A printed route number, a matching timestamp, a nearby pole, or a similar destination alone is **not** pattern identity.
 - A schedule-supported pattern resolution is **not** vehicle identity or a cross-company bus pairing. No basis, including `origin-window`, proves which bus generated an ETA.
 - `unknown` is **not** `no service`, and an empty or blocked upstream response is **not** zero.
-- Two or more supported candidates in one evidence source are **not** "pick the more common one". GTFS overlap means ambiguous (PR-6); multiple positive KMB gap fits also mean ambiguous (PR-15).
-- A KMB `getschedule` gap miss is **not** evidence that the candidate is inactive; gap evidence is positive-only (PR-15).
-- A schedule resolution MUST retain every native candidate and label the evidence basis; it never erases the source observations (PR-8).
+- Two or more supported candidates in one evidence source are **not** "pick the more common one". GTFS overlap means ambiguous (Steps 8–10); multiple positive KMB gap fits also mean ambiguous (Step 9).
+- A KMB `getschedule` gap miss is **not** evidence that the candidate is inactive; gap evidence is positive-only (Step 9).
+- A schedule resolution MUST retain every native candidate and label the evidence basis; it never erases the source observations (output contract).
 - An audit count from a snapshot is **not** current behavior; check its source revision and rerun the named audit.
 
 ## KMB example: 84M
@@ -195,9 +277,9 @@ at 18:57. From 18:33 up to (but not including) 18:57, both are outside their win
 cannot choose between duplicated observations. If both candidates are supported near a boundary,
 that overlap also produces no unique recommendation. A unique fit is recorded only when exactly
 one compared candidate is supported and every other compared candidate is outside; the narrow
-profileless-KMB exception in PR-14 excludes unmapped candidates from that comparison but retains
+profileless-KMB exception (Step 6) excludes unmapped candidates from that comparison but retains
 them in the result. No-record candidates are also omitted from getschedule comparison under
-PR-15 without being removed from the native candidates. An out-of-window lone ETA is retained.
+Step 9 without being removed from the native candidates. An out-of-window lone ETA is retained.
 
 At a Type 2 weekday terminal, the final 19:00–23:50 origin window is shifted by its template
 journey duration and can extend into the following civil day. At intermediate calls the whole-trip
@@ -215,26 +297,16 @@ examples are unchanged; retained per-window values protect later feed revisions.
 
 There are two related but distinct steps:
 
-1. **Resolve one arrival or an explicitly linked set of alternatives.** `resolveDeparture` uses
-   native operator evidence first. A unique native pattern wins without GTFS evaluation. A complete
-   same-line Citybus candidate set may be resolved by GTFS under PR-6, even when it contains just
-   **one ETA observation**. The same unique-fit rule now applies to KMB only for an exact same-event
-   ETA advertised under multiple distinct KMB `service_type`s; it applies to both live and
-   scheduled rows. In this exact-copy case only, KMB candidates with no runtime-eligible GTFS
-   profile are excluded from the timetable comparison and exposed as `gtfsEvidence.unmapped`;
-   they remain in the native candidates and are not assumed to be inactive. A mapped candidate
-   that evaluates `not-applicable` still blocks selection. Other KMB cases and LWB remain
-   native-first without GTFS selection. Precise
-   origin/terminal windows and complete exact intermediate stop-time windows are strongest; a
-   route-envelope fit is weaker. No schedule fit proves live-vehicle identity or, by itself, that
-   copied ETA rows describe one bus. Overlap, mapped-but-not-applicable candidates, and all-outside
-   results leave the GTFS result unresolved; a profileless KMB candidate is handled by PR-14 in that
-   comparison. For an exact KMB duplicate-service-type event, if native, local-follow and GTFS evidence make
-   no selection, a unique positive KMB `getschedule` gap fit is decisive under PR-15 even when
-   other record-backed candidates remain unresolved or unmapped. No-record candidates are omitted
-   from that getschedule comparison but remain in the native candidates. A gap miss is not negative
-   evidence; zero or multiple positive gap fits leave the event unresolved. An ETA outside a
-   schedule range is retained.
+1. **Resolve one arrival or an explicitly linked set of alternatives.** This step *is* the
+   [integrated decision procedure](#integrated-decision-procedure) above, applied unchanged:
+   native evidence first (Steps 1–4), then the GTFS unique fit (Steps 5–8), then the unique
+   getschedule origin fit for exact KMB duplicates (Step 9). The
+   [situation → action matrix](#situation--action-matrix) there is authoritative for outcomes;
+   this page does not restate it. The board-specific additions are only the copy grouping in
+   step 2 below and the stricter [suppression gate](#stop-board-copy-suppression-separate-gate).
+   No schedule fit proves live-vehicle identity or, by itself, that copied ETA rows describe
+   one bus, and an ETA outside a schedule range is retained.
+
 2. **Reconcile exact copies across advertised patterns.** The web board groups same-line, same-feed
    reports by operator, route, direction, physical pole, exact ETA, state, data timestamp, and
    remark. It intentionally does not group on `seq`, `eta_seq`, destination, or arrival-only role:
@@ -248,7 +320,7 @@ There are two related but distinct steps:
    alternatives. A complete unique fit can now select the pattern for that exact duplicate event,
    while retaining every observation. Two or more supported candidates are an overlap, not a
    resolution; all-outside results and mapped-but-not-applicable candidates remain unresolved.
-   The exact KMB exception for profileless candidates is PR-14. The scheduled
+   The exact KMB exception for profileless candidates is Step 6. The scheduled
    [KMB final unresolved-pattern monitor](kmb-gtfs-overlap-monitor.md) reports final unresolved duplicate events and includes GTFS overlap as one evidence category; it
    does not select a pattern itself or prove live-vehicle identity. Pattern selection and suppression
    of a copied display row remain separate decisions.
