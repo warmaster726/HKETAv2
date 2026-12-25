@@ -364,14 +364,24 @@ test("rows: one per line, joint pairs merged, the next bus decides, unpredicted 
   assert.equal(listed.state, "no-signal");
 });
 
-test("a Citybus short-working to another terminus is its own row", () => {
+test("a Citybus short-working to another terminus stands in the line's one row", () => {
   const rows = buildLines({
     departures: [
       departure(ctb(), "2026-11-06T10:00:00+08:00", { destination: names("Kennedy Town") }),
       departure(ctb(), "2026-11-06T10:10:00+08:00", { destination: names("Shek Tong Tsui") }),
     ],
   });
-  assert.equal(rows.length, 2, "Citybus has no variant field: the terminus is the variant");
+  assert.equal(
+    rows.length,
+    1,
+    "Citybus has no variant field, but the terminus does not split the row either",
+  );
+  assert.equal(rows[0]!.destination?.en, "Kennedy Town", "the earliest departure names the row");
+  assert.deepEqual(
+    rows[0]!.arrivals.map((arrival) => arrival.destination.en),
+    ["Kennedy Town", "Shek Tong Tsui"],
+    "each departure keeps the terminus its own pattern runs to",
+  );
 });
 
 /* --------------------------------------------- one verdict, one owner, every operator */

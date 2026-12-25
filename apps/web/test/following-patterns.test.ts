@@ -8,6 +8,7 @@ import {
   parseKmbStopEta,
   parseCtbStopEta,
   parseNlbStopEta,
+  upcomingOnly,
   isSpecialVariant,
   isStandardVariant,
   type Arrival,
@@ -16,7 +17,12 @@ import {
   type ServiceRef,
 } from "@hkbus/core";
 import { buildLines } from "@hkbus/domain";
-import { markArrivalOnly, scopedStopLines, type LineGroup } from "../src/data/lines.js";
+import {
+  markArrivalOnly,
+  presentArrivals,
+  scopedStopLines,
+  type LineGroup,
+} from "../src/data/lines.js";
 import {
   departureAnchorStopKey,
   departureForFollowing,
@@ -345,27 +351,52 @@ function expectNoPatternChooser() {
 
 it.each(["en", "tc"])("automatically follows each actual 84M service type in %s", (lang) => {
   const lines = board(parseKmbStopEta(sample("KMB84M repeated"), "36D7B643B6B5680A"));
-  for (const type of [1, 2, 3]) {
-    const line = lines.find((l) => l.service.kind === "kmb" && l.service.serviceType === type)!;
-    const ui = render(line, catalogue, lang);
-    try {
-      const marks = lineMarks(line, { catalogue, lang: lang as "en" | "tc" });
-      expect(marks.departures.every((list) => list.some((m) => m.special) === (type !== 1))).toBe(
-        true,
+  // One direction, three service types, three termini: a single grouped row. Each actual
+  // type keeps its own violet verdict and its own following identity on its own departures.
+  expect(lines).toHaveLength(1);
+  const line = lines[0]!;
+  const marks = lineMarks(line, { catalogue, lang: lang as "en" | "tc" });
+  line.arrivals.forEach((arrival, index) => {
+    const type = arrival.service.kind === "kmb" ? arrival.service.serviceType : undefined;
+    expect(marks.departures[index]!.some((m) => m.special)).toBe(type !== 1);
+  });
+  for (const [type, seq] of [
+    [1, 1],
+    [2, 42],
+    [3, 18],
+  ] as const) {
+    const arrival = line.arrivals.find(
+      (a) => a.service.kind === "kmb" && a.service.serviceType === type && a.seq === seq,
+    )!;
+    expect(entryForDeparture(arrival, catalogue, null)?.serviceType).toBe(type);
+    if (type !== 1) expect(arrival.arrivalOnly).toBe(true);
+  }
+
+  const ui = render(line, catalogue, lang);
+  try {
+    expectNoPatternChooser();
+    const buttons = followButtons();
+    expect(buttons.length).toBeGreaterThan(0);
+    // The opened grouped row lists every pattern's departures; each type's button follows
+    // that type, and wears its violet mark exactly when the type is not the ordinary one.
+    const shown = presentArrivals(upcomingOnly(line.arrivals, now), catalogue)
+      .filter((arrival) => departureTimeForFollowing(arrival) !== null)
+      .slice(0, 5);
+    for (const type of [1, 2, 3]) {
+      const index = shown.findIndex(
+        (a) => a.service.kind === "kmb" && a.service.serviceType === type,
       );
-      expectNoPatternChooser();
-      const buttons = followButtons();
-      expect(buttons.length).toBeGreaterThan(0);
-      act(() => buttons[0]!.click());
+      expect(index).toBeGreaterThanOrEqual(0);
+      const button = buttons[index]!;
+      expect(button).toBeDefined();
+      expect(button.querySelector(".text-special") !== null).toBe(type !== 1);
+      ui.follow.mockClear();
+      act(() => button.click());
       const selected = ui.follow.mock.calls[0]![1] as Arrival;
-      const entry = entryForDeparture(selected, catalogue, null)!;
-      expect(entry.serviceType).toBe(type);
-      expect(selected.seq).toBe(type === 2 ? 42 : type === 3 ? 18 : 1);
-      if (type !== 1) expect(buttons[0]!.querySelector(".text-special")).not.toBeNull();
-      if (type === 2 || type === 3) expect(selected.arrivalOnly).toBe(true);
-    } finally {
-      ui.close();
+      expect(entryForDeparture(selected, catalogue, null)?.serviceType).toBe(type);
     }
+  } finally {
+    ui.close();
   }
 });
 
@@ -873,7 +904,13 @@ it("resolves a shared Citybus call when complete schedule evidence supports exac
   const ui = render(line);
   try {
     expectNoPatternChooser();
-    expect(followButtons()).toHaveLength(1);
+    // The grouped direction row also lists the seq-12 return call, whose own pattern resolves
+    // separately; the shared seq-1 call is the followable one this case is about.
+    const buttons = followButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons.some((button) => button.getAttribute("aria-label")?.includes("09:45"))).toBe(
+      true,
+    );
   } finally {
     ui.close();
   }
@@ -891,10 +928,16 @@ it("keeps a shared Citybus call unfollowable when origin schedule windows overla
   });
   expect(arrival.resolution?.gtfsEvidence?.supported).toHaveLength(2);
   expect(arrival.resolution?.gtfsEvidence?.outsideWindow).toHaveLength(1);
-  const ui = render(line);
+  // Render before the ambiguous 07:00 departure expires, so its row is actually listed: it
+  // must carry no follow button, while the separately resolved seq-12 call in the same
+  // grouped direction row still does.
+  const ui = render(line, catalogue, "en", Date.parse("2026-11-10T06:58:00+08:00"));
   try {
     expectNoPatternChooser();
-    expect(followButtons()).toHaveLength(0);
+    const buttons = followButtons();
+    expect(buttons.some((button) => button.getAttribute("aria-label")?.includes("07:00"))).toBe(
+      false,
+    );
     expect(entryForDeparture(arrival, catalogue, null)).toBeNull();
     expect(ui.follow).not.toHaveBeenCalled();
   } finally {

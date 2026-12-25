@@ -82,7 +82,11 @@ function toLines(
   departures: readonly StopBoardArrival[],
   listed: readonly ListedLine<StopRef, LocalizedNames>[] = [],
 ): LineGroup[] {
-  return withJointPartners(buildLines({ departures, listed, jointTable: JOINT_TABLE }));
+  // The builder names each grouped row by its first upcoming departure at build time; the
+  // stop screens re-read the terminus off that departure again as their clock advances.
+  return withJointPartners(
+    buildLines({ departures, listed, jointTable: JOINT_TABLE, now: Date.now() }),
+  );
 }
 
 /* ------------------------------------------------------------------ per stop -- */
