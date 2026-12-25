@@ -9,12 +9,17 @@
  * The rules, in the order they are applied:
  *
  *   1. copied presentation lists are reconciled, retaining every native observation.
- *   2. one row per line and destination; a native bound need not imply one passenger direction.
- *   3. two service types that end at the same place are one row to a rider (`mergeSameTerminus`).
- *   4. a joint line is one row with both companies on it (`joint.jointGroups`), whether the
+ *   2. one row per line and direction, however many patterns that line runs that way and
+ *      wherever each pattern ends. A short-working and the ordinary service through the same
+ *      kerb are one row to a rider, not one row per terminus: the row's destination is the
+ *      first upcoming departure's (at the caller's clock, `options.now`), every departure keeps
+ *      its own destination and its own violet marks, so the difference between patterns is told
+ *      on the departures themselves. Opposite bounds stay separate rows — the grouping is by
+ *      direction, never across it.
+ *   3. a joint line is one row with both companies on it (`joint.jointGroups`), whether the
  *      partner has a prediction or is only published at the kerb.
- *   5. a line that is published at the kerb with no prediction still gets a row.
- *   6. rows sort by the next bus, then by number — never by the order the feed happened to send.
+ *   4. a line that is published at the kerb with no prediction still gets a row.
+ *   5. rows sort by the next bus, then by number — never by the order the feed happened to send.
  */
 
 import { numberOf, patternKey, lineKey, type OperatorId, type ServiceLike } from "./identity.js";
@@ -201,23 +206,43 @@ export interface BuildOptions<D extends DepartureLike> {
   listed?: readonly ListedLine<D["stop"], NamesOf<D>>[];
   /** Numbers run by more than one company; the caller owns the table. */
   jointTable?: JointTable;
+  /**
+   * The clock the row's terminus and identity are read at: the first departure still upcoming
+   * at `now` (three-minute grace, as everywhere) names the row. Omitted, the earliest published
+   * departure does — the screens pass their clock and re-read as it moves.
+   */
+  now?: number;
+}
+
+/** The departure a grouped row is named by: first still upcoming at `now`, else the earliest. */
+function namingDeparture<D extends DepartureLike>(arrivals: readonly D[], now?: number): D {
+  const floor = (now ?? Number.NEGATIVE_INFINITY) - DEPARTURE_GRACE_MS;
+  return arrivals.find((arrival) => timeOf(arrival) >= floor) ?? arrivals[0]!;
 }
 
 const EMPTY_JOINT: JointTable = { has: () => false };
 
-/** One row per line (and, for Citybus, per terminus), before joint pairs are considered. */
-function rowsOf<D extends DepartureLike>(departures: readonly D[]): LineRow<D>[] {
+/**
+ * One row per line and direction, before joint pairs are considered.
+ *
+ * Every pattern of the line that way — each KMB service type, each Citybus stop table, each
+ * NLB journey — stands in the same row, even where the patterns end at different places. The
+ * terminus is not part of the row's identity: it is a property of each departure, and the row
+ * prints the first upcoming one's. Splitting by destination printed that line once per
+ * terminus it can be reached by from this kerb, which is the same bus service wearing a
+ * different final name.
+ */
+function rowsOf<D extends DepartureLike>(departures: readonly D[], now?: number): LineRow<D>[] {
   const map = new Map<string, D[]>();
   for (const departure of departures) {
-    // Native bounds are not passenger directions. Different advertised destinations stay
-    // separate for every operator, even when a bound letter is shared.
-    const terminus = departure.destination?.en || departure.destination?.tc || "";
-    const key = [`${lineKey(departure.service)}`, terminus].join("|");
-    map.set(key, [...(map.get(key) ?? []), departure]);
+    map.set(lineKey(departure.service), [
+      ...(map.get(lineKey(departure.service)) ?? []),
+      departure,
+    ]);
   }
   return [...map.entries()].map(([key, list]) => {
     const arrivals = sortDepartures(list);
-    const first = arrivals[0]!;
+    const first = namingDeparture(arrivals, now);
     const destination = first.destination?.en || first.destination?.tc ? first.destination : null;
     return {
       key,
@@ -234,69 +259,40 @@ function rowsOf<D extends DepartureLike>(departures: readonly D[]): LineRow<D>[]
   });
 }
 
-/**
- * Two service types of one number that end at the same place are one row.
- *
- * KMB lists the ordinary 5C and a second service type of it at the same terminus, sometimes for
- * the same bus. The stop screen still needs both *patterns* — that is what the variant filter
- * acts on — so the patterns stay in `arrivals` and only the row is merged.
- */
-function mergeSameTerminus<D extends DepartureLike>(rows: readonly LineRow<D>[]): LineRow<D>[] {
-  const out = new Map<string, LineRow<D>>();
-  for (const row of rows) {
-    const terminus = row.destination?.en || row.destination?.tc || "";
-    const key = `${lineKey(row.service)}|${terminus}`;
-    const existing = out.get(key);
-    if (!existing) {
-      out.set(key, row);
-      continue;
-    }
-    const seen = new Set(
-      existing.arrivals.map(
-        (a) => `${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`,
-      ),
-    );
-    const extra = row.arrivals.filter(
-      (a) =>
-        !seen.has(
-          `${a.etaIso}|${a.state}|${patternKey(a.service)}|${poleKey(a.stop)}|${a.seq ?? ""}`,
-        ),
-    );
-    const arrivals = sortDepartures([...existing.arrivals, ...extra]);
-    out.set(key, {
-      ...existing,
-      arrivals,
-      state: bestState(arrivals),
-      arrivalOnly: existing.arrivalOnly === true && row.arrivalOnly === true,
-    });
-  }
-  return [...out.values()];
-}
-
 export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): LineRow<D>[] {
   const jointTable = options.jointTable ?? EMPTY_JOINT;
-  const rows = mergeSameTerminus(rowsOf(dropCopies(options.departures)));
+  const rows = rowsOf(dropCopies(options.departures), options.now);
 
   // Lines published at the kerb with nothing coming still get a row: an empty row says "this
   // bus stops here and we have no prediction", which is different from the line being absent.
   // They are rows *before* the joint grouping, not after it: a joint number whose partner has
   // no prediction right now is still one line, and appending the empty row afterwards printed
   // it twice — the company with arrivals, and the company without, one under the other.
+  // Patterns of one line and direction that are all unpublished share the one row too, on the
+  // same terms as patterns with predictions; the first published terminus names it until a
+  // departure does.
   const covered = new Set(rows.map((row) => lineKey(row.service)));
-  const listed = (options.listed ?? [])
-    .filter((line) => !covered.has(lineKey(line.service)))
-    .map((line): LineRow<D> => ({
-      key: lineKey(line.service),
-      service: line.service,
-      operator: line.service.operator,
-      stop: line.stop,
-      destination: line.destination,
-      description: line.description ?? null,
+  const listedByLine = new Map<string, ListedLine<D["stop"], NamesOf<D>>[]>();
+  for (const line of options.listed ?? []) {
+    if (covered.has(lineKey(line.service))) continue;
+    const key = lineKey(line.service);
+    listedByLine.set(key, [...(listedByLine.get(key) ?? []), line]);
+  }
+  const listed = [...listedByLine.entries()].map(([key, group]): LineRow<D> => {
+    const first = group[0]!;
+    return {
+      key,
+      service: first.service,
+      operator: first.service.operator,
+      stop: first.stop,
+      destination: first.destination,
+      description: group.find((line) => line.description)?.description ?? null,
       arrivals: [],
       state: "no-signal" as D["state"],
-      operators: [line.service.operator],
-      arrivalOnly: line.arrivalOnly === true,
-    }));
+      operators: [first.service.operator],
+      arrivalOnly: group.every((line) => line.arrivalOnly === true),
+    };
+  });
 
   // A joint line is one row: both companies' arrivals, on one row, counted once each.
   const grouped = jointGroups([...rows, ...listed], jointTable);
@@ -310,6 +306,7 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
       seen.add(key);
       return true;
     });
+    const naming = arrivals.length ? namingDeparture(arrivals, options.now) : null;
     return {
       ...head,
       arrivalOnly: group.every((row) => row.arrivalOnly === true),
@@ -317,13 +314,18 @@ export function buildLines<D extends DepartureLike>(options: BuildOptions<D>): L
       state: bestState(arrivals),
       operators: [...new Set(group.map((row) => row.operator))],
       // Whoever runs the next bus is the row's identity, so the badge and the pin point at a
-      // service the rider can actually board.
-      service: arrivals[0]?.service ?? head.service,
-      operator: arrivals[0]?.service.operator ?? head.operator,
-      stop: arrivals[0]?.stop ?? head.stop,
+      // service the rider can actually board — and the terminus that bus is going to is the
+      // one the row prints, whichever company publishes it.
+      service: naming?.service ?? head.service,
+      operator: naming?.service.operator ?? head.operator,
+      stop: naming?.stop ?? head.stop,
+      destination:
+        naming?.destination?.en || naming?.destination?.tc ? naming.destination : head.destination,
     };
   });
 
+  // Ordering by absolute next time here; a screen with a clock re-sorts by next *upcoming*
+  // via `sortLinesByNextArrival(lines, now)` as its clock moves.
   return sortLinesByNextArrival(merged);
 }
 

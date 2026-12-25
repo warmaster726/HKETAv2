@@ -107,18 +107,22 @@ describe("official-response journey and call evidence", () => {
     ).toEqual([1, 2, 3]);
     expect(presentedBus.resolution?.candidates.map((row) => row.serviceType)).toEqual([1, 2, 3]);
   });
-  it("84M preserves different destinations instead of dropping the ordinary return under circular type 2", () => {
+  it("84M preserves different destinations in one direction row instead of dropping the ordinary return under circular type 2", () => {
     const lines = board(kmb("KMB84M Lok Fu", "8569ED53DDB3A570"));
-    expect(lines).toHaveLength(2);
+    // One direction, two patterns, two termini: a single row whose departures keep every
+    // destination the feed announced. Copy reconciliation must still not fold the type-3
+    // return into the type-2 circular pattern merely because their times coincide.
+    expect(lines).toHaveLength(1);
+    const row = lines[0]!;
+    expect(row.arrivals.some((a) => a.service.kind === "kmb" && a.service.serviceType === 3)).toBe(
+      true,
+    );
+    expect(new Set(row.arrivals.map((a) => a.destination.en))).toEqual(
+      new Set(["LOK FU, KWONG YUEN & CHEVALIER GARDEN", "CHEVALIER GARDEN"]),
+    );
+    expect(row.destination?.en).toBe("LOK FU, KWONG YUEN & CHEVALIER GARDEN");
     expect(
-      lines
-        .flatMap((l) => l.arrivals)
-        .some((a) => a.service.kind === "kmb" && a.service.serviceType === 3),
-    ).toBe(true);
-    const ordinary = lines.find((l) => l.service.kind === "kmb" && l.service.serviceType === 3)!;
-    expect(ordinary.destination?.en).toBe("CHEVALIER GARDEN");
-    expect(
-      lineMarks(ordinary)
+      lineMarks(row)
         .departures.flat()
         .some((m) => m.special),
     ).toBe(true);

@@ -401,7 +401,12 @@ export function StopsView({
               const display = etaDisplay(departures[0] ?? null, now, lang);
               const tone = toneClasses(display.tone);
               const name = board.describe(row);
-              const destination = displayName(pickName(line?.destination, lang));
+              // One row per line and direction: it prints the first upcoming departure's
+              // terminus, as the stop row does, falling back to the line's own when nothing
+              // is upcoming.
+              const destination = displayName(
+                pickName(departures[0]?.destination ?? line?.destination, lang),
+              );
               const open = board.isOpen(pinId);
               return (
                 <li

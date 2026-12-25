@@ -395,6 +395,15 @@ Two cases the feeds force:
 A closed row prints the marks of the bus it is counting down to. When nothing is predicted there is
 no bus to speak for, and then it prints the line's own.
 
+**One row per line and direction, one destination per departure.** The patterns of a line travelling
+one way from a kerb — each KMB service type, each Citybus stop table, each NLB journey — stand in a
+single row, even where they end at different places. The row prints the first upcoming departure's
+destination, re-read as the clock moves, so the heading always names the bus the countdown counts
+down to; a departure whose own pattern ends elsewhere carries its terminus on its own row in the
+opened list, beside the violet mark that names its pattern. Splitting the row by terminus printed
+the same line once per place it can be reached by from that kerb. Opposite directions stay separate
+rows (§1, §6).
+
 **A kerb is not the only evidence.** For a long time this section ended by accepting a hole: at a
 kerb the ordinary service also calls at, two Citybus patterns stand side by side, `alternateIndex`
 can name neither, and their times were printed as one unmarked row — an ordinary 969 and its night
@@ -434,9 +443,12 @@ pattern fits the position at all (a sequence from somewhere else entirely) nothi
    earlier live-feed audit observed this behavior for 60 of KMB's 288 special variants. The
    survivor is the ordinary one: a rider wants the row they can board. (`specials.sameDepartures`,
    `lines.dropCopies`)
-4. **A service type that ends at the same place is one row.** Route 5C at TST Star Ferry lists
-   service_type 1 and 2 with the same times. The patterns stay available (the variant filter acts
-   on them); only the row is merged. (`lines.mergeSameTerminus` — internal)
+4. **Patterns of one line and direction are one row, wherever they end.** Route 5C at TST Star Ferry
+   lists service_type 1 and 2 with the same times, and a short-working pattern ends at a different
+   place from the ordinary service at the same kerb; both are the one row. The patterns stay
+   available in that row (the variant filter acts on them, each departure keeps its own destination,
+   and the violet marks above tell the patterns apart); only the row per terminus is gone.
+   (`lines.rowsOf`, keyed on the line alone)
 5. **The words are the operator's.** Where the operator named the pattern, that name is the
    label; where it named nothing, the plain wording. A shouted remark is de-shouted and nothing
    else about it is rewritten.
@@ -908,8 +920,10 @@ identical. Unrelated partner lines, other bounds and nearby NLB/minibus services
 
 A joint line stays one combined row, sorted under its next bus. Operator-specific arrival
 information is visible only when expanded; the collapsed row retains its combined summary and
-changing next-operator plate colour. Published routes with no prediction remain listed. This
-scope rule does not introduce new line-row hiding or direction/destination deduplication.
+changing next-operator plate colour. Published routes with no prediction remain listed. Within
+either company's own services, patterns travelling the same direction already share the one row
+(§5.2, §6) — the scope rule above governs which poles and partner feeds may enter that row, and
+adds no row of its own.
 
 ## 6. Building the rows a stop screen shows
 
@@ -919,17 +933,18 @@ The old app had four, so a rule fixed in one left the other three wrong. (`lines
 Applied in this order:
 
 1. copies go (§5.3);
-2. one row per line — plus, for Citybus, per terminus, because the terminus a departure is
-   actually going to is the only variant Citybus publishes;
-3. two service types ending at the same place are one row (§5.4);
-4. a joint line is one row with both companies on it (§4);
-5. a line published at the kerb with no prediction **still gets a row** — "this bus stops here
+2. one row per line and direction, however many patterns that line runs that way and wherever
+   each pattern ends — each KMB service type, Citybus stop table and NLB journey in the same row,
+   named (destination, badge service) by the first upcoming departure at the caller's clock, and
+   re-read by the screens as their clock moves (§5.2, §5.3 rule 4);
+3. a joint line is one row with both companies on it (§4);
+4. a line published at the kerb with no prediction **still gets a row** — "this bus stops here
    and we have no prediction" is different from the line being absent;
-6. rows sort by the next bus, then by number — never by the order the feed happened to send;
-7. arrival-only calls remain listed, with “Arrival Only” after the destination
+5. rows sort by the next bus, then by number — never by the order the feed happened to send;
+6. arrival-only calls remain listed, with “Arrival Only” after the destination
    (`lines.markArrivalOnly`); the Traditional Chinese label is 「只供落客」.
 
-Step 7 uses **published native stop order, independently of fare information**. A journey's
+Step 6 uses **published native stop order, independently of fare information**. A journey's
 final arrival-only call stays visible on the opened stop board and is labelled **Arrival Only**,
 whether its fare is positive, missing, zero, or not yet loaded. This applies to KMB/LWB, Citybus,
 GMB and NLB; it does not infer a terminus from its name, physical proximity, a direction label alone, or the last priced

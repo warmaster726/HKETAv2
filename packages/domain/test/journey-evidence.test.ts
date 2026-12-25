@@ -57,11 +57,18 @@ test("separate operator ETA ranks at the same timestamp are not timestamp-only d
   const next = { ...first, etaSeq: 2 };
   assert.equal(onePerTime([first, next]).length, 2);
 });
-test("same-bound different destinations remain separate flat rows for every bus feed", () => {
+test("same-bound different destinations share one row for every bus feed, destinations intact", () => {
   for (const kind of ["kmb", "ctb", "nlb"] as const) {
     const a = { ...bus(1, 0), service: { ...bus(1, 0).service, kind } };
     const b = { ...a, destination: { en: "Y", tc: "Y" } };
-    assert.equal(buildLines({ departures: [a, b] }).length, 2);
+    const rows = buildLines({ departures: [a, b] });
+    assert.equal(rows.length, 1, `${kind}: one line and direction is one row`);
+    assert.deepEqual(
+      rows[0]!.arrivals.map((arrival) => arrival.destination.en).sort(),
+      ["Y", "Z"],
+      `${kind}: grouping must not discard either pattern's destination`,
+    );
+    assert.equal(rows[0]!.destination?.en, "Z", `${kind}: the row names the earliest departure`);
   }
 });
 test("a copied representative cannot lend an explicit special remark to another possible journey", () => {

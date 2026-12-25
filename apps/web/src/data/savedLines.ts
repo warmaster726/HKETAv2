@@ -126,10 +126,26 @@ export function savedLineState(pin: Pin, query: Pick<UseQueryResult<SavedFeed>, 
    */
   const lines = query?.data?.lines;
   const grouped = groupedLinesFor(lines, routes);
+  /*
+   * One row per line and direction now carries every pattern of that direction, so the row a
+   * pin belongs to is found by its departures, not by the destination the row happens to print
+   * (which is the next bus's, and may be another pattern's terminus). A pin's snapshot
+   * destination therefore matches against any departure the row carries — its own or a
+   * reconciled alternative's — never against the heading alone.
+   */
+  const pinService = savedServiceKey(pin.service);
+  const observationsOf = (line: NonNullable<typeof grouped>[number]) =>
+    (line.arrivals ?? []).flatMap(arrival => arrival.alternatives?.length ? [...arrival.alternatives] : [arrival]);
   return {
-    line: grouped?.find(line => (!pin.destination || samePlace(line.destination, pin.destination)) &&
-      (savedServiceKey(line.service) === savedServiceKey(pin.service) || (line.arrivals ?? []).some(arrival =>
-        (arrival.alternatives ?? [arrival]).some(candidate => savedServiceKey(candidate.service) === savedServiceKey(pin.service))))) ?? null,
+    line: grouped?.find(line => {
+      const observations = observationsOf(line);
+      const serviceMatches = savedServiceKey(line.service) === pinService ||
+        observations.some(candidate => savedServiceKey(candidate.service) === pinService);
+      if (!serviceMatches) return false;
+      if (!pin.destination) return true;
+      return samePlace(line.destination, pin.destination) ||
+        observations.some(candidate => samePlace(candidate.destination, pin.destination));
+    }) ?? null,
     loading: !directoryFailed && (!directoryReady || !query || query.isPending),
     error: directoryFailed || failedRoute || Boolean(!partial && (query?.isError || query?.failureReason)),
   };

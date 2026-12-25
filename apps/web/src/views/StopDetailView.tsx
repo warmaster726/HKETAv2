@@ -323,6 +323,19 @@ export function StopLineRow({
   // carries the same departure twice, which would otherwise read as "then 00:30, 00:30".
   const collapsed = collapseByTime(arrivals);
   const first = collapsed[0] ?? null;
+  /*
+   * One row per line and direction, however many patterns run that way: the destination it
+   * prints is the first upcoming departure's own terminus, re-read here as the clock moves, so
+   * a short-working that is next names its short terminus and the ordinary bus behind it is
+   * named on its own row in the opened list. With nothing upcoming the builder's destination
+   * (the earliest published, or the listed line's) is all there is to print.
+   */
+  const destinationOf = (arrival: StopBoardArrival | null) =>
+    arrival?.destination?.en || arrival?.destination?.tc ? arrival.destination : null;
+  const rowDestination = destinationOf(first) ?? line.destination;
+  const destinationKeyOf = (names: StopBoardArrival["destination"] | null | undefined) =>
+    (names?.en || names?.tc || "").trim().toUpperCase();
+  const rowDestinationKey = destinationKeyOf(rowDestination);
   const display = etaDisplay(first, now, lang);
   const tone = toneClasses(display.tone);
   const later = collapsed
@@ -464,6 +477,14 @@ export function StopLineRow({
   const listed = matching.slice(0, MAX_LISTED_DEPARTURES);
   const hidden = matching.length - listed.length;
   const shown = listed;
+  /*
+   * Patterns of this line can end at different places, and the row heading names only the next
+   * bus's terminus. A listed departure running to another terminus says so on its own row —
+   * beside the violet mark that already names its pattern — or the rider cannot tell which of
+   * the times in the opened list is the bus that goes where the heading says.
+   */
+  const multipleDestinations =
+    new Set(collapsedWithTime.map((arrival) => destinationKeyOf(arrival.destination))).size > 1;
   // A filter controls visibility only: following still resolves this unchanged, pre-collapsed
   // record, never a service type chosen from the filter. Live and scheduled timestamps are valid.
   const canTraceDeparture = (arrival: StopBoardArrival) =>
@@ -505,7 +526,7 @@ export function StopLineRow({
           <div className="min-w-0 flex-1 overflow-hidden">
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[14px] font-semibold leading-tight">
               <span className="min-w-0 max-w-full line-clamp-2">
-                {displayName(pickName(line.destination, lang))}
+                {displayName(pickName(rowDestination, lang))}
               </span>
               {arrivalOnly && (
                 <span className="shrink-0 text-[11px] font-medium text-muted">
@@ -669,7 +690,7 @@ export function StopLineRow({
               the panel's width instead of relying on the row to have shown enough of it.
             */}
             <p className="break-words text-[13px] font-semibold leading-snug text-text">
-              {displayName(pickName(line.destination, lang))}
+              {displayName(pickName(rowDestination, lang))}
               {arrivalOnly && (
                 <span className="font-medium text-muted"> · {t("stop.arrivalOnly")}</span>
               )}
@@ -741,6 +762,12 @@ export function StopLineRow({
                   now={now}
                   lineOperator={joint ? line.operator : null}
                   marks={marksOf(arrival)}
+                  destination={
+                    multipleDestinations &&
+                    destinationKeyOf(arrival.destination) !== rowDestinationKey
+                      ? arrival.destination
+                      : null
+                  }
                   onTrace={
                     canTraceDeparture(arrival)
                       ? () => onTraceDeparture(line, arrival, ordinalOf(i, t, lang))
@@ -807,6 +834,7 @@ function DepartureRow({
   now,
   lineOperator,
   marks,
+  destination,
   onTrace,
 }: {
   arrival: StopBoardArrival;
@@ -816,6 +844,12 @@ function DepartureRow({
   lineOperator: Operator | null;
   /** This departure's violet labels, each naming its attribute. */
   marks: readonly LineMark[];
+  /**
+   * This departure's own terminus, when its pattern ends somewhere other than the terminus
+   * the row heading names. Null for an ordinary same-terminus list, where repeating the
+   * heading on every row would only be noise.
+   */
+  destination?: StopBoardArrival["destination"] | null;
   /** Follow this bus down the route when its pattern is resolved automatically. */
   onTrace?: () => void;
 }) {
@@ -827,6 +861,9 @@ function DepartureRow({
   const remark = marks.some((mark) => mark.reason === "departure")
     ? null
     : remarkTag(arrival, lang);
+  const departureDestination = destination
+    ? displayName(pickName(destination, lang)) || null
+    : null;
   const scheduled = arrival.state === "scheduled";
   // On a jointly operated route every departure names its own company, because the row
   // above it names two.
@@ -849,6 +886,11 @@ function DepartureRow({
         <span className="sr-only">{etaDescription(display, lang)}</span>
         {/* Derived special-service and pattern labels belong to this bus and stay as marks. */}
         <MarkPills marks={marks} />
+        {departureDestination && (
+          <span className="basis-full min-w-0 break-words text-[11px] font-medium leading-snug text-muted">
+            {departureDestination}
+          </span>
+        )}
         {remark && (
           <span className="basis-full min-w-0 break-words text-[11px] font-normal leading-snug text-muted">
             {remark}
@@ -890,7 +932,9 @@ function DepartureRow({
         type="button"
         onClick={onTrace}
         aria-label={t("stop.follow", {
-          when: `${ordinalOf(index, t, lang)}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}`,
+          when: `${ordinalOf(index, t, lang)}, ${clockOf(arrival.etaIso ?? new Date().toISOString())}${
+            departureDestination ? `, ${departureDestination}` : ""
+          }`,
         })}
         className="-mx-1 flex w-full items-center gap-3 rounded-lg px-1 py-0.5 text-left transition-colors hover:bg-raised"
       >

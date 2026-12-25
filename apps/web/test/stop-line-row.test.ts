@@ -92,7 +92,13 @@ describe("joint stop-row operator tags", () => {
 describe("expanded stop-row text", () => {
   it("shows the full destination in the details panel below the compact summary", () => {
     const destination = "Kowloon Bay (Zero Carbon Building and nearby interchange)";
-    const row = { ...line, destination: { en: destination, tc: destination, sc: null } };
+    const names = { en: destination, tc: destination, sc: null };
+    const row = {
+      ...line,
+      destination: names,
+      // The heading names the first upcoming departure's terminus, in full, at panel width.
+      arrivals: line.arrivals.map((arrival) => ({ ...arrival, destination: names })),
+    };
     const html = render(true, row);
     expect(html).toContain(
       `class="break-words text-[13px] font-semibold leading-snug text-text">${destination}</p>`,
@@ -107,6 +113,76 @@ describe("expanded stop-row text", () => {
     expect(html).toContain(
       `class="basis-full min-w-0 break-words text-[11px] font-normal leading-snug text-muted">${note}</span>`,
     );
+  });
+});
+
+describe("patterns of one direction in a single stop row", () => {
+  const names = (en: string) => ({ en, tc: en, sc: null });
+  const typed = (minute: string, serviceType: number, destination: string): Arrival => ({
+    ...bus("KMB", minute),
+    service: { kind: "kmb", operator: "KMB", route: "101", direction: "O", serviceType } as const,
+    destination: names(destination),
+  });
+
+  it("groups patterns with different termini into one row naming the next departure's terminus", () => {
+    const shortWorking = typed("02", 2, "Short Terminus");
+    const ordinary = typed("10", 1, "Main Terminus");
+    const rows = mergePoleLines([[pole(shortWorking), pole(ordinary)]]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.destination?.en).toBe("Short Terminus");
+
+    const html = render(false, rows[0]!);
+    expect(html).toContain("Short Terminus");
+    expect(html).not.toContain("Main Terminus");
+    // The difference between the patterns rides on the departure as a violet label.
+    expect(html).toContain("bg-special-soft text-special");
+    expect(html).toContain("Special trip");
+  });
+
+  it("re-reads the row destination from the first upcoming departure as earlier ones expire", () => {
+    const gone = typed("50", 1, "Main Terminus");
+    const row = {
+      ...line,
+      destination: names("Main Terminus"),
+      arrivals: [
+        { ...gone, etaIso: "2026-11-01T18:50:00+08:00" },
+        typed("02", 2, "Short Terminus"),
+      ],
+    };
+    const html = render(false, row);
+    expect(html).toContain("Short Terminus");
+    expect(html).not.toContain("Main Terminus");
+  });
+
+  it("names a later departure's own terminus on its opened row, beside its violet label", () => {
+    const row = {
+      ...line,
+      destination: names("Main Terminus"),
+      arrivals: [typed("02", 1, "Main Terminus"), typed("10", 2, "Short Terminus")],
+    };
+    const html = render(true, row);
+    const rows = html.match(/<li><button\b[\s\S]*?<\/button><\/li>/g) ?? [];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).not.toContain("Short Terminus");
+    expect(rows[0]).not.toContain("Special trip");
+    expect(rows[1]).toContain("Short Terminus");
+    expect(rows[1]).toContain("bg-special-soft text-special");
+    expect(rows[1]).toContain("Special trip");
+  });
+
+  it("keeps opposite directions on separate rows", () => {
+    const outbound = typed("02", 1, "Main Terminus");
+    const inbound: Arrival = {
+      ...typed("05", 1, "Main Terminus"),
+      service: {
+        kind: "kmb",
+        operator: "KMB",
+        route: "101",
+        direction: "I",
+        serviceType: 1,
+      } as const,
+    };
+    expect(mergePoleLines([[pole(outbound), pole(inbound)]])).toHaveLength(2);
   });
 });
 
