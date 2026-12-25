@@ -191,7 +191,7 @@ test("KMB day classes and overnight service dates use the Hong Kong calendar", (
   );
 });
 
-test("KMB unique positive gap evidence is decisive even when a record-backed peer remains unresolved", () => {
+test("KMB gap evidence is disabled at runtime so ambiguous duplicates stay ambiguous", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
@@ -218,16 +218,14 @@ test("KMB unique positive gap evidence is decisive even when a record-backed pee
     three,
     four,
   ]);
-  assert.equal(result.status, "resolved");
-  assert.equal(result.entry, one);
-  assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.resolutionSource, undefined);
+  assert.equal(result.kmbScheduleEvidence, undefined);
   assert.deepEqual(result.candidates, [one, three, four]);
-  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
-  assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, []);
-  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [three]);
 });
 
-test("KMB unique positive gap evidence ignores a no-record peer only in schedule comparison", () => {
+test("KMB gap evidence does not override an empty-status peer at runtime", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
@@ -236,15 +234,11 @@ test("KMB unique positive gap evidence ignores a no-record peer only in schedule
   const first = bus(1, "2026-11-30T10:10:00+08:00");
   const second = { ...bus(3, first.etaIso!), seq: 1 };
   const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
-  assert.equal(result.status, "resolved");
-  assert.equal(result.entry, one);
-  assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.resolutionSource, undefined);
+  assert.equal(result.kmbScheduleEvidence, undefined);
   assert.deepEqual(result.candidates, [one, three]);
-  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
-  assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, []);
-  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, []);
-  assert.equal(result.kmbScheduleEvidence?.candidateCount, 2);
-  assert.equal(result.kmbScheduleEvidence?.evaluatedCount, 1);
 });
 
 test("multiple positive KMB gap fits remain ambiguous", () => {
@@ -255,9 +249,7 @@ test("multiple positive KMB gap fits remain ambiguous", () => {
   const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
   assert.equal(result.status, "ambiguous");
   assert.equal(result.entry, null);
-  assert.equal(result.kmbScheduleEvidence?.recommended, null);
-  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one, three]);
-  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, []);
+  assert.equal(result.kmbScheduleEvidence, undefined);
 });
 
 test("no positive KMB gap fit remains ambiguous", () => {
@@ -281,12 +273,10 @@ test("no positive KMB gap fit remains ambiguous", () => {
   const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
   assert.equal(result.status, "ambiguous");
   assert.equal(result.entry, null);
-  assert.equal(result.kmbScheduleEvidence?.recommended, null);
-  assert.deepEqual(result.kmbScheduleEvidence?.supported, []);
-  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [one, three]);
+  assert.equal(result.kmbScheduleEvidence, undefined);
 });
 
-test("KMB positive gap evidence can combine with a complete GTFS exclusion", () => {
+test("KMB gap evidence does not combine with GTFS exclusion at runtime", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
@@ -316,16 +306,16 @@ test("KMB positive gap evidence can combine with a complete GTFS exclusion", () 
   const first = bus(1, "2026-11-30T10:10:00+08:00");
   const second = { ...bus(3, first.etaIso!), seq: 1 };
   const result = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
-  assert.equal(result.status, "resolved");
-  assert.equal(result.entry, one);
-  assert.equal(result.resolutionSource, "kmb-getschedule");
-  assert.deepEqual(result.kmbScheduleEvidence?.excludedByGtfs, [three]);
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.resolutionSource, undefined);
+  assert.equal(result.kmbScheduleEvidence, undefined);
 });
 
 test("a unique gap fit cannot override a different GTFS-supported candidate", () => {
   // GTFS supports type 1, type 3 is mapped but not-applicable at this call (so the GTFS
-  // comparison is incomplete and Step 7 cannot select), and type 4 is unmapped by GTFS but
-  // uniquely gap-supported. GTFS priority blocks the type-4 gap fit.
+  // comparison is incomplete and Step 7 cannot select), and type 4 is unmapped by GTFS.
+  // With grey-zoned kmb-getschedule disabled, the resolution stays ambiguous.
   const one = route(1, {
     gtfsSchedule: gtfsWindowSchedule("gtfs-one", 10 * 3600, 11 * 3600),
   });
@@ -353,14 +343,10 @@ test("a unique gap fit cannot override a different GTFS-supported candidate", ()
   assert.equal(result.entry, null);
   assert.equal(result.gtfsEvidence?.recommended, null);
   assert.deepEqual(result.gtfsEvidence?.supported, [one]);
-  assert.deepEqual(result.kmbScheduleEvidence?.supported, [four]);
-  assert.equal(result.kmbScheduleEvidence?.recommended, null);
-  assert.deepEqual(result.kmbScheduleEvidence?.unresolved, [one, three]);
+  assert.equal(result.kmbScheduleEvidence, undefined);
 });
 
-test("a unique gap fit tie-breaks among GTFS-supported candidates", () => {
-  // GTFS supports both candidates (overlap, so Step 7 cannot select); only type 1 also has a
-  // positive getschedule fit at the origin, so Step 9 selects it.
+test("a gap fit does not tie-break among GTFS-supported candidates when disabled", () => {
   const one = route(1, {
     gtfsSchedule: gtfsWindowSchedule("gtfs-one", 10 * 3600, 11 * 3600),
     kmbScheduleEvidence: profile(),
@@ -377,11 +363,11 @@ test("a unique gap fit tie-breaks among GTFS-supported candidates", () => {
     { ...first, alternatives: [first, { ...bus(3, first.etaIso!), seq: 1 }] },
     [one, three],
   );
-  assert.equal(result.status, "resolved");
-  assert.equal(result.entry, one);
-  assert.equal(result.resolutionSource, "kmb-getschedule");
+  assert.equal(result.status, "ambiguous");
+  assert.equal(result.entry, null);
+  assert.equal(result.resolutionSource, undefined);
   assert.deepEqual(result.gtfsEvidence?.supported, [one, three]);
-  assert.deepEqual(result.kmbScheduleEvidence?.supported, [one]);
+  assert.equal(result.kmbScheduleEvidence, undefined);
 });
 
 test("the committed gap map preserves held overlaps, distinct service types, and unique assignments", () => {
@@ -404,7 +390,7 @@ test("the committed gap map preserves held overlaps, distinct service types, and
   assert.ok(evidence.heldSignatures.some((row: any) => row.signature.includes("272A")));
 });
 
-test("runtime unresolved monitoring excludes a duplicate resolved by elevated KMB gap evidence", () => {
+test("runtime unresolved monitoring keeps duplicates unresolved when KMB gap evidence is disabled", () => {
   const one = route(1, { kmbScheduleEvidence: profile() });
   const three = route(3, {
     stops: ["A", "C"],
@@ -434,7 +420,7 @@ test("runtime unresolved monitoring excludes a duplicate resolved by elevated KM
   const first = bus(1, "2026-11-30T10:10:00+08:00");
   const second = { ...bus(3, first.etaIso!), seq: 1 };
   const resolved = resolveDeparture({ ...first, alternatives: [first, second] }, [one, three]);
-  assert.equal(resolved.status, "resolved");
-  assert.equal(resolved.resolutionSource, "kmb-getschedule");
-  assert.deepEqual(findKmbRuntimeUnresolvedDuplicates([first, second], [one, three]), []);
+  assert.equal(resolved.status, "ambiguous");
+  assert.equal(resolved.resolutionSource, undefined);
+  assert.equal(findKmbRuntimeUnresolvedDuplicates([first, second], [one, three]).length, 1);
 });

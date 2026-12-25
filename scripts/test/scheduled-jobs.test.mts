@@ -224,9 +224,15 @@ test("the grouped Sunday/Monday trigger routes only the publisher and audit slot
 test("the publisher workflow consumes GMB, holiday and detached OD staging decisions", () => {
   const workflow = read(".github/workflows/publish-reference-data.yml");
   assert.match(workflow, /refresh_gmb_fares:\n\s+description:.*GMB fare XML/);
-  assert.match(workflow, /GMB_FARES_REFRESH:\s*\$\{\{ inputs\.refresh_gmb_fares \}\}/);
+  assert.match(
+    workflow,
+    /GMB_FARES_REFRESH:\s*\$\{\{ inputs\.force_full_run == true && 'true' \|\| inputs\.refresh_gmb_fares \}\}/,
+  );
   assert.match(workflow, /refresh_public_holidays:\n\s+description:.*84 days/);
-  assert.match(workflow, /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.refresh_public_holidays \}\}/);
+  assert.match(
+    workflow,
+    /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.force_full_run == true && 'true' \|\| inputs\.refresh_public_holidays \}\}/,
+  );
   assert.match(workflow, /publish_gmb_od:\n\s+description:.*staging key/);
   assert.match(workflow, /publish_reference_snapshot:\n\s+description:.*active five-dataset/);
   assert.match(workflow, /PUBLISH_REFERENCE" != "true"/);
@@ -240,7 +246,10 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
     workflow,
     /refresh_gmb_fares, refresh_stop_directory and refresh_public_holidays require refresh_sources=true/,
   );
-  assert.match(workflow, /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.refresh_public_holidays \}\}/);
+  assert.match(
+    workflow,
+    /PUBLIC_HOLIDAYS_REFRESH:\s*\$\{\{ inputs\.force_full_run == true && 'true' \|\| inputs\.refresh_public_holidays \}\}/,
+  );
   assert.match(workflow, /inputs\.publish_gmb_od == true/);
   assert.match(workflow, /publish_gmb_od requires refresh_sources=true and refresh_gmb_fares=true/);
   assert.match(workflow, /validated OD sidecar/);

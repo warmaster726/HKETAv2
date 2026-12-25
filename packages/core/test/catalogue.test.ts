@@ -73,9 +73,11 @@ test("the shipped catalogue carries no key the app cannot read", { skip }, () =>
   );
 });
 
-test("every field the build writes arrives on the entry", { skip }, () => {
+test("every open/public field the build writes arrives on the entry", { skip }, () => {
   // Compared field by field rather than "the object has some keys": the bug was one field
   // out of fourteen, and an object that is 92% right reads exactly like an object that is.
+  // Grey-zoned kmbStatus / kmbSchedule fields (undocumented search.kmb.hk) are intentionally excluded.
+  const excludedAtRuntime = new Set(["kmbStatus", "kmbSchedule"]);
   let checked = 0;
   for (const row of rows) {
     const entry = expandRouteRow(row) as unknown as Record<string, unknown>;
@@ -83,6 +85,14 @@ test("every field the build writes arrives on the entry", { skip }, () => {
       const value = row[rawKey];
       if (value === undefined || value === null) continue;
       if (Array.isArray(value) && value.length === 0) continue;
+      if (excludedAtRuntime.has(rawKey)) {
+        assert.equal(
+          entry[entryKey],
+          undefined,
+          `${row.o} ${row.code} ${row.dir}: grey-zoned ${rawKey} must not be exposed as ${entryKey}`,
+        );
+        continue;
+      }
       checked += 1;
       assert.deepEqual(
         entry[entryKey],
@@ -94,27 +104,21 @@ test("every field the build writes arrives on the entry", { skip }, () => {
   assert.ok(checked > 20_000, `expected the whole catalogue to be checked, compared ${checked}`);
 });
 
-test("KMB getschedule gap profiles survive the generated route-index expansion", { skip }, () => {
-  const mapped = rows.filter((row) => row.o === "KMB" && row.kmbSchedule);
-  assert.equal(mapped.length, 76);
-  assert.equal(
-    mapped.reduce((sum, row) => sum + (row.kmbSchedule?.entries.length ?? 0), 0),
-    354,
-  );
-  const assessed = rows.filter((row) => row.o === "KMB" && row.kmbStatus);
-  assert.equal(assessed.length, 164);
-  assert.equal(assessed.filter((row) => row.kmbStatus === "empty").length, 86);
-  assert.equal(
-    rows.find((row) => row.o === "KMB" && row.code === "34" && row.dir === "I" && row.st === 2)
-      ?.kmbStatus,
-    "empty",
-  );
-  for (const row of mapped) {
-    const entry = expandRouteRow(row);
-    assert.equal(entry.kmbScheduleEvidence?.source, "kmb-getschedule");
-    assert.equal(entry.kmbScheduleEvidence?.originStopId, row.kmbSchedule?.originStopId);
-  }
-});
+test(
+  "KMB getschedule gap profiles are excluded from the runtime route-index expansion",
+  { skip },
+  () => {
+    const mapped = rows.filter((row) => row.o === "KMB" && row.kmbSchedule);
+    const assessed = rows.filter((row) => row.o === "KMB" && row.kmbStatus);
+    assert.ok(mapped.length > 0, "expected committed fixture to contain kmbSchedule rows");
+    assert.ok(assessed.length > 0, "expected committed fixture to contain kmbStatus rows");
+    for (const row of mapped) {
+      const entry = expandRouteRow(row);
+      assert.equal(entry.kmbScheduleEvidence, undefined);
+      assert.equal(entry.kmbScheduleStatus, undefined);
+    }
+  },
+);
 
 test("a Citybus pattern arrives with everything that identifies it", { skip }, () => {
   // The exact shape that broke: a row whose whole reason to exist is `stops` and `onlyStops`.
