@@ -2,7 +2,6 @@ import { samePlace } from "@hkbus/domain";
 import { entryKey } from "./variants.js";
 import { jointBoardingKey } from "./poleEvidence.js";
 import { evaluateGtfsScheduleEvidence } from "./gtfsSchedule.js";
-import { evaluateKmbScheduleEvidence } from "./kmbScheduleEvidence.js";
 import type { Arrival, RouteEntry, ServiceRef } from "./types.js";
 
 /** Resolve a native call against published order, including every occurrence of a stop ID. */
@@ -239,13 +238,6 @@ function hasUniqueCall(entry: RouteEntry, stopId: string, seq: number): boolean 
  * candidate remains in the resolver's full candidate list. A getschedule profile that misses
  * the observed event is still a record and remains unresolved at Step 9.
  */
-function hasScheduleEvidenceRecord(entry: RouteEntry): boolean {
-  return (
-    entry.operator !== "KMB" ||
-    Boolean(entry.gtfsSchedules?.length || entry.gtfsSchedule || entry.kmbScheduleEvidence)
-  );
-}
-
 function isKmbDuplicateServiceTypeSet(observations: readonly Arrival[]): boolean {
   if (observations.length < 2) return false;
   const first = observations[0]!;
@@ -362,59 +354,6 @@ function gtfsEvidenceOf(
  * KMB gaps can add positive support. For an exact duplicated KMB service-type event, one
  * non-GTFS-excluded positive gap fit is decisive: unresolved peers do not veto it. A gap miss is
  * still never negative evidence, so zero or multiple positively supported candidates stay
- * unresolved.
- */
-function kmbScheduleEvidenceOf(
-  candidates: readonly RouteEntry[],
-  observations: ReadonlyMap<RouteEntry, readonly Arrival[]>,
-  gtfsEvidence: GtfsDepartureEvidence | undefined,
-): KmbDepartureEvidence | undefined {
-  if (!candidates.some((entry) => entry.operator === "KMB" && entry.kmbScheduleEvidence))
-    return undefined;
-  const scored = candidates.map((entry) => {
-    const profile = entry.operator === "KMB" ? entry.kmbScheduleEvidence : undefined;
-    const rows = observations.get(entry) ?? [];
-    const kmbSupported = Boolean(
-      profile && rows.some((row) => evaluateKmbScheduleEvidence(profile, row).fit === "supported"),
-    );
-    const gtfsOutside = gtfsEvidence?.outsideWindow.includes(entry) ?? false;
-    const supported = kmbSupported && !gtfsOutside;
-    return {
-      entry,
-      supported,
-      excludedByGtfs: gtfsOutside && !kmbSupported,
-      recordBacked: hasScheduleEvidenceRecord(entry),
-    };
-  });
-  const supported = scored.filter((row) => row.supported).map((row) => row.entry);
-  const excludedByGtfs = scored.filter((row) => row.excludedByGtfs).map((row) => row.entry);
-  const unresolved = scored
-    .filter((row) => row.recordBacked && !row.supported && !row.excludedByGtfs)
-    .map((row) => row.entry);
-  // A unique positive KMB gap fit is decisive for this exact duplicate-service-type event,
-  // unless GTFS supports a different candidate (GTFS priority): the gap candidate may itself
-  // be one of several GTFS-supported candidates (tie-break) or GTFS may support none, but it
-  // must not override a different GTFS-supported peer. Other record-backed candidates remain
-  // visible as unresolved/excluded evidence. No-record candidates stay in the native list
-  // without becoming unresolved.
-  const gtfsSupported = gtfsEvidence?.supported ?? [];
-  const recommended =
-    supported.length === 1 && (!gtfsSupported.length || gtfsSupported.includes(supported[0]!))
-      ? supported[0]!
-      : null;
-  return {
-    source: "kmb-getschedule",
-    status: recommended ? "supported" : "mixed",
-    basis: "origin-window",
-    supported,
-    excludedByGtfs,
-    unresolved,
-    recommended,
-    candidateCount: candidates.length,
-    evaluatedCount: supported.length + excludedByGtfs.length,
-  };
-}
-
 /**
  * Native advertisements are not vehicle identities. Reconciled observations contribute all
  * their candidates. Unknown/contradictory evidence never silently becomes the baseline.
@@ -511,18 +450,9 @@ export function resolveDeparture(
     arrival.service.kind === "ctb" || kmbDuplicateTypes
       ? (gtfsEvidence?.recommended ?? null)
       : null;
-  const kmbScheduleEvidence =
-    !nativeEntry &&
-    !localEntry &&
-    !gtfsEntry &&
-    complete &&
-    all.length > 1 &&
-    observationsShareLine &&
-    kmbDuplicateTypes
-      ? kmbScheduleEvidenceOf(all, observationsByEntry, gtfsEvidence)
-      : undefined;
-  const kmbScheduleEntry = kmbScheduleEvidence?.recommended ?? null;
-  const entry = nativeEntry ?? localEntry ?? gtfsEntry ?? kmbScheduleEntry;
+  // Grey-zoned kmb-getschedule gap-fill evidence (search.kmb.hk) is disabled;
+  // only open/public sources (native ETA APIs and official TD GTFS) are used.
+  const entry = nativeEntry ?? localEntry ?? gtfsEntry;
   return {
     siblings,
     status: !complete || !all.length ? "unknown" : entry ? "resolved" : "ambiguous",
@@ -534,12 +464,9 @@ export function resolveDeparture(
         ? { resolutionSource: "local-follow" as const }
         : gtfsEntry
           ? { resolutionSource: "td-gtfs" as const }
-          : kmbScheduleEntry
-            ? { resolutionSource: "kmb-getschedule" as const }
-            : {}),
+          : {}),
     ...(localEntry ? { departureInstanceId: followedContext!.departureInstanceId } : {}),
     arrivalOnly,
     ...(gtfsEvidence ? { gtfsEvidence } : {}),
-    ...(kmbScheduleEvidence ? { kmbScheduleEvidence } : {}),
   };
 }

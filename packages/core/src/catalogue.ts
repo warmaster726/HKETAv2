@@ -106,6 +106,10 @@ export function expandRouteRow(raw: RawRouteRow): RouteEntry {
     // Absent and empty mean the same thing here: "the operator publishes none of this".
     if (value === undefined || value === null) continue;
     if (Array.isArray(value) && value.length === 0) continue;
+    if (rawKey === "kmbStatus" || rawKey === "kmbSchedule") {
+      // Excluded at runtime: derived from undocumented search.kmb.hk getschedule endpoint.
+      continue;
+    }
     if (rawKey === "gtfs" && Array.isArray(value)) {
       entry.gtfsSchedules = value;
       continue;
