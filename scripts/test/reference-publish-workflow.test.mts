@@ -34,8 +34,8 @@ const publishJob = workflow.split(/\n  publish:\n/)[1]!;
 test("source preparation is the only phase that refreshes upstream sources", () => {
   assert.match(prepareJob, /prepare-source:/);
   assert.match(prepareJob, /RAW_SOURCE_CACHE_DIR: \.cache\/http/);
-  assert.match(prepareJob, /npm run variants:ctb -- --all --refresh-if-stale --require-complete/);
-  assert.match(prepareJob, /npm run variants:names -- --all --refresh-if-stale --require-complete/);
+  assert.doesNotMatch(prepareJob, /npm run variants:ctb/);
+  assert.doesNotMatch(prepareJob, /npm run variants:names/);
   assert.match(prepareJob, /npm run source:build/);
   assert.match(prepareJob, /npm run source:snapshot -- create/);
   assert.match(prepareJob, /npm run source:snapshot -- store/);
@@ -144,9 +144,11 @@ test("GMB OD staging requires the freshly prepared source snapshot, never a fall
 });
 
 test("source caches use one shared restore and builder-owned bounded resume policy", () => {
-  assert.match(prepareJob, /name: Restore source caches[\s\S]*?\.cache\/ctb-mobile/);
-  assert.match(prepareJob, /npm run variants:ctb -- --all --refresh-if-stale --require-complete/);
-  assert.match(prepareJob, /npm run variants:names -- --all --refresh-if-stale --require-complete/);
+  assert.match(prepareJob, /name: Restore source caches[\s\S]*?\.cache\/http/);
+  assert.doesNotMatch(prepareJob, /\.cache\/ctb-mobile/);
+  assert.doesNotMatch(prepareJob, /\.cache\/hkbus/);
+  assert.doesNotMatch(prepareJob, /npm run variants:ctb/);
+  assert.doesNotMatch(prepareJob, /npm run variants:names/);
   assert.doesNotMatch(prepareJob, /ctbMobileCensusRefreshMode/);
   assert.doesNotMatch(prepareJob, /ctbMobileNamesRefreshMode/);
   assert.doesNotMatch(prepareJob, /Restore legacy/);
@@ -157,7 +159,7 @@ test("source caches use one shared restore and builder-owned bounded resume poli
   assert.equal(saves.length, 2);
   for (const name of ["Save source caches", "Save source caches after the stop census"]) {
     const block = prepareJob.split(`- name: ${name}`)[1]?.split("- name:")[0] ?? "";
-    for (const directory of ["fares", "ctb-mobile", "ctb-http", "td", "hkbus", "http"]) {
+    for (const directory of ["fares", "ctb-http", "td", "http"]) {
       assert.match(
         block,
         new RegExp(`\\.cache\\/${directory}(?:\\n|$)`),
