@@ -105,7 +105,8 @@ test("patterns published at the kerb with no prediction share one row per direct
     destination: names(destination),
     arrivalOnly,
   });
-  const rows = buildLines({
+  // No departures: the row type is pinned explicitly so `listed` is not inferred against never.
+  const rows = buildLines<DepartureLike>({
     departures: [],
     listed: [listed("Tung Chung"), listed("Shui Hau"), listed("Tung Chung", true)],
   });
