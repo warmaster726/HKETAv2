@@ -104,17 +104,21 @@ test("every open/public field the build writes arrives on the entry", { skip }, 
   assert.ok(checked > 20_000, `expected the whole catalogue to be checked, compared ${checked}`);
 });
 
-test("KMB getschedule gap profiles are excluded from the runtime route-index expansion", { skip }, () => {
-  const mapped = rows.filter((row) => row.o === "KMB" && row.kmbSchedule);
-  const assessed = rows.filter((row) => row.o === "KMB" && row.kmbStatus);
-  assert.ok(mapped.length > 0, "expected committed fixture to contain kmbSchedule rows");
-  assert.ok(assessed.length > 0, "expected committed fixture to contain kmbStatus rows");
-  for (const row of mapped) {
-    const entry = expandRouteRow(row);
-    assert.equal(entry.kmbScheduleEvidence, undefined);
-    assert.equal(entry.kmbScheduleStatus, undefined);
-  }
-});
+test(
+  "KMB getschedule gap profiles are excluded from the runtime route-index expansion",
+  { skip },
+  () => {
+    const mapped = rows.filter((row) => row.o === "KMB" && row.kmbSchedule);
+    const assessed = rows.filter((row) => row.o === "KMB" && row.kmbStatus);
+    assert.ok(mapped.length > 0, "expected committed fixture to contain kmbSchedule rows");
+    assert.ok(assessed.length > 0, "expected committed fixture to contain kmbStatus rows");
+    for (const row of mapped) {
+      const entry = expandRouteRow(row);
+      assert.equal(entry.kmbScheduleEvidence, undefined);
+      assert.equal(entry.kmbScheduleStatus, undefined);
+    }
+  },
+);
 
 test("a Citybus pattern arrives with everything that identifies it", { skip }, () => {
   // The exact shape that broke: a row whose whole reason to exist is `stops` and `onlyStops`.
