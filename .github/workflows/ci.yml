@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   review:
-    name: Full review (Node 22)
+    name: Full review (Node 26)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

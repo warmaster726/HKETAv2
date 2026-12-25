@@ -4,7 +4,7 @@
 actual command list is defined by `package.json` and `.github/workflows/`; update this page when
 either changes. Use the [documentation index](README.md) to find adjacent behavior/data references.
 
-Requires Node.js **22.12 or newer** (see `package.json` and `.nvmrc`). CI uses the Node 22 line.
+Requires Node.js **26 or newer** (see `package.json` and `.nvmrc`). CI uses the Node 26 line.
 
 ## Commit identity — mandatory
 
@@ -45,7 +45,7 @@ npm run check:commit-identity -- <base-sha> <head-sha>
 |---|---|---|---|
 | Focused local check | this checkout | Only when it materially reduces risk or CI is unavailable/failing | Select the smallest check for the changed behavior; avoid rerunning the full CI suite during ordinary iterations |
 | Worker schedule tests | this checkout, `scripts/test/scheduled-jobs.test.mts` | Included in `npm test` and run locally only when needed | Pins the `wrangler.jsonc` cron list to the routing table and checks time-slot gates and workflow dispatches |
-| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run format:check`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 22 |
+| Full CI gate | GitHub Actions, `.github/workflows/ci.yml` | All pull requests, merge queue, pushes to every branch | `npm ci`, `npm run format:check`, `npm run review:app`, and `wrangler deploy --dry-run` on Node 26 |
 | Dependency audit | GitHub Actions, `.github/workflows/security-audit.yml` | Manual dispatch and PRs touching dependency files; the weekly run is dispatched Monday 02:05 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON` | `npm audit --audit-level=high` on the production tree and the full tree; a scheduled failure opens a `security-audit` issue (see [hardening.md](hardening.md#supply-chain)) |
 | Optional local full review | this checkout | Explicit user request, or CI unavailable/failing | `npm run review:app` — the same tests, typechecking, data checks, route audit and build that CI runs |
 

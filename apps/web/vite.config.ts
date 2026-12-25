@@ -518,22 +518,41 @@ export default defineConfig(({ mode }) => {
       __SOURCE_REPO_URL__: JSON.stringify(SOURCE_REPO_URL),
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          manualChunks(id) {
-            if (id.includes("/node_modules/@tanstack/react-query/")) return "react-query";
-            if (
-              id.includes("/node_modules/react-dom/") ||
-              id.includes("/node_modules/scheduler/")
-            ) {
-              return "react-dom";
-            }
-            if (id.includes("/node_modules/react/") || id.includes("/node_modules/react-is/")) {
-              return "react";
-            }
-            if (id.includes("/node_modules/dexie/")) return "dexie";
-            if (id.includes("/node_modules/zod/")) return "zod";
-            if (id.includes("/node_modules/")) return "vendor";
+          codeSplitting: {
+            groups: [
+              {
+                name: "react-query",
+                test: /[\\/]node_modules[\\/]@tanstack[\\/]react-query[\\/]/,
+                priority: 20,
+              },
+              {
+                name: "react-dom",
+                test: /[\\/]node_modules[\\/](react-dom|scheduler)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: "react",
+                test: /[\\/]node_modules[\\/](react|react-is)[\\/]/,
+                priority: 20,
+              },
+              {
+                name: "dexie",
+                test: /[\\/]node_modules[\\/]dexie[\\/]/,
+                priority: 20,
+              },
+              {
+                name: "zod",
+                test: /[\\/]node_modules[\\/]zod[\\/]/,
+                priority: 20,
+              },
+              {
+                name: "vendor",
+                test: /[\\/]node_modules[\\/]/,
+                priority: 10,
+              },
+            ],
           },
         },
       },
