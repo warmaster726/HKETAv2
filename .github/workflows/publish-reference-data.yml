@@ -22,10 +22,15 @@ on:
         type: string
         default: ""
       refresh_sources:
-        description: "Prepare a fresh source snapshot; complete cached responses are reused and only due/missing pages are fetched"
+        description: "Prepare a fresh source snapshot using open/public sources only"
         required: true
         type: boolean
-        default: false
+        default: true
+      force_full_run:
+        description: "Force a full refresh of all open/public components regardless of variable cycles (required for the first run after removing grey-zoned sources)"
+        required: false
+        type: boolean
+        default: true
       refresh_stop_directory:
         description: "Also run the full stop directory census (includes thousands of Citybus requests)"
         required: true
@@ -173,28 +178,24 @@ jobs:
         with:
           path: |
             .cache/fares
-            .cache/ctb-mobile
             .cache/ctb-http
             .cache/td
-            .cache/hkbus
             .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-source
+          key: publish-source-v5-open-main-${{ github.run_id }}-${{ github.run_attempt }}-source
           restore-keys: |
-            publish-source-v4-main-${{ github.run_id }}-
-            publish-source-v4-main-
+            publish-source-v5-open-main-${{ github.run_id }}-
+            publish-source-v5-open-main-
 
-      - name: Refresh Citybus cache and build the complete source dataset
+      - name: Build the open/public source dataset
         id: source_build
         if: inputs.refresh_sources == true
         timeout-minutes: 150
         env:
           FARE_STOPS_REFRESH: "true"
-          GMB_FARES_REFRESH: ${{ inputs.refresh_gmb_fares }}
-          PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.refresh_public_holidays }}
+          GMB_FARES_REFRESH: ${{ inputs.force_full_run == true && 'true' || inputs.refresh_gmb_fares }}
+          PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.force_full_run == true && 'true' || inputs.refresh_public_holidays }}
         shell: bash
         run: |
-          npm run variants:ctb -- --all --refresh-if-stale --require-complete
-          npm run variants:names -- --all --refresh-if-stale --require-complete
           npm run source:build
 
       # Save after success or failure so a later run can resume completed upstream work. Only a
@@ -206,16 +207,14 @@ jobs:
         with:
           path: |
             .cache/fares
-            .cache/ctb-mobile
             .cache/ctb-http
             .cache/td
-            .cache/hkbus
             .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-source
+          key: publish-source-v5-open-main-${{ github.run_id }}-${{ github.run_attempt }}-source
 
       - name: Refresh the complete stop directory
         id: stop_directory
-        if: inputs.refresh_sources == true && inputs.refresh_stop_directory == true
+        if: inputs.refresh_sources == true && (inputs.force_full_run == true || inputs.refresh_stop_directory == true)
         timeout-minutes: 90
         shell: bash
         run: |
@@ -223,18 +222,16 @@ jobs:
           npm run data:routes
 
       - name: Save source caches after the stop census
-        if: ${{ always() && !cancelled() && inputs.refresh_sources == true && inputs.refresh_stop_directory == true && steps.source_build.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && inputs.refresh_sources == true && (inputs.force_full_run == true || inputs.refresh_stop_directory == true) && steps.source_build.outcome == 'success' }}
         continue-on-error: true
         uses: actions/cache/save@v6
         with:
           path: |
             .cache/fares
-            .cache/ctb-mobile
             .cache/ctb-http
             .cache/td
-            .cache/hkbus
             .cache/http
-          key: publish-source-v4-main-${{ github.run_id }}-${{ github.run_attempt }}-stops
+          key: publish-source-v5-open-main-${{ github.run_id }}-${{ github.run_attempt }}-stops
 
       - name: Assemble the validated release for the source snapshot
         if: inputs.refresh_sources == true
