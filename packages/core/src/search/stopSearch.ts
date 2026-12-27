@@ -32,7 +32,7 @@ export interface StopSearchHit {
   matchedText: string;
 }
 
-/** How many raw name matches to fold into clusters before truncating to `limit`. */
+/** How many raw name matches to fold into clusters before truncating to `limit`. Unchanged. */
 const MAX_SCAN_HITS = 60;
 
 /**
@@ -414,56 +414,55 @@ export function searchStops(
     });
   }
 
-  // Best name match first; among equals, walkable beats far away.
+  // Nearest first, whatever the name score: the rider is standing somewhere, and a stop
+  // they can walk to whose name merely contains the query is worth more than an exact
+  // namesake across the harbour. The score is the tie-break between stops at (nearly) the
+  // same distance, so among equally near stops the better name match still leads, and any
+  // remaining tie falls to the stop's stable identity rather than scan order.
   //
-  // Distances are filled in one score group at a time and only as far as the fold below
-  // actually reaches: a broad query like "t" matches thousands of stops, and measuring all
-  // of them from the device's position was the largest remaining cost per keystroke.
-  scored.sort((a, b) => a.score - b.score);
-
-  let distancesReady = 0; // how many leading candidates have a distance (whole groups only)
-  const fillDistances = (wanted: number): void => {
-    while (distancesReady < wanted && distancesReady < scored.length) {
-      const band = scored[distancesReady]?.score;
-      let end = distancesReady;
-      while (end < scored.length && scored[end]?.score === band) end += 1;
-      const group = scored.slice(distancesReady, end);
-      for (const item of group) item.distanceM = haversineMeters(origin, item.stop);
-      group.sort((a, b) => a.distanceM - b.distanceM);
-      scored.splice(distancesReady, group.length, ...group);
-      distancesReady = end;
-    }
-  };
+  // Distance first means every match has to be measured before anything can be cut: the
+  // nearest match may sit in any score band, so filling distances lazily per band (the old
+  // score-first order) would never see it. That is one haversine per *match* — the letter
+  // mask above has already rejected the rest of the directory — not one per stop.
+  for (const item of scored) item.distanceM = haversineMeters(origin, item.stop);
+  scored.sort(
+    (a, b) =>
+      a.distanceM - b.distanceM ||
+      a.score - b.score ||
+      `${a.stop.operator}:${a.stop.stopId}`.localeCompare(`${b.stop.operator}:${b.stop.stopId}`),
+  );
 
   /* Every candidate resolves through the same canonical operator/direction/pole grouping
    * as nearby and direct navigation. Opening a result preserves that scope; joint partner
    * arrivals are an allowlisted detail-board augmentation, not another stop-row grouping.
    */
   //
-  // Folding stops as soon as `limit` rows are on the screen rather than walking a fixed
-  // sixty candidates: each candidate used to cost a full sweep of the 14k-stop directory,
-  // and almost none of them could still reach the list.
+  // Folding stops as soon as `limit` rows are on the screen, walking candidates nearest
+  // first: each candidate used to cost a full sweep of the 14k-stop directory, and almost
+  // none of them could still reach the list. The scan bound is the original one — the
+  // sixty nearest candidates — so distance-first ordering changes their order, not how
+  // many of them are examined.
   const shown: Array<{ keys: Set<string> }> = [];
-  const hits: StopSearchHit[] = [];
+  const collected: Array<{ hit: StopSearchHit; score: number }> = [];
   const candidates = Math.min(scored.length, MAX_SCAN_HITS);
-  for (let order = 0; order < candidates && hits.length < limit; order += 1) {
-    fillDistances(order + 1);
+  for (let order = 0; order < candidates && collected.length < limit; order += 1) {
     const candidate = scored[order];
     if (!candidate) break;
 
-    const cluster = clusterForStop(stops, candidate.stop);
-    const merged: StopCluster = cluster
-      ? { ...cluster, distanceM: candidate.distanceM }
-      : {
-          id: `${candidate.stop.operator}:${candidate.stop.stopId}`,
-          name: candidate.stop.name,
-          lat: candidate.stop.lat,
-          lng: candidate.stop.lng,
-          distanceM: candidate.distanceM,
-          members: [{ ...candidate.stop, distanceM: candidate.distanceM }],
-          poles: [{ ...candidate.stop, distanceM: candidate.distanceM }],
-          operators: [candidate.stop.operator],
-        };
+    // Distances on the cluster are measured from the rider (`origin`), like every other
+    // cluster: its distance is the nearest pole's, which can be nearer than the matched
+    // pole when the cluster's other poles carry different name fields.
+    const cluster = clusterForStop(stops, candidate.stop, origin);
+    const merged: StopCluster = cluster ?? {
+      id: `${candidate.stop.operator}:${candidate.stop.stopId}`,
+      name: candidate.stop.name,
+      lat: candidate.stop.lat,
+      lng: candidate.stop.lng,
+      distanceM: candidate.distanceM,
+      members: [{ ...candidate.stop, distanceM: candidate.distanceM }],
+      poles: [{ ...candidate.stop, distanceM: candidate.distanceM }],
+      operators: [candidate.stop.operator],
+    };
 
     // One row per stop: a cluster whose anchor pole has already been shown is the same
     // place seen from a neighbouring candidate. Everyone's poles are still queried there,
@@ -474,8 +473,22 @@ export function searchStops(
     const duplicate = anchorKey.length > 0 && shown.some((entry) => entry.keys.has(anchorKey));
     shown.push({ keys });
     if (duplicate) continue;
-    hits.push({ cluster: merged, matchedText: candidate.matchedText });
+    collected.push({
+      hit: { cluster: merged, matchedText: candidate.matchedText },
+      score: candidate.score,
+    });
   }
 
-  return hits;
+  // Candidates were walked by the matched pole's distance, but a row prints its cluster's
+  // distance — the nearest pole's, measured from the rider above. Where a cluster's nearest
+  // pole is nearer than the pole that matched, that row belongs earlier than the walk put
+  // it, so the shown rows are put in the order they will be read: distance first, then the
+  // name score, then the cluster's stable identity.
+  collected.sort(
+    (a, b) =>
+      a.hit.cluster.distanceM - b.hit.cluster.distanceM ||
+      a.score - b.score ||
+      a.hit.cluster.id.localeCompare(b.hit.cluster.id),
+  );
+  return collected.map(({ hit }) => hit);
 }
