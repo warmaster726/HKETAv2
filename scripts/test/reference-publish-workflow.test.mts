@@ -27,6 +27,17 @@ const guardScript = readFileSync(
   new URL("../lib/reference-release-guard.mts", import.meta.url),
   "utf8",
 );
+const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
+  scripts: Record<string, string>;
+};
+
+function expandNpmScript(name: string, seen = new Set<string>()): string {
+  if (seen.has(name)) return "";
+  const nextSeen = new Set(seen).add(name);
+  return (pkg.scripts[name] ?? "").replace(/npm run ([a-z:-]+)/g, (command, child: string) =>
+    pkg.scripts[child] ? `${command} ${expandNpmScript(child, nextSeen)}` : command,
+  );
+}
 
 const prepareJob = workflow.split(/\n  publish:\n/)[0]!;
 const publishJob = workflow.split(/\n  publish:\n/)[1]!;
@@ -36,7 +47,14 @@ test("source preparation is the only phase that refreshes upstream sources", () 
   assert.match(prepareJob, /RAW_SOURCE_CACHE_DIR: \.cache\/http/);
   assert.doesNotMatch(prepareJob, /npm run variants:ctb/);
   assert.doesNotMatch(prepareJob, /npm run variants:names/);
+  assert.match(prepareJob, /CTB_FARES_REFRESH: "false"/);
   assert.match(prepareJob, /npm run source:build/);
+  const expandedSourceBuild = expandNpmScript("source:build");
+  assert.doesNotMatch(
+    expandedSourceBuild,
+    /npm run variants:(?:build|ctb|names)(?:\s|$)/,
+    "source:build must not invoke Citybus mobile variant steps that require .cache/ctb-mobile",
+  );
   assert.match(prepareJob, /npm run source:snapshot -- create/);
   assert.match(prepareJob, /npm run source:snapshot -- store/);
   assert.doesNotMatch(prepareJob, /npm run publish:reference-snapshot/);

@@ -73,7 +73,7 @@
     "patterns:nlb": "tsx scripts/build-nlb-patterns.mts",
     "data:poles": "tsx scripts/build-pole-evidence.mts",
     "source:snapshot": "tsx scripts/source-snapshot.mts",
-    "data:build": "npm run variants:build && npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run gtfs:schedules && npm run gtfs:ctb-schedules && npm run joint:routes && npm run joint:journeys && npm run data:lwb-ownership && npm run data:routes && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:relationships",
+    "data:build": "npm run fares:ctb && npm run fares:index && npm run fares:stops && npm run fares:gmb && npm run data:routes && npm run gtfs:schedules && npm run gtfs:ctb-schedules && npm run joint:routes && npm run joint:journeys && npm run data:lwb-ownership && npm run data:routes && npm run patterns:nlb && npm run data:nlb && npm run data:holidays && npm run data:relationships",
     "source:build": "npm run data:build && npm run index:rail && npm run data:routes"
   },
   "devDependencies": {
