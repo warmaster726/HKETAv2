@@ -169,7 +169,7 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Missing CLOUDFLARE_API_TOKEN secret.' >&2; exit 1; }
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo 'Missing CLOUDFLARE_ACCOUNT_ID secret.' >&2; exit 1; }
 
-      # One shared restore contains every builder's raw HTTP cache and the Citybus mobile cache.
+      # One shared restore contains every open-data builder's raw HTTP and source caches.
       # Builders own freshness/resume decisions. A restored cache is only an input; it is never a
       # publishable release.
       - name: Restore source caches
@@ -191,6 +191,7 @@ jobs:
         if: inputs.refresh_sources == true
         timeout-minutes: 150
         env:
+          CTB_FARES_REFRESH: "false"
           FARE_STOPS_REFRESH: "true"
           GMB_FARES_REFRESH: ${{ inputs.force_full_run == true && 'true' || inputs.refresh_gmb_fares }}
           PUBLIC_HOLIDAYS_REFRESH: ${{ inputs.force_full_run == true && 'true' || inputs.refresh_public_holidays }}

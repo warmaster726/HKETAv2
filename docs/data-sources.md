@@ -140,31 +140,33 @@ index and a final route-catalogue rebuild:
 
 | Step | Command | Purpose |
 |---|---|---|
-| 1 | `npm run variants:build` | Build Citybus journeys from the refreshed mobile census cache. |
-| 2 | `npm run fares:ctb` | Update the Citybus fare-list artefact. |
-| 3 | `npm run fares:index` | Rebuild route fares and service-pattern metadata. |
-| 4 | `npm run fares:stops` | Rebuild operator-native stop fare tables and Citybus pattern sequences. |
-| 5 | `npm run fares:gmb` | Rebuild exact minibus OD fares and compatibility projections from TD XML. The scheduled publisher sets `GMB_FARES_REFRESH=false` on non-due weeks to preserve the last validated file; when due it sets `true` to force a fresh XML read. An ordinary manual `npm run data:refresh` with the variable unset still runs the builder. |
-| 6 | `npm run data:routes` | Rebuild the catalogue from refreshed operator inputs before attaching schedule profiles. |
-| 7 | `npm run gtfs:schedules` | Refresh TD GTFS windows/calendars and the verified KMB/LWB crosswalk. |
-| 8 | `npm run gtfs:ctb-schedules` | Validate Citybus stop sequences against CTB/shared-agency GTFS candidates. |
-| 9 | `npm run joint:routes` | Regenerate official joint-route and bound facts from the refreshed GTFS inputs. |
-| 10 | `npm run joint:journeys` | Regenerate native journey-pair facts from unique official crosswalks. |
-| 11 | `npm run data:lwb-ownership` | Refresh TD's published LWB-owned route codes and capture the source response. |
-| 12 | `npm run data:routes` | Rebuild the catalogue with the refreshed fare and schedule profiles. |
-| 13 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
-| 14 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
-| 15 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
-| 16 | `npm run data:relationships` | Assemble the five runtime relationship tables from the generated source facts. |
-| 17 | `npm run data:check` | Check generated data/provenance/identity integrity. |
-| 18 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
-| 19 | `npm test` | Run script, core, domain and web regression tests. |
+| 1 | `npm run fares:ctb` | Update the Citybus fare-list artefact. The scheduled open-data publisher sets `CTB_FARES_REFRESH=false` to retain the committed `data/ctb-fares.json` without contacting `data.hkbus.app` or creating `.cache/hkbus`. |
+| 2 | `npm run fares:index` | Rebuild route fares and service-pattern metadata. |
+| 3 | `npm run fares:stops` | Rebuild operator-native stop fare tables and Citybus pattern sequences. |
+| 4 | `npm run fares:gmb` | Rebuild exact minibus OD fares and compatibility projections from TD XML. The scheduled publisher sets `GMB_FARES_REFRESH=false` on non-due weeks to preserve the last validated file; when due it sets `true` to force a fresh XML read. An ordinary manual `npm run data:refresh` with the variable unset still runs the builder. |
+| 5 | `npm run data:routes` | Rebuild the catalogue from refreshed operator inputs before attaching schedule profiles. |
+| 6 | `npm run gtfs:schedules` | Refresh TD GTFS windows/calendars and the verified KMB/LWB crosswalk. |
+| 7 | `npm run gtfs:ctb-schedules` | Validate Citybus stop sequences against CTB/shared-agency GTFS candidates. |
+| 8 | `npm run joint:routes` | Regenerate official joint-route and bound facts from the refreshed GTFS inputs. |
+| 9 | `npm run joint:journeys` | Regenerate native journey-pair facts from unique official crosswalks. |
+| 10 | `npm run data:lwb-ownership` | Refresh TD's published LWB-owned route codes and capture the source response. |
+| 11 | `npm run data:routes` | Rebuild the catalogue with the refreshed fare and schedule profiles. |
+| 12 | `npm run patterns:nlb` | Refresh NLB's published service notes and timetable footnotes. |
+| 13 | `npm run data:nlb` | Refresh NLB journeys, stop relations, fares and pattern metadata. |
+| 14 | `npm run data:holidays` | Rebuild the Hong Kong general-holiday calendar. |
+| 15 | `npm run data:relationships` | Assemble the five runtime relationship tables from the generated source facts. |
+| 16 | `npm run data:check` | Check generated data/provenance/identity integrity. |
+| 17 | `npm run audit:routes` | Audit the built route listings and Citybus labels/default journeys. |
+| 18 | `npm test` | Run script, core, domain and web regression tests. |
 
 ### Before running it
 
-- A fresh checkout includes the committed artefacts but **not** `.cache/ctb-mobile/variants.json`.
-  `variants:build` fails without that cache. Populate it with `npm run variants:ctb -- --all`;
-  add/refresh English names with `npm run variants:names -- --all` before building variants.
+- `data:build` and `source:build` reuse the committed `data/ctb-variants.json` rather than
+  running `npm run variants:build`, because `.cache/ctb-mobile/variants.json` is excluded from
+  the open-data publish workflow and absent from fresh checkouts. To rebuild
+  `data/ctb-variants.json` manually from the mobile census, populate the cache first with
+  `npm run variants:ctb -- --all` and `npm run variants:names -- --all`, then run
+  `npm run variants:build`.
 - This chain is not a fresh complete-directory census and does not itself fetch a new mobile
   journey census. Rebuild the relevant directory when operator stop/route membership changes.
   If GMB membership changes, refresh its directory before rebuilding minibus fares.

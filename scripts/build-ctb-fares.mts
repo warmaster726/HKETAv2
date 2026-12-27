@@ -30,6 +30,7 @@ import { mkdirSync, existsSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchCachedSourceText } from "./lib/cached-source.mts";
+import { ctbFaresRefreshOptions } from "./lib/ctb-fares-refresh-policy.mts";
 
 interface RouteFareInput {
   co?: string | string[];
@@ -55,7 +56,18 @@ const OUT_FILE = join(ROOT, "data", "ctb-fares.json");
 const CACHE_DIR = join(ROOT, ".cache", "hkbus");
 const CACHE_FILE = join(CACHE_DIR, "routeFareList.json");
 const SOURCE = "https://data.hkbus.app/routeFareList.min.json";
-const refresh = process.argv.includes("--refresh");
+const refreshOptions = ctbFaresRefreshOptions(
+  process.env.CTB_FARES_REFRESH,
+  process.argv,
+  existsSync(OUT_FILE),
+);
+if (refreshOptions.skip) {
+  console.log(
+    "Citybus hkbus fare refresh is disabled; retaining the last validated data/ctb-fares.json artifact.",
+  );
+  process.exit(0);
+}
+const refresh = refreshOptions.refresh;
 
 mkdirSync(CACHE_DIR, { recursive: true });
 
