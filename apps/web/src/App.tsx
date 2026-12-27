@@ -17,6 +17,7 @@ import {
   clusterForStop,
   directionChoices,
   entryKey,
+  haversineMeters,
   isHolidayFareDay,
   jointOperatorsOf,
   parseRouteQuery,
@@ -93,8 +94,12 @@ const DEFAULT_LOCATION = {
   lng: 114.159735,
   label: "location.central" as const,
 };
+/** The original nearby radius. Extending the count past `MAX_STOPS` never widens it. */
 const SEARCH_RADIUS_M = 500;
+/** Nearby stops always shown when the radius holds them; the list may extend past this … */
 const MAX_STOPS = 8;
+/** … up to this many, while the next stops are still the same walk (see `limitNearbyClusters`). */
+const MAX_STOPS_CEILING = 20;
 const SIDEBAR_PREF_KEY = "hkbus.sidebar.expanded";
 
 function readSidebarExpanded(): boolean {
@@ -231,8 +236,14 @@ export default function App() {
     const original = view.cluster.members[0] ?? view.cluster.poles[0];
     if (!original) return view.cluster;
     const current = index.byKey.get(`${original.operator}:${original.stopId}`);
-    return current ? (clusterForStop(index.stops, current) ?? view.cluster) : view.cluster;
-  }, [view, index]);
+    // Measured from the rider's current position, and rebuilt as that position moves: the
+    // header prints this cluster's distance as how far away the stop is. Projecting from
+    // the stop itself (the old call) put the selected pole at 0 m, so every opened stop
+    // claimed to be at the rider's feet.
+    return current
+      ? (clusterForStop(index.stops, current, position) ?? view.cluster)
+      : view.cluster;
+  }, [view, index, position]);
 
   const nearby = useMemo(
     () =>
@@ -240,6 +251,7 @@ export default function App() {
         ? clusterNearbyStops(index.stops, position, {
             maxMeters: SEARCH_RADIUS_M,
             maxClusters: MAX_STOPS,
+            hardMaxClusters: MAX_STOPS_CEILING,
           })
         : [],
     [index, position],
@@ -454,7 +466,10 @@ export default function App() {
   const openStopAt = useCallback(
     (stop: StopInfo, followedContext?: FollowedDepartureContext) => {
       if (!index) return;
-      const cluster = clusterForStop(index.stops, stop);
+      // From the rider's position, for the same reason as `activeStopCluster` above: a
+      // cluster projected from the stop itself reports 0 m however far away it is.
+      const cluster = clusterForStop(index.stops, stop, position);
+      const distanceM = haversineMeters(position, stop);
       push(
         cluster
           ? { kind: "stop", cluster, ...(followedContext ? { followedContext } : {}) }
@@ -466,15 +481,15 @@ export default function App() {
                 name: stop.name,
                 lat: stop.lat,
                 lng: stop.lng,
-                distanceM: 0,
-                members: [{ ...stop, distanceM: 0 }],
-                poles: [{ ...stop, distanceM: 0 }],
+                distanceM,
+                members: [{ ...stop, distanceM }],
+                poles: [{ ...stop, distanceM }],
                 operators: [stop.operator],
               },
             },
       );
     },
-    [index, push],
+    [index, push, position],
   );
 
   // Every published variant of the line on screen — the special departures are selectable
@@ -719,6 +734,7 @@ export default function App() {
             <Suspense fallback={<TopProgress label={t("app.loading")} />}>
               <StopDetailView
                 cluster={activeStopCluster ?? view.cluster}
+                origin={position}
                 index={index}
                 routes={routeCatalogue}
                 now={now}

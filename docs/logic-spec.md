@@ -816,9 +816,30 @@ Two rules, one idea: a query is a question about a family, not a demand for a si
 * **literal answers stay ahead of abbreviation expansions.** Exact names, literal prefixes,
   substrings, whole compact names and existing acronym matches retain their stronger tiers.
   Ordered mixed expansions precede the loose multiword fallback. Exact/prefix route-number
-  ranking, operator fairness, stop grouping and distance tie-breaking are unchanged. Names and
+  ranking, operator fairness and stop grouping are unchanged. Names and
   query tokens are prepared once per index/keystroke; memoized failed states avoid generating
   exponentially many abbreviation strings.
+* **stop search sorts by distance first.** `searchStops` measures every match from the rider's
+  current position and orders nearest first — for selection as well as display, so a walkable
+  match is never crowded out of the rows shown by better-matching namesakes farther away. The
+  name score breaks ties between stops at the same distance, and a stop's stable identity
+  breaks any tie left. In the search panel the bus and minibus groups each keep this order.
+  A hit's distance is its cluster's: the nearest pole of the cluster, measured from the rider.
+* **the nearby count is variable, and a stop's distance is measured from the rider.** The
+  nearby list's distance limit is the original one — clusters within the 500 m radius — and
+  it is unchanged: extending the count never shows a stop beyond it. Within that radius the
+  list always shows its baseline eight clusters, then extends past it — to at most twenty
+  clusters — while each next cluster is still the same walk: no more than 100 m beyond the
+  previous cluster. The first cluster past that notable jump ends the list there, so a jump
+  in distance is where the nearby stops stop; the twenty ceiling only binds where every step
+  is small. Every `distanceM` the app prints — nearby, search, route stop list and the
+  stop-detail header —
+  is measured from the rider's current position, to the nearest pole for a cluster.
+  `clusterForStop` takes that position as its origin for this reason: projected from the stop
+  itself, a cluster reports 0 m for the selected pole however far away it is, which is what
+  the stop-detail header used to print. The header (and each route call's "… away") is
+  re-measured as the position moves, not frozen at the moment the screen was opened or its
+  stop list fetched.
 * **a row and its opened stop have the same scope.** Nearby, search, and route-stop
   navigation use one canonical partition of the directory, not a newly assembled place around
   the selected pole. Operators are separate by default, including KMB/LWB labels. Only an

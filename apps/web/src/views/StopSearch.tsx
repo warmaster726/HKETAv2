@@ -120,8 +120,9 @@ export function SearchBox({
     [routeHits],
   );
 
-  // Buses and minibuses are never the same stop here either: two groups, each keeping its
-  // own relevance order, so a minibus stop is never hidden behind a bus stop's name.
+  // Buses and minibuses are never the same stop here either: two groups, each keeping the
+  // distance-first order `searchStops` returned, so the nearest bus stop and the nearest
+  // minibus stop each lead their own group.
   const busHits = useMemo(() => stopHits.filter((h) => stopKind(h.cluster) === "bus"), [stopHits]);
   const minibusHits = useMemo(
     () => stopHits.filter((h) => stopKind(h.cluster) === "minibus"),

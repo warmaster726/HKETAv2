@@ -200,6 +200,7 @@ export {
   CLUSTER_DEFAULTS,
   acceptedFix,
   clusterNearbyStops,
+  limitNearbyClusters,
   dedupeStopsByProximity,
   haversineMeters,
   nearestStops,

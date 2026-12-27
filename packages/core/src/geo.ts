@@ -219,7 +219,57 @@ export const CLUSTER_DEFAULTS = {
   /** Group membership has no distance limit; nearby search is filtered separately. */
   withinM: Infinity,
   sameNameM: Infinity,
+  /**
+   * A step between successive nearby clusters larger than this is a notable difference in
+   * walking distance: the extension past the baseline count stops there. 100 m is about a
+   * minute on foot — far enough that the next stop is a different walk, not the same kerbside
+   * choice as the one before it.
+   */
+  extensionGapM: 100,
 };
+
+/**
+ * Cut a distance-sorted nearby list at a variable count instead of a cliff.
+ *
+ * `maxClusters` is the baseline: that many nearest clusters are always shown (when the
+ * radius holds them), exactly as a hard slice would. Past it, the list may grow up to
+ * `hardMaxClusters`, but only while each next cluster is still the same walk as the one
+ * before it — no more than {@link CLUSTER_DEFAULTS.extensionGapM} beyond the previous
+ * cluster. The first cluster past that notable jump ends the list there. The hard ceiling
+ * only binds in dense places where every step is small, so the list still ends somewhere.
+ *
+ * No distance limit is added or widened here: `clusterNearbyStops` filters the input to
+ * the caller's original radius (500 m in the app) before handing it over, so extending the
+ * count can never show a stop farther away than that radius already allowed.
+ *
+ * Without `hardMaxClusters` (or with one no larger than the baseline) this is the old hard
+ * slice at `maxClusters`, which is what existing callers that pass an explicit count expect.
+ * The input must already be sorted by `distanceM`, nearest first.
+ */
+export function limitNearbyClusters(
+  clusters: readonly StopCluster[],
+  opts: {
+    maxClusters?: number;
+    hardMaxClusters?: number;
+    /** Notable step, in metres, between successive clusters in the extension. */
+    gapM?: number;
+  } = {},
+): StopCluster[] {
+  const baseline = Math.max(0, opts.maxClusters ?? 8);
+  if (baseline === 0) return [];
+  const ceiling = Math.max(baseline, opts.hardMaxClusters ?? baseline);
+  if (clusters.length <= baseline || ceiling === baseline) {
+    return clusters.slice(0, ceiling);
+  }
+  const gapM = opts.gapM ?? CLUSTER_DEFAULTS.extensionGapM;
+  const shown = clusters.slice(0, baseline);
+  for (const cluster of clusters.slice(baseline, ceiling)) {
+    const previousM = shown[shown.length - 1]?.distanceM;
+    if (previousM === undefined || cluster.distanceM - previousM > gapM) break;
+    shown.push(cluster);
+  }
+  return shown;
+}
 
 /* ------------------------------------------------------------------ spatial grid -- */
 
@@ -306,7 +356,18 @@ export function clusterNearbyStops(
     maxMeters?: number;
     /** @deprecated Ignored: grouping no longer has a distance limit. */
     withinM?: number;
+    /**
+     * The baseline count: this many nearest clusters are always shown when the radius holds
+     * them. With `hardMaxClusters` it is a floor for the variable extension described on
+     * {@link limitNearbyClusters}, not a cliff edge.
+     */
     maxClusters?: number;
+    /**
+     * Absolute ceiling for that extension. Omit it (or pass no more than `maxClusters`) for
+     * the old behaviour: `maxClusters` as a hard slice. It only ever raises how many of the
+     * stops already within `maxMeters` are shown — the radius itself is unchanged.
+     */
+    hardMaxClusters?: number;
     maxPoles?: number;
     /** @deprecated Ignored: grouping no longer has a distance limit. */
     sameNameM?: number;
@@ -318,7 +379,7 @@ export function clusterNearbyStops(
     pool?: readonly StopInfo[];
   } = {},
 ): StopCluster[] {
-  const { maxMeters = 500, maxClusters = 8, maxPoles = 12 } = opts;
+  const { maxMeters = 500, maxClusters = 8, hardMaxClusters, maxPoles = 12 } = opts;
   const canonical = canonicalPoleGroups(stops, maxPoles);
   const groups = opts.pool
     ? [
@@ -329,11 +390,11 @@ export function clusterNearbyStops(
         ),
       ]
     : canonical.groups;
-  return groups
+  const sorted = groups
     .map((group) => projectCluster(group, point))
     .filter((cluster) => cluster.distanceM <= maxMeters)
-    .sort((a, b) => a.distanceM - b.distanceM || a.id.localeCompare(b.id))
-    .slice(0, maxClusters);
+    .sort((a, b) => a.distanceM - b.distanceM || a.id.localeCompare(b.id));
+  return limitNearbyClusters(sorted, { maxClusters, hardMaxClusters });
 }
 
 interface CanonicalPoleGroups {
@@ -507,8 +568,25 @@ export function compatiblePoleEvidence(a: StopInfo, b: StopInfo): boolean {
   return sameBoardingDirection(a, b);
 }
 
-/** Find the requested operator's own cluster, not an arbitrary co-located operator's row. */
-export function clusterForStop(stops: readonly StopInfo[], stop: StopInfo): StopCluster | null {
+/**
+ * Find the requested operator's own cluster, not an arbitrary co-located operator's row.
+ *
+ * `origin` is where the distances on the cluster are measured from — the rider's position,
+ * when the caller has one. That is the only honest reading of a cluster's `distanceM` (and
+ * of each pole's): the stop detail header prints it as how far away the stop is, so it must
+ * be measured from the rider, never from the stop itself. Projecting from the stop put the
+ * selected pole at 0 m and every other pole at its distance *from that pole*, so an opened
+ * stop always claimed to be at the rider's feet however far away it was.
+ *
+ * Without an origin the projection point is the stop itself, as before: callers that only
+ * need the cluster's scope (which poles belong to it) get the same group and member sets,
+ * with distances relative to the selected pole.
+ */
+export function clusterForStop(
+  stops: readonly StopInfo[],
+  stop: StopInfo,
+  origin?: { lat: number; lng: number },
+): StopCluster | null {
   const group = canonicalPoleGroups(stops, 12).byKey.get(`${stop.operator}:${stop.stopId}`);
-  return group ? projectCluster(group, stop) : null;
+  return group ? projectCluster(group, origin ?? stop) : null;
 }
