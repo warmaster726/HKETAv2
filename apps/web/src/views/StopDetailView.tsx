@@ -6,7 +6,6 @@ import {
   alternateIndex,
   patternSeqIndex,
   cycleOperator,
-  haversineMeters,
   serviceBoardingFare,
   type Arrival,
   type FollowedDepartureContext,
@@ -68,7 +67,6 @@ const MAX_LISTED_DEPARTURES = 5;
 
 export function StopDetailView({
   cluster,
-  origin,
   index,
   routes,
   now,
@@ -81,13 +79,6 @@ export function StopDetailView({
   followedContext,
 }: {
   cluster: StopCluster;
-  /**
-   * Where the rider is standing, for the header's "… away". The cluster's own `distanceM`
-   * is only a snapshot taken wherever it was built — a cluster projected from the stop
-   * itself even reports 0 m — so when an origin is given the distance is measured from it
-   * to the cluster's nearest pole, and re-measured as the rider moves.
-   */
-  origin?: { lat: number; lng: number };
   index: StopIndex;
   /** The catalogue, for the one thing a Citybus kerb can tell us about a pattern. */
   routes: readonly RouteEntry[];
@@ -106,20 +97,6 @@ export function StopDetailView({
   const { lang } = useLanguage();
   const t = useT();
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-
-  // How far the stop is from the rider, measured now: the nearest of the cluster's poles
-  // to `origin`. Falls back to the cluster's own figure when no origin was handed down
-  // (a caller that only has the cluster) or when no pole carries coordinates.
-  const distanceM = useMemo(() => {
-    if (!origin) return cluster.distanceM;
-    const poles = cluster.poles?.length
-      ? cluster.poles
-      : cluster.members?.length
-        ? cluster.members
-        : [cluster];
-    const distances = poles.map((pole) => haversineMeters(origin, pole)).filter(Number.isFinite);
-    return distances.length ? Math.min(...distances) : cluster.distanceM;
-  }, [cluster, origin]);
 
   // One query per pole: each answers independently, so the list fills in as poles reply
   // rather than freezing until the slowest one does.
@@ -225,7 +202,7 @@ export function StopDetailView({
               <OperatorBadge key={op} operator={op} />
             ))}
             <span className="font-mono text-[11px] tabular-nums text-faint">
-              {t("stop.away", { distance: distanceLabel(distanceM) })}
+              {t("stop.away", { distance: distanceLabel(cluster.distanceM) })}
             </span>
             {updated && (
               <span className={`text-[11px] ${stale ? "font-medium text-danger" : "text-faint"}`}>

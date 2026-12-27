@@ -11,7 +11,6 @@ import {
   gmbFlatFare,
   gmbFullFare,
   gmbStopFare,
-  haversineMeters,
   lowestFare,
   patternNote,
   routeRowKey,
@@ -256,21 +255,6 @@ export function RouteView({
   });
   const rows = data?.rows ?? [];
   const published = data?.published ?? 0;
-
-  /*
-   * How far each call is from the rider, measured from the position as it is now.
-   *
-   * A row's baked-in `distanceM` was measured when its stop list was fetched, and that
-   * answer is cached for ten minutes under a key that does not include the rider's
-   * position — so it describes where the rider was, not where they are. The stop's own
-   * coordinates are on the row either way, so the distance is re-measured here and the
-   * cached figure only stands in for a stop the directory cannot place (which has no
-   * coordinates to measure from, and no distance to print).
-   */
-  const awayM = (row: { stop: { lat: number; lng: number }; distanceM: number }): number =>
-    Number.isFinite(row.stop.lat) && Number.isFinite(row.stop.lng)
-      ? haversineMeters(origin, row.stop)
-      : row.distanceM;
 
   /*
    * Is this line a loop?
@@ -920,8 +904,8 @@ export function RouteView({
                     <p className="num mt-0.5 text-[11px] text-faint">
                       {row === anchorRow
                         ? t("route.youTapped")
-                        : Number.isFinite(awayM(row))
-                          ? t("stop.away", { distance: distanceLabel(awayM(row)) })
+                        : Number.isFinite(row.distanceM)
+                          ? t("stop.away", { distance: distanceLabel(row.distanceM) })
                           : t("route.distanceUnknown")}
                     </p>
                   </div>
