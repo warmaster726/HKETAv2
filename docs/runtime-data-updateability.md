@@ -49,12 +49,14 @@ be hot-swapped.
   inspection. This proves namespace, pointer, archive, and source-restore state; it does **not**
   prove that a browser installed the release, that the deployed Worker served every endpoint, or
   that an open tab completed synchronization. Those remain separate production checks.
-- **Source refreshes are scheduled in the Worker.** The grouped cron `5,45 1,2 * * SUN,MON`
-  routes Sunday 01:45 UTC to the publisher and Monday 02:05 UTC to the dependency audit; the
-  other day/time combinations are no-ops. On Sundays, the publisher runs weekly; a full
+- **Source refreshes are scheduled in the Worker.** The grouped cron `5,45 1,2 * * SAT,MON`
+  routes Saturday 01:45 UTC to the publisher and Monday 02:05 UTC to the dependency audit; the
+  other day/time combinations are no-ops. On Saturdays, the publisher runs weekly; a full
   stop-directory census runs every 28 days from the approved anchor; GMB fares refresh and their
-  OD matrix is staged to a separate KV key every 28 days on alternating Sundays; and the
-  government's holiday calendar refreshes every 84 days (12 weeks). The GMB XML and holiday feed
+  OD matrix is staged to a separate KV key every 28 days on alternating Saturdays; and the
+  government's holiday calendar refreshes every 84 days (12 weeks). The upcoming Saturday
+  (`2027-01-02` UTC) runs a one-time full refresh across all open/public components before resuming
+  the normal variable cycles. The GMB XML and holiday feed
   are not re-read on non-due weekly publishes; the last validated artifacts are reused. A refreshed
   holiday calendar must contain a listed holiday at least 120 days after capture (84-day interval plus safety margin),
   or the workflow fails before publishing. No workflow carries a `schedule:` of its own. The
@@ -198,7 +200,7 @@ open-tab sync. Keep those checks distinct from the KV-level publication evidence
 | Automation | What it reads/writes | Does it update production app data? |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | Reviews the committed snapshot, builds and dry-runs Wrangler; after a successful review on a `main` push, a separate job deploys the reviewed assets and Worker. It does not run `data:refresh`. | **On a successful main deployment:** deploys the committed app and bundled data, but does not refresh upstream sources or publish a KV data release. |
-| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SUN,MON` routes Sunday 01:45 UTC to the publisher: weekly source preparation; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Sundays; government holiday source refresh every 84 days. `prepare-source` is the only job that contacts upstream sources. It writes an immutable, fully validated source snapshot under `source-snapshots/` and moves only `control/source-*` pointers. `publish` restores a complete source snapshot, revalidates it without source builders, validates the candidate KV data release before any write, reads the uploaded archive back, and replaces the active `manifest.json` last. One AIO guard verifies active and previous KV data releases; a failed candidate leaves the old active release available and restores the verified previous release if the active one is unusable. If current preparation fails, publication falls back to the last complete source snapshot; partial caches never publish. Scheduled runs request the active snapshot; manual runs can select an existing source snapshot with `source_snapshot_id` and can use `validate_only`. The OD sidecar is written separately to `staging/gmb-od/current.json` and has no reader. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
+| [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml) | Main-only workflow, dispatch only. The grouped Worker cron `5,45 1,2 * * SAT,MON` routes Saturday 01:45 UTC to the publisher: weekly source preparation; full stop census every 28 days; GMB fares refresh plus detached OD staging every 28 days on alternating Saturdays; government holiday source refresh every 84 days (plus a one-time full refresh on `2027-01-02` UTC). `prepare-source` is the only job that contacts upstream sources. It writes an immutable, fully validated source snapshot under `source-snapshots/` and moves only `control/source-*` pointers. `publish` restores a complete source snapshot, revalidates it without source builders, validates the candidate KV data release before any write, reads the uploaded archive back, and replaces the active `manifest.json` last. One AIO guard verifies active and previous KV data releases; a failed candidate leaves the old active release available and restores the verified previous release if the active one is unusable. If current preparation fails, publication falls back to the last complete source snapshot; partial caches never publish. Scheduled runs request the active snapshot; manual runs can select an existing source snapshot with `source_snapshot_id` and can use `validate_only`. The OD sidecar is written separately to `staging/gmb-od/current.json` and has no reader. | **Yes, after merge, namespace verification, code deployment, and Actions-secret setup.** It does not commit or push generated files. |
 | [`rollback-reference-data.yml`](../.github/workflows/rollback-reference-data.yml) | Main-only manual dispatch. Reads the archived manifest and all five versioned values, validates hashes/schemas/cross-dataset invariants, then restores the mutable manifest pointer. `validate_only` performs the same reads/checks without any KV write. | **Yes, after the same provisioning/deployment prerequisites.** It does not contact upstream sources, rebuild source data, or deploy the app; only retained revisions are available for rollback. |
 | Citybus pattern monitor | A Worker cron dispatches on odd UTC hours. Every run scans a rotating shard of live Citybus stop/route ETA observations and records final resolver-unresolved duplicate groups in per-run and rolling artifacts. Independently, it probes the TD feed revision and refreshes the GTFS crosswalk/runs focused audits/tests only when required; runtime-only dispatches do not advance that GTFS baseline. | **No.** It remains diagnostic/validation-only; it does not rewrite the catalogue or invoke the reference-data publisher. |
 | KMB final unresolved-pattern monitor | Worker dispatches `kmb-gtfs-overlap-monitor.yml` on even UTC hours. GitHub Actions runs the production resolver against exact duplicate KMB ETA observations, aggregates final `ambiguous`/`unknown` patterns, and uploads JSON including GTFS and KMB-gap evidence. GTFS overlap is not an inclusion filter. | **No.** It is a diagnostic, not a data publisher. |
@@ -330,9 +332,10 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   when such repair was needed. This is the same AIO guard used by publication and rollback, not a
   separate fallback implementation. The command needs the same KV credentials as the publisher.
 - The main-only GitHub workflow [`publish-reference-data.yml`](../.github/workflows/publish-reference-data.yml)
-  is dispatched Sunday at 01:45 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SUN,MON`: weekly source preparation;
+  is dispatched Saturday at 01:45 UTC by the grouped Cloudflare Worker cron `5,45 1,2 * * SAT,MON`: weekly source preparation;
   a full stop-directory census every 28 days; GMB fare refresh plus detached OD staging every 28 days
-  on alternating Sundays; and government holiday refresh every 84 days. The first job validates and
+  on alternating Saturdays; and government holiday refresh every 84 days (with a one-time full refresh
+  on Saturday `2027-01-02` UTC). The first job validates and
   stores a complete source snapshot without changing the active release. The second restores that
   snapshot, or the last complete source snapshot when current preparation fails, and revalidates
   it without running source builders. Manual dispatch can select an existing source snapshot by
@@ -355,11 +358,11 @@ and [budget alerts](https://developers.cloudflare.com/billing/manage/budget-aler
   validation without changing any KV key. It never contacts upstream sources, runs source
   builders, deploys app code, or changes Git.
 
-The Worker cron runs daily at 01:45 UTC and is the only clock: it dispatches the regular
+The Worker cron runs on Saturdays at 01:45 UTC and is the only clock: it dispatches the regular
 operator/government source refresh weekly, the full stop-directory census every 28 days, GMB fare
-refresh plus detached OD staging every 28 days on alternating Sundays (14 days offset from the
+refresh plus detached OD staging every 28 days on alternating Saturdays (14 days offset from the
 census), and government holiday refresh every 84 days (12 weeks). The stop crawl can issue thousands
-of rate-limited Citybus requests; GMB fare work is placed on the other Sunday to spread load. A
+of rate-limited Citybus requests; GMB fare work is placed on the other Saturday to spread load. A
 refreshed holiday feed must include a listed date at least 120 days after capture to cover the next
 quarterly interval plus margin; otherwise the old validated calendar remains and the publish fails.
 The holiday dataset is still included in each weekly complete manifest. See the source-cache and
@@ -383,9 +386,9 @@ For a new namespace, complete the following checklist. For the current productio
 KV publication/rollback portions have the evidence above; do not re-seed it merely to repeat them.
 
 1. The cadence is weekly snapshots/source refreshes, a full stop census every 28 days, GMB fares
-   and detached OD staging every 28 days on alternating Sundays, and government holidays every
+   and detached OD staging every 28 days on alternating Saturdays, and government holidays every
    84 days. Each fresh holiday calendar must reach at least 120 days beyond capture. The Worker's
-   daily check runs at 01:45 UTC and dispatches the Sunday publisher; this requires the
+   grouped cron runs at 01:45 UTC on Saturdays and dispatches the Saturday publisher; this requires the
    `GITHUB_DISPATCH_TOKEN` secret described in [deployment.md](deployment.md).
 2. Confirm the Workers KV namespace exists in the Cloudflare account and that its ID matches the
    `REFERENCE_DATA` binding in `wrangler.jsonc`. It is private to the Worker; do not create a public
@@ -412,7 +415,7 @@ data had been uploaded.
 
 | Family | Refresh policy | Can publish without app deployment? |
 |---|---|---|
-| Stop/route catalogues, variants and fares | Regular source/catalogue refresh weekly; full stop census every 28 days. GMB fare XML is refreshed every 28 days on alternating Sundays; current fare projections remain in the weekly `routes` release. | **Yes**, once the reader deployment and KV namespace are ready; stop/route data are one compatible release. |
+| Stop/route catalogues, variants and fares | Regular source/catalogue refresh weekly; full stop census every 28 days. GMB fare XML is refreshed every 28 days on alternating Saturdays; current fare projections remain in the weekly `routes` release. | **Yes**, once the reader deployment and KV namespace are ready; stop/route data are one compatible release. |
 | Staged GMB OD matrix | Upload the validated OD-only payload every 28 days to `staging/gmb-od/current.json`, outside the active manifest. | **Stored in KV but not usable by the app yet**; no route, Worker endpoint, or app reader is being migrated in this work. |
 | Official GTFS schedules and crosswalks | Refresh feed revisions, then validate native stop-sequence mappings and regressions. | **Yes** for supported profiles; new evidence semantics require a code deployment. |
 | KMB getschedule gap decisions | Human-reviewed refresh and explicit approval before a change is included. | **Yes** as a value after review; never as an unreviewed automatic overwrite. |

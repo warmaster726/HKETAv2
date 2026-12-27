@@ -156,7 +156,7 @@ test("the Worker is the only clock, and its cron list matches the routing table"
   // Every standing cadence lives here. The tabular check — each expression is routed by name,
   // the day gates, and the dispatch inputs — is `scripts/test/scheduled-jobs.test.mts`; this
   // assertion is the cheap guard that the deployed config was not edited on its own.
-  assert.deepEqual(config.triggers?.crons, ["0 * * * *", "5,45 1,2 * * SUN,MON"]);
+  assert.deepEqual(config.triggers?.crons, ["0 * * * *", "5,45 1,2 * * SAT,MON"]);
   const worker = readFileSync(new URL("../../workers/api/src/index.ts", import.meta.url), "utf8");
   // Routing is data, not a chain of string comparisons: the handler asks the table.
   assert.match(worker, /scheduledJobs\(controller\.cron/);

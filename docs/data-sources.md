@@ -116,10 +116,11 @@ intentional: Cloudflare KV can cache negative lookups, and a new value can take 
 to become visible. Ordinary checks of existing releases keep the shorter retry budget. The
 read-back requirement is part of the shared guard, not a workflow-specific retry patch.
 
-The approved schedule runs regular source refreshes weekly, a full stop-directory census every 28
-days, and a GMB fare refresh every 28 days on the alternating Sundays, anchored to Sunday
-2026-12-06 UTC. See the audit for the schedule details and the distinction between this branch's
-setup and verified production behavior.
+The approved schedule runs regular source refreshes weekly on Saturdays, a full stop-directory
+census every 28 days, and a GMB fare refresh every 28 days on the alternating Saturdays, anchored
+to Saturday 2026-12-05 UTC (with a one-time full refresh scheduled for Saturday 2027-01-02 UTC).
+See the audit for the schedule details and the distinction between this branch's setup and verified
+production behavior.
 
 Record counts change when inputs are rebuilt; they are not counts of distinct route numbers,
 running vehicles, or current ETA coverage. Query the committed index for a snapshot-specific

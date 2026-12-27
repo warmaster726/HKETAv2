@@ -11,7 +11,7 @@ name: Security audit
 # See docs/hardening.md.
 #
 # No `schedule:` trigger: the weekly cadence belongs to the grouped Worker cron
-# `5,45 1,2 * * SUN,MON` in `wrangler.jsonc` (Mondays 02:05 UTC, 10:05 HKT). The Worker owns *when*; this job owns
+# `5,45 1,2 * * SAT,MON` in `wrangler.jsonc` (Mondays 02:05 UTC, 10:05 HKT). The Worker owns *when*; this job owns
 # the checkout and the `gh` issue calls, which need a runner.
 
 on:

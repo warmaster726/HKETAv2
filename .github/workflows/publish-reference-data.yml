@@ -2,7 +2,7 @@ name: Publish compatible reference-data snapshot
 
 on:
   # No `schedule:` trigger, on purpose. The cadence is owned by the grouped Cloudflare Worker
-  # cron `5,45 1,2 * * SUN,MON` in `wrangler.jsonc`; Sunday 01:45 UTC dispatches this workflow.
+  # cron `5,45 1,2 * * SAT,MON` in `wrangler.jsonc`; Saturday 01:45 UTC dispatches this workflow.
   #
   # The job is deliberately two-phase. `prepare-source` is the only job that may contact an
   # operator/government source. It writes a complete, validated source snapshot to KV (never the
@@ -151,6 +151,7 @@ jobs:
           echo "| Requested by | \`${{ inputs.trigger || github.event_name }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Dispatcher requested at | \`${{ inputs.requested_at || 'not supplied' }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Prepare from upstream/caches | \`${{ inputs.refresh_sources }}\` |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Force full refresh | \`${{ inputs.force_full_run }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Validation only (no KV writes) | \`${{ inputs.validate_only }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Refresh GMB fares | \`${{ inputs.refresh_gmb_fares }}\` |" >> "$GITHUB_STEP_SUMMARY"
           echo "| Stage GMB OD in separate KV key | \`${{ inputs.publish_gmb_od }}\` |" >> "$GITHUB_STEP_SUMMARY"
