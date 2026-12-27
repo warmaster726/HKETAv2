@@ -28,9 +28,11 @@ export interface ScheduledJob {
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const HOURLY_MONITORS_CRON = "0 * * * *";
-const SUNDAY_MONDAY_CRON = "5,45 1,2 * * SUN,MON";
-/** The approved UTC anchor for the four-weekly cycle: a Sunday, the day the weekly publish runs. */
-const REFERENCE_ANCHOR_UTC = Date.UTC(2026, 11, 6);
+const SATURDAY_MONDAY_CRON = "5,45 1,2 * * SAT,MON";
+/** The approved UTC anchor for the four-weekly cycle: a Saturday, the day the weekly publish runs. */
+const REFERENCE_ANCHOR_UTC = Date.UTC(2026, 11, 5);
+/** One-time full refresh scheduled for the upcoming Saturday publish after open-data migration. */
+const UPCOMING_FULL_REFRESH_UTC = Date.UTC(2027, 0, 2);
 
 /** Whole UTC days since the anchor; negative before the anchor. */
 function daysSinceAnchor(at: Date): number {
@@ -66,10 +68,17 @@ export function isPublicHolidaysRefreshDue(at: Date): boolean {
   return days >= 84 && days % 84 === 0;
 }
 
-/** The weekly source refresh: every Sunday from the approved anchor onward. */
+/** One-time full refresh for the upcoming Saturday publish (`2027-01-02` UTC). */
+export function isUpcomingFullRefreshDue(at: Date): boolean {
+  assertValidCadenceDate(at);
+  const todayUtc = Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
+  return todayUtc === UPCOMING_FULL_REFRESH_UTC;
+}
+
+/** The weekly source refresh: every Saturday from the approved anchor onward. */
 export function isReferencePublishDue(at: Date): boolean {
   assertValidCadenceDate(at);
-  return at.getUTCDay() === 0 && daysSinceAnchor(at) >= 0;
+  return at.getUTCDay() === 6 && daysSinceAnchor(at) >= 0;
 }
 
 function atUtcSlot(at: Date, weekday: number, hour: number, minute: number): boolean {
@@ -81,7 +90,7 @@ function atUtcSlot(at: Date, weekday: number, hour: number, minute: number): boo
  *
  *   "0 * * * *"                         top of every hour: KMB workflow on even hours,
  *                                        CTB routine runtime + feed-watch on odd hours.
- *   "5,45 1,2 * * SUN,MON"              Sunday 01:45 reference publish and Monday 02:05 audit;
+ *   "5,45 1,2 * * SAT,MON"              Saturday 01:45 reference publish and Monday 02:05 audit;
  *                                        the other listed combinations are deliberate no-ops.
  *
  * KMB and CTB therefore remain two-hourly and alternate at minute zero. Both runtime scans are
@@ -108,26 +117,31 @@ export const SCHEDULED_JOBS: readonly ScheduledJob[] = [
     due: (at) => at.getUTCMinutes() === 0 && at.getUTCHours() % 2 === 1,
   },
   {
-    cron: SUNDAY_MONDAY_CRON,
+    cron: SATURDAY_MONDAY_CRON,
     name: "reference-data-publish",
     kind: "workflow",
     workflow: "publish-reference-data.yml",
     cadence:
-      "Sundays at 01:45 UTC; stop census and GMB fares alternate every 28 days; holidays every 84 days",
-    due: (at) => atUtcSlot(at, 0, 1, 45) && isReferencePublishDue(at),
-    inputs: (at) => ({
-      trigger: "worker-schedule",
-      requested_at: at.toISOString(),
-      refresh_sources: true,
-      refresh_stop_directory: isReferenceStopCensusDue(at),
-      refresh_gmb_fares: isGmbFaresRefreshDue(at),
-      publish_gmb_od: isGmbFaresRefreshDue(at),
-      publish_reference_snapshot: true,
-      refresh_public_holidays: isPublicHolidaysRefreshDue(at),
-    }),
+      "Saturdays at 01:45 UTC; stop census and GMB fares alternate every 28 days; holidays every 84 days",
+    due: (at) => atUtcSlot(at, 6, 1, 45) && isReferencePublishDue(at),
+    inputs: (at) => {
+      const fullRefresh = isUpcomingFullRefreshDue(at);
+      const gmbDue = fullRefresh || isGmbFaresRefreshDue(at);
+      return {
+        trigger: "worker-schedule",
+        requested_at: at.toISOString(),
+        refresh_sources: true,
+        force_full_run: fullRefresh,
+        refresh_stop_directory: fullRefresh || isReferenceStopCensusDue(at),
+        refresh_gmb_fares: gmbDue,
+        publish_gmb_od: gmbDue,
+        publish_reference_snapshot: true,
+        refresh_public_holidays: fullRefresh || isPublicHolidaysRefreshDue(at),
+      };
+    },
   },
   {
-    cron: SUNDAY_MONDAY_CRON,
+    cron: SATURDAY_MONDAY_CRON,
     name: "dependency-audit",
     kind: "workflow",
     workflow: "security-audit.yml",

@@ -8,6 +8,7 @@ import {
   isPublicHolidaysRefreshDue,
   isReferencePublishDue,
   isReferenceStopCensusDue,
+  isUpcomingFullRefreshDue,
   scheduledJobs,
 } from "../../workers/api/src/scheduledJobs.js";
 
@@ -116,27 +117,32 @@ test("the Citybus workflow always runs its runtime shard and gates only GTFS eva
   );
 });
 
-test("the weekly publisher runs on Sundays, and only after the anchor", () => {
-  const sunday = (day: string): Date => new Date(`${day}T01:45:00Z`);
-  assert.equal(isReferencePublishDue(sunday("2026-12-06")), true);
-  assert.equal(isReferencePublishDue(sunday("2026-12-13")), true);
+test("the weekly publisher runs on Saturdays, and only after the anchor", () => {
+  const saturday = (day: string): Date => new Date(`${day}T01:45:00Z`);
+  assert.equal(isReferencePublishDue(saturday("2026-12-05")), true);
+  assert.equal(isReferencePublishDue(saturday("2026-12-12")), true);
   assert.equal(
-    isReferencePublishDue(sunday("2026-12-15")),
+    isReferencePublishDue(saturday("2026-12-06")),
+    false,
+    "a Sunday is not a publish day",
+  );
+  assert.equal(
+    isReferencePublishDue(saturday("2026-12-15")),
     false,
     "a Tuesday is not a publish day",
   );
-  assert.equal(isReferencePublishDue(sunday("2026-11-29")), false, "before the anchor");
+  assert.equal(isReferencePublishDue(saturday("2026-11-28")), false, "before the anchor");
 });
 
 test("the full stop census runs every 28 days from the approved anchor", () => {
   const censusDays: Array<[string, boolean]> = [
-    ["2026-12-06", true],
-    ["2026-12-20", false],
-    ["2027-01-03", true],
-    ["2027-01-17", false],
-    ["2027-01-31", true],
-    ["2027-02-14", false],
-    ["2027-02-28", true],
+    ["2026-12-05", true],
+    ["2026-12-19", false],
+    ["2027-01-02", true],
+    ["2027-01-16", false],
+    ["2027-01-30", true],
+    ["2027-02-13", false],
+    ["2027-02-27", true],
   ];
   for (const [day, expected] of censusDays) {
     assert.equal(isReferenceStopCensusDue(new Date(`${day}T01:45:00Z`)), expected, day);
@@ -145,16 +151,16 @@ test("the full stop census runs every 28 days from the approved anchor", () => {
   assert.throws(() => isReferencePublishDue(new Date("invalid")), /valid Date/);
 });
 
-test("GMB fares refresh every 28 days on alternate Sundays from the full stop census", () => {
+test("GMB fares refresh every 28 days on alternate Saturdays from the full stop census", () => {
   const cases: Array<[string, boolean]> = [
-    ["2026-12-06", false],
-    ["2026-12-13", false],
-    ["2026-12-20", true],
-    ["2026-12-27", false],
-    ["2027-01-03", false],
-    ["2027-01-17", true],
-    ["2027-01-31", false],
-    ["2027-02-14", true],
+    ["2026-12-05", false],
+    ["2026-12-12", false],
+    ["2026-12-19", true],
+    ["2026-12-26", false],
+    ["2027-01-02", false],
+    ["2027-01-16", true],
+    ["2027-01-30", false],
+    ["2027-02-13", true],
   ];
   for (const [day, expected] of cases) {
     assert.equal(isGmbFaresRefreshDue(new Date(`${day}T01:45:00Z`)), expected, day);
@@ -164,16 +170,23 @@ test("GMB fares refresh every 28 days on alternate Sundays from the full stop ce
 
 test("the government holiday calendar refreshes quarterly, every 84 days from the anchor", () => {
   const cases: Array<[string, boolean]> = [
-    ["2026-12-06", false],
-    ["2027-02-28", true],
-    ["2027-05-23", true],
-    ["2027-06-20", false],
-    ["2027-08-15", true],
+    ["2026-12-05", false],
+    ["2027-02-27", true],
+    ["2027-05-22", true],
+    ["2027-06-19", false],
+    ["2027-08-14", true],
   ];
   for (const [day, expected] of cases) {
     assert.equal(isPublicHolidaysRefreshDue(new Date(`${day}T01:45:00Z`)), expected, day);
   }
   assert.throws(() => isPublicHolidaysRefreshDue(new Date("invalid")), /valid Date/);
+});
+
+test("the upcoming Saturday publish triggers a one-time full refresh only on 2027-01-02", () => {
+  assert.equal(isUpcomingFullRefreshDue(new Date("2026-12-26T01:45:00Z")), false);
+  assert.equal(isUpcomingFullRefreshDue(new Date("2027-01-02T01:45:00Z")), true);
+  assert.equal(isUpcomingFullRefreshDue(new Date("2027-01-09T01:45:00Z")), false);
+  assert.throws(() => isUpcomingFullRefreshDue(new Date("invalid")), /valid Date/);
 });
 
 test("the grouped hourly trigger alternates KMB and CTB at minute zero", () => {
@@ -199,10 +212,10 @@ test("the grouped hourly trigger alternates KMB and CTB at minute zero", () => {
   assert.deepEqual(scheduledJobs("0 0 * * *", new Date("2026-12-13T01:45:00Z")), []);
 });
 
-test("the grouped Sunday/Monday trigger routes only the publisher and audit slots", () => {
-  const grouped = "5,45 1,2 * * SUN,MON";
+test("the grouped Saturday/Monday trigger routes only the publisher and audit slots", () => {
+  const grouped = "5,45 1,2 * * SAT,MON";
   assert.deepEqual(
-    scheduledJobs(grouped, new Date("2026-12-06T01:45:00Z")).map((job) => job.name),
+    scheduledJobs(grouped, new Date("2026-12-05T01:45:00Z")).map((job) => job.name),
     ["reference-data-publish"],
   );
   assert.deepEqual(
@@ -210,13 +223,14 @@ test("the grouped Sunday/Monday trigger routes only the publisher and audit slot
     ["dependency-audit"],
   );
   for (const time of [
-    "2026-12-06T01:05:00Z",
-    "2026-12-06T02:05:00Z",
-    "2026-12-06T02:45:00Z",
+    "2026-12-05T01:05:00Z",
+    "2026-12-05T02:05:00Z",
+    "2026-12-05T02:45:00Z",
+    "2026-12-06T01:45:00Z",
     "2026-12-07T01:05:00Z",
     "2026-12-07T01:45:00Z",
     "2026-12-07T02:45:00Z",
-    "2026-11-29T01:45:00Z",
+    "2026-11-28T01:45:00Z",
   ])
     assert.deepEqual(scheduledJobs(grouped, new Date(time)), [], time);
 });
@@ -255,34 +269,53 @@ test("the publisher workflow consumes GMB, holiday and detached OD staging decis
   assert.match(workflow, /validated OD sidecar/);
 });
 
-test("the dispatcher asks for the sources weekly and refreshes the census and GMB fares only when due", () => {
-  const cron = "5,45 1,2 * * SUN,MON";
-  const sunday = scheduledJobs(cron, new Date("2026-12-06T01:45:00Z"))[0]!;
-  assert.deepEqual(sunday.inputs!(new Date("2026-12-06T01:45:00Z")), {
+test("the dispatcher asks for the sources weekly, runs a full refresh on 2027-01-02, and resumes variable cycles", () => {
+  const cron = "5,45 1,2 * * SAT,MON";
+  const anchorSaturday = scheduledJobs(cron, new Date("2026-12-05T01:45:00Z"))[0]!;
+  assert.deepEqual(anchorSaturday.inputs!(new Date("2026-12-05T01:45:00Z")), {
     trigger: "worker-schedule",
-    requested_at: "2026-12-06T01:45:00.000Z",
+    requested_at: "2026-12-05T01:45:00.000Z",
     refresh_sources: true,
+    force_full_run: false,
     refresh_stop_directory: true,
     refresh_gmb_fares: false,
     publish_gmb_od: false,
     publish_reference_snapshot: true,
     refresh_public_holidays: false,
   });
-  const plainSunday = scheduledJobs(cron, new Date("2026-12-13T01:45:00Z"))[0]!;
-  assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_stop_directory, false);
-  assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_gmb_fares, false);
-  assert.equal(plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).publish_gmb_od, false);
+  const upcomingFullSaturday = scheduledJobs(cron, new Date("2027-01-02T01:45:00Z"))[0]!;
+  assert.deepEqual(upcomingFullSaturday.inputs!(new Date("2027-01-02T01:45:00Z")), {
+    trigger: "worker-schedule",
+    requested_at: "2027-01-02T01:45:00.000Z",
+    refresh_sources: true,
+    force_full_run: true,
+    refresh_stop_directory: true,
+    refresh_gmb_fares: true,
+    publish_gmb_od: true,
+    publish_reference_snapshot: true,
+    refresh_public_holidays: true,
+  });
+  const plainSaturday = scheduledJobs(cron, new Date("2027-01-09T01:45:00Z"))[0]!;
+  assert.equal(plainSaturday.inputs!(new Date("2027-01-09T01:45:00Z")).force_full_run, false);
   assert.equal(
-    plainSunday.inputs!(new Date("2026-12-13T01:45:00Z")).refresh_public_holidays,
+    plainSaturday.inputs!(new Date("2027-01-09T01:45:00Z")).refresh_stop_directory,
     false,
   );
-  const gmbSunday = scheduledJobs(cron, new Date("2026-12-20T01:45:00Z"))[0]!;
-  assert.equal(gmbSunday.inputs!(new Date("2026-12-20T01:45:00Z")).refresh_stop_directory, false);
-  assert.equal(gmbSunday.inputs!(new Date("2026-12-20T01:45:00Z")).refresh_gmb_fares, true);
-  assert.equal(gmbSunday.inputs!(new Date("2026-12-20T01:45:00Z")).publish_gmb_od, true);
-  const holidaySunday = scheduledJobs(cron, new Date("2027-02-28T01:45:00Z"))[0]!;
+  assert.equal(plainSaturday.inputs!(new Date("2027-01-09T01:45:00Z")).refresh_gmb_fares, false);
+  assert.equal(plainSaturday.inputs!(new Date("2027-01-09T01:45:00Z")).publish_gmb_od, false);
   assert.equal(
-    holidaySunday.inputs!(new Date("2027-02-28T01:45:00Z")).refresh_public_holidays,
+    plainSaturday.inputs!(new Date("2027-01-09T01:45:00Z")).refresh_public_holidays,
+    false,
+  );
+  const gmbSaturday = scheduledJobs(cron, new Date("2027-01-16T01:45:00Z"))[0]!;
+  assert.equal(gmbSaturday.inputs!(new Date("2027-01-16T01:45:00Z")).force_full_run, false);
+  assert.equal(gmbSaturday.inputs!(new Date("2027-01-16T01:45:00Z")).refresh_stop_directory, false);
+  assert.equal(gmbSaturday.inputs!(new Date("2027-01-16T01:45:00Z")).refresh_gmb_fares, true);
+  assert.equal(gmbSaturday.inputs!(new Date("2027-01-16T01:45:00Z")).publish_gmb_od, true);
+  const holidaySaturday = scheduledJobs(cron, new Date("2027-02-27T01:45:00Z"))[0]!;
+  assert.equal(holidaySaturday.inputs!(new Date("2027-02-27T01:45:00Z")).force_full_run, false);
+  assert.equal(
+    holidaySaturday.inputs!(new Date("2027-02-27T01:45:00Z")).refresh_public_holidays,
     true,
   );
 });
@@ -327,8 +360,8 @@ test("the scheduled publisher dispatch explicitly requests the active release an
     calls.push({ url: String(url), init });
     return new Response(null, { status: 204 });
   };
-  const at = new Date("2026-12-20T01:45:00Z");
-  const publisher = scheduledJobs("5,45 1,2 * * SUN,MON", at)[0]!;
+  const at = new Date("2027-01-16T01:45:00Z");
+  const publisher = scheduledJobs("5,45 1,2 * * SAT,MON", at)[0]!;
   const result = await dispatchWorkflow(
     {
       GITHUB_REPOSITORY: "warmaster726/HKETAv2",
@@ -346,8 +379,9 @@ test("the scheduled publisher dispatch explicitly requests the active release an
     ref: "main",
     inputs: {
       trigger: "worker-schedule",
-      requested_at: "2026-12-20T01:45:00.000Z",
+      requested_at: "2027-01-16T01:45:00.000Z",
       refresh_sources: true,
+      force_full_run: false,
       refresh_stop_directory: false,
       refresh_gmb_fares: true,
       publish_gmb_od: true,

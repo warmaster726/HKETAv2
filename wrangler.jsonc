@@ -99,7 +99,7 @@
   // A listed expression with no job due at that particular time is an intentional no-op.
   //
   //   0 * * * *                         KMB on even hours; CTB runtime + feed-watch on odd hours
-  //   5,45 1,2 * * SUN,MON              Sunday 01:45 publisher; Monday 02:05 dependency audit
+  //   5,45 1,2 * * SAT,MON              Saturday 01:45 publisher; Monday 02:05 dependency audit
   //
   // KMB and CTB therefore both start at minute zero in alternate hours. Both runtime scans are
   // dispatched to GitHub Actions to retain JSON artifacts; the Worker owns *when*, GitHub owns
@@ -107,7 +107,7 @@
   // The weekly publisher and audit share one expression and are routed by exact day/time gates.
   // `scripts/test/wrangler-config.test.mts` pins this list to the routing table.
   "triggers": {
-    "crons": ["0 * * * *", "5,45 1,2 * * SUN,MON"],
+    "crons": ["0 * * * *", "5,45 1,2 * * SAT,MON"],
   },
 
   // OPTIONAL. The GTFS evaluation's durable baseline lives in a GitHub Actions cache entry owned

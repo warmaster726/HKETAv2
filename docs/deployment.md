@@ -100,7 +100,7 @@ The deployed Worker carries two grouped cron triggers and is the repository's on
 | Cron                   | Routed job(s)                                                                                  | Where the work runs                                                                     |
 | ---------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `0 * * * *`            | KMB runtime scan on even UTC hours; Citybus runtime shard + GTFS probe on odd UTC hours        | Worker dispatches both to GitHub; the Citybus workflow independently gates GTFS refresh |
-| `5,45 1,2 * * SUN,MON` | Reference publisher Sunday 01:45; dependency audit Monday 02:05; other listed slots are no-ops | Worker routes by exact UTC weekday/hour/minute; GitHub runs both workflows              |
+| `5,45 1,2 * * SAT,MON` | Reference publisher Saturday 01:45; dependency audit Monday 02:05; other listed slots are no-ops | Worker routes by exact UTC weekday/hour/minute; GitHub runs both workflows              |
 
 KMB and Citybus therefore both start at minute zero in alternate hours. Both runtime workflows upload JSON report artifacts for inspection; Citybus rotates six runtime shards and gates only its GTFS refresh by revision. The Worker owns _when_ and GitHub owns the runner. A cron slot without a matching job gate logs `scheduled-job-not-due`; an expression absent from the routing table logs `unknown-worker-schedule`. `scripts/test/scheduled-jobs.test.mts` checks the grouped cron list, time-slot gates, dispatch requests, and that workflows do not re-add a separate `schedule:`.
 
