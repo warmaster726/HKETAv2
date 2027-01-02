@@ -1,0 +1,327 @@
+/**
+ * The trip planner's data layer: which routes to look at, how to load their stop order, and how
+ * to attach live waits. The search itself is `planJourneys` in `@hkbus/core`; this file only
+ * gathers its inputs, so the rules about what is known and what is estimated stay in one place.
+ *
+ * Discovery is deliberately bounded. Every bus stop knows its routes, so routes through the two
+ * ends are found from the stop directory. Minibus stops carry no route links, so minibus routes
+ * are found from their published termini near each end; a minibus that only passes by is not
+ * found. The UI says so.
+ */
+import {
+  busPattern,
+  entryKey,
+  haversineMeters,
+  mtrNodes,
+  mtrPatterns,
+  planJourneys,
+  rankJourneys,
+  type PlanNode,
+  type PlanPattern,
+  type PlanPoint,
+  type PlanRanking,
+  type PlannedJourney,
+  type RouteEntry,
+} from "@hkbus/core";
+import type { Operator, ServiceRef } from "@hkbus/core";
+import { fetchRouteStops } from "./routes.js";
+import { fetchLineAtStop, type LineGroup } from "./lines.js";
+import type { RailStationIndex } from "./railTypes.js";
+import type { StopIndex } from "./stopIndex.js";
+
+/** How far from each end a route's stop or terminus may be. */
+export const PLAN_ENDPOINT_RADIUS_M = 600;
+/** Routes fetched per end: enough for a busy interchange, few enough to stay responsive. */
+const MAX_ROUTES_PER_END = 40;
+const FETCH_CONCURRENCY = 6;
+/** Live waits are only checked for the journeys a rider is most likely to take. */
+const LIVE_CHECK_JOURNEYS = 15;
+const LIVE_CHECK_STOPS = 12;
+
+export interface PlanProgress {
+  done: number;
+  total: number;
+}
+
+export interface TripPlan {
+  journeys: PlannedJourney[];
+  /** Display name for every node a journey touches, by node id. */
+  nodeNames: Map<string, PlanNode["name"]>;
+  /** Route entry behind each bus/minibus pattern, so the UI can show the operator's own names. */
+  entryByPattern: Map<string, RouteEntry>;
+  routesChecked: number;
+  routesFailed: number;
+  minibusRoutesChecked: number;
+  /** True when at least one boarding wait came from a live prediction. */
+  liveWaits: boolean;
+}
+
+interface LoadedRoute {
+  pattern: PlanPattern | null;
+  calls: PlanNode[];
+}
+
+const routeCache = new Map<string, Promise<LoadedRoute>>();
+
+/** Route entries by `operator:code`, rebuilt once per catalogue. */
+const byCodeCache = new WeakMap<readonly RouteEntry[], Map<string, RouteEntry[]>>();
+
+function routesByCode(routes: readonly RouteEntry[]): Map<string, RouteEntry[]> {
+  const cached = byCodeCache.get(routes);
+  if (cached) return cached;
+  const map = new Map<string, RouteEntry[]>();
+  for (const entry of routes) {
+    const key = `${entry.operator}:${entry.code}`;
+    const list = map.get(key) ?? [];
+    list.push(entry);
+    map.set(key, list);
+  }
+  byCodeCache.set(routes, map);
+  return map;
+}
+
+/** Routes with a stop or terminus near `point`, nearest first. */
+export function candidateRoutes(
+  point: PlanPoint,
+  index: StopIndex,
+  routes: readonly RouteEntry[],
+  radiusM = PLAN_ENDPOINT_RADIUS_M,
+): RouteEntry[] {
+  const byCode = routesByCode(routes);
+  const nearest = new Map<RouteEntry, number>();
+  const note = (entry: RouteEntry, distanceM: number) => {
+    const previous = nearest.get(entry);
+    if (previous === undefined || distanceM < previous) nearest.set(entry, distanceM);
+  };
+
+  for (const stop of index.stops) {
+    const distanceM = haversineMeters(point, stop);
+    if (distanceM > radiusM) continue;
+    const served = stop.pole?.routes;
+    if (!served) continue;
+    for (const key of Object.keys(served)) {
+      for (const entry of byCode.get(key) ?? []) note(entry, distanceM);
+    }
+  }
+
+  // Minibus stops carry no route links, but every route names its terminus stop.
+  for (const entry of routes) {
+    if (!entry.endCall) continue;
+    const terminus = index.byKey.get(`${entry.operator}:${entry.endCall[0]}`);
+    if (!terminus) continue;
+    const distanceM = haversineMeters(point, terminus);
+    if (distanceM <= radiusM) note(entry, distanceM);
+  }
+
+  return [...nearest.entries()]
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, MAX_ROUTES_PER_END)
+    .map(([entry]) => entry);
+}
+
+function loadRoute(
+  entry: RouteEntry,
+  index: StopIndex,
+  origin: PlanPoint,
+  signal?: AbortSignal,
+): Promise<LoadedRoute> {
+  const key = entryKey(entry);
+  const cached = routeCache.get(key);
+  if (cached) return cached;
+  const promise = (async (): Promise<LoadedRoute> => {
+    const { rows } = await fetchRouteStops(entry, index, origin, signal);
+    const calls: PlanNode[] = rows.map((row) => ({
+      id: `${row.stop.operator}:${row.stop.stopId}`,
+      kind: "bus",
+      lat: row.stop.lat,
+      lng: row.stop.lng,
+      name: { en: row.stop.name.en, tc: row.stop.name.tc || row.stop.name.en },
+    }));
+    const pattern = busPattern({
+      id: key,
+      mode: entry.operator === "GMB" ? "minibus" : "bus",
+      operator: entry.operator,
+      label: entry.code,
+      destination: {
+        en: entry.destination.en,
+        tc: entry.destination.tc || entry.destination.en,
+      },
+      calls,
+      fareHkd: entry.fare ?? null,
+    });
+    return { pattern, calls };
+  })();
+  // A failed load must not be cached: the next search should try again.
+  promise.catch(() => routeCache.delete(key));
+  routeCache.set(key, promise);
+  return promise;
+}
+
+async function mapPool<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  task: (item: T) => Promise<R>,
+  onDone?: () => void,
+): Promise<Array<PromiseSettledResult<R>>> {
+  const results: Array<PromiseSettledResult<R>> = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const current = next++;
+      try {
+        results[current] = { status: "fulfilled", value: await task(items[current]!) };
+      } catch (reason) {
+        results[current] = { status: "rejected", reason };
+      }
+      onDone?.();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return results;
+}
+
+export interface PlanTripInput {
+  origin: PlanPoint;
+  destination: PlanPoint;
+  index: StopIndex;
+  routes: readonly RouteEntry[];
+  rail: RailStationIndex;
+  ranking?: PlanRanking;
+  signal?: AbortSignal;
+  onProgress?: (progress: PlanProgress) => void;
+}
+
+/** Plan one trip: load the routes near both ends, add the MTR network, search, then check waits. */
+export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
+  const { origin, destination, index, routes, rail, signal } = input;
+
+  const endpoint = [
+    ...candidateRoutes(origin, index, routes),
+    ...candidateRoutes(destination, index, routes),
+  ];
+  const unique = [...new Map(endpoint.map((entry) => [entryKey(entry), entry])).values()];
+
+  let done = 0;
+  const total = unique.length;
+  input.onProgress?.({ done, total });
+  const settled = await mapPool(
+    unique,
+    FETCH_CONCURRENCY,
+    (entry) => loadRoute(entry, index, origin, signal),
+    () => input.onProgress?.({ done: ++done, total }),
+  );
+
+  const nodes = new Map<string, PlanNode>();
+  const patterns: PlanPattern[] = [];
+  const entryByPattern = new Map<string, RouteEntry>();
+  let routesFailed = 0;
+  settled.forEach((result, i) => {
+    if (result.status === "rejected") {
+      routesFailed += 1;
+      return;
+    }
+    const { pattern, calls } = result.value;
+    for (const call of calls) nodes.set(call.id, call);
+    if (pattern) {
+      patterns.push(pattern);
+      entryByPattern.set(pattern.id, unique[i]!);
+    }
+  });
+
+  // The MTR network is static and complete; only the station coordinates come from the index.
+  const stations = new Map(
+    rail.mtrStations.map((station) => [
+      station.stationCode,
+      { lat: station.lat, lng: station.lng, name: station.name },
+    ]),
+  );
+  for (const node of mtrNodes(stations)) nodes.set(node.id, node);
+  patterns.push(...mtrPatterns(stations));
+
+  const nodeList = [...nodes.values()];
+  const search = (current: PlanPattern[]) =>
+    planJourneys({ origin, destination, nodes: nodeList, patterns: current, maxJourneys: 80 });
+
+  let journeys = search(patterns);
+  const ranked = rankJourneys(journeys, input.ranking ?? "balanced", LIVE_CHECK_JOURNEYS);
+
+  // Live waits, for the first bus boarding of the journeys most likely to be taken.
+  const boardingStops = [
+    ...new Set(
+      ranked.flatMap((journey) =>
+        journey.legs.flatMap((leg) =>
+          leg.kind === "ride" && leg.pattern.mode !== "mtr" ? [leg.boardNode] : [],
+        ),
+      ),
+    ),
+  ].slice(0, LIVE_CHECK_STOPS);
+
+  const liveByPattern = new Map<string, Record<string, number>>();
+  const now = Date.now();
+  await mapPool(boardingStops, FETCH_CONCURRENCY, async (nodeId) => {
+    const [operator, ...rest] = nodeId.split(":");
+    const stopId = rest.join(":");
+    if (!operator || !stopId) return;
+    const groups = await fetchLineAtStop({ operator: operator as Operator, stopId }, index, signal);
+    for (const group of groups) {
+      for (const [patternId, entry] of entryByPattern) {
+        if (!patternMatches(entry, group)) continue;
+        const minutes = liveMinutes(group, now);
+        if (minutes === null) continue;
+        const current = liveByPattern.get(patternId) ?? {};
+        current[nodeId] = minutes;
+        liveByPattern.set(patternId, current);
+      }
+    }
+  });
+
+  let liveWaits = false;
+  if (liveByPattern.size > 0) {
+    liveWaits = true;
+    const updated = patterns.map((pattern) => {
+      const live = liveByPattern.get(pattern.id);
+      return live ? { ...pattern, liveWaitMin: live } : pattern;
+    });
+    journeys = search(updated);
+  }
+
+  const nodeNames = new Map([...nodes].map(([id, node]) => [id, node.name]));
+  return {
+    journeys,
+    nodeNames,
+    entryByPattern,
+    routesChecked: total,
+    routesFailed,
+    minibusRoutesChecked: unique.filter((entry) => entry.operator === "GMB").length,
+    liveWaits,
+  };
+}
+
+/** Whether a live ETA group is for this catalogue route entry. */
+function patternMatches(entry: RouteEntry, group: LineGroup): boolean {
+  const service: ServiceRef = group.service;
+  if (service.operator !== entry.operator) return false;
+  if (service.kind === "gmb") {
+    return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
+  }
+  if (service.kind === "kmb" || service.kind === "ctb" || service.kind === "nlb") {
+    return service.route === entry.code && service.direction === entry.direction;
+  }
+  return false;
+}
+
+/** Minutes until the next live vehicle in this group, or null when none is predicted. */
+function liveMinutes(group: LineGroup, now: number): number | null {
+  for (const arrival of group.arrivals) {
+    if (arrival.state !== "live" || !arrival.etaIso) continue;
+    const at = Date.parse(arrival.etaIso);
+    if (!Number.isFinite(at)) continue;
+    return Math.max(0, Math.round((at - now) / 60_000));
+  }
+  return null;
+}
+
+/** Re-rank an existing plan without searching again. */
+export function rankPlan(plan: TripPlan, ranking: PlanRanking): PlannedJourney[] {
+  return rankJourneys(plan.journeys, ranking, 20);
+}

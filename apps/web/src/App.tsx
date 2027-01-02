@@ -84,6 +84,11 @@ const StopDetailView = lazy(() =>
 const RouteView = lazy(() =>
   import("./views/RouteView.js").then(({ RouteView: component }) => ({ default: component })),
 );
+const TripPlannerView = lazy(() =>
+  import("./views/TripPlannerView.js").then(({ TripPlannerView: component }) => ({
+    default: component,
+  })),
+);
 
 /** Stable empty array so `useMemo` do not re-run while the catalogue is loading. */
 const EMPTY_ROUTES: RouteEntry[] = [];
@@ -108,6 +113,7 @@ function readSidebarExpanded(): boolean {
 
 type View =
   | { kind: "stops" }
+  | { kind: "plan" }
   | { kind: "stop"; cluster: StopCluster; followedContext?: FollowedDepartureContext }
   | { kind: "route"; entry: RouteEntry; anchor?: DepartureAnchor | null };
 
@@ -537,6 +543,16 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, [home]);
 
+  /** The second feature: a trip planner, entered from the sidebar like the other pages. */
+  const openPlanner = useCallback(() => {
+    closeSidebar();
+    if (view.kind === "plan") return;
+    setQuery("");
+    setSearchOpen(false);
+    push({ kind: "plan" });
+    window.scrollTo({ top: 0 });
+  }, [closeSidebar, push, view.kind]);
+
   const focusSearchFromSidebar = useCallback(() => {
     closeSidebar();
     window.setTimeout(() => document.getElementById("stop-search")?.focus(), 60);
@@ -576,6 +592,7 @@ export default function App() {
     if (previous.kind === "stop")
       return stopLabel(previous.cluster.name, { lang }) || t("stop.one");
     if (previous.kind === "route") return previous.entry.code.toUpperCase() || t("stop.line");
+    if (previous.kind === "plan") return t("planner.title");
     return t("stop.back");
   }, [canGoBack, previous, lang, t]);
 
@@ -597,13 +614,14 @@ export default function App() {
       <Sidebar
         expanded={sidebarExpanded}
         mobileOpen={mobileSidebarOpen}
-        currentPage={view.kind === "route" ? null : "nearby"}
+        currentPage={view.kind === "route" ? null : view.kind === "plan" ? "plan" : "nearby"}
         sections={sidebarSections}
         triggerRef={sidebarTriggerRef}
         onToggleExpanded={toggleSidebar}
         onCloseMobile={closeSidebar}
         onOpenNearby={goHome}
         onOpenSearch={focusSearchFromSidebar}
+        onOpenPlanner={openPlanner}
         onJumpToSection={jumpToSection}
       />
       <main
@@ -732,6 +750,20 @@ export default function App() {
                 followedContext={view.followedContext}
               />
             </Suspense>
+          ) : view.kind === "plan" ? (
+            index ? (
+              <Suspense fallback={<TopProgress label={t("app.loading")} />}>
+                <TripPlannerView
+                  index={index}
+                  routes={routeCatalogue}
+                  position={position}
+                  backLabel={backLabel}
+                  onBack={goBack}
+                />
+              </Suspense>
+            ) : (
+              <TopProgress label={t("app.loading")} />
+            )
           ) : (
             <StopsView
               clusters={nearby}

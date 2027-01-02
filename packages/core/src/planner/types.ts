@@ -1,0 +1,94 @@
+/**
+ * Shared shapes for the trip planner.
+ *
+ * A planner run is a set of **nodes** (bus stops and MTR stations, each with coordinates) and
+ * **patterns** (one bus journey or one MTR line direction, as an ordered list of nodes). The
+ * search in `search.ts` only ever sees these; the browser decides which patterns to load.
+ */
+
+export interface Bilingual {
+  en: string;
+  tc: string;
+}
+
+export interface PlanPoint {
+  lat: number;
+  lng: number;
+}
+
+export interface PlanNode extends PlanPoint {
+  /** Unique across operators: `KMB:<stopId>` for bus stops, `MTR:<code>` for stations. */
+  id: string;
+  kind: "bus" | "mtr";
+  name: Bilingual;
+}
+
+export type PlanMode = "bus" | "minibus" | "mtr";
+
+export interface PlanPattern {
+  /** Unique per journey/direction/variant. */
+  id: string;
+  mode: PlanMode;
+  operator: string;
+  /** The printed route number, or the MTR line code. */
+  label: string;
+  destination: Bilingual;
+  /** Ordered node ids, in the order the vehicle calls there. */
+  stops: readonly string[];
+  /** Minutes from the first call to each call (same length as `stops`). */
+  cumMin: readonly number[];
+  /** Whole-journey adult fare when the operator publishes one; null when unknown. */
+  fareHkd: number | null;
+  /** Expected wait when no live prediction is known, in minutes. */
+  waitMin: number;
+  /** Live minutes-to-next-vehicle per node id, when an operator prediction is known. */
+  liveWaitMin?: Readonly<Record<string, number>>;
+}
+
+export type JourneyLeg =
+  | {
+      kind: "walk";
+      purpose: "access" | "transfer" | "egress";
+      /** Node id walked from, or null for the origin point. */
+      from: string | null;
+      /** Node id walked to, or null for the destination point. */
+      to: string | null;
+      metres: number;
+      minutes: number;
+      /** Extra time for changing vehicles at this point (not walking). */
+      bufferMin: number;
+    }
+  | {
+      kind: "ride";
+      pattern: PlanPattern;
+      boardNode: string;
+      alightNode: string;
+      boardIndex: number;
+      alightIndex: number;
+      waitMin: number;
+      rideMin: number;
+      /** Number of stop-to-stop segments ridden. */
+      segments: number;
+    };
+
+export interface FareShare {
+  label: string;
+  fareHkd: number | null;
+}
+
+export interface PlannedJourney {
+  id: string;
+  legs: JourneyLeg[];
+  /** Number of vehicle rides (1 = direct). */
+  rides: number;
+  transfers: number;
+  totalMin: number;
+  walkMin: number;
+  waitMin: number;
+  rideMin: number;
+  bufferMin: number;
+  /** One entry per paid ride; MTR rides inside one paid system trip share an entry. */
+  fareParts: FareShare[];
+  /** Sum of the parts, or null when any part is unknown. Never a guessed zero. */
+  fareHkd: number | null;
+}

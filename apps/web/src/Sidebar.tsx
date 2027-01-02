@@ -3,10 +3,10 @@ import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { LogoMark } from "./components.js";
 import { useT } from "./i18n.js";
 
-type NavPage = "nearby" | null;
+type NavPage = "nearby" | "plan" | null;
 export type SidebarSection =
   "location" | "rail-arrivals" | "saved-lines" | "bus-stops" | "minibus-stops";
-type IconName = "nearby" | "search" | "panel" | "close" | "bus" | "saved" | "rail";
+type IconName = "nearby" | "search" | "panel" | "close" | "bus" | "saved" | "rail" | "route";
 
 export function Sidebar({
   expanded,
@@ -18,6 +18,7 @@ export function Sidebar({
   onCloseMobile,
   onOpenNearby,
   onOpenSearch,
+  onOpenPlanner,
   onJumpToSection,
 }: {
   expanded: boolean;
@@ -29,6 +30,7 @@ export function Sidebar({
   onCloseMobile: () => void;
   onOpenNearby: () => void;
   onOpenSearch: () => void;
+  onOpenPlanner?: () => void;
   onJumpToSection: (section: SidebarSection) => void;
 }) {
   const t = useT();
@@ -93,6 +95,7 @@ export function Sidebar({
           sections={sections}
           onOpenNearby={onOpenNearby}
           onOpenSearch={onOpenSearch}
+          onOpenPlanner={onOpenPlanner}
           onJumpToSection={onJumpToSection}
           onCloseMobile={onCloseMobile}
         />
@@ -139,6 +142,7 @@ export function Sidebar({
               sections={sections}
               onOpenNearby={onOpenNearby}
               onOpenSearch={onOpenSearch}
+              onOpenPlanner={onOpenPlanner}
               onJumpToSection={onJumpToSection}
               onCloseMobile={onCloseMobile}
             />
@@ -174,6 +178,7 @@ function SidebarNavigation({
   sections,
   onOpenNearby,
   onOpenSearch,
+  onOpenPlanner,
   onJumpToSection,
   onCloseMobile,
 }: {
@@ -182,6 +187,7 @@ function SidebarNavigation({
   sections: SidebarSection[];
   onOpenNearby: () => void;
   onOpenSearch: () => void;
+  onOpenPlanner?: () => void;
   onJumpToSection: (section: SidebarSection) => void;
   onCloseMobile: () => void;
 }) {
@@ -213,6 +219,18 @@ function SidebarNavigation({
             onCloseMobile();
           }}
         />
+        {onOpenPlanner && (
+          <NavItem
+            icon="route"
+            label={t("sidebar.planner")}
+            expanded={expanded}
+            active={currentPage === "plan"}
+            onClick={() => {
+              onOpenPlanner();
+              onCloseMobile();
+            }}
+          />
+        )}
       </div>
       {sections.length > 0 && (
         <>
@@ -240,12 +258,7 @@ function SidebarNavigation({
           </div>
         </>
       )}
-      {/*
-       * The planned second feature is deliberately not listed here. It is still a plan, and a
-       * disabled "coming soon" row spent attention on a screen that does not exist. Its wording
-       * and keys stay in the message table, so revealing the plan again is a one-entry change
-       * when the screen ships; nothing is shown to riders in the meantime.
-       */}
+
     </nav>
   );
 }
@@ -358,6 +371,15 @@ function Icon({ name, expanded }: { name: IconName; expanded?: boolean }) {
         <path d="M5 12h14M7.5 16v2m9-2v2M5 16h14" />
         <circle cx="8" cy="14" r=".7" fill="currentColor" />
         <circle cx="16" cy="14" r=".7" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (name === "route") {
+    return (
+      <svg {...common}>
+        <circle cx="6" cy="18" r="2.2" />
+        <circle cx="18" cy="6" r="2.2" />
+        <path d="M8.2 18H14a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.8" />
       </svg>
     );
   }
