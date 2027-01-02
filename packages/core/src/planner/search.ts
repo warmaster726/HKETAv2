@@ -20,15 +20,9 @@ import {
   streetMetres,
   walkMinutes,
 } from "./model.js";
-import { isMtrLink, mtrCodeOf, mtrFareHkd } from "./mtr.js";
-import type {
-  FareShare,
-  JourneyLeg,
-  PlanNode,
-  PlanPattern,
-  PlanPoint,
-  PlannedJourney,
-} from "./types.js";
+import { isMtrLink } from "./mtr.js";
+import { journeyFare } from "./fare.js";
+import type { JourneyLeg, PlanNode, PlanPattern, PlanPoint, PlannedJourney } from "./types.js";
 
 export interface PlanRequest {
   origin: PlanPoint;
@@ -90,11 +84,6 @@ function footpath(a: PlanNode, b: PlanNode): Footpath | null {
 
 function waitFor(pattern: PlanPattern, node: string): number {
   return pattern.liveWaitMin?.[node] ?? pattern.waitMin;
-}
-
-/** The fare one ride contributes on its own (bus) or a placeholder for grouped MTR rides. */
-function rideFare(pattern: PlanPattern): number | null {
-  return pattern.mode === "mtr" ? null : pattern.fareHkd;
 }
 
 export function planJourneys(request: PlanRequest): PlannedJourney[] {
@@ -383,10 +372,7 @@ function summarise(legs: JourneyLeg[]): PlannedJourney {
       rideMin += leg.rideMin;
     }
   }
-  const fareParts = fareSharesOf(legs);
-  const fareHkd = fareParts.some((part) => part.fareHkd === null)
-    ? null
-    : Math.round(fareParts.reduce((sum, part) => sum + (part.fareHkd ?? 0), 0) * 100) / 100;
+  const fare = journeyFare(legs);
   return {
     id: "",
     legs,
@@ -397,8 +383,10 @@ function summarise(legs: JourneyLeg[]): PlannedJourney {
     waitMin,
     rideMin,
     bufferMin,
-    fareParts,
-    fareHkd,
+    fareParts: fare.parts,
+    fareHkd: fare.fareHkd,
+    discountHkd: fare.discountHkd,
+    fareCaveats: fare.caveats,
   };
 }
 
@@ -407,63 +395,3 @@ function summarise(legs: JourneyLeg[]): PlannedJourney {
  * station, or a linked pair) are one paid trip from the first boarding to the last alighting,
  * so they share one matrix fare rather than being charged per line.
  */
-interface MtrGroup {
-  from: string;
-  to: string;
-}
-
-function fareSharesOf(legs: JourneyLeg[]): FareShare[] {
-  const parts: FareShare[] = [];
-  const state: { group: MtrGroup | null; previousAlight: string | null } = {
-    group: null,
-    previousAlight: null,
-  };
-
-  const closeGroup = () => {
-    if (state.group) {
-      parts.push({
-        label: `MTR ${state.group.from}→${state.group.to}`,
-        fareHkd: mtrFareHkd(state.group.from, state.group.to),
-      });
-    }
-    state.group = null;
-    state.previousAlight = null;
-  };
-
-  for (const leg of legs) {
-    if (leg.kind === "walk") {
-      // An in-station change (same node) or a linked-station walk stays inside the paid trip.
-      const inSystem =
-        leg.purpose === "transfer" &&
-        leg.from !== null &&
-        leg.to !== null &&
-        (leg.from === leg.to || isMtrLink(leg.from, leg.to));
-      if (!inSystem) closeGroup();
-      continue;
-    }
-
-    if (leg.pattern.mode === "mtr") {
-      const previous = state.previousAlight;
-      const continues =
-        state.group !== null &&
-        previous !== null &&
-        (previous === leg.boardNode || isMtrLink(previous, leg.boardNode));
-      if (continues && state.group) {
-        state.group = { from: state.group.from, to: mtrCodeOf(leg.alightNode) };
-      } else {
-        closeGroup();
-        state.group = { from: mtrCodeOf(leg.boardNode), to: mtrCodeOf(leg.alightNode) };
-      }
-      state.previousAlight = leg.alightNode;
-      continue;
-    }
-
-    closeGroup();
-    parts.push({
-      label: `${leg.pattern.operator} ${leg.pattern.label}`,
-      fareHkd: rideFare(leg.pattern),
-    });
-  }
-  closeGroup();
-  return parts;
-}

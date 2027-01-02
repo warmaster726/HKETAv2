@@ -1,5 +1,6 @@
 export * from "./types.js";
 export * from "./model.js";
+export * from "./fare.js";
 export {
   MTR_LINES,
   MTR_LINK_PAIRS,

@@ -120,12 +120,30 @@ export const MESSAGES = {
   "planner.rideTime": { en: "ride about {n} min", tc: "車程約 {n} 分鐘" },
   "planner.live": { en: "live wait", tc: "實時班次" },
   "planner.notice": {
-    en: "Times are estimates from the published stop order, not timetables or running times. Bus and minibus fares are the published full adult fare for one ride; MTR fares come from an indicative matrix. Interchange discounts are not applied.",
-    tc: "時間為估算，依據已公布的車站次序，並非班次時刻表或實際車程。巴士及小巴票價為一程全額成人票價；港鐵票價來自參考表。未計轉乘優惠。",
+    en: "Times are estimates from the published stop order, not timetables or running times. Fares are adult full fares: bus and minibus fares as published, MTR fares from an indicative matrix. The MTR–minibus interchange discount is applied; other interchange discounts are listed as caveats.",
+    tc: "時間為估算，依據已公布的車站次序，並非班次時刻表或實際車程。票價為成人全費：巴士及小巴按公布票價，港鐵票價來自參考表。已計算港鐵與小巴之間的轉乘優惠；其他轉乘優惠列為注意事項。",
   },
   "planner.limits": {
     en: "Minibuses are found only from routes that start, end or stop near you. Live waits are checked at bus stops; MTR waits are estimates.",
     tc: "小巴只列出在你附近起點、終點或沿途有站的路線。實時候車時間只在巴士站查核；港鐵候車為估算。",
+  },
+  "planner.fareDiscount": { en: "interchange discount −{amount}", tc: "轉乘優惠 −{amount}" },
+  "planner.towards": { en: "towards {place}", tc: "開往{place}" },
+  "planner.caveat.adultFullFare": {
+    en: "Adult full fares are shown; concessions and child fares are not applied.",
+    tc: "顯示成人全費票價；未計優惠及小童票價。",
+  },
+  "planner.caveat.minibusSectionFares": {
+    en: "Minibus fares are full fares to the terminus; a shorter section fare may be payable.",
+    tc: "小巴票價為往終點的全費；或須支付較短的分段票價。",
+  },
+  "planner.caveat.franchisedInterchange": {
+    en: "Franchised bus and MTR interchange discounts apply only on designated routes and stations; none is applied here.",
+    tc: "專營巴士與港鐵的轉乘優惠只適用於指定路線及車站；此處未有計算。",
+  },
+  "planner.caveat.busTransfer": {
+    en: "No bus-to-bus interchange discount is applied.",
+    tc: "未計巴士與巴士之間的轉乘優惠。",
   },
   "planner.liveNone": {
     en: "No bus stop on these journeys was checked for live arrivals, so every bus wait is an estimate.",

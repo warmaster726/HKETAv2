@@ -6,6 +6,8 @@
  * search in `search.ts` only ever sees these; the browser decides which patterns to load.
  */
 
+import type { FareCaveat } from "./fare.js";
+
 export interface Bilingual {
   en: string;
   tc: string;
@@ -73,7 +75,10 @@ export type JourneyLeg =
 
 export interface FareShare {
   label: string;
+  /** Payable for this part after its own discount, or null when unknown. */
   fareHkd: number | null;
+  /** Modelled discount taken off this part; 0 when none applies. */
+  discountHkd: number;
 }
 
 export interface PlannedJourney {
@@ -89,6 +94,10 @@ export interface PlannedJourney {
   bufferMin: number;
   /** One entry per paid ride; MTR rides inside one paid system trip share an entry. */
   fareParts: FareShare[];
-  /** Sum of the parts, or null when any part is unknown. Never a guessed zero. */
+  /** Payable total after modelled discounts, or null when any part is unknown. Never a guessed zero. */
   fareHkd: number | null;
+  /** Total modelled discount across the journey. */
+  discountHkd: number;
+  /** Fare rules this journey is not fully priced by; shown to the rider, never silently dropped. */
+  fareCaveats: FareCaveat[];
 }

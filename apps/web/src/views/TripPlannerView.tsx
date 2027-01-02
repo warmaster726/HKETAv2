@@ -10,6 +10,8 @@ import {
   PLAN_RANKINGS,
   searchStops,
   type PlanPoint,
+  type FareCaveat,
+  type Operator,
   type PlanRanking,
   type PlannedJourney,
   type RouteEntry,
@@ -21,7 +23,7 @@ import { planTrip, rankPlan, type PlanProgress, type TripPlan } from "../data/pl
 import type { StopIndex } from "../data/stopIndex.js";
 import type { MessageKey } from "../i18n.js";
 import { pickName, useLanguage, useT } from "../i18n.js";
-import { stopLabel } from "../ui.js";
+import { money, RouteBadge, stopLabel } from "../ui.js";
 
 interface Place {
   label: string;
@@ -366,13 +368,51 @@ function PlaceField({
   );
 }
 
+/** The message for each reason a fare is not fully priced. Typed, so no key is built from text. */
+const CAVEAT_KEY: Record<FareCaveat, MessageKey> = {
+  adultFullFare: "planner.caveat.adultFullFare",
+  minibusSectionFares: "planner.caveat.minibusSectionFares",
+  franchisedInterchange: "planner.caveat.franchisedInterchange",
+  busTransfer: "planner.caveat.busTransfer",
+};
+
+export function FareBreakdown({ journey }: { journey: PlannedJourney }) {
+  const t = useT();
+  if (journey.rides === 0) return null;
+  return (
+    <div className="text-[13px] text-muted">
+      <p>
+        <span className="font-medium text-text">{t("planner.fareTotal")}: </span>
+        {journey.fareHkd === null ? t("planner.fareUnknown") : money(journey.fareHkd)}
+        {journey.discountHkd > 0 && (
+          <span> · {t("planner.fareDiscount", { amount: money(journey.discountHkd) })}</span>
+        )}
+      </p>
+      {journey.fareParts.length > 1 && (
+        <ul className="mt-1 flex flex-col gap-0.5">
+          {journey.fareParts.map((part, i) => (
+            <li key={i}>
+              {part.label}: {part.fareHkd === null ? t("planner.fareUnknown") : money(part.fareHkd)}
+              {part.discountHkd > 0 && ` (−${money(part.discountHkd)})`}
+            </li>
+          ))}
+        </ul>
+      )}
+      {journey.fareCaveats.length > 0 && (
+        <ul className="mt-1 list-disc pl-4 text-[12px] leading-snug">
+          {journey.fareCaveats.map((caveat) => (
+            <li key={caveat}>{t(CAVEAT_KEY[caveat])}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPlan }) {
   const t = useT();
   const { lang } = useLanguage();
   const nameOf = (id: string | null) => (id ? pickName(plan.nodeNames.get(id), lang) || id : "");
-
-  const fare =
-    journey.fareHkd === null ? t("planner.fareUnknown") : `HK$ ${journey.fareHkd.toFixed(1)}`;
   const changes =
     journey.rides === 0
       ? null
@@ -392,10 +432,7 @@ function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPla
             .join(" · ")}
         </p>
       </header>
-      <p className="text-[13px] text-muted">
-        <span className="font-medium text-text">{t("planner.fareTotal")}: </span>
-        {fare}
-      </p>
+      <FareBreakdown journey={journey} />
       {journey.rides === 0 ? (
         <p className="text-[14px]">{t("planner.walkOnly", { n: Math.round(journey.walkMin) })}</p>
       ) : (
@@ -427,8 +464,22 @@ function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPla
               )}
               {leg.kind === "ride" && (
                 <span className="block">
-                  <span className="font-semibold">
-                    {leg.pattern.operator} {leg.pattern.label}
+                  <span className="flex flex-wrap items-center gap-2">
+                    {leg.pattern.mode === "mtr" ? (
+                      <span className="rounded-md bg-sunken px-2 py-0.5 font-mono text-[13px] font-semibold">
+                        {leg.pattern.label}
+                      </span>
+                    ) : (
+                      <RouteBadge
+                        label={leg.pattern.label}
+                        operator={leg.pattern.operator as Operator}
+                      />
+                    )}
+                    {leg.pattern.mode !== "mtr" && (
+                      <span className="text-[13px] text-muted">
+                        {t("planner.towards", { place: pickName(leg.pattern.destination, lang) })}
+                      </span>
+                    )}
                   </span>{" "}
                   {t("planner.legRide", {
                     from: nameOf(leg.boardNode),
