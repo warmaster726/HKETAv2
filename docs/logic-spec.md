@@ -1152,3 +1152,24 @@ all refresh paths. NLB fare keys continue to contain the original journey ID.
   settings, and scrolls the current view to the top. It is hidden while search or mobile
   navigation is open, moves above the update notice when present, and uses a pointer-transparent
   full-screen layer so only the button's own hit area intercepts input.
+
+### 10.1 Fare-adjustment popup
+
+A one-off, bilingual modal dialog announces a fare adjustment and its effective Hong Kong day
+(`apps/web/src/FareAdjustmentNotice.tsx`, lifecycle in `apps/web/src/data/fareNotice.ts`). The
+popup appears on load until the rider acknowledges it or the notice expires; either ending is
+permanent for that rider. Acknowledging — the acknowledge button, the close button, or Escape —
+records the acknowledgement on the device under a key naming the effective day, so it does not
+return on the next load and a future adjustment gets its own acknowledgement. The backdrop does
+not dismiss: a stray tap does not count as having read the notice. While open, the page behind
+it is locked, focus moves to the acknowledge button and is trapped inside the dialog, and focus
+returns to the previously focused element on close.
+
+Expiry is counted in Hong Kong days. The notice stays visible through a grace period after the
+effective day and is deprecated from the day after, even for a rider who never acknowledged it.
+The effective day, grace length, and storage key are single constants in `data/fareNotice.ts`;
+retiring or replacing the notice is a change there, not a search through the views. When device
+storage is blocked, the acknowledgement cannot be kept: the popup still dismisses for the rest
+of the session and returns on the next load until it expires. The notice names no fare amount —
+it points the rider to the published fare shown at their stop, which is the only fare this app
+ever prints (§3).
