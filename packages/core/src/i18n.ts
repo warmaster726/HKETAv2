@@ -62,6 +62,75 @@ export const MESSAGES = {
   "sidebar.location": { en: "Location", tc: "位置" },
   "sidebar.nearby": { en: "Nearby stops", tc: "附近車站" },
   "sidebar.search": { en: "Search routes or stops", tc: "搜尋路線或車站" },
+  "sidebar.planner": { en: "Plan a trip", tc: "路線規劃" },
+
+  /* ------------------------------------------------------------ trip planner -- */
+  "planner.title": { en: "Plan a trip", tc: "路線規劃" },
+  "planner.intro": {
+    en: "Bus, minibus and MTR journeys between two places, ranked the way you choose.",
+    tc: "列出兩地之間的巴士、小巴及港鐵行程，按你選擇的方式排序。",
+  },
+  "planner.from": { en: "From", tc: "出發" },
+  "planner.to": { en: "To", tc: "到達" },
+  "planner.placeholder": { en: "Stop, station or place name", tc: "輸入車站、港鐵站或地點名稱" },
+  "planner.myLocation": { en: "Current location", tc: "目前位置" },
+  "planner.station": { en: "MTR station", tc: "港鐵站" },
+  "planner.selected": { en: "Selected", tc: "已選" },
+  "planner.swap": { en: "Swap", tc: "對調" },
+  "planner.rank": { en: "Rank by", tc: "排序方式" },
+  "planner.rank.balanced": { en: "Best overall", tc: "綜合最佳" },
+  "planner.rank.fastest": { en: "Fastest", tc: "最快" },
+  "planner.rank.cheapest": { en: "Cheapest", tc: "最平" },
+  "planner.rank.transfers": { en: "Fewest changes", tc: "最少轉乘" },
+  "planner.rank.walk": { en: "Least walking", tc: "最少步行" },
+  "planner.pickBoth": {
+    en: "Choose a destination to see journeys.",
+    tc: "選擇目的地後會顯示行程。",
+  },
+  "planner.searching": { en: "Looking up routes near both ends…", tc: "正在查找兩端附近的路線…" },
+  "planner.progress": { en: "({done} of {total} routes)", tc: "（已查看 {done}／{total} 條路線）" },
+  "planner.error": {
+    en: "Route lookup failed. Check your connection and try again.",
+    tc: "查找路線失敗，請檢查網絡後再試。",
+  },
+  "planner.retry": { en: "Search again", tc: "重新搜尋" },
+  "planner.none": {
+    en: "No journey found in range. Try a stop or station nearer to either end.",
+    tc: "範圍內找不到行程，可嘗試離兩端較近的車站。",
+  },
+  "planner.minutes": { en: "{n} min", tc: "{n} 分鐘" },
+  "planner.walkMin": { en: "{n} min walking", tc: "步行 {n} 分鐘" },
+  "planner.direct": { en: "Direct", tc: "直達" },
+  "planner.changes": { en: "{n} change(s)", tc: "轉乘 {n} 次" },
+  "planner.fareTotal": { en: "Fare", tc: "車費" },
+  "planner.fareUnknown": { en: "Fare not published", tc: "未有公布票價" },
+  "planner.walkOnly": { en: "Walk the whole way, about {n} min", tc: "全程步行，約 {n} 分鐘" },
+  "planner.legWalk": { en: "Walk about {n} min to {place}", tc: "步行約 {n} 分鐘至 {place}" },
+  "planner.legWalkEgress": {
+    en: "Walk about {n} min to your destination",
+    tc: "步行約 {n} 分鐘至目的地",
+  },
+  "planner.legChange": { en: "Change here, walk about {n} min", tc: "在此轉乘，步行約 {n} 分鐘" },
+  "planner.legChangeHere": { en: "Change here", tc: "在此轉乘" },
+  "planner.legRide": {
+    en: "from {from} to {to} ({stops} stops)",
+    tc: "由 {from} 至 {to}（{stops} 個站）",
+  },
+  "planner.wait": { en: "Wait about {n} min", tc: "候車約 {n} 分鐘" },
+  "planner.rideTime": { en: "ride about {n} min", tc: "車程約 {n} 分鐘" },
+  "planner.live": { en: "live wait", tc: "實時班次" },
+  "planner.notice": {
+    en: "Times are estimates from the published stop order, not timetables or running times. Bus and minibus fares are the published full adult fare for one ride; MTR fares come from an indicative matrix. Interchange discounts are not applied.",
+    tc: "時間為估算，依據已公布的車站次序，並非班次時刻表或實際車程。巴士及小巴票價為一程全額成人票價；港鐵票價來自參考表。未計轉乘優惠。",
+  },
+  "planner.limits": {
+    en: "Minibuses are found only from routes that start, end or stop near you. Live waits are checked at bus stops; MTR waits are estimates.",
+    tc: "小巴只列出在你附近起點、終點或沿途有站的路線。實時候車時間只在巴士站查核；港鐵候車為估算。",
+  },
+  "planner.coverage": {
+    en: "Checked {checked} routes; {failed} could not be loaded.",
+    tc: "已查看 {checked} 條路線，{failed} 條未能載入。",
+  },
 
   /* ------------------------------------------------------- planned features -- */
   /*
@@ -514,8 +583,6 @@ export type MessageKey = keyof typeof MESSAGES;
  */
 export const PLANNED_MESSAGES = {
   "sidebar.upNext": { en: "Coming up", tc: "即將推出" },
-  "sidebar.feature2": { en: "Second feature", tc: "第二項功能" },
-  "sidebar.comingSoon": { en: "In preparation", tc: "籌備中" },
 } as const;
 
 export type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
