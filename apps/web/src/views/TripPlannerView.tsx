@@ -43,7 +43,13 @@ const RANKING_KEYS: Record<PlanRanking, MessageKey> = {
   "least-walk": "planner.rank.walk",
 };
 
-export function TripPlannerView({ index, routes, position, backLabel, onBack }: TripPlannerViewProps) {
+export function TripPlannerView({
+  index,
+  routes,
+  position,
+  backLabel,
+  onBack,
+}: TripPlannerViewProps) {
   const t = useT();
 
   const railQuery = useQuery({
@@ -159,7 +165,10 @@ export function TripPlannerView({ index, routes, position, backLabel, onBack }: 
       </div>
 
       <div className="flex flex-col gap-2">
-        <p id="planner-rank-label" className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint">
+        <p
+          id="planner-rank-label"
+          className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
+        >
           {t("planner.rank")}
         </p>
         <div role="group" aria-labelledby="planner-rank-label" className="flex flex-wrap gap-2">
@@ -284,7 +293,10 @@ function PlaceField({
   const listId = `${id}-suggestions`;
   return (
     <div className="relative flex flex-col gap-1.5">
-      <label htmlFor={id} className="text-[12px] font-semibold uppercase tracking-[0.12em] text-faint">
+      <label
+        htmlFor={id}
+        className="text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
+      >
         {label}
       </label>
       <input
@@ -343,8 +355,7 @@ function PlaceField({
 function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPlan }) {
   const t = useT();
   const { lang } = useLanguage();
-  const nameOf = (id: string | null) =>
-    id ? pickName(plan.nodeNames.get(id), lang) || id : "";
+  const nameOf = (id: string | null) => (id ? pickName(plan.nodeNames.get(id), lang) || id : "");
 
   const fare =
     journey.fareHkd === null ? t("planner.fareUnknown") : `HK$ ${journey.fareHkd.toFixed(1)}`;

@@ -258,7 +258,6 @@ function SidebarNavigation({
           </div>
         </>
       )}
-
     </nav>
   );
 }

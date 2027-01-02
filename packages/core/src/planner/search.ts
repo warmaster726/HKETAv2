@@ -21,7 +21,14 @@ import {
   walkMinutes,
 } from "./model.js";
 import { isMtrLink, mtrCodeOf, mtrFareHkd } from "./mtr.js";
-import type { FareShare, JourneyLeg, PlanNode, PlanPattern, PlanPoint, PlannedJourney } from "./types.js";
+import type {
+  FareShare,
+  JourneyLeg,
+  PlanNode,
+  PlanPattern,
+  PlanPoint,
+  PlannedJourney,
+} from "./types.js";
 
 export interface PlanRequest {
   origin: PlanPoint;
@@ -291,7 +298,8 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
         if (candidate.pattern === leg.pattern || added >= MAX_ALTERNATIVES_PER_RIDE) continue;
         const alightIndex = candidate.pattern.stops.indexOf(leg.alightNode, candidate.index + 1);
         if (alightIndex < 0) continue;
-        const rideMin = candidate.pattern.cumMin[alightIndex]! - candidate.pattern.cumMin[candidate.index]!;
+        const rideMin =
+          candidate.pattern.cumMin[alightIndex]! - candidate.pattern.cumMin[candidate.index]!;
         const swapped: JourneyLeg = {
           kind: "ride",
           pattern: candidate.pattern,
