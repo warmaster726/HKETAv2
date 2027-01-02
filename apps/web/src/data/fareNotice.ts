@@ -3,6 +3,24 @@ import { hongKongDay, type Lang } from "@hkbus/core";
 /**
  * The fare-adjustment popup: when it shows, and when it is gone for good.
  *
+ * Why this notice exists. On 8 December 2026 the Chief Executive in Council
+ * approved fare increases for three franchised bus operators, effective
+ * Sunday 3 January 2027: KMB by an overall weighted average of 7.3%,
+ * Citybus (urban and New Territories franchise) by 9.0%, and NLB by 8.5%;
+ * Long Win's application was rejected, and Citybus's Airport and North
+ * Lantau routes are unchanged. HKETA prints a published boarding fare at
+ * every stop board, route page and saved line — the fare for the kerb the
+ * rider is standing at (logic-spec §3; `serviceBoardingFare`, `FareLabel`).
+ * Those figures come from operator-published fare books (KMB/LWB per-stop
+ * `AirFare`, Citybus `data/ctb-fares.json`, TD's GMB XML, NLB's native
+ * journeys) that are rebuilt and republished with the weekly Saturday
+ * reference-data refresh; the one-time full refresh on 2027-01-02 UTC
+ * carries the adjusted fares, so from the effective day the numbers in the
+ * app change. A rider who knows the old fare by heart would be caught off
+ * guard at the fare box, and the app cannot show both prices at once — so
+ * the adjustment is announced before it lands, and the notice points the
+ * rider to the fare shown at their stop, the only fare this app ever prints.
+ *
  * One notice, one effective day. The popup appears on load until the rider
  * acknowledges it or the notice expires; either ending is permanent for that
  * rider. The acknowledgement is stored on the device under a key that names
@@ -12,7 +30,7 @@ import { hongKongDay, type Lang } from "@hkbus/core";
  * Expiry is counted in Hong Kong days, not in the device's zone: the
  * effective day is a Hong Kong day, and a rider crossing a zone boundary
  * should not gain or lose a day of notice. The notice stays visible through
- * the grace period after the effective day — long enough for riders who
+ * a short grace period after the effective day — long enough for riders who
  * missed the announcement to still see it — and is deprecated from the day
  * after. The grace length lives here, in one place, so retiring the notice
  * is a one-line change.
@@ -23,10 +41,10 @@ export const FARE_NOTICE_EFFECTIVE_DAY = "2027-01-03";
 
 /**
  * How many Hong Kong days after the effective day the notice stays visible.
- * With an effective day of 2027-01-03 and a grace of 30, the last day it can
- * appear is 2027-02-02; from 2027-02-03 it never appears again.
+ * With an effective day of 2027-01-03 and a grace of 7, the last day it can
+ * appear is 2027-01-10; from 2027-01-11 it never appears again.
  */
-export const FARE_NOTICE_GRACE_DAYS = 30;
+export const FARE_NOTICE_GRACE_DAYS = 7;
 
 /** Device storage key for this notice's acknowledgement. */
 export const FARE_NOTICE_ACK_KEY = `hkbus.fare-adjustment-${FARE_NOTICE_EFFECTIVE_DAY}.acknowledged`;

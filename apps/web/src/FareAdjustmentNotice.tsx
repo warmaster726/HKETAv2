@@ -93,7 +93,7 @@ export function FareAdjustmentNotice({ now = Date.now() }: { now?: number }) {
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="fare-notice-title" className="text-[17px] font-semibold leading-snug">
-            {t("fareNotice.title")}
+            {t("fareNotice.title", { date: formatFareNoticeDate(lang) })}
           </h2>
           <button
             type="button"

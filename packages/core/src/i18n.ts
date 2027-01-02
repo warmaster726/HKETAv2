@@ -111,10 +111,10 @@ export const MESSAGES = {
   "stop.arrivalOnly": { en: "Arrival Only", tc: "只供落客" },
   "fare.noBoarding": { en: "No fare when boarding here", tc: "此站不設上車" },
   "fare.noPublished": { en: "No published fare for this stop", tc: "此站沒有公布收費" },
-  "fareNotice.title": { en: "Fare adjustment notice", tc: "車資調整通知" },
+  "fareNotice.title": { en: "Fare adjustment from {date}", tc: "{date} 起車資調整" },
   "fareNotice.body": {
-    en: "Fares will be adjusted from {date}. The fare shown for each stop and route is the published fare for that service — please check the fare at your stop before you board.",
-    tc: "車資將於 {date} 起調整。各車站及路線顯示的車資為該服務的已公布車資 — 請於上車前核對你所在車站的車資。",
+    en: "Fares on KMB, Citybus (urban and New Territories) and NLB routes will be adjusted from {date}, by an average of 7.3% to 9%. HKETA shows the published fare for the stop you are standing at — on stop boards, route pages and saved lines — and those figures will change with the adjustment. Long Win and minibus fares are unchanged. Please check the fare shown for your stop before you board.",
+    tc: "九巴、城巴（市區及新界網絡）及嶼巴路線的車資將於 {date} 起調整，平均加幅為 7.3% 至 9%。HKETA 顯示你所在車站的已公布車資 — 包括車站頁面、路線頁面及已儲存路線 — 有關數字將隨調整而改變。龍運及小巴車資維持不變。請於上車前核對你所在車站的車資。",
   },
   "fareNotice.acknowledge": { en: "Got it", tc: "知道了" },
 

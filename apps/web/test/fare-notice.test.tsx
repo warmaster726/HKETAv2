@@ -54,25 +54,25 @@ afterEach(() => {
 
 describe("fare notice lifecycle", () => {
   it("stays visible through the grace period and is deprecated after it", () => {
-    expect(fareNoticeLastDay()).toBe("2027-02-02");
-    expect(FARE_NOTICE_GRACE_DAYS).toBe(30);
+    expect(fareNoticeLastDay()).toBe("2027-01-10");
+    expect(FARE_NOTICE_GRACE_DAYS).toBe(7);
     expect(FARE_NOTICE_EFFECTIVE_DAY).toBe("2027-01-03");
 
     // Before, on, and shortly after the effective day.
     expect(shouldShowFareNotice({ now: hkNoon("2027-01-02") })).toBe(true);
     expect(shouldShowFareNotice({ now: hkNoon("2027-01-03") })).toBe(true);
-    expect(shouldShowFareNotice({ now: hkNoon("2027-01-20") })).toBe(true);
+    expect(shouldShowFareNotice({ now: hkNoon("2027-01-07") })).toBe(true);
     // The last grace day still shows; the day after does not.
-    expect(shouldShowFareNotice({ now: hkNoon("2027-02-02") })).toBe(true);
-    expect(shouldShowFareNotice({ now: hkNoon("2027-02-03") })).toBe(false);
+    expect(shouldShowFareNotice({ now: hkNoon("2027-01-10") })).toBe(true);
+    expect(shouldShowFareNotice({ now: hkNoon("2027-01-11") })).toBe(false);
     expect(shouldShowFareNotice({ now: hkNoon("2027-06-01") })).toBe(false);
   });
 
   it("counts the grace period in Hong Kong days, not device days", () => {
-    // 2027-02-02 23:59 in Hong Kong is still the last visible day;
-    // 2027-02-03 00:00 in Hong Kong is already deprecated.
-    expect(isFareNoticeExpired(Date.parse("2027-02-02T15:59:00Z"))).toBe(false);
-    expect(isFareNoticeExpired(Date.parse("2027-02-02T16:00:00Z"))).toBe(true);
+    // 2027-01-10 23:59 in Hong Kong is still the last visible day;
+    // 2027-01-11 00:00 in Hong Kong is already deprecated.
+    expect(isFareNoticeExpired(Date.parse("2027-01-10T15:59:00Z"))).toBe(false);
+    expect(isFareNoticeExpired(Date.parse("2027-01-10T16:00:00Z"))).toBe(true);
   });
 
   it("is deprecated once acknowledged, at any date", () => {
@@ -103,9 +103,12 @@ describe("fare notice popup", () => {
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(dialog.textContent).toContain("Fare adjustment notice");
+    expect(dialog.textContent).toContain("Fare adjustment from");
     expect(dialog.textContent).toContain("2027");
     expect(dialog.textContent).toContain("January");
+    expect(dialog.textContent).toContain("7.3% to 9%");
+    expect(dialog.textContent).toContain("published fare");
+    expect(dialog.textContent).toContain("before you board");
     expect(
       [...document.querySelectorAll("button")].some((button) =>
         button.textContent?.includes("Got it"),
@@ -120,9 +123,10 @@ describe("fare notice popup", () => {
     renderNotice(hkNoon("2027-01-02"));
 
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("車資調整通知");
+    expect(dialog.textContent).toContain("車資調整");
+    expect(dialog.textContent).toContain("7.3%");
     expect(dialog.textContent).toContain("知道了");
-    expect(dialog.textContent).not.toContain("Fare adjustment notice");
+    expect(dialog.textContent).not.toContain("Fare adjustment");
   });
 
   it("does not pop up once acknowledged or once expired", () => {
@@ -134,7 +138,7 @@ describe("fare notice popup", () => {
     act(() => root!.unmount());
     root = null;
     localStorage.removeItem(FARE_NOTICE_ACK_KEY);
-    renderNotice(hkNoon("2027-02-03"));
+    renderNotice(hkNoon("2027-01-11"));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
