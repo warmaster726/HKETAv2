@@ -17,7 +17,14 @@ type Station = { lat: number; lng: number; name: { en: string; tc: string } };
 
 const rail = JSON.parse(
   readFileSync(new URL("../../../data/rail-stations.index.json", import.meta.url), "utf8"),
-) as { mtrStations: Array<{ stationCode: string; lat: number; lng: number; name: { en: string; tc: string } }> };
+) as {
+  mtrStations: Array<{
+    stationCode: string;
+    lat: number;
+    lng: number;
+    name: { en: string; tc: string };
+  }>;
+};
 
 const stations = new Map<string, Station>(
   rail.mtrStations.map((s) => [s.stationCode, { lat: s.lat, lng: s.lng, name: s.name }]),
@@ -29,7 +36,7 @@ function busLine(prefix: string, count: number, startLng = 114.15, row = 22.28):
     id: `KMB:${prefix}${i}`,
     kind: "bus" as const,
     lat: row,
-    lng: startLng + i * 0.0060,
+    lng: startLng + i * 0.006,
     name: { en: `${prefix}${i}`, tc: `${prefix}${i}` },
   }));
 }
@@ -82,7 +89,13 @@ test("two routes that share a kerb give a one-transfer journey", () => {
   // A north–south route crossing the east–west one at E2.
   const crossing: PlanNode[] = [
     { id: "KMB:N0", kind: "bus", lat: 22.25, lng: east[2]!.lng, name: { en: "N0", tc: "N0" } },
-    { id: "KMB:E2", kind: "bus", lat: east[2]!.lat, lng: east[2]!.lng, name: { en: "E2", tc: "E2" } },
+    {
+      id: "KMB:E2",
+      kind: "bus",
+      lat: east[2]!.lat,
+      lng: east[2]!.lng,
+      name: { en: "E2", tc: "E2" },
+    },
     { id: "KMB:N2", kind: "bus", lat: 22.31, lng: east[2]!.lng, name: { en: "N2", tc: "N2" } },
   ];
   const journeys = planJourneys({
