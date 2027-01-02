@@ -35,6 +35,7 @@ import {
 } from "@hkbus/core";
 import { lineMarks } from "./lineLabels.js";
 import { BackToTopButton } from "./BackToTopButton.js";
+import { FareAdjustmentNotice } from "./FareAdjustmentNotice.js";
 import { useAutoLocation } from "./data/location.js";
 import { useReferenceSnapshotSync } from "./data/referenceSnapshotSync.js";
 import { useTheme } from "./theme.js";
@@ -776,6 +777,10 @@ export default function App() {
               </button>
             </div>
           )}
+
+          {/* The fare-adjustment popup sits above everything, including the update
+          banner: it is the one notice the rider must read before boarding. */}
+          <FareAdjustmentNotice now={now} />
 
           <BackToTopButton
             hidden={mobileSidebarOpen || searchOpen}
