@@ -127,6 +127,14 @@ export const MESSAGES = {
     en: "Minibuses are found only from routes that start, end or stop near you. Live waits are checked at bus stops; MTR waits are estimates.",
     tc: "小巴只列出在你附近起點、終點或沿途有站的路線。實時候車時間只在巴士站查核；港鐵候車為估算。",
   },
+  "planner.liveNone": {
+    en: "No bus stop on these journeys was checked for live arrivals, so every bus wait is an estimate.",
+    tc: "這些行程未有巴士站查核實時班次，所以所有巴士候車時間均為估算。",
+  },
+  "planner.liveCoverage": {
+    en: "Live arrivals checked at {checked} bus stops; {failed} could not be reached, so those waits are estimates.",
+    tc: "已查核 {checked} 個巴士站的實時班次；{failed} 個未能連線，該等候時間為估算。",
+  },
   "planner.coverage": {
     en: "Checked {checked} routes; {failed} could not be loaded.",
     tc: "已查看 {checked} 條路線，{failed} 條未能載入。",

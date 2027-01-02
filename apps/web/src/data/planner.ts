@@ -54,6 +54,10 @@ export interface TripPlan {
   minibusRoutesChecked: number;
   /** True when at least one boarding wait came from a live prediction. */
   liveWaits: boolean;
+  /** Boarding stops whose live ETA was requested. */
+  liveChecked: number;
+  /** Of those, stops whose request failed, so their waits stay estimates rather than live. */
+  liveFailed: number;
 }
 
 interface LoadedRoute {
@@ -258,11 +262,20 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
 
   const liveByPattern = new Map<string, Record<string, number>>();
   const now = Date.now();
+  let liveFailed = 0;
   await mapPool(boardingStops, FETCH_CONCURRENCY, async (nodeId) => {
     const [operator, ...rest] = nodeId.split(":");
     const stopId = rest.join(":");
     if (!operator || !stopId) return;
-    const groups = await fetchLineAtStop({ operator: operator as Operator, stopId }, index, signal);
+    let groups: LineGroup[];
+    try {
+      groups = await fetchLineAtStop({ operator: operator as Operator, stopId }, index, signal);
+    } catch (error) {
+      // A failed request leaves that stop's waits as estimates; it must not read as "no bus".
+      if (signal?.aborted) throw error;
+      liveFailed += 1;
+      return;
+    }
     for (const group of groups) {
       for (const [patternId, entry] of entryByPattern) {
         if (!patternMatches(entry, group)) continue;
@@ -294,24 +307,46 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
     routesFailed,
     minibusRoutesChecked: unique.filter((entry) => entry.operator === "GMB").length,
     liveWaits,
+    liveChecked: boardingStops.length,
+    liveFailed,
   };
 }
 
-/** Whether a live ETA group is for this catalogue route entry. */
-function patternMatches(entry: RouteEntry, group: LineGroup): boolean {
+/**
+ * Whether a live ETA group is for this catalogue route entry.
+ *
+ * Identity is matched on the operator's own pattern key wherever the feed publishes one: KMB/LWB
+ * by `serviceType`, NLB by its `routeId`, GMB by `routeId` + `routeSeq`. Route number and
+ * direction alone are not enough to claim a pattern, so a KMB entry without a `serviceType`
+ * never takes a live wait. Citybus publishes no finer key, so it matches on route and direction.
+ */
+export function patternMatches(entry: RouteEntry, group: LineGroup): boolean {
   const service: ServiceRef = group.service;
   if (service.operator !== entry.operator) return false;
-  if (service.kind === "gmb") {
-    return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
+  switch (service.kind) {
+    case "gmb":
+      return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
+    case "kmb":
+      return (
+        entry.serviceType !== undefined &&
+        service.route === entry.code &&
+        service.direction === entry.direction &&
+        service.serviceType === entry.serviceType
+      );
+    case "nlb":
+      return entry.routeId !== undefined && service.routeId === entry.routeId;
+    case "ctb":
+      return service.route === entry.code && service.direction === entry.direction;
+    default:
+      return false;
   }
-  if (service.kind === "kmb" || service.kind === "ctb" || service.kind === "nlb") {
-    return service.route === entry.code && service.direction === entry.direction;
-  }
-  return false;
 }
 
-/** Minutes until the next live vehicle in this group, or null when none is predicted. */
-function liveMinutes(group: LineGroup, now: number): number | null {
+/**
+ * Minutes until the next live vehicle in this group, or null when none is predicted.
+ * Scheduled, no-signal and suspended arrivals are not live, so they never supply a wait.
+ */
+export function liveMinutes(group: LineGroup, now: number): number | null {
   for (const arrival of group.arrivals) {
     if (arrival.state !== "live" || !arrival.etaIso) continue;
     const at = Date.parse(arrival.etaIso);

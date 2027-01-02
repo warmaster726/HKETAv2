@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  MESSAGES,
   PLAN_RANKINGS,
   searchStops,
   type PlanPoint,
@@ -62,7 +63,12 @@ export function TripPlannerView({
 
   const here: Place = useMemo(
     () => ({
-      label: position.source === "gps" ? t("planner.myLocation") : t(position.label as MessageKey),
+      label:
+        position.source === "gps"
+          ? t("planner.myLocation")
+          : Object.prototype.hasOwnProperty.call(MESSAGES, position.label)
+            ? t(position.label as MessageKey)
+            : position.label,
       point: { lat: position.lat, lng: position.lng },
     }),
     // The starting point is fixed once chosen; GPS drift should not re-run a search the rider is reading.
@@ -231,6 +237,14 @@ export function TripPlannerView({
           <p className="mt-2">{t("planner.limits")}</p>
           <p className="mt-2">
             {t("planner.coverage", { checked: plan.routesChecked, failed: plan.routesFailed })}
+          </p>
+          <p className="mt-2">
+            {plan.liveChecked === 0
+              ? t("planner.liveNone")
+              : t("planner.liveCoverage", {
+                  checked: plan.liveChecked,
+                  failed: plan.liveFailed,
+                })}
           </p>
         </div>
       )}
