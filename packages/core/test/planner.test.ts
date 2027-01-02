@@ -110,6 +110,77 @@ test("two routes that share a kerb give a one-transfer journey", () => {
   assert.equal(transfer.fareHkd, 11.2, "two bus fares add up");
 });
 
+test("a transfer can walk between nearby stops, but not an unrealistically long way", () => {
+  const first = busLine("T", 4, 114.15, 22.28);
+  // A second route starting 0.003° east of the first route's end (about 400 m of street).
+  const near: PlanNode[] = [
+    {
+      id: "KMB:B0",
+      kind: "bus",
+      lat: 22.28,
+      lng: first[3]!.lng + 0.003,
+      name: { en: "B0", tc: "B0" },
+    },
+    {
+      id: "KMB:B1",
+      kind: "bus",
+      lat: 22.29,
+      lng: first[3]!.lng + 0.003,
+      name: { en: "B1", tc: "B1" },
+    },
+  ];
+  const origin = pt(first[0]!.lat, first[0]!.lng);
+  const destination = pt(near[1]!.lat, near[1]!.lng);
+  const journeys = planJourneys({
+    origin,
+    destination,
+    nodes: [...first, ...near],
+    patterns: [pattern("p-first", first, 5), pattern("p-second", near, 6.2, "B")],
+  });
+  const transfer = journeys.find((j) => j.rides === 2);
+  assert.ok(transfer, "expected a two-ride journey through a walking transfer");
+  const walk = transfer.legs.find((leg) => leg.kind === "walk" && leg.purpose === "transfer");
+  assert.ok(walk && walk.kind === "walk", "expected a walking transfer leg");
+  assert.equal(walk.from, first[3]!.id);
+  assert.equal(walk.to, near[0]!.id);
+  assert.ok(
+    walk.metres > 250 && walk.metres <= 500,
+    `transfer walk of ${Math.round(walk.metres)} m should be within the walking radius`,
+  );
+  assert.ok(transfer.walkMin >= walk.minutes, "the transfer walk is counted in journey time");
+
+  // Twice as far apart is beyond a sensible walking change, so no two-ride journey appears.
+  const far: PlanNode[] = near.map((node) => ({ ...node, lng: first[3]!.lng + 0.006 }));
+  const farJourneys = planJourneys({
+    origin,
+    destination: pt(far[1]!.lat, far[1]!.lng),
+    nodes: [...first, ...far],
+    patterns: [pattern("p-first", first, 5), pattern("p-far", far, 6.2, "F")],
+  });
+  assert.equal(
+    farJourneys.filter((j) => j.rides === 2).length,
+    0,
+    "a long gap is not offered as a walking transfer",
+  );
+
+  // The same gap is bridged when the caller widens the walking radius past the default.
+  const widened = planJourneys({
+    origin,
+    destination: pt(far[1]!.lat, far[1]!.lng),
+    nodes: [...first, ...far],
+    patterns: [pattern("p-first", first, 5), pattern("p-far", far, 6.2, "F")],
+    transferWalkM: 1000,
+  });
+  const bridged = widened.find((j) => j.rides === 2);
+  assert.ok(bridged, "a wider transfer radius connects the same two routes");
+  const longWalk = bridged.legs.find((leg) => leg.kind === "walk" && leg.purpose === "transfer");
+  assert.ok(longWalk && longWalk.kind === "walk");
+  assert.ok(
+    longWalk.metres > 500 && longWalk.metres <= 1000,
+    `widened transfer walk of ${Math.round(longWalk.metres)} m should use the wider radius`,
+  );
+});
+
 test("MTR: a direct Tsuen Wan line trip is priced from the matrix", () => {
   const nodes = mtrNodes(stations);
   const patterns = mtrPatterns(stations);

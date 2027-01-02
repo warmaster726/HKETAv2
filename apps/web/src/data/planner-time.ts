@@ -2,8 +2,8 @@
  * Clock times for the trip planner, in Hong Kong time.
  *
  * The search works in minutes from "now", so a chosen "HH:MM" becomes an offset from now. Hong
- * Kong keeps no daylight saving, so the zone is a fixed UTC+8. A time earlier than now is not a
- * valid start: the planner says so rather than quietly planning for tomorrow.
+ * Kong keeps no daylight saving, so the zone is a fixed UTC+8. A time earlier than now is simply
+ * the next occurrence of that clock time (normally tomorrow); only malformed text is refused.
  */
 
 const HK_OFFSET_MIN = 8 * 60;
@@ -25,15 +25,17 @@ export function parseClock(value: string): number | null {
   return hours * 60 + minutes;
 }
 
-export type ClockOffset =
-  { ok: true; offsetMin: number } | { ok: false; reason: "invalid" | "past" };
+export type ClockOffset = { ok: true; offsetMin: number } | { ok: false; reason: "invalid" };
 
-/** How many minutes from now a chosen clock time is. Earlier than now is `past`. */
+/**
+ * How many minutes from now a chosen clock time is. A time that has already passed today is
+ * treated as the next day's occurrence of that time, so any valid "HH:MM" is bookable.
+ */
 export function clockOffset(value: string, nowMs: number): ClockOffset {
   const target = parseClock(value);
   if (target === null) return { ok: false, reason: "invalid" };
-  const offsetMin = target - hongKongMinutesOfDay(nowMs);
-  if (offsetMin < 0) return { ok: false, reason: "past" };
+  let offsetMin = target - hongKongMinutesOfDay(nowMs);
+  if (offsetMin < 0) offsetMin += DAY_MIN;
   return { ok: true, offsetMin };
 }
 

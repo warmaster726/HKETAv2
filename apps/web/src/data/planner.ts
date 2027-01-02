@@ -22,6 +22,7 @@ import {
   planJourneys,
   planJourneysArriveBy,
   rankJourneys,
+  TRANSFER_WALK_M,
   transportKeyOf,
   type TransportFilter,
   type PlanNode,
@@ -34,7 +35,7 @@ import {
 import type { Operator, ServiceRef } from "@hkbus/core";
 import { gmbFareBook, stopFareBook } from "./stopIndex.js";
 import { fetchRouteStops } from "./routes.js";
-import { hongKongClockMin, hongKongDay } from "./planner-time.js";
+import { hongKongClockMin, hongKongDay, hongKongMinutesOfDay } from "./planner-time.js";
 import { fetchLineAtStop, type LineGroup } from "./lines.js";
 import type { RailStationIndex } from "./railTypes.js";
 import type { StopIndex } from "./stopIndex.js";
@@ -49,10 +50,23 @@ const LIVE_CHECK_JOURNEYS = 15;
 const LIVE_CHECK_STOPS = 12;
 
 /**
- * When the rider travels. `now` uses live predictions where the feeds have them. A later
- * departure or an arrival deadline is a clock time only: the waits are the usual estimates,
- * because no timetable is used and a prediction for now says nothing about a later vehicle.
- * `offsetMin` is minutes from now.
+ * Walking-transfer radii tried in order when the normal radius cannot connect the two ends.
+ * The first step is the default; later steps are only used if no vehicle journey exists at all,
+ * so ordinary searches never offer needlessly long walks. The last steps reach beyond the
+ * densest urban blocks, so a genuine gap between networks still yields a route.
+ */
+export const TRANSFER_WALK_STEPS_M = [TRANSFER_WALK_M, 800, 1200, 1600, 2400, 3200] as const;
+
+/**
+ * When the rider travels. `now` uses live predictions where the feeds have them. A chosen
+ * departure or arrival deadline is a Hong Kong clock time, including one that has already passed
+ * today (which means the next occurrence of that time). The clock is used for the displayed
+ * times and for checking published weekday timetables; waits themselves stay estimates, because
+ * a live prediction for now says nothing about a later vehicle.
+ *
+ * `offsetMin` is minutes from planning time. When it rolls past midnight, the search, the
+ * published timetable and the displayed departure/arrival times all follow that next Hong Kong
+ * day (`plan.baseMs` + journey offsets).
  */
 export type PlanTiming =
   { kind: "now" } | { kind: "depart"; offsetMin: number } | { kind: "arrive"; offsetMin: number };
@@ -69,6 +83,8 @@ export interface PlanProgress {
 }
 
 export interface TripPlan {
+  /** Hong Kong millisecond timestamp that `journey.departMin` / `arriveMin` are measured from. */
+  baseMs: number;
   journeys: PlannedJourney[];
   /** Display name for every node a journey touches, by node id. */
   nodeNames: Map<string, PlanNode["name"]>;
@@ -79,6 +95,8 @@ export interface TripPlan {
   minibusRoutesChecked: number;
   /** True when at least one boarding wait came from a live prediction. */
   liveWaits: boolean;
+  /** Walking-transfer radius (estimated street metres) that produced these journeys. */
+  transferWalkM: number;
   /** Boarding stops whose live ETA was requested. */
   liveChecked: number;
   /** Of those, stops whose request failed, so their waits stay estimates rather than live. */
@@ -306,10 +324,15 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
   ];
   const unique = [...new Map(endpoint.map((entry) => [entryKey(entry), entry])).values()];
 
-  // Service hours are for the Hong Kong day now falls on, read from the clock at planning time.
+  // The chosen clock time may roll past midnight into the next Hong Kong day. Service hours,
+  // published timetables and displayed times all follow that day's clock.
   const nowMs = Date.now();
-  const day = hongKongDay(nowMs);
-  const clockBaseMin = hongKongClockMin(nowMs);
+  const targetClockMin =
+    timing.kind === "now" ? hongKongClockMin(nowMs) : hongKongMinutesOfDay(nowMs) + timing.offsetMin;
+  const dayShift = Math.floor(targetClockMin / 1440);
+  const baseMs = nowMs + dayShift * 1440 * 60_000;
+  const day = hongKongDay(baseMs);
+  const clockBaseMin = hongKongClockMin(baseMs);
 
   let done = 0;
   const total = unique.length;
@@ -352,29 +375,50 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
   }
 
   const nodeList = [...nodes.values()];
-  const search = (current: PlanPattern[]) => {
+  // A past clock time is the next day's occurrence, so a chosen-time search must not start at
+  // `now` (which would still offer today's last buses on a timetable for tomorrow).
+  const startMin =
+    timing.kind === "now" ? 0 : Math.max(0, dayShift * 1440 - hongKongMinutesOfDay(nowMs));
+  const search = (current: PlanPattern[], transferWalkM: number) => {
     const common = {
       origin,
       destination,
       nodes: nodeList,
       patterns: current,
       transport,
+      transferWalkM,
       clockBaseMin,
     };
     if (timing.kind === "arrive") {
-      return planJourneysArriveBy({ ...common, arriveByMin: timing.offsetMin });
+      return planJourneysArriveBy({
+        ...common,
+        // With a past clock time rolled to tomorrow, the whole search runs from tomorrow's
+        // midnight, not from now: today's last buses must not be offered.
+        startMin,
+        arriveByMin: timing.offsetMin,
+      });
     }
     return planJourneys({
       ...common,
       maxJourneys: 80,
-      startMin: timing.kind === "depart" ? timing.offsetMin : 0,
+      startMin,
     });
   };
 
-  let journeys = search(patterns);
+  // If no vehicle journey connects within the normal walking radius, retry with wider radii
+  // before telling the rider there is no route. This is pure in-memory search: no extra fetches.
+  let transferWalkM: number = TRANSFER_WALK_STEPS_M[0]!;
+  let journeys = search(patterns, transferWalkM);
+  for (const radius of TRANSFER_WALK_STEPS_M.slice(1)) {
+    if (journeys.some((journey) => journey.rides > 0)) break;
+    transferWalkM = radius;
+    journeys = search(patterns, radius);
+  }
   // Live predictions describe the next vehicle now. They are not used for a later departure.
   if (timing.kind !== "now") {
     return {
+      baseMs,
+      transferWalkM,
       journeys,
       nodeNames: new Map([...nodes].map(([id, node]) => [id, node.name])),
       entryByPattern,
@@ -434,11 +478,13 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
       const live = liveByPattern.get(pattern.id);
       return live ? { ...pattern, liveWaitMin: live } : pattern;
     });
-    journeys = search(updated);
+    journeys = search(updated, transferWalkM);
   }
 
   const nodeNames = new Map([...nodes].map(([id, node]) => [id, node.name]));
   return {
+    baseMs,
+    transferWalkM,
     journeys,
     nodeNames,
     entryByPattern,
