@@ -46,11 +46,13 @@ export interface PlanRequest {
   startMin?: number;
   /** Means of transport allowed. Default: all of them. */
   transport?: TransportFilter;
+  /** Longest walk between two different stops on a transfer, in street metres. */
+  transferWalkM?: number;
   /** Minutes after midnight (Hong Kong) at which "now" falls; needed for published timings. */
   clockBaseMin?: number;
 }
 
-export interface ArriveByRequest extends Omit<PlanRequest, "startMin"> {
+export interface ArriveByRequest extends PlanRequest {
   /** Minutes from now by which the rider must arrive. */
   arriveByMin: number;
   /** How far before the deadline departures are tried, in minutes. Default 120. */
@@ -89,7 +91,7 @@ export function busCumulativeMinutes(points: readonly PlanPoint[]): number[] {
   return out;
 }
 
-function footpath(a: PlanNode, b: PlanNode): Footpath | null {
+function footpath(a: PlanNode, b: PlanNode, maxWalkM: number): Footpath | null {
   if (a.id === b.id) {
     // The same kerb or station for a different vehicle: no walk, only the change itself.
     return {
@@ -101,8 +103,11 @@ function footpath(a: PlanNode, b: PlanNode): Footpath | null {
   if (a.kind === "mtr" && b.kind === "mtr" && isMtrLink(a.id, b.id)) {
     return { metres: streetMetres(a, b), minutes: MTR_LINK_WALK_MIN, bufferMin: 0 };
   }
+  // Different stops or stations: walking between nearby poles is a valid transfer, provided
+  // the walk stays within the transfer radius. MTR linked stations take the fixed link time
+  // above; anything farther is not offered as a walking change.
   const metres = streetMetres(a, b);
-  if (metres > TRANSFER_WALK_M) return null;
+  if (metres > maxWalkM) return null;
   return { metres, minutes: walkMinutes(metres), bufferMin: BUS_TRANSFER_BUFFER_MIN };
 }
 
@@ -155,6 +160,7 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
   const start = Math.max(0, request.startMin ?? 0);
   const clockBase = request.clockBaseMin ?? 0;
   const filter = request.transport ?? ALL_TRANSPORT;
+  const maxWalkM = request.transferWalkM ?? TRANSFER_WALK_M;
 
   // Switched-off operators are removed up front, so they cannot be boarded, alighted at, or used
   // as a walking transfer.
@@ -183,7 +189,7 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
     const from = nodeById.get(nodeId)!;
     const out: Array<{ node: string; walk: Footpath }> = [];
     for (const other of nodes) {
-      const walk = footpath(from, other);
+      const walk = footpath(from, other, maxWalkM);
       if (walk) out.push({ node: other.id, walk });
     }
     footpathCache.set(nodeId, out);

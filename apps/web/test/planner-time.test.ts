@@ -34,8 +34,10 @@ describe("clock offset from now", () => {
     expect(clockOffset("09:30", NOW)).toEqual({ ok: true, offsetMin: 0 });
   });
 
-  it("refuses a time that has already passed today", () => {
-    expect(clockOffset("09:29", NOW)).toEqual({ ok: false, reason: "past" });
+  it("treats a time that has already passed today as the next occurrence of that clock time", () => {
+    expect(clockOffset("09:29", NOW)).toEqual({ ok: true, offsetMin: 24 * 60 - 1 });
+    expect(clockOffset("00:00", NOW)).toEqual({ ok: true, offsetMin: 14 * 60 + 30 });
+    expect(clockOffset("09:30", NOW)).toEqual({ ok: true, offsetMin: 0 });
   });
 
   it("refuses text that is not a clock time", () => {

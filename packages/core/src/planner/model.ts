@@ -14,8 +14,13 @@ export const WALK_M_PER_MIN = 75;
 export const BUS_ACCESS_M = 500;
 /** Walk-to-station radius for MTR stations. */
 export const MTR_ACCESS_M = 900;
-/** Longest walk between two stops/stations to change vehicles. */
-export const TRANSFER_WALK_M = 250;
+/**
+ * Longest walk between two different stops/stations to change vehicles, in estimated street
+ * metres. At busy interchanges the alighting and boarding poles are often several hundred
+ * metres apart, so a transfer may include a walk rather than requiring a shared kerb. Ranking
+ * still accounts for the walking time.
+ */
+export const TRANSFER_WALK_M = 500;
 /** Walking-only journeys are offered up to this straight-line distance. */
 export const WALK_ONLY_MAX_M = 2000;
 

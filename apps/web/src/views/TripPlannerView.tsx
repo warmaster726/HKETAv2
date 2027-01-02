@@ -8,8 +8,10 @@ import { useQuery } from "@tanstack/react-query";
 import {
   MESSAGES,
   PLAN_RANKINGS,
+  TRANSFER_WALK_M,
   TRANSPORT_KEYS,
   searchStops,
+  type JourneyLeg,
   type PlanMode,
   type PlanPattern,
   type PlanPoint,
@@ -30,7 +32,7 @@ import {
   type PlanTiming,
   type TripPlan,
 } from "../data/planner.js";
-import { clockAt, clockOffset } from "../data/planner-time.js";
+import { clockAt, clockOffset, hongKongMinutesOfDay } from "../data/planner-time.js";
 import type { StopIndex } from "../data/stopIndex.js";
 import type { MessageKey } from "../i18n.js";
 import { pickName, useLanguage, useT } from "../i18n.js";
@@ -124,7 +126,11 @@ export function TripPlannerView({
       ),
     [transportKey],
   );
-  const timing = useMemo((): { timing?: PlanTiming; error?: "past" | "invalid" } => {
+  const timing = useMemo((): {
+    timing?: PlanTiming;
+    error?: "invalid";
+    earlier?: boolean;
+  } => {
     if (timeMode === "now") return { timing: { kind: "now" } };
     const result = clockOffset(clock, Date.now());
     if (!result.ok) return { error: result.reason };
@@ -133,6 +139,7 @@ export function TripPlannerView({
         kind: timeMode === "depart" ? "depart" : "arrive",
         offsetMin: result.offsetMin,
       },
+      earlier: result.offsetMin > 1440 - hongKongMinutesOfDay(Date.now()),
     };
   }, [timeMode, clock]);
   const timingKey = timing.timing
@@ -199,16 +206,23 @@ export function TripPlannerView({
     if (mode !== "now" && clock === "") setClock(clockAt(30, Date.now()));
   };
 
+  const dayOffset =
+    timing.timing && timing.timing.kind !== "now"
+      ? Math.floor((hongKongMinutesOfDay(Date.now()) + timing.timing.offsetMin) / 1440)
+      : 0;
+
   const ranked = useMemo(() => (plan ? rankPlan(plan, ranking) : []), [plan, ranking]);
 
+  // Swapping keeps the rider's own "from" when they have not picked one: the fixed starting
+  // point returns to "from" instead of being copied into "to" as a listed destination.
   const swap = () => {
-    const previousFrom = origin;
-    setFrom(to ?? null);
-    setTo(previousFrom);
+    const nextTo = origin;
+    setFrom(to);
+    setTo(nextTo);
   };
 
   return (
-    <section aria-labelledby="planner-title" className="flex flex-col gap-4">
+    <section aria-labelledby="planner-title" className="flex flex-col gap-5">
       <BackBar label={backLabel} onBack={onBack} />
       <div className="px-1">
         <h2 id="planner-title" className="text-xl font-semibold tracking-tight">
@@ -217,137 +231,201 @@ export function TripPlannerView({
         <p className="mt-1 text-sm text-muted">{t("planner.intro")}</p>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-raised p-4">
-        <PlaceField
-          id="planner-from"
-          label={t("planner.from")}
-          value={origin}
-          index={index}
-          rail={rail}
-          centre={origin.point}
-          offerHere={here}
-          onChoose={setFrom}
-        />
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={swap}
-            className="rounded-xl px-3 py-1.5 text-[13px] font-medium text-accent hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            ⇅ {t("planner.swap")}
-          </button>
-        </div>
-        <PlaceField
-          id="planner-to"
-          label={t("planner.to")}
-          value={to}
-          index={index}
-          rail={rail}
-          centre={origin.point}
-          offerHere={null}
-          onChoose={setTo}
-        />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p
-          id="planner-rank-label"
-          className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
-        >
-          {t("planner.rank")}
-        </p>
-        <div role="group" aria-labelledby="planner-rank-label" className="flex flex-wrap gap-2">
-          {PLAN_RANKINGS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={ranking === option}
-              onClick={() => setRanking(option)}
-              className={`min-h-9 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
-                ranking === option
-                  ? "border-accent bg-accent-soft text-accent"
-                  : "border-border bg-raised text-muted hover:bg-sunken hover:text-text"
-              }`}
-            >
-              {t(RANKING_KEYS[option])}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p
-          id="planner-time-label"
-          className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
-        >
-          {t("planner.time.label")}
-        </p>
-        <div role="group" aria-labelledby="planner-time-label" className="flex flex-wrap gap-2">
-          {TIME_MODES.map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              aria-pressed={timeMode === mode}
-              onClick={() => chooseTimeMode(mode)}
-              className={chipClass(timeMode === mode)}
-            >
-              {t(TIME_LABEL_KEYS[mode])}
-            </button>
-          ))}
-          {timeMode !== "now" && (
-            <input
-              type="time"
-              aria-label={t(TIME_LABEL_KEYS[timeMode])}
-              value={clock}
-              onChange={(event) => setClock(event.target.value)}
-              className="h-9 rounded-full border border-border bg-raised px-3 text-[13px] text-text focus:outline-none focus:ring-2 focus:ring-accent/25"
+      <div className="flex flex-col gap-4">
+        {/* Step 1: where. A start dot and destination pin on a connecting rail make the two
+            fields read as one route, the way a navigation map does. */}
+        <div className="rounded-2xl border border-border bg-raised p-4">
+          <p className="mb-3 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint">
+            {t("planner.stepPlaces")}
+          </p>
+          <div className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5 gap-y-1">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute bottom-7 left-[9px] top-7 w-0.5 rounded-full bg-border-strong"
             />
-          )}
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p
-          id="planner-transport-label"
-          className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
-        >
-          {t("planner.transport.label")}
-        </p>
-        <div
-          role="group"
-          aria-labelledby="planner-transport-label"
-          className="flex flex-wrap gap-2"
-        >
-          {TRANSPORT_KEYS.map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={transport.has(key)}
-              onClick={() => toggleTransport(key)}
-              className={chipClass(transport.has(key))}
+            <span
+              aria-hidden="true"
+              className="relative z-10 mt-6 h-5 w-5 rounded-full border-[4px] border-live bg-raised shadow-card"
+            />
+            <PlaceField
+              id="planner-from"
+              label={t("planner.from")}
+              value={origin}
+              index={index}
+              rail={rail}
+              centre={origin.point}
+              offerHere={here}
+              onChoose={setFrom}
+              onClear={() => setFrom(null)}
+            />
+            <div />
+            <div className="relative flex justify-end">
+              <button
+                type="button"
+                onClick={swap}
+                title={t("planner.swap")}
+                aria-label={t("planner.swap")}
+                className="relative -my-0.5 flex h-8 items-center gap-1.5 rounded-full border border-border bg-raised px-3 text-[12px] font-medium text-accent shadow-card transition-colors hover:bg-accent-soft focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+              >
+                <span aria-hidden="true">⇅</span>
+                <span>{t("planner.swap")}</span>
+              </button>
+            </div>
+            <span
+              aria-hidden="true"
+              className="relative z-10 mt-6 flex h-5 w-5 items-center justify-center rounded-[6px] bg-accent shadow-card"
             >
-              {t(TRANSPORT_LABEL_KEYS[key])}
-            </button>
-          ))}
+              <span className="h-1.5 w-1.5 rounded-full bg-accent-contrast" />
+            </span>
+            <PlaceField
+              id="planner-to"
+              label={t("planner.to")}
+              value={to}
+              index={index}
+              rail={rail}
+              centre={origin.point}
+              offerHere={null}
+              onChoose={setTo}
+              onClear={() => setTo(null)}
+            />
+          </div>
         </div>
-        {transport.size === 1 && (
-          <p className="px-1 text-[12px] text-faint">{t("planner.transport.keepOne")}</p>
-        )}
+
+        {/* Step 2: the three choices that shape the search, grouped in one card. */}
+        <div className="flex flex-col gap-5 rounded-2xl border border-border bg-raised p-4">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-faint">
+            {t("planner.stepOptions")}
+          </p>
+
+          <div className="flex flex-col gap-2">
+            <p
+              id="planner-time-label"
+              className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted"
+            >
+              {t("planner.time.label")}
+            </p>
+            <div
+              role="group"
+              aria-labelledby="planner-time-label"
+              className="flex flex-wrap items-center gap-2"
+            >
+              {TIME_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={timeMode === mode}
+                  onClick={() => chooseTimeMode(mode)}
+                  className={chipClass(timeMode === mode)}
+                >
+                  {t(TIME_LABEL_KEYS[mode])}
+                </button>
+              ))}
+            </div>
+            {timeMode !== "now" && (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-sunken px-3 py-2">
+                <label htmlFor="planner-clock" className="text-[13px] font-medium text-text">
+                  {t(TIME_LABEL_KEYS[timeMode])}
+                </label>
+                <input
+                  id="planner-clock"
+                  type="time"
+                  aria-label={t("planner.time.picker")}
+                  value={clock}
+                  onChange={(event) => setClock(event.target.value)}
+                  className="num h-9 rounded-lg border border-border-strong bg-raised px-2.5 text-[15px] font-semibold text-text focus:outline-none focus:ring-2 focus:ring-accent/25"
+                />
+                <span className="text-[12px] text-faint">{t("planner.time.picker")}</span>
+                {dayOffset > 0 && (
+                  <span className="rounded-md bg-warn-soft px-2 py-0.5 text-[12px] font-medium text-warn">
+                    +{dayOffset}d
+                  </span>
+                )}
+              </div>
+            )}
+            {timing.earlier && !timing.error && (
+              <p className="text-[12px] leading-snug text-muted">{t("planner.time.tomorrow")}</p>
+            )}
+            {timing.error && (
+              <p className="text-[12px] leading-snug text-warn">{t("planner.time.invalid")}</p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <p
+              id="planner-rank-label"
+              className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted"
+            >
+              {t("planner.rank")}
+            </p>
+            <div role="group" aria-labelledby="planner-rank-label" className="flex flex-wrap gap-2">
+              {PLAN_RANKINGS.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={ranking === option}
+                  onClick={() => setRanking(option)}
+                  className={chipClass(ranking === option)}
+                >
+                  {t(RANKING_KEYS[option])}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <p
+              id="planner-transport-label"
+              className="text-[12px] font-semibold uppercase tracking-[0.08em] text-muted"
+            >
+              {t("planner.transport.label")}
+            </p>
+            <div
+              role="group"
+              aria-labelledby="planner-transport-label"
+              className="flex flex-wrap gap-2"
+            >
+              {TRANSPORT_KEYS.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={transport.has(key)}
+                  onClick={() => toggleTransport(key)}
+                  className={chipClass(transport.has(key))}
+                >
+                  {t(TRANSPORT_LABEL_KEYS[key])}
+                </button>
+              ))}
+            </div>
+            {transport.size === 1 && (
+              <p className="text-[12px] text-faint">{t("planner.transport.keepOne")}</p>
+            )}
+          </div>
+        </div>
       </div>
 
       <div aria-live="polite" className="flex flex-col gap-3">
-        {!to && <p className="px-1 text-sm text-muted">{t("planner.pickBoth")}</p>}
-        {to && timing.error && (
-          <p className="px-1 text-sm text-warn">
-            {t(timing.error === "past" ? "planner.time.past" : "planner.time.invalid")}
-          </p>
+        {!to && (
+          <div className="rounded-2xl border border-border bg-raised p-4">
+            <p className="text-sm text-muted">{t("planner.pickBoth")}</p>
+          </div>
         )}
         {to && status === "loading" && (
-          <p className="px-1 text-sm text-muted">
-            {progress.total > 0
-              ? `${t("planner.searching")} ${t("planner.progress", { done: progress.done, total: progress.total })}`
-              : t("planner.searching")}
-          </p>
+          <div className="rounded-2xl border border-border bg-raised p-4" role="status">
+            <p className="text-sm font-medium text-text">{t("planner.searching")}</p>
+            {progress.total > 0 && (
+              <>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-sunken">
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-200"
+                    style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+                  />
+                </div>
+                <p className="num mt-2 text-[12px] text-muted">
+                  {t("planner.progress", { done: progress.done, total: progress.total })}
+                </p>
+              </>
+            )}
+          </div>
         )}
         {to && status === "error" && (
           <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-raised p-4">
@@ -361,37 +439,59 @@ export function TripPlannerView({
             </button>
           </div>
         )}
-        {to && status === "done" && plan && ranked.length === 0 && (
-          <p className="px-1 text-sm text-muted">{t("planner.none")}</p>
-        )}
-        {to && status === "done" && plan && ranked.length > 0 && (
-          <ol className="flex flex-col gap-3" aria-label={t("planner.title")}>
-            {ranked.map((journey, i) => (
-              <li key={`${journey.id}-${i}`}>
-                <JourneyCard journey={journey} plan={plan} />
-              </li>
-            ))}
-          </ol>
+        {to && status === "done" && plan && (
+          <section aria-labelledby="planner-results-label" className="flex flex-col gap-3">
+            <div className="flex items-baseline justify-between gap-3 px-1">
+              <h3
+                id="planner-results-label"
+                className="text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
+              >
+                {t("planner.results")}
+              </h3>
+              <span className="num text-[12px] text-muted">
+                {t("planner.resultsCount", { n: ranked.length })}
+              </span>
+            </div>
+            <TransferWidenedNotice transferWalkM={plan.transferWalkM} />
+            {ranked.length === 0 ? (
+              <div className="rounded-2xl border border-border bg-raised p-4">
+                <p className="text-sm text-muted">{t("planner.none")}</p>
+              </div>
+            ) : (
+              <ol className="flex flex-col gap-3" aria-label={t("planner.results")}>
+                {ranked.map((journey, i) => (
+                  <li key={`${journey.id}-${i}`}>
+                    <JourneyCard journey={journey} plan={plan} suggested={i === 0} />
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
         )}
       </div>
 
       {to && status === "done" && plan && (
-        <div className="rounded-2xl border border-border bg-sunken p-4 text-[12px] leading-relaxed text-muted">
-          <p>{t("planner.notice")}</p>
-          <p className="mt-2">{t("planner.limits")}</p>
-          <p className="mt-2">{t("planner.timetable")}</p>
-          <p className="mt-2">
-            {t("planner.coverage", { checked: plan.routesChecked, failed: plan.routesFailed })}
-          </p>
-          <p className="mt-2">
-            {plan.liveChecked === 0
-              ? t("planner.liveNone")
-              : t("planner.liveCoverage", {
-                  checked: plan.liveChecked,
-                  failed: plan.liveFailed,
-                })}
-          </p>
-        </div>
+        <details className="rounded-2xl border border-border bg-sunken px-4 py-3 text-[12px] leading-relaxed text-muted">
+          <summary className="cursor-pointer text-[12px] font-semibold uppercase tracking-[0.08em] text-muted hover:text-text">
+            {t("planner.about")}
+          </summary>
+          <div className="mt-3">
+            <p>{t("planner.notice")}</p>
+            <p className="mt-2">{t("planner.limits")}</p>
+            <p className="mt-2">{t("planner.timetable")}</p>
+            <p className="mt-2">
+              {t("planner.coverage", { checked: plan.routesChecked, failed: plan.routesFailed })}
+            </p>
+            <p className="mt-2">
+              {plan.liveChecked === 0
+                ? t("planner.liveNone")
+                : t("planner.liveCoverage", {
+                    checked: plan.liveChecked,
+                    failed: plan.liveFailed,
+                  })}
+            </p>
+          </div>
+        </details>
       )}
     </section>
   );
@@ -406,6 +506,7 @@ function PlaceField({
   centre,
   offerHere,
   onChoose,
+  onClear,
 }: {
   id: string;
   label: string;
@@ -415,14 +516,20 @@ function PlaceField({
   centre: PlanPoint;
   offerHere: Place | null;
   onChoose: (place: Place) => void;
+  onClear?: () => void;
 }) {
   const t = useT();
   const { lang } = useLanguage();
   const [text, setText] = useState("");
+  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  // Focusing a chosen place clears the visible text so the rider can type a new search, while
+  // the old selection stays active until a suggestion is picked or the field is cleared.
+  const display = editing ? text : (value?.label ?? text);
 
   const suggestions = useMemo((): Place[] => {
-    const query = text.trim();
+    const query = (editing ? text : "").trim();
     const out: Place[] = [];
     if (query.length === 0) {
       if (offerHere) out.push(offerHere);
@@ -447,7 +554,7 @@ function PlaceField({
       });
     }
     return out.slice(0, 8);
-  }, [text, index, rail, centre, lang, offerHere, t]);
+  }, [text, editing, index, rail, centre, lang, offerHere, t]);
 
   const listId = `${id}-suggestions`;
   return (
@@ -458,30 +565,85 @@ function PlaceField({
       >
         {label}
       </label>
-      <input
-        id={id}
-        type="search"
-        autoComplete="off"
-        spellCheck={false}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        value={text}
-        placeholder={value ? value.label : t("planner.placeholder")}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-        onChange={(event) => {
-          setText(event.target.value);
-          setOpen(true);
-        }}
-        className="search-field h-12 w-full rounded-2xl border bg-raised px-4 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/25"
-      />
-      {value && text.length === 0 && (
-        <p className="px-1 text-[13px] text-muted">
-          {t("planner.selected")}: <span className="font-medium text-text">{value.label}</span>
-        </p>
-      )}
+      <div className="relative">
+        <input
+          id={id}
+          type="search"
+          autoComplete="off"
+          spellCheck={false}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          value={display}
+          title={value && !editing ? `${t("planner.selected")}: ${value.label}` : undefined}
+          placeholder={t("planner.placeholder")}
+          aria-activedescendant={
+            open && active >= 0 && active < suggestions.length ? `${listId}-${active}` : undefined
+          }
+          onFocus={() => {
+            setEditing(true);
+            setText("");
+            setActive(-1);
+            setOpen(true);
+          }}
+          onBlur={() =>
+            window.setTimeout(() => {
+              setOpen(false);
+              setEditing(false);
+            }, 150)
+          }
+          onChange={(event) => {
+            setEditing(true);
+            setText(event.target.value);
+            setActive(-1);
+            setOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              if (suggestions.length === 0) return;
+              event.preventDefault();
+              const step = event.key === "ArrowDown" ? 1 : -1;
+              setOpen(true);
+              setActive((i) => (i + step + suggestions.length) % suggestions.length);
+              return;
+            }
+            if (event.key === "Enter" && open && active >= 0 && suggestions[active]) {
+              event.preventDefault();
+              onChoose(suggestions[active]!);
+              setText("");
+              setEditing(false);
+              setActive(-1);
+              setOpen(false);
+              return;
+            }
+            if (event.key === "Escape") {
+              setOpen(false);
+              setEditing(false);
+              setActive(-1);
+            }
+          }}
+          className="search-field h-12 w-full rounded-2xl border bg-raised pl-4 pr-10 text-base text-text placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-accent/25"
+        />
+        {display && (
+          <button
+            type="button"
+            aria-label={t("planner.clear")}
+            title={t("planner.clear")}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              setText("");
+              setEditing(false);
+              setActive(-1);
+              setOpen(false);
+              if (onClear) onClear();
+            }}
+            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-[17px] leading-none text-muted transition-colors hover:bg-sunken hover:text-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            ×
+          </button>
+        )}
+      </div>
       {open && suggestions.length > 0 && (
         <ul
           id={listId}
@@ -490,16 +652,27 @@ function PlaceField({
           className="dropdown-shadow absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-xl border border-border bg-raised"
         >
           {suggestions.map((place, i) => (
-            <li key={`${place.label}-${i}`} role="option" aria-selected={false}>
+            <li
+              key={`${place.label}-${i}`}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === active}
+            >
               <button
                 type="button"
+                tabIndex={-1}
                 onMouseDown={(event) => event.preventDefault()}
+                onMouseEnter={() => setActive(i)}
                 onClick={() => {
                   onChoose(place);
                   setText("");
+                  setEditing(false);
+                  setActive(-1);
                   setOpen(false);
                 }}
-                className="block w-full px-4 py-3 text-left text-[14px] hover:bg-sunken focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                className={`block w-full px-4 py-3 text-left text-[14px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
+                  i === active ? "bg-sunken" : "hover:bg-sunken"
+                }`}
               >
                 {place.label}
               </button>
@@ -600,7 +773,65 @@ export function FareBreakdown({ journey }: { journey: PlannedJourney }) {
   );
 }
 
-function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPlan }) {
+/** Shown when no route connected at the normal walking radius and the search widened it. */
+export function TransferWidenedNotice({ transferWalkM }: { transferWalkM: number }) {
+  const t = useT();
+  if (transferWalkM <= TRANSFER_WALK_M) return null;
+  return (
+    <div className="flex items-start gap-2 rounded-xl border border-warn/30 bg-warn-soft px-3 py-2 text-[12px] leading-snug text-warn">
+      <span aria-hidden="true" className="font-semibold">
+        ↗
+      </span>
+      <p>{t("planner.transferWidened", { base: TRANSFER_WALK_M, m: transferWalkM })}</p>
+    </div>
+  );
+}
+
+/** A continuous left rail beside one leg: solid in the vehicle's colour, dashed when walking. */
+function LegMarker({ leg }: { leg: JourneyLeg }) {
+  if (leg.kind === "ride") {
+    const color =
+      leg.pattern.mode === "mtr"
+        ? (MTR_LINE_PRESENTATION[leg.pattern.label]?.color ?? "var(--color-accent)")
+        : "var(--color-accent)";
+    return (
+      <>
+        <span
+          aria-hidden="true"
+          className="group-last:hidden absolute bottom-0 left-[5px] top-3.5 w-[3px] rounded-full"
+          style={{ backgroundColor: color }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute left-0 top-1 h-3 w-3 rounded-full border-2 border-raised"
+          style={{ backgroundColor: color }}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className="group-last:hidden absolute bottom-0 left-[6px] top-3.5 border-l-2 border-dashed border-border-strong"
+      />
+      <span
+        aria-hidden="true"
+        className="absolute left-[1px] top-1 h-2.5 w-2.5 rounded-full border-2 border-border-strong bg-raised"
+      />
+    </>
+  );
+}
+
+export function JourneyCard({
+  journey,
+  plan,
+  suggested = false,
+}: {
+  journey: PlannedJourney;
+  plan: TripPlan;
+  suggested?: boolean;
+}) {
   const t = useT();
   const { lang } = useLanguage();
   const nameOf = (id: string | null) => (id ? pickName(plan.nodeNames.get(id), lang) || id : "");
@@ -612,30 +843,46 @@ function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPla
         : t("planner.changes", { n: journey.transfers });
 
   return (
-    <article className="flex flex-col gap-3 rounded-2xl border border-border bg-raised p-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-2xl font-semibold tracking-tight">
-          {t("planner.minutes", { n: Math.round(journey.totalMin) })}
-        </p>
-        <p className="w-full text-[13px] text-muted">
-          {t("planner.times", {
-            depart: clockAt(journey.departMin, Date.now()),
-            arrive: clockAt(journey.arriveMin, Date.now()),
-          })}
-        </p>
+    <article
+      className={`flex flex-col gap-3 rounded-2xl border bg-raised p-4 shadow-card ${
+        suggested ? "border-accent/60 ring-1 ring-accent/15" : "border-border"
+      }`}
+    >
+      <header className="flex flex-col gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="num text-2xl font-semibold tracking-tight">
+              {t("planner.minutes", { n: Math.round(journey.totalMin) })}
+            </p>
+            {suggested && (
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">
+                {t("planner.recommended")}
+              </span>
+            )}
+          </div>
+          <p className="num text-[13px] font-medium text-text">
+            {t("planner.times", {
+              depart: clockAt(journey.departMin, plan.baseMs),
+              arrive: clockAt(journey.arriveMin, plan.baseMs),
+            })}
+          </p>
+        </div>
         <p className="text-[13px] text-muted">
           {[changes, t("planner.walkMin", { n: Math.round(journey.walkMin) })]
             .filter(Boolean)
             .join(" · ")}
         </p>
       </header>
-      <FareBreakdown journey={journey} />
+      <div className="border-t border-border pt-3">
+        <FareBreakdown journey={journey} />
+      </div>
       {journey.rides === 0 ? (
         <p className="text-[14px]">{t("planner.walkOnly", { n: Math.round(journey.walkMin) })}</p>
       ) : (
-        <ol className="flex flex-col gap-2">
+        <ol className="flex flex-col">
           {journey.legs.map((leg, i) => (
-            <li key={i} className="text-[14px] leading-snug">
+            <li key={i} className="group relative pb-3 pl-6 text-[14px] leading-snug last:pb-0">
+              <LegMarker leg={leg} />
               {leg.kind === "walk" && leg.purpose === "access" && (
                 <span>
                   {t("planner.legWalk", {
@@ -646,12 +893,17 @@ function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPla
               )}
               {leg.kind === "walk" && leg.purpose === "transfer" && (
                 <span>
-                  {leg.metres > 0
-                    ? t("planner.legChange", {
-                        n: Math.max(1, Math.round(leg.minutes)),
-                      })
+                  {leg.from !== leg.to && leg.to
+                    ? t(
+                        journey.legs[i - 1]?.kind === "ride"
+                          ? "planner.legChange"
+                          : "planner.legWalkTo",
+                        {
+                          n: Math.max(1, Math.round(leg.minutes)),
+                          place: nameOf(leg.to),
+                        },
+                      )
                     : t("planner.legChangeHere")}
-                  {leg.to ? ` · ${nameOf(leg.to)}` : ""}
                 </span>
               )}
               {leg.kind === "walk" && leg.purpose === "egress" && (
