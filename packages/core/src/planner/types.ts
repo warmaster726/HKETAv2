@@ -47,6 +47,13 @@ export interface PlanPattern {
    * kerb, so the ride is unknown. A call not listed falls back to `fareHkd`.
    */
   fareAtStopHkd?: Readonly<Record<string, number | null>>;
+  /**
+   * Origin departures on the day searched, in minutes after midnight (Hong Kong). When set, a
+   * boarding waits for the next one and a pattern with none left that day cannot be boarded.
+   * Absent means no published timing: the fixed `waitMin` estimate is used and the ride is
+   * reported as unchecked against service hours.
+   */
+  departuresMin?: readonly number[];
   /** Expected wait when no live prediction is known, in minutes. */
   waitMin: number;
   /** Live minutes-to-next-vehicle per node id, when an operator prediction is known. */
@@ -110,4 +117,9 @@ export interface PlannedJourney {
   discountHkd: number;
   /** Fare rules this journey is not fully priced by; shown to the rider, never silently dropped. */
   fareCaveats: FareCaveat[];
+  /**
+   * Modes on this journey whose service hours were not checked: MTR (no hours in the data), and
+   * bus or minibus routes with no published timing. Their waits are estimates.
+   */
+  serviceUnchecked: PlanMode[];
 }

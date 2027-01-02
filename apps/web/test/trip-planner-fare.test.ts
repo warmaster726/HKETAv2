@@ -20,6 +20,7 @@ function journey(partial: Partial<PlannedJourney>): PlannedJourney {
     fareHkd: 20.1,
     discountHkd: 0.5,
     fareCaveats: [],
+    serviceUnchecked: [],
     ...partial,
   };
 }

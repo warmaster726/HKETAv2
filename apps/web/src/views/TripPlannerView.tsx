@@ -10,6 +10,7 @@ import {
   PLAN_RANKINGS,
   TRANSPORT_KEYS,
   searchStops,
+  type PlanMode,
   type PlanPattern,
   type PlanPoint,
   type FareCaveat,
@@ -549,8 +550,16 @@ const CAVEAT_KEY: Record<FareCaveat, MessageKey> = {
   busTransfer: "planner.caveat.busTransfer",
 };
 
+/** The name of each mode in the "not checked" note, as a rider would say it. */
+const SERVICE_MODE_KEY: Record<PlanMode, MessageKey> = {
+  mtr: "planner.transport.mtr",
+  bus: "planner.transport.bus",
+  minibus: "planner.transport.minibus",
+};
+
 export function FareBreakdown({ journey }: { journey: PlannedJourney }) {
   const t = useT();
+  const { lang } = useLanguage();
   if (journey.rides === 0) return null;
   return (
     <div className="text-[13px] text-muted">
@@ -570,6 +579,15 @@ export function FareBreakdown({ journey }: { journey: PlannedJourney }) {
             </li>
           ))}
         </ul>
+      )}
+      {journey.serviceUnchecked.length > 0 && (
+        <p className="text-[12px] leading-snug text-muted">
+          {t("planner.serviceUnchecked", {
+            modes: journey.serviceUnchecked
+              .map((mode) => t(SERVICE_MODE_KEY[mode]))
+              .join(lang === "tc" ? "、" : ", "),
+          })}
+        </p>
       )}
       {journey.fareCaveats.length > 0 && (
         <ul className="mt-1 list-disc pl-4 text-[12px] leading-snug">

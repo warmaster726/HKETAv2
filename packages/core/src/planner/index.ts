@@ -20,3 +20,4 @@ export { busPattern, type BusPatternInput } from "./build.js";
 export { PLAN_RANKINGS, balancedScore, rankJourneys, type PlanRanking } from "./rank.js";
 export * from "./filter.js";
 export { planJourneysArriveBy, type ArriveByRequest } from "./search.js";
+export { serviceDeparturesOn, nextDeparture } from "./service.js";

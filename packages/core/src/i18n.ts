@@ -131,9 +131,14 @@ export const MESSAGES = {
   "planner.towards": { en: "towards {place}", tc: "開往{place}" },
   "planner.times": { en: "Depart {depart} · Arrive {arrive}", tc: "{depart} 出發 · {arrive} 抵達" },
   "planner.timetable": {
-    en: "A set time changes the clock only. Waits are estimated, and no timetable or service hours are used.",
-    tc: "指定時間只會改變時鐘。候車時間為估算，未有使用時刻表或服務時間。",
+    en: "A set time changes the clock. Buses with published timetables are checked against them; other waits are estimates. MTR service hours are not checked.",
+    tc: "指定時間只會改變時鐘。有公布時刻表的巴士會按時刻表核對；其他候車時間為估算。港鐵服務時間未有核對。",
   },
+  "planner.serviceUnchecked": {
+    en: "No published service hours for {modes}, so those waits are estimates.",
+    tc: "{modes}未有公布服務時間，因此候車時間為估算。",
+  },
+  "planner.transport.bus": { en: "Bus", tc: "巴士" },
   "planner.time.label": { en: "When", tc: "時間" },
   "planner.time.now": { en: "Leave now", tc: "即刻出發" },
   "planner.time.depart": { en: "Depart at", tc: "指定出發時間" },

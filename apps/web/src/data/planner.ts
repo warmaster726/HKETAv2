@@ -10,6 +10,7 @@
  */
 import {
   ALL_TRANSPORT,
+  serviceDeparturesOn,
   boardingFare,
   busPattern,
   entryKey,
@@ -33,6 +34,7 @@ import {
 import type { Operator, ServiceRef } from "@hkbus/core";
 import { gmbFareBook, stopFareBook } from "./stopIndex.js";
 import { fetchRouteStops } from "./routes.js";
+import { hongKongClockMin, hongKongDay } from "./planner-time.js";
 import { fetchLineAtStop, type LineGroup } from "./lines.js";
 import type { RailStationIndex } from "./railTypes.js";
 import type { StopIndex } from "./stopIndex.js";
@@ -210,15 +212,36 @@ function loadRoute(
   return promise;
 }
 
+/**
+ * The published origin departures of a route on one Hong Kong day, in minutes after midnight.
+ * Undefined when the route has no published timing, which is not the same as no service.
+ */
+export function departuresFor(
+  entry: RouteEntry,
+  day: { date: string; weekday: number },
+): number[] | undefined {
+  const schedules = entry.gtfsSchedules?.length
+    ? entry.gtfsSchedules
+    : entry.gtfsSchedule
+      ? [entry.gtfsSchedule]
+      : null;
+  if (!schedules) return undefined;
+  return serviceDeparturesOn(schedules, day.date, day.weekday);
+}
+
 /** The planner pattern for a loaded route, priced at each kerb. */
-function patternFor(entry: RouteEntry, calls: PlanNode[]): PlanPattern | null {
+function patternFor(
+  entry: RouteEntry,
+  calls: PlanNode[],
+  departuresMin: number[] | undefined,
+): PlanPattern | null {
   const stopIds = calls.map((call) => call.id.slice(call.id.indexOf(":") + 1));
   const fares = boardingFaresFor(entry, stopIds);
   const fareAtStopHkd: Record<string, number | null> = {};
   calls.forEach((call, i) => {
     fareAtStopHkd[call.id] = fares[stopIds[i]!] ?? null;
   });
-  return busPattern({
+  const pattern = busPattern({
     id: entryKey(entry),
     mode: entry.operator === "GMB" ? "minibus" : "bus",
     operator: entry.operator,
@@ -231,6 +254,8 @@ function patternFor(entry: RouteEntry, calls: PlanNode[]): PlanPattern | null {
     fareHkd: entry.fare ?? null,
     fareAtStopHkd,
   });
+  if (!pattern || departuresMin === undefined) return pattern;
+  return { ...pattern, departuresMin };
 }
 
 async function mapPool<T, R>(
@@ -281,6 +306,11 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
   ];
   const unique = [...new Map(endpoint.map((entry) => [entryKey(entry), entry])).values()];
 
+  // Service hours are for the Hong Kong day now falls on, read from the clock at planning time.
+  const nowMs = Date.now();
+  const day = hongKongDay(nowMs);
+  const clockBaseMin = hongKongClockMin(nowMs);
+
   let done = 0;
   const total = unique.length;
   input.onProgress?.({ done, total });
@@ -302,7 +332,7 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
     }
     const { calls } = result.value;
     for (const call of calls) nodes.set(call.id, call);
-    const pattern = patternFor(unique[i]!, calls);
+    const pattern = patternFor(unique[i]!, calls, departuresFor(unique[i]!, day));
     if (pattern) {
       patterns.push(pattern);
       entryByPattern.set(pattern.id, unique[i]!);
@@ -323,7 +353,14 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
 
   const nodeList = [...nodes.values()];
   const search = (current: PlanPattern[]) => {
-    const common = { origin, destination, nodes: nodeList, patterns: current, transport };
+    const common = {
+      origin,
+      destination,
+      nodes: nodeList,
+      patterns: current,
+      transport,
+      clockBaseMin,
+    };
     if (timing.kind === "arrive") {
       return planJourneysArriveBy({ ...common, arriveByMin: timing.offsetMin });
     }

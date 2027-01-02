@@ -21,9 +21,17 @@ import {
   walkMinutes,
 } from "./model.js";
 import { isMtrLink } from "./mtr.js";
+import { nextDeparture } from "./service.js";
 import { journeyFare } from "./fare.js";
 import { ALL_TRANSPORT, nodeAllowed, patternAllowed, type TransportFilter } from "./filter.js";
-import type { JourneyLeg, PlanNode, PlanPattern, PlanPoint, PlannedJourney } from "./types.js";
+import type {
+  JourneyLeg,
+  PlanMode,
+  PlanNode,
+  PlanPattern,
+  PlanPoint,
+  PlannedJourney,
+} from "./types.js";
 
 export interface PlanRequest {
   origin: PlanPoint;
@@ -38,6 +46,8 @@ export interface PlanRequest {
   startMin?: number;
   /** Means of transport allowed. Default: all of them. */
   transport?: TransportFilter;
+  /** Minutes after midnight (Hong Kong) at which "now" falls; needed for published timings. */
+  clockBaseMin?: number;
 }
 
 export interface ArriveByRequest extends Omit<PlanRequest, "startMin"> {
@@ -96,14 +106,54 @@ function footpath(a: PlanNode, b: PlanNode): Footpath | null {
   return { metres, minutes: walkMinutes(metres), bufferMin: BUS_TRANSFER_BUFFER_MIN };
 }
 
-function waitFor(pattern: PlanPattern, node: string): number {
-  return pattern.liveWaitMin?.[node] ?? pattern.waitMin;
+/**
+ * How long a rider waits at `node` when they arrive at clock time `atClock` (minutes after
+ * midnight). A live prediction wins; otherwise the next published departure past this call; a
+ * pattern with published timing but no departure left today returns null, which is no boarding.
+ */
+function waitFor(pattern: PlanPattern, node: string, atClock: number): number | null {
+  const live = pattern.liveWaitMin?.[node];
+  if (live !== undefined) return live;
+  if (!pattern.departuresMin) return pattern.waitMin;
+  const index = pattern.stops.indexOf(node);
+  if (index < 0) return null;
+  // A departure leaves the origin at d and reaches this call at d + offset.
+  const offset = pattern.cumMin[index]!;
+  const next = nextDeparture(pattern.departuresMin, atClock - offset);
+  return next === null ? null : next + offset - atClock;
+}
+
+/**
+ * The same legs with every ride's wait recomputed from when the rider actually reaches it, so a
+ * changed route still waits for the real next vehicle. Null when a scheduled ride is no longer
+ * running at that time.
+ */
+function retime(
+  legs: readonly JourneyLeg[],
+  start: number,
+  clockBase: number,
+): JourneyLeg[] | null {
+  let t = start;
+  const out: JourneyLeg[] = [];
+  for (const leg of legs) {
+    if (leg.kind === "walk") {
+      t += leg.minutes + leg.bufferMin;
+      out.push(leg);
+      continue;
+    }
+    const wait = waitFor(leg.pattern, leg.boardNode, clockBase + t);
+    if (wait === null) return null;
+    out.push({ ...leg, waitMin: wait });
+    t += wait + leg.rideMin;
+  }
+  return out;
 }
 
 export function planJourneys(request: PlanRequest): PlannedJourney[] {
   const maxRides = Math.max(1, Math.min(MAX_RIDES, request.maxRides ?? MAX_RIDES));
   const maxJourneys = request.maxJourneys ?? 60;
   const start = Math.max(0, request.startMin ?? 0);
+  const clockBase = request.clockBaseMin ?? 0;
   const filter = request.transport ?? ALL_TRANSPORT;
 
   // Switched-off operators are removed up front, so they cannot be boarded, alighted at, or used
@@ -194,18 +244,21 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
       // Board at the earliest call of this pattern that has a label from the previous round.
       let boardIndex = -1;
       let base: Label | undefined;
+      let wait = 0;
       for (let i = startIndex; i < pattern.stops.length - 1; i++) {
         const candidate = labels[k - 1]!.get(pattern.stops[i]!);
-        if (candidate) {
-          boardIndex = i;
-          base = candidate;
-          break;
-        }
+        if (!candidate) continue;
+        const next = waitFor(pattern, pattern.stops[i]!, clockBase + candidate.t);
+        // No departure left at this call: a later call of the same pattern may still be served.
+        if (next === null) continue;
+        boardIndex = i;
+        base = candidate;
+        wait = next;
+        break;
       }
       if (boardIndex < 0 || !base) continue;
 
       const boardNode = pattern.stops[boardIndex]!;
-      const wait = waitFor(pattern, boardNode);
       const departs = base.t + wait;
       for (let j = boardIndex + 1; j < pattern.stops.length; j++) {
         const node = pattern.stops[j]!;
@@ -316,11 +369,16 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
           alightNode: leg.alightNode,
           boardIndex: candidate.index,
           alightIndex,
-          waitMin: waitFor(candidate.pattern, leg.boardNode),
+          waitMin: 0,
           rideMin,
           segments: alightIndex - candidate.index,
         };
-        const legs = journey.legs.map((item, index) => (index === legIndex ? swapped : item));
+        const swappedLegs = journey.legs.map((item, index) =>
+          index === legIndex ? swapped : item,
+        );
+        // Every wait after the swap is recomputed, so the variant's times are its own.
+        const legs = retime(swappedLegs, start, clockBase);
+        if (!legs) continue;
         const variant = summarise(legs);
         const signature = legSignature(legs);
         if (seen.has(signature)) continue;
@@ -419,6 +477,13 @@ function chainLegs(label: Label): JourneyLeg[] {
 }
 
 function summarise(legs: JourneyLeg[]): PlannedJourney {
+  const serviceUnchecked: PlanMode[] = [];
+  for (const leg of legs) {
+    if (leg.kind !== "ride") continue;
+    const mode = leg.pattern.mode;
+    const unchecked = mode === "mtr" || !leg.pattern.departuresMin;
+    if (unchecked && !serviceUnchecked.includes(mode)) serviceUnchecked.push(mode);
+  }
   let walkMin = 0;
   let waitMin = 0;
   let rideMin = 0;
@@ -451,6 +516,7 @@ function summarise(legs: JourneyLeg[]): PlannedJourney {
     fareHkd: fare.fareHkd,
     discountHkd: fare.discountHkd,
     fareCaveats: fare.caveats,
+    serviceUnchecked,
   };
 }
 
