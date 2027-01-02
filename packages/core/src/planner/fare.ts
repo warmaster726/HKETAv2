@@ -19,7 +19,7 @@
  * the Transport Department's fare concession and interchange notes for GMB routes.
  */
 import { isMtrLink, mtrCodeOf, mtrFareHkd } from "./mtr.js";
-import type { FareShare, JourneyLeg, PlanMode } from "./types.js";
+import type { FareShare, JourneyLeg, PlanMode, PlanPattern } from "./types.js";
 
 /** HK$ off the second part of a GMB–MTR interchange. */
 export const GMB_MTR_INTERCHANGE_DISCOUNT_HKD = 0.5;
@@ -39,6 +39,16 @@ export type FareCaveat =
   | "franchisedInterchange"
   /** Two bus rides meet here; no bus-to-bus interchange discount is modelled. */
   | "busTransfer";
+
+/** The adult fare for boarding `pattern` at `boardNode`: the kerb's own fare when known. */
+export function boardingFareHkd(pattern: PlanPattern, boardNode: string): number | null {
+  if (pattern.mode === "mtr") return null;
+  const table = pattern.fareAtStopHkd;
+  if (table && Object.prototype.hasOwnProperty.call(table, boardNode)) {
+    return table[boardNode] ?? null;
+  }
+  return pattern.fareHkd;
+}
 
 interface RideSegment {
   kind: "ride";
@@ -133,7 +143,7 @@ function segmentsOf(legs: readonly JourneyLeg[]): Segment[] {
       label: `${leg.pattern.operator} ${leg.pattern.label}`,
       boardT,
       alightT,
-      fareHkd: leg.pattern.fareHkd,
+      fareHkd: boardingFareHkd(leg.pattern, leg.boardNode),
     });
   }
   closeGroup();

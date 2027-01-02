@@ -41,6 +41,12 @@ export interface PlanPattern {
   cumMin: readonly number[];
   /** Whole-journey adult fare when the operator publishes one; null when unknown. */
   fareHkd: number | null;
+  /**
+   * Adult fare for boarding at each call, keyed by node id, from the operator's own fare table
+   * (the same rule the stop screen prints). A listed `null` means the table gives no fare at that
+   * kerb, so the ride is unknown. A call not listed falls back to `fareHkd`.
+   */
+  fareAtStopHkd?: Readonly<Record<string, number | null>>;
   /** Expected wait when no live prediction is known, in minutes. */
   waitMin: number;
   /** Live minutes-to-next-vehicle per node id, when an operator prediction is known. */

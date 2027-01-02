@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   GMB_MTR_INTERCHANGE_DISCOUNT_HKD,
   GMB_MTR_INTERCHANGE_WINDOW_MIN,
+  boardingFareHkd,
   journeyFare,
   mtrFareHkd,
   type JourneyLeg,
@@ -88,13 +89,22 @@ describe("GMB–MTR interchange discount", () => {
     assert.equal(fare.fareHkd, Math.round((TST_CEN + 9.9 - 0.5) * 100) / 100);
   });
 
+  // The gap runs from the minibus alighting to the MTR boarding: the transfer walk (3 + 4 min
+  // buffer) plus the MTR wait. A wait of 83 gives a 90-minute gap, which is still inside the
+  // window; 84 gives 91, which is outside it.
+  const gapLegs = (mtrWaitMin: number) => [
+    ride(gmb, "GMB:S1", "MTR:TST", 8, 20),
+    walk("transfer", "MTR:TST", "MTR:TST", 3, 4),
+    ride(mtrLine, "MTR:TST", "MTR:CEN", mtrWaitMin, 10),
+  ];
+
+  it("applies the discount at exactly the 90-minute window edge", () => {
+    const fare = journeyFare(gapLegs(GMB_MTR_INTERCHANGE_WINDOW_MIN - 7));
+    assert.equal(fare.discountHkd, GMB_MTR_INTERCHANGE_DISCOUNT_HKD);
+  });
+
   it("does not discount when the gap exceeds the 90-minute window", () => {
-    const legs = [
-      ride(gmb, "GMB:S1", "MTR:TST", 8, 20),
-      walk("transfer", "MTR:TST", "MTR:TST", 3, 4),
-      ride(mtrLine, "MTR:TST", "MTR:CEN", GMB_MTR_INTERCHANGE_WINDOW_MIN, 10),
-    ];
-    const fare = journeyFare(legs);
+    const fare = journeyFare(gapLegs(GMB_MTR_INTERCHANGE_WINDOW_MIN - 6));
     assert.equal(fare.discountHkd, 0);
     assert.equal(fare.fareHkd, Math.round((9.9 + TST_CEN) * 100) / 100);
   });
@@ -127,11 +137,12 @@ describe("GMB–MTR interchange discount", () => {
   });
 
   it("keeps an unknown fare unknown, with no discount applied to it", () => {
+    // RAC (Racecourse) is not in the MTR fare matrix, so TST→RAC has no published fare.
     const unknownMtr = pattern({ id: "TWL-X", mode: "mtr", operator: "MTR", label: "TWL" });
     const legs = [
-      ride(gmb, "GMB:S1", "MTR:AIR", 8, 20),
-      walk("transfer", "MTR:AIR", "MTR:AIR", 3, 4),
-      ride(unknownMtr, "MTR:AIR", "MTR:AWE", 4, 10),
+      ride(gmb, "GMB:S1", "MTR:TST", 8, 20),
+      walk("transfer", "MTR:TST", "MTR:TST", 3, 4),
+      ride(unknownMtr, "MTR:TST", "MTR:RAC", 4, 10),
     ];
     const fare = journeyFare(legs);
     assert.equal(fare.fareHkd, null);
@@ -173,5 +184,46 @@ describe("caveats: what the fare does not cover", () => {
     assert.equal(fare.fareHkd, 0);
     assert.equal(fare.discountHkd, 0);
     assert.deepEqual(fare.caveats, []);
+  });
+});
+
+describe("bus fares at the boarding kerb", () => {
+  it("prices a bus at the fare of the kerb it boards at, not the route's full fare", () => {
+    const kerbPriced = pattern({
+      id: "NLB:1",
+      mode: "bus",
+      operator: "NLB",
+      label: "1",
+      fareHkd: 12.7,
+      fareAtStopHkd: { "NLB:S1": 2.8, "NLB:S2": 9.4 },
+    });
+    assert.equal(boardingFareHkd(kerbPriced, "NLB:S1"), 2.8);
+    assert.equal(boardingFareHkd(kerbPriced, "NLB:S2"), 9.4);
+    assert.equal(journeyFare([ride(kerbPriced, "NLB:S2", "NLB:S3", 4, 10)]).fareHkd, 9.4);
+  });
+
+  it("keeps a kerb the table does not price unknown, rather than using the full fare", () => {
+    const unpriced = pattern({
+      id: "CTB:9",
+      mode: "bus",
+      operator: "CTB",
+      label: "9",
+      fareHkd: 8.4,
+      fareAtStopHkd: { "CTB:S1": null },
+    });
+    assert.equal(boardingFareHkd(unpriced, "CTB:S1"), null);
+    assert.equal(journeyFare([ride(unpriced, "CTB:S1", "CTB:S2", 4, 10)]).fareHkd, null);
+  });
+
+  it("falls back to the route fare only for a kerb with no table entry at all", () => {
+    const flat = pattern({
+      id: "KMB:2",
+      mode: "bus",
+      operator: "KMB",
+      label: "2",
+      fareHkd: 6.7,
+      fareAtStopHkd: { "KMB:S1": 6.7 },
+    });
+    assert.equal(boardingFareHkd(flat, "KMB:S9"), 6.7);
   });
 });

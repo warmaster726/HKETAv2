@@ -9,8 +9,11 @@
  * found. The UI says so.
  */
 import {
+  boardingFare,
   busPattern,
   entryKey,
+  gmbFlatFare,
+  gmbStopFare,
   haversineMeters,
   mtrNodes,
   mtrPatterns,
@@ -24,6 +27,7 @@ import {
   type RouteEntry,
 } from "@hkbus/core";
 import type { Operator, ServiceRef } from "@hkbus/core";
+import { gmbFareBook, stopFareBook } from "./stopIndex.js";
 import { fetchRouteStops } from "./routes.js";
 import { fetchLineAtStop, type LineGroup } from "./lines.js";
 import type { RailStationIndex } from "./railTypes.js";
@@ -61,8 +65,43 @@ export interface TripPlan {
 }
 
 interface LoadedRoute {
-  pattern: PlanPattern | null;
   calls: PlanNode[];
+}
+
+/**
+ * The boarding fare at each call of a route, by the rule the route and stop screens already
+ * print (RouteView's `fareAt`). A minibus takes its own stop fare, then its flat fare. A
+ * franchised bus takes its operator's fare table. A kerb the table does not price is unknown,
+ * never the route's full fare, which would overcharge a rider who boards part-way.
+ *
+ * Read at plan time, not when the route is cached, so a route loaded before the fare books
+ * arrived is still priced correctly.
+ */
+export function boardingFaresFor(
+  entry: RouteEntry,
+  stopIds: readonly string[],
+): Record<string, number | null> {
+  const book = stopFareBook();
+  const gmb = gmbFareBook();
+  const flat =
+    entry.operator === "GMB" ? gmbFlatFare(gmb.flat, entry.routeId, entry.routeSeq) : null;
+  const fares: Record<string, number | null> = {};
+  for (const stopId of stopIds) {
+    if (entry.operator === "GMB") {
+      const mapped = gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId);
+      fares[stopId] = mapped !== undefined ? mapped : flat;
+    } else {
+      fares[stopId] = boardingFare(
+        book,
+        entry.operator,
+        entry.code,
+        entry.direction,
+        stopId,
+        entry.routeId,
+      );
+    }
+  }
+  return fares;
 }
 
 const routeCache = new Map<string, Promise<LoadedRoute>>();
@@ -141,24 +180,35 @@ function loadRoute(
       lng: row.stop.lng,
       name: { en: row.stop.name.en, tc: row.stop.name.tc || row.stop.name.en },
     }));
-    const pattern = busPattern({
-      id: key,
-      mode: entry.operator === "GMB" ? "minibus" : "bus",
-      operator: entry.operator,
-      label: entry.code,
-      destination: {
-        en: entry.destination.en,
-        tc: entry.destination.tc || entry.destination.en,
-      },
-      calls,
-      fareHkd: entry.fare ?? null,
-    });
-    return { pattern, calls };
+    return { calls };
   })();
   // A failed load must not be cached: the next search should try again.
   promise.catch(() => routeCache.delete(key));
   routeCache.set(key, promise);
   return promise;
+}
+
+/** The planner pattern for a loaded route, priced at each kerb. */
+function patternFor(entry: RouteEntry, calls: PlanNode[]): PlanPattern | null {
+  const stopIds = calls.map((call) => call.id.slice(call.id.indexOf(":") + 1));
+  const fares = boardingFaresFor(entry, stopIds);
+  const fareAtStopHkd: Record<string, number | null> = {};
+  calls.forEach((call, i) => {
+    fareAtStopHkd[call.id] = fares[stopIds[i]!] ?? null;
+  });
+  return busPattern({
+    id: entryKey(entry),
+    mode: entry.operator === "GMB" ? "minibus" : "bus",
+    operator: entry.operator,
+    label: entry.code,
+    destination: {
+      en: entry.destination.en,
+      tc: entry.destination.tc || entry.destination.en,
+    },
+    calls,
+    fareHkd: entry.fare ?? null,
+    fareAtStopHkd,
+  });
 }
 
 async function mapPool<T, R>(
@@ -224,8 +274,9 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
       routesFailed += 1;
       return;
     }
-    const { pattern, calls } = result.value;
+    const { calls } = result.value;
     for (const call of calls) nodes.set(call.id, call);
+    const pattern = patternFor(unique[i]!, calls);
     if (pattern) {
       patterns.push(pattern);
       entryByPattern.set(pattern.id, unique[i]!);
