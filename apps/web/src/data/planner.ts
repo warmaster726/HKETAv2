@@ -9,13 +9,21 @@
  * found. The UI says so.
  */
 import {
+  ALL_TRANSPORT,
+  serviceDeparturesOn,
+  boardingFare,
   busPattern,
   entryKey,
+  gmbFlatFare,
+  gmbStopFare,
   haversineMeters,
   mtrNodes,
   mtrPatterns,
   planJourneys,
+  planJourneysArriveBy,
   rankJourneys,
+  transportKeyOf,
+  type TransportFilter,
   type PlanNode,
   type PlanPattern,
   type PlanPoint,
@@ -24,7 +32,9 @@ import {
   type RouteEntry,
 } from "@hkbus/core";
 import type { Operator, ServiceRef } from "@hkbus/core";
+import { gmbFareBook, stopFareBook } from "./stopIndex.js";
 import { fetchRouteStops } from "./routes.js";
+import { hongKongClockMin, hongKongDay } from "./planner-time.js";
 import { fetchLineAtStop, type LineGroup } from "./lines.js";
 import type { RailStationIndex } from "./railTypes.js";
 import type { StopIndex } from "./stopIndex.js";
@@ -37,6 +47,21 @@ const FETCH_CONCURRENCY = 6;
 /** Live waits are only checked for the journeys a rider is most likely to take. */
 const LIVE_CHECK_JOURNEYS = 15;
 const LIVE_CHECK_STOPS = 12;
+
+/**
+ * When the rider travels. `now` uses live predictions where the feeds have them. A later
+ * departure or an arrival deadline is a clock time only: the waits are the usual estimates,
+ * because no timetable is used and a prediction for now says nothing about a later vehicle.
+ * `offsetMin` is minutes from now.
+ */
+export type PlanTiming =
+  { kind: "now" } | { kind: "depart"; offsetMin: number } | { kind: "arrive"; offsetMin: number };
+
+/** Whether a route entry's operator is switched on in the filter. */
+export function entryAllowed(entry: RouteEntry, transport: TransportFilter): boolean {
+  const key = transportKeyOf(entry.operator);
+  return key !== null && transport.has(key);
+}
 
 export interface PlanProgress {
   done: number;
@@ -54,11 +79,50 @@ export interface TripPlan {
   minibusRoutesChecked: number;
   /** True when at least one boarding wait came from a live prediction. */
   liveWaits: boolean;
+  /** Boarding stops whose live ETA was requested. */
+  liveChecked: number;
+  /** Of those, stops whose request failed, so their waits stay estimates rather than live. */
+  liveFailed: number;
 }
 
 interface LoadedRoute {
-  pattern: PlanPattern | null;
   calls: PlanNode[];
+}
+
+/**
+ * The boarding fare at each call of a route, by the rule the route and stop screens already
+ * print (RouteView's `fareAt`). A minibus takes its own stop fare, then its flat fare. A
+ * franchised bus takes its operator's fare table. A kerb the table does not price is unknown,
+ * never the route's full fare, which would overcharge a rider who boards part-way.
+ *
+ * Read at plan time, not when the route is cached, so a route loaded before the fare books
+ * arrived is still priced correctly.
+ */
+export function boardingFaresFor(
+  entry: RouteEntry,
+  stopIds: readonly string[],
+): Record<string, number | null> {
+  const book = stopFareBook();
+  const gmb = gmbFareBook();
+  const flat =
+    entry.operator === "GMB" ? gmbFlatFare(gmb.flat, entry.routeId, entry.routeSeq) : null;
+  const fares: Record<string, number | null> = {};
+  for (const stopId of stopIds) {
+    if (entry.operator === "GMB") {
+      const mapped = gmbStopFare(gmb.byStop, entry.routeId, entry.routeSeq, stopId);
+      fares[stopId] = mapped !== undefined ? mapped : flat;
+    } else {
+      fares[stopId] = boardingFare(
+        book,
+        entry.operator,
+        entry.code,
+        entry.direction,
+        stopId,
+        entry.routeId,
+      );
+    }
+  }
+  return fares;
 }
 
 const routeCache = new Map<string, Promise<LoadedRoute>>();
@@ -86,6 +150,7 @@ export function candidateRoutes(
   index: StopIndex,
   routes: readonly RouteEntry[],
   radiusM = PLAN_ENDPOINT_RADIUS_M,
+  transport: TransportFilter = ALL_TRANSPORT,
 ): RouteEntry[] {
   const byCode = routesByCode(routes);
   const nearest = new Map<RouteEntry, number>();
@@ -113,7 +178,9 @@ export function candidateRoutes(
     if (distanceM <= radiusM) note(entry, distanceM);
   }
 
+  // The filter applies before the per-end cap, so a switched-off operator cannot use up the cap.
   return [...nearest.entries()]
+    .filter(([entry]) => entryAllowed(entry, transport))
     .sort((a, b) => a[1] - b[1])
     .slice(0, MAX_ROUTES_PER_END)
     .map(([entry]) => entry);
@@ -137,24 +204,58 @@ function loadRoute(
       lng: row.stop.lng,
       name: { en: row.stop.name.en, tc: row.stop.name.tc || row.stop.name.en },
     }));
-    const pattern = busPattern({
-      id: key,
-      mode: entry.operator === "GMB" ? "minibus" : "bus",
-      operator: entry.operator,
-      label: entry.code,
-      destination: {
-        en: entry.destination.en,
-        tc: entry.destination.tc || entry.destination.en,
-      },
-      calls,
-      fareHkd: entry.fare ?? null,
-    });
-    return { pattern, calls };
+    return { calls };
   })();
   // A failed load must not be cached: the next search should try again.
   promise.catch(() => routeCache.delete(key));
   routeCache.set(key, promise);
   return promise;
+}
+
+/**
+ * The published origin departures of a route on one Hong Kong day, in minutes after midnight.
+ * Undefined when the route has no published timing, which is not the same as no service.
+ */
+export function departuresFor(
+  entry: RouteEntry,
+  day: { date: string; weekday: number },
+): number[] | undefined {
+  const schedules = entry.gtfsSchedules?.length
+    ? entry.gtfsSchedules
+    : entry.gtfsSchedule
+      ? [entry.gtfsSchedule]
+      : null;
+  if (!schedules) return undefined;
+  return serviceDeparturesOn(schedules, day.date, day.weekday);
+}
+
+/** The planner pattern for a loaded route, priced at each kerb. */
+function patternFor(
+  entry: RouteEntry,
+  calls: PlanNode[],
+  departuresMin: number[] | undefined,
+): PlanPattern | null {
+  const stopIds = calls.map((call) => call.id.slice(call.id.indexOf(":") + 1));
+  const fares = boardingFaresFor(entry, stopIds);
+  const fareAtStopHkd: Record<string, number | null> = {};
+  calls.forEach((call, i) => {
+    fareAtStopHkd[call.id] = fares[stopIds[i]!] ?? null;
+  });
+  const pattern = busPattern({
+    id: entryKey(entry),
+    mode: entry.operator === "GMB" ? "minibus" : "bus",
+    operator: entry.operator,
+    label: entry.code,
+    destination: {
+      en: entry.destination.en,
+      tc: entry.destination.tc || entry.destination.en,
+    },
+    calls,
+    fareHkd: entry.fare ?? null,
+    fareAtStopHkd,
+  });
+  if (!pattern || departuresMin === undefined) return pattern;
+  return { ...pattern, departuresMin };
 }
 
 async function mapPool<T, R>(
@@ -187,6 +288,8 @@ export interface PlanTripInput {
   routes: readonly RouteEntry[];
   rail: RailStationIndex;
   ranking?: PlanRanking;
+  timing?: PlanTiming;
+  transport?: TransportFilter;
   signal?: AbortSignal;
   onProgress?: (progress: PlanProgress) => void;
 }
@@ -194,12 +297,19 @@ export interface PlanTripInput {
 /** Plan one trip: load the routes near both ends, add the MTR network, search, then check waits. */
 export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
   const { origin, destination, index, routes, rail, signal } = input;
+  const transport = input.transport ?? ALL_TRANSPORT;
+  const timing: PlanTiming = input.timing ?? { kind: "now" };
 
   const endpoint = [
-    ...candidateRoutes(origin, index, routes),
-    ...candidateRoutes(destination, index, routes),
+    ...candidateRoutes(origin, index, routes, undefined, transport),
+    ...candidateRoutes(destination, index, routes, undefined, transport),
   ];
   const unique = [...new Map(endpoint.map((entry) => [entryKey(entry), entry])).values()];
+
+  // Service hours are for the Hong Kong day now falls on, read from the clock at planning time.
+  const nowMs = Date.now();
+  const day = hongKongDay(nowMs);
+  const clockBaseMin = hongKongClockMin(nowMs);
 
   let done = 0;
   const total = unique.length;
@@ -220,8 +330,9 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
       routesFailed += 1;
       return;
     }
-    const { pattern, calls } = result.value;
+    const { calls } = result.value;
     for (const call of calls) nodes.set(call.id, call);
+    const pattern = patternFor(unique[i]!, calls, departuresFor(unique[i]!, day));
     if (pattern) {
       patterns.push(pattern);
       entryByPattern.set(pattern.id, unique[i]!);
@@ -235,14 +346,46 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
       { lat: station.lat, lng: station.lng, name: station.name },
     ]),
   );
-  for (const node of mtrNodes(stations)) nodes.set(node.id, node);
-  patterns.push(...mtrPatterns(stations));
+  if (transport.has("mtr")) {
+    for (const node of mtrNodes(stations)) nodes.set(node.id, node);
+    patterns.push(...mtrPatterns(stations));
+  }
 
   const nodeList = [...nodes.values()];
-  const search = (current: PlanPattern[]) =>
-    planJourneys({ origin, destination, nodes: nodeList, patterns: current, maxJourneys: 80 });
+  const search = (current: PlanPattern[]) => {
+    const common = {
+      origin,
+      destination,
+      nodes: nodeList,
+      patterns: current,
+      transport,
+      clockBaseMin,
+    };
+    if (timing.kind === "arrive") {
+      return planJourneysArriveBy({ ...common, arriveByMin: timing.offsetMin });
+    }
+    return planJourneys({
+      ...common,
+      maxJourneys: 80,
+      startMin: timing.kind === "depart" ? timing.offsetMin : 0,
+    });
+  };
 
   let journeys = search(patterns);
+  // Live predictions describe the next vehicle now. They are not used for a later departure.
+  if (timing.kind !== "now") {
+    return {
+      journeys,
+      nodeNames: new Map([...nodes].map(([id, node]) => [id, node.name])),
+      entryByPattern,
+      routesChecked: total,
+      routesFailed,
+      minibusRoutesChecked: unique.filter((entry) => entry.operator === "GMB").length,
+      liveWaits: false,
+      liveChecked: 0,
+      liveFailed: 0,
+    };
+  }
   const ranked = rankJourneys(journeys, input.ranking ?? "balanced", LIVE_CHECK_JOURNEYS);
 
   // Live waits, for the first bus boarding of the journeys most likely to be taken.
@@ -258,11 +401,20 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
 
   const liveByPattern = new Map<string, Record<string, number>>();
   const now = Date.now();
+  let liveFailed = 0;
   await mapPool(boardingStops, FETCH_CONCURRENCY, async (nodeId) => {
     const [operator, ...rest] = nodeId.split(":");
     const stopId = rest.join(":");
     if (!operator || !stopId) return;
-    const groups = await fetchLineAtStop({ operator: operator as Operator, stopId }, index, signal);
+    let groups: LineGroup[];
+    try {
+      groups = await fetchLineAtStop({ operator: operator as Operator, stopId }, index, signal);
+    } catch (error) {
+      // A failed request leaves that stop's waits as estimates; it must not read as "no bus".
+      if (signal?.aborted) throw error;
+      liveFailed += 1;
+      return;
+    }
     for (const group of groups) {
       for (const [patternId, entry] of entryByPattern) {
         if (!patternMatches(entry, group)) continue;
@@ -294,24 +446,46 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
     routesFailed,
     minibusRoutesChecked: unique.filter((entry) => entry.operator === "GMB").length,
     liveWaits,
+    liveChecked: boardingStops.length,
+    liveFailed,
   };
 }
 
-/** Whether a live ETA group is for this catalogue route entry. */
-function patternMatches(entry: RouteEntry, group: LineGroup): boolean {
+/**
+ * Whether a live ETA group is for this catalogue route entry.
+ *
+ * Identity is matched on the operator's own pattern key wherever the feed publishes one: KMB/LWB
+ * by `serviceType`, NLB by its `routeId`, GMB by `routeId` + `routeSeq`. Route number and
+ * direction alone are not enough to claim a pattern, so a KMB entry without a `serviceType`
+ * never takes a live wait. Citybus publishes no finer key, so it matches on route and direction.
+ */
+export function patternMatches(entry: RouteEntry, group: LineGroup): boolean {
   const service: ServiceRef = group.service;
   if (service.operator !== entry.operator) return false;
-  if (service.kind === "gmb") {
-    return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
+  switch (service.kind) {
+    case "gmb":
+      return entry.routeId === service.routeId && entry.routeSeq === service.routeSeq;
+    case "kmb":
+      return (
+        entry.serviceType !== undefined &&
+        service.route === entry.code &&
+        service.direction === entry.direction &&
+        service.serviceType === entry.serviceType
+      );
+    case "nlb":
+      return entry.routeId !== undefined && service.routeId === entry.routeId;
+    case "ctb":
+      return service.route === entry.code && service.direction === entry.direction;
+    default:
+      return false;
   }
-  if (service.kind === "kmb" || service.kind === "ctb" || service.kind === "nlb") {
-    return service.route === entry.code && service.direction === entry.direction;
-  }
-  return false;
 }
 
-/** Minutes until the next live vehicle in this group, or null when none is predicted. */
-function liveMinutes(group: LineGroup, now: number): number | null {
+/**
+ * Minutes until the next live vehicle in this group, or null when none is predicted.
+ * Scheduled, no-signal and suspended arrivals are not live, so they never supply a wait.
+ */
+export function liveMinutes(group: LineGroup, now: number): number | null {
   for (const arrival of group.arrivals) {
     if (arrival.state !== "live" || !arrival.etaIso) continue;
     const at = Date.parse(arrival.etaIso);

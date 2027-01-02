@@ -12,6 +12,7 @@ export interface BusPatternInput {
   /** Calls in the order the vehicle makes them, each with coordinates. */
   calls: readonly PlanNode[];
   fareHkd: number | null;
+  fareAtStopHkd?: Readonly<Record<string, number | null>>;
 }
 
 /**
@@ -32,6 +33,7 @@ export function busPattern(input: BusPatternInput): PlanPattern | null {
     stops: calls.map((call) => call.id),
     cumMin: busCumulativeMinutes(calls),
     fareHkd: input.fareHkd,
+    fareAtStopHkd: input.fareAtStopHkd,
     waitMin: BUS_WAIT_MIN,
   };
 }

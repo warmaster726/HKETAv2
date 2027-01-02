@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, Chevron, SectionHeader } from "../components.js";
-import { useLanguage, useT, type Lang, type MessageKey, type Translate } from "../i18n.js";
+import { useLanguage, useT, type Lang, type Translate } from "../i18n.js";
+import { MTR_LINE_PRESENTATION } from "../railLines.js";
 import { distanceLabel, englishOrdinal } from "../ui.js";
 import type { Position } from "../data/location.js";
 import {
@@ -20,19 +21,6 @@ import {
   type RailName,
   type RailScheduleSnapshot,
 } from "../data/rail.js";
-
-const MTR_LINE_PRESENTATION: Record<string, { message: MessageKey; color: string }> = {
-  AEL: { message: "rail.line.ael", color: "#00888A" },
-  DRL: { message: "rail.line.drl", color: "#F550A6" },
-  EAL: { message: "rail.line.eal", color: "#5EB6E4" },
-  ISL: { message: "rail.line.isl", color: "#0072CE" },
-  KTL: { message: "rail.line.ktl", color: "#00A94F" },
-  SIL: { message: "rail.line.sil", color: "#B5BD00" },
-  TCL: { message: "rail.line.tcl", color: "#F7943E" },
-  TKL: { message: "rail.line.tkl", color: "#7B2D8E" },
-  TML: { message: "rail.line.tml", color: "#923011" },
-  TWL: { message: "rail.line.twl", color: "#ED1B2F" },
-};
 
 export function RailEtaPanel({ position }: { position: Pick<Position, "lat" | "lng"> }) {
   const { lang } = useLanguage();

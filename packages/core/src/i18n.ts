@@ -120,12 +120,67 @@ export const MESSAGES = {
   "planner.rideTime": { en: "ride about {n} min", tc: "車程約 {n} 分鐘" },
   "planner.live": { en: "live wait", tc: "實時班次" },
   "planner.notice": {
-    en: "Times are estimates from the published stop order, not timetables or running times. Bus and minibus fares are the published full adult fare for one ride; MTR fares come from an indicative matrix. Interchange discounts are not applied.",
-    tc: "時間為估算，依據已公布的車站次序，並非班次時刻表或實際車程。巴士及小巴票價為一程全額成人票價；港鐵票價來自參考表。未計轉乘優惠。",
+    en: "Times are estimates from the published stop order, not timetables or running times. Fares are adult full fares: bus and minibus fares as published, MTR fares from an indicative matrix. The MTR–minibus interchange discount is applied; other interchange discounts are listed as caveats.",
+    tc: "時間為估算，依據已公布的車站次序，並非班次時刻表或實際車程。票價為成人全費：巴士及小巴按公布票價，港鐵票價來自參考表。已計算港鐵與小巴之間的轉乘優惠；其他轉乘優惠列為注意事項。",
   },
   "planner.limits": {
     en: "Minibuses are found only from routes that start, end or stop near you. Live waits are checked at bus stops; MTR waits are estimates.",
     tc: "小巴只列出在你附近起點、終點或沿途有站的路線。實時候車時間只在巴士站查核；港鐵候車為估算。",
+  },
+  "planner.fareDiscount": { en: "interchange discount −{amount}", tc: "轉乘優惠 −{amount}" },
+  "planner.towards": { en: "towards {place}", tc: "開往{place}" },
+  "planner.times": { en: "Depart {depart} · Arrive {arrive}", tc: "{depart} 出發 · {arrive} 抵達" },
+  "planner.timetable": {
+    en: "A set time changes the clock. Buses with published timetables are checked against them; other waits are estimates. MTR service hours are not checked.",
+    tc: "指定時間只會改變時鐘。有公布時刻表的巴士會按時刻表核對；其他候車時間為估算。港鐵服務時間未有核對。",
+  },
+  "planner.serviceUnchecked": {
+    en: "No published service hours for {modes}, so those waits are estimates.",
+    tc: "{modes}未有公布服務時間，因此候車時間為估算。",
+  },
+  "planner.transport.bus": { en: "Bus", tc: "巴士" },
+  "planner.time.label": { en: "When", tc: "時間" },
+  "planner.time.now": { en: "Leave now", tc: "即刻出發" },
+  "planner.time.depart": { en: "Depart at", tc: "指定出發時間" },
+  "planner.time.arrive": { en: "Arrive by", tc: "指定抵達時間" },
+  "planner.time.past": {
+    en: "That time has already passed today. Choose a later time.",
+    tc: "今日該時間已過，請選擇較後的時間。",
+  },
+  "planner.time.invalid": { en: "Enter a time as HH:MM.", tc: "請以 HH:MM 格式輸入時間。" },
+  "planner.transport.label": { en: "Means of transport", tc: "交通工具" },
+  "planner.transport.mtr": { en: "MTR", tc: "港鐵" },
+  "planner.transport.minibus": { en: "Minibus", tc: "小巴" },
+  "planner.transport.kmb": { en: "KMB & LWB", tc: "九巴及龍運" },
+  "planner.transport.ctb": { en: "Citybus", tc: "城巴" },
+  "planner.transport.nlb": { en: "NLB", tc: "新大嶼" },
+  "planner.transport.keepOne": {
+    en: "Keep at least one means of transport on.",
+    tc: "請至少保留一種交通工具。",
+  },
+  "planner.caveat.adultFullFare": {
+    en: "Adult full fares are shown; concessions and child fares are not applied.",
+    tc: "顯示成人全費票價；未計優惠及小童票價。",
+  },
+  "planner.caveat.minibusSectionFares": {
+    en: "Minibus fares are full fares to the terminus; a shorter section fare may be payable.",
+    tc: "小巴票價為往終點的全費；或須支付較短的分段票價。",
+  },
+  "planner.caveat.franchisedInterchange": {
+    en: "Franchised bus and MTR interchange discounts apply only on designated routes and stations; none is applied here.",
+    tc: "專營巴士與港鐵的轉乘優惠只適用於指定路線及車站；此處未有計算。",
+  },
+  "planner.caveat.busTransfer": {
+    en: "No bus-to-bus interchange discount is applied.",
+    tc: "未計巴士與巴士之間的轉乘優惠。",
+  },
+  "planner.liveNone": {
+    en: "No bus stop on these journeys was checked for live arrivals, so every bus wait is an estimate.",
+    tc: "這些行程未有巴士站查核實時班次，所以所有巴士候車時間均為估算。",
+  },
+  "planner.liveCoverage": {
+    en: "Live arrivals checked at {checked} bus stops; {failed} could not be reached, so those waits are estimates.",
+    tc: "已查核 {checked} 個巴士站的實時班次；{failed} 個未能連線，該等候時間為估算。",
   },
   "planner.coverage": {
     en: "Checked {checked} routes; {failed} could not be loaded.",
