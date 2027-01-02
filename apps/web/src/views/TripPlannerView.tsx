@@ -8,21 +8,32 @@ import { useQuery } from "@tanstack/react-query";
 import {
   MESSAGES,
   PLAN_RANKINGS,
+  TRANSPORT_KEYS,
   searchStops,
+  type PlanPattern,
   type PlanPoint,
   type FareCaveat,
   type Operator,
   type PlanRanking,
   type PlannedJourney,
   type RouteEntry,
+  type TransportKey,
 } from "@hkbus/core";
 import { BackBar } from "../components.js";
 import { loadRailStationIndex } from "../data/rail.js";
 import type { RailStationIndex } from "../data/railTypes.js";
-import { planTrip, rankPlan, type PlanProgress, type TripPlan } from "../data/planner.js";
+import {
+  planTrip,
+  rankPlan,
+  type PlanProgress,
+  type PlanTiming,
+  type TripPlan,
+} from "../data/planner.js";
+import { clockAt, clockOffset } from "../data/planner-time.js";
 import type { StopIndex } from "../data/stopIndex.js";
 import type { MessageKey } from "../i18n.js";
 import { pickName, useLanguage, useT } from "../i18n.js";
+import { MTR_LINE_PRESENTATION } from "../railLines.js";
 import { money, RouteBadge, stopLabel } from "../ui.js";
 
 interface Place {
@@ -37,6 +48,22 @@ export interface TripPlannerViewProps {
   backLabel: string;
   onBack: () => void;
 }
+
+const TRANSPORT_LABEL_KEYS: Record<TransportKey, MessageKey> = {
+  mtr: "planner.transport.mtr",
+  minibus: "planner.transport.minibus",
+  kmb: "planner.transport.kmb",
+  ctb: "planner.transport.ctb",
+  nlb: "planner.transport.nlb",
+};
+
+const TIME_MODES = ["now", "depart", "arrive"] as const;
+type TimeMode = (typeof TIME_MODES)[number];
+const TIME_LABEL_KEYS: Record<TimeMode, MessageKey> = {
+  now: "planner.time.now",
+  depart: "planner.time.depart",
+  arrive: "planner.time.arrive",
+};
 
 const RANKING_KEYS: Record<PlanRanking, MessageKey> = {
   balanced: "planner.rank.balanced",
@@ -81,6 +108,35 @@ export function TripPlannerView({
   const [to, setTo] = useState<Place | null>(null);
   const origin = from ?? here;
   const [ranking, setRanking] = useState<PlanRanking>("balanced");
+  const [timeMode, setTimeMode] = useState<TimeMode>("now");
+  const [clock, setClock] = useState("");
+  // Kept as a string so the filter is a stable value to compare and to depend on.
+  const [transportKey, setTransportKey] = useState<string>(TRANSPORT_KEYS.join(","));
+  const transport = useMemo(
+    () =>
+      new Set<TransportKey>(
+        transportKey
+          .split(",")
+          .filter((key): key is TransportKey =>
+            (TRANSPORT_KEYS as readonly string[]).includes(key),
+          ),
+      ),
+    [transportKey],
+  );
+  const timing = useMemo((): { timing?: PlanTiming; error?: "past" | "invalid" } => {
+    if (timeMode === "now") return { timing: { kind: "now" } };
+    const result = clockOffset(clock, Date.now());
+    if (!result.ok) return { error: result.reason };
+    return {
+      timing: {
+        kind: timeMode === "depart" ? "depart" : "arrive",
+        offsetMin: result.offsetMin,
+      },
+    };
+  }, [timeMode, clock]);
+  const timingKey = timing.timing
+    ? `${timing.timing.kind}:${timing.timing.kind === "now" ? 0 : timing.timing.offsetMin}`
+    : "invalid";
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [plan, setPlan] = useState<TripPlan | null>(null);
   const [progress, setProgress] = useState<PlanProgress>({ done: 0, total: 0 });
@@ -90,7 +146,7 @@ export function TripPlannerView({
   const destinationKey = to ? `${to.point.lat},${to.point.lng}` : "";
 
   useEffect(() => {
-    if (!to || !rail) {
+    if (!to || !rail || !timing.timing) {
       setStatus("idle");
       setPlan(null);
       return;
@@ -104,6 +160,8 @@ export function TripPlannerView({
       index,
       routes,
       rail,
+      timing: timing.timing,
+      transport,
       signal: controller.signal,
       onProgress: (next) => {
         if (!controller.signal.aborted) setProgress(next);
@@ -120,7 +178,25 @@ export function TripPlannerView({
     return () => controller.abort();
     // `origin` is keyed by its coordinates; the rest are stable inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [originKey, destinationKey, rail, index, routes, attempt]);
+  }, [originKey, destinationKey, rail, index, routes, attempt, timingKey, transport]);
+
+  const toggleTransport = (key: TransportKey) => {
+    const next = new Set(transport);
+    if (next.has(key)) {
+      // At least one means of transport stays on; the planner needs something to ride.
+      if (next.size === 1) return;
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    setTransportKey(TRANSPORT_KEYS.filter((option) => next.has(option)).join(","));
+  };
+
+  const chooseTimeMode = (mode: TimeMode) => {
+    setTimeMode(mode);
+    // A sensible first suggestion, so the rider only has to adjust it.
+    if (mode !== "now" && clock === "") setClock(clockAt(30, Date.now()));
+  };
 
   const ranked = useMemo(() => (plan ? rankPlan(plan, ranking) : []), [plan, ranking]);
 
@@ -198,8 +274,73 @@ export function TripPlannerView({
         </div>
       </div>
 
+      <div className="flex flex-col gap-2">
+        <p
+          id="planner-time-label"
+          className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
+        >
+          {t("planner.time.label")}
+        </p>
+        <div role="group" aria-labelledby="planner-time-label" className="flex flex-wrap gap-2">
+          {TIME_MODES.map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={timeMode === mode}
+              onClick={() => chooseTimeMode(mode)}
+              className={chipClass(timeMode === mode)}
+            >
+              {t(TIME_LABEL_KEYS[mode])}
+            </button>
+          ))}
+          {timeMode !== "now" && (
+            <input
+              type="time"
+              aria-label={t(TIME_LABEL_KEYS[timeMode])}
+              value={clock}
+              onChange={(event) => setClock(event.target.value)}
+              className="h-9 rounded-full border border-border bg-raised px-3 text-[13px] text-text focus:outline-none focus:ring-2 focus:ring-accent/25"
+            />
+          )}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <p
+          id="planner-transport-label"
+          className="px-1 text-[12px] font-semibold uppercase tracking-[0.12em] text-faint"
+        >
+          {t("planner.transport.label")}
+        </p>
+        <div
+          role="group"
+          aria-labelledby="planner-transport-label"
+          className="flex flex-wrap gap-2"
+        >
+          {TRANSPORT_KEYS.map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={transport.has(key)}
+              onClick={() => toggleTransport(key)}
+              className={chipClass(transport.has(key))}
+            >
+              {t(TRANSPORT_LABEL_KEYS[key])}
+            </button>
+          ))}
+        </div>
+        {transport.size === 1 && (
+          <p className="px-1 text-[12px] text-faint">{t("planner.transport.keepOne")}</p>
+        )}
+      </div>
+
       <div aria-live="polite" className="flex flex-col gap-3">
         {!to && <p className="px-1 text-sm text-muted">{t("planner.pickBoth")}</p>}
+        {to && timing.error && (
+          <p className="px-1 text-sm text-warn">
+            {t(timing.error === "past" ? "planner.time.past" : "planner.time.invalid")}
+          </p>
+        )}
         {to && status === "loading" && (
           <p className="px-1 text-sm text-muted">
             {progress.total > 0
@@ -237,6 +378,7 @@ export function TripPlannerView({
         <div className="rounded-2xl border border-border bg-sunken p-4 text-[12px] leading-relaxed text-muted">
           <p>{t("planner.notice")}</p>
           <p className="mt-2">{t("planner.limits")}</p>
+          <p className="mt-2">{t("planner.timetable")}</p>
           <p className="mt-2">
             {t("planner.coverage", { checked: plan.routesChecked, failed: plan.routesFailed })}
           </p>
@@ -368,6 +510,37 @@ function PlaceField({
   );
 }
 
+/** The shared look of a choice chip, selected or not. */
+function chipClass(selected: boolean): string {
+  return `min-h-9 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent ${
+    selected
+      ? "border-accent bg-accent-soft text-accent"
+      : "border-border bg-raised text-muted hover:bg-sunken hover:text-text"
+  }`;
+}
+
+/**
+ * A ride's route badge. Bus and minibus routes use the operator's own badge; an MTR line uses
+ * the rail screen's line colour and name, so the same line reads the same on both screens.
+ */
+function RideBadge({ pattern }: { pattern: PlanPattern }) {
+  const t = useT();
+  if (pattern.mode !== "mtr") {
+    return <RouteBadge label={pattern.label} operator={pattern.operator as Operator} />;
+  }
+  const line = MTR_LINE_PRESENTATION[pattern.label];
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-md bg-sunken px-2 py-1 text-[13px] font-semibold">
+      <span
+        aria-hidden="true"
+        className="h-2.5 w-2.5 shrink-0 rounded-full"
+        style={{ backgroundColor: line?.color ?? "var(--color-faint, #888)" }}
+      />
+      {line ? t(line.message) : t("rail.lineUnknown", { code: pattern.label })}
+    </span>
+  );
+}
+
 /** The message for each reason a fare is not fully priced. Typed, so no key is built from text. */
 const CAVEAT_KEY: Record<FareCaveat, MessageKey> = {
   adultFullFare: "planner.caveat.adultFullFare",
@@ -426,6 +599,12 @@ function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPla
         <p className="text-2xl font-semibold tracking-tight">
           {t("planner.minutes", { n: Math.round(journey.totalMin) })}
         </p>
+        <p className="w-full text-[13px] text-muted">
+          {t("planner.times", {
+            depart: clockAt(journey.departMin, Date.now()),
+            arrive: clockAt(journey.arriveMin, Date.now()),
+          })}
+        </p>
         <p className="text-[13px] text-muted">
           {[changes, t("planner.walkMin", { n: Math.round(journey.walkMin) })]
             .filter(Boolean)
@@ -465,21 +644,10 @@ function JourneyCard({ journey, plan }: { journey: PlannedJourney; plan: TripPla
               {leg.kind === "ride" && (
                 <span className="block">
                   <span className="flex flex-wrap items-center gap-2">
-                    {leg.pattern.mode === "mtr" ? (
-                      <span className="rounded-md bg-sunken px-2 py-0.5 font-mono text-[13px] font-semibold">
-                        {leg.pattern.label}
-                      </span>
-                    ) : (
-                      <RouteBadge
-                        label={leg.pattern.label}
-                        operator={leg.pattern.operator as Operator}
-                      />
-                    )}
-                    {leg.pattern.mode !== "mtr" && (
-                      <span className="text-[13px] text-muted">
-                        {t("planner.towards", { place: pickName(leg.pattern.destination, lang) })}
-                      </span>
-                    )}
+                    <RideBadge pattern={leg.pattern} />
+                    <span className="text-[13px] text-muted">
+                      {t("planner.towards", { place: pickName(leg.pattern.destination, lang) })}
+                    </span>
                   </span>{" "}
                   {t("planner.legRide", {
                     from: nameOf(leg.boardNode),

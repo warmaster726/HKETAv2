@@ -9,6 +9,7 @@
  * found. The UI says so.
  */
 import {
+  ALL_TRANSPORT,
   boardingFare,
   busPattern,
   entryKey,
@@ -18,7 +19,10 @@ import {
   mtrNodes,
   mtrPatterns,
   planJourneys,
+  planJourneysArriveBy,
   rankJourneys,
+  transportKeyOf,
+  type TransportFilter,
   type PlanNode,
   type PlanPattern,
   type PlanPoint,
@@ -41,6 +45,21 @@ const FETCH_CONCURRENCY = 6;
 /** Live waits are only checked for the journeys a rider is most likely to take. */
 const LIVE_CHECK_JOURNEYS = 15;
 const LIVE_CHECK_STOPS = 12;
+
+/**
+ * When the rider travels. `now` uses live predictions where the feeds have them. A later
+ * departure or an arrival deadline is a clock time only: the waits are the usual estimates,
+ * because no timetable is used and a prediction for now says nothing about a later vehicle.
+ * `offsetMin` is minutes from now.
+ */
+export type PlanTiming =
+  { kind: "now" } | { kind: "depart"; offsetMin: number } | { kind: "arrive"; offsetMin: number };
+
+/** Whether a route entry's operator is switched on in the filter. */
+export function entryAllowed(entry: RouteEntry, transport: TransportFilter): boolean {
+  const key = transportKeyOf(entry.operator);
+  return key !== null && transport.has(key);
+}
 
 export interface PlanProgress {
   done: number;
@@ -129,6 +148,7 @@ export function candidateRoutes(
   index: StopIndex,
   routes: readonly RouteEntry[],
   radiusM = PLAN_ENDPOINT_RADIUS_M,
+  transport: TransportFilter = ALL_TRANSPORT,
 ): RouteEntry[] {
   const byCode = routesByCode(routes);
   const nearest = new Map<RouteEntry, number>();
@@ -156,7 +176,9 @@ export function candidateRoutes(
     if (distanceM <= radiusM) note(entry, distanceM);
   }
 
+  // The filter applies before the per-end cap, so a switched-off operator cannot use up the cap.
   return [...nearest.entries()]
+    .filter(([entry]) => entryAllowed(entry, transport))
     .sort((a, b) => a[1] - b[1])
     .slice(0, MAX_ROUTES_PER_END)
     .map(([entry]) => entry);
@@ -241,6 +263,8 @@ export interface PlanTripInput {
   routes: readonly RouteEntry[];
   rail: RailStationIndex;
   ranking?: PlanRanking;
+  timing?: PlanTiming;
+  transport?: TransportFilter;
   signal?: AbortSignal;
   onProgress?: (progress: PlanProgress) => void;
 }
@@ -248,10 +272,12 @@ export interface PlanTripInput {
 /** Plan one trip: load the routes near both ends, add the MTR network, search, then check waits. */
 export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
   const { origin, destination, index, routes, rail, signal } = input;
+  const transport = input.transport ?? ALL_TRANSPORT;
+  const timing: PlanTiming = input.timing ?? { kind: "now" };
 
   const endpoint = [
-    ...candidateRoutes(origin, index, routes),
-    ...candidateRoutes(destination, index, routes),
+    ...candidateRoutes(origin, index, routes, undefined, transport),
+    ...candidateRoutes(destination, index, routes, undefined, transport),
   ];
   const unique = [...new Map(endpoint.map((entry) => [entryKey(entry), entry])).values()];
 
@@ -290,14 +316,39 @@ export async function planTrip(input: PlanTripInput): Promise<TripPlan> {
       { lat: station.lat, lng: station.lng, name: station.name },
     ]),
   );
-  for (const node of mtrNodes(stations)) nodes.set(node.id, node);
-  patterns.push(...mtrPatterns(stations));
+  if (transport.has("mtr")) {
+    for (const node of mtrNodes(stations)) nodes.set(node.id, node);
+    patterns.push(...mtrPatterns(stations));
+  }
 
   const nodeList = [...nodes.values()];
-  const search = (current: PlanPattern[]) =>
-    planJourneys({ origin, destination, nodes: nodeList, patterns: current, maxJourneys: 80 });
+  const search = (current: PlanPattern[]) => {
+    const common = { origin, destination, nodes: nodeList, patterns: current, transport };
+    if (timing.kind === "arrive") {
+      return planJourneysArriveBy({ ...common, arriveByMin: timing.offsetMin });
+    }
+    return planJourneys({
+      ...common,
+      maxJourneys: 80,
+      startMin: timing.kind === "depart" ? timing.offsetMin : 0,
+    });
+  };
 
   let journeys = search(patterns);
+  // Live predictions describe the next vehicle now. They are not used for a later departure.
+  if (timing.kind !== "now") {
+    return {
+      journeys,
+      nodeNames: new Map([...nodes].map(([id, node]) => [id, node.name])),
+      entryByPattern,
+      routesChecked: total,
+      routesFailed,
+      minibusRoutesChecked: unique.filter((entry) => entry.operator === "GMB").length,
+      liveWaits: false,
+      liveChecked: 0,
+      liveFailed: 0,
+    };
+  }
   const ranked = rankJourneys(journeys, input.ranking ?? "balanced", LIVE_CHECK_JOURNEYS);
 
   // Live waits, for the first bus boarding of the journeys most likely to be taken.

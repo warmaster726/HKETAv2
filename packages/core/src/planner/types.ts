@@ -93,6 +93,10 @@ export interface PlannedJourney {
   /** Number of vehicle rides (1 = direct). */
   rides: number;
   transfers: number;
+  /** Minutes from now when the journey starts (its first walk or ride). */
+  departMin: number;
+  /** Minutes from now when the journey ends: `departMin + totalMin`. */
+  arriveMin: number;
   totalMin: number;
   walkMin: number;
   waitMin: number;

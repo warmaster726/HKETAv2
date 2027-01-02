@@ -22,6 +22,7 @@ import {
 } from "./model.js";
 import { isMtrLink } from "./mtr.js";
 import { journeyFare } from "./fare.js";
+import { ALL_TRANSPORT, nodeAllowed, patternAllowed, type TransportFilter } from "./filter.js";
 import type { JourneyLeg, PlanNode, PlanPattern, PlanPoint, PlannedJourney } from "./types.js";
 
 export interface PlanRequest {
@@ -33,6 +34,19 @@ export interface PlanRequest {
   maxRides?: number;
   /** Cap on returned journeys before ranking. */
   maxJourneys?: number;
+  /** Minutes from now at which the journey starts. Default 0 (leave now). */
+  startMin?: number;
+  /** Means of transport allowed. Default: all of them. */
+  transport?: TransportFilter;
+}
+
+export interface ArriveByRequest extends Omit<PlanRequest, "startMin"> {
+  /** Minutes from now by which the rider must arrive. */
+  arriveByMin: number;
+  /** How far before the deadline departures are tried, in minutes. Default 120. */
+  searchWindowMin?: number;
+  /** Spacing of the departure times tried, in minutes. Default 10. */
+  stepMin?: number;
 }
 
 interface Label {
@@ -89,10 +103,16 @@ function waitFor(pattern: PlanPattern, node: string): number {
 export function planJourneys(request: PlanRequest): PlannedJourney[] {
   const maxRides = Math.max(1, Math.min(MAX_RIDES, request.maxRides ?? MAX_RIDES));
   const maxJourneys = request.maxJourneys ?? 60;
+  const start = Math.max(0, request.startMin ?? 0);
+  const filter = request.transport ?? ALL_TRANSPORT;
 
-  const nodeById = new Map(request.nodes.map((node) => [node.id, node]));
-  const patterns = request.patterns.filter((pattern) =>
-    pattern.stops.every((stop) => nodeById.has(stop)),
+  // Switched-off operators are removed up front, so they cannot be boarded, alighted at, or used
+  // as a walking transfer.
+  const nodes = request.nodes.filter((node) => nodeAllowed(node.id, filter));
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const patterns = request.patterns.filter(
+    (pattern) =>
+      patternAllowed(pattern, filter) && pattern.stops.every((stop) => nodeById.has(stop)),
   );
 
   // Which (pattern, call index) pairs a rider can board at a node.
@@ -112,7 +132,7 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
     if (cached) return cached;
     const from = nodeById.get(nodeId)!;
     const out: Array<{ node: string; walk: Footpath }> = [];
-    for (const other of request.nodes) {
+    for (const other of nodes) {
       const walk = footpath(from, other);
       if (walk) out.push({ node: other.id, walk });
     }
@@ -121,7 +141,7 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
   };
 
   const accessFor = (point: PlanPoint) =>
-    request.nodes.flatMap((node) => {
+    nodes.flatMap((node) => {
       const metres = streetMetres(point, node);
       const limit = node.kind === "mtr" ? MTR_ACCESS_M : BUS_ACCESS_M;
       return metres <= limit ? [{ node, metres, minutes: walkMinutes(metres) }] : [];
@@ -138,7 +158,7 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
   for (const { node, metres, minutes } of access) {
     const label: Label = {
       node: node.id,
-      t: minutes,
+      t: start + minutes,
       prev: null,
       leg: {
         kind: "walk",
@@ -332,6 +352,48 @@ export function planJourneys(request: PlanRequest): PlannedJourney[] {
   return journeys
     .sort((a, b) => a.totalMin - b.totalMin || a.transfers - b.transfers)
     .slice(0, maxJourneys)
+    .map((journey, index) => ({
+      ...journey,
+      id: `j${index}`,
+      departMin: start,
+      arriveMin: start + journey.totalMin,
+    }));
+}
+
+/**
+ * Journeys that reach the destination by a deadline. The search is forward in time, so this
+ * tries departures from the deadline backwards, every `stepMin`, and keeps each route at its
+ * latest departure that still arrives in time. A route is never kept if it arrives late.
+ */
+export function planJourneysArriveBy(request: ArriveByRequest): PlannedJourney[] {
+  const window = Math.max(0, request.searchWindowMin ?? 120);
+  const step = Math.max(1, request.stepMin ?? 10);
+  const deadline = request.arriveByMin;
+  const earliest = Math.max(0, deadline - window);
+
+  const best = new Map<string, PlannedJourney>();
+  for (let depart = deadline; depart >= earliest - 1e-9; depart -= step) {
+    const startMin = Math.max(earliest, depart);
+    const found = planJourneys({ ...request, startMin, maxJourneys: 80 });
+    for (const journey of found) {
+      if (journey.arriveMin > deadline + 1e-9) continue;
+      const key = legSignature(journey.legs);
+      const prior = best.get(key);
+      // The latest departure wins; for the same departure, the earliest arrival.
+      if (
+        !prior ||
+        journey.departMin > prior.departMin ||
+        (journey.departMin === prior.departMin && journey.arriveMin < prior.arriveMin)
+      ) {
+        best.set(key, journey);
+      }
+    }
+    if (startMin === earliest) break;
+  }
+
+  return [...best.values()]
+    .sort((a, b) => a.arriveMin - b.arriveMin || b.departMin - a.departMin)
+    .slice(0, 60)
     .map((journey, index) => ({ ...journey, id: `j${index}` }));
 }
 
@@ -375,6 +437,8 @@ function summarise(legs: JourneyLeg[]): PlannedJourney {
   const fare = journeyFare(legs);
   return {
     id: "",
+    departMin: 0,
+    arriveMin: 0,
     legs,
     rides,
     transfers: Math.max(0, rides - 1),
